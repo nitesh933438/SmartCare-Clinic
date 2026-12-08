@@ -11,6 +11,9 @@ export interface UserProfile {
   status: AccountStatus;
   department: string;
   clinicId: string;
+  branchId?: string;
+  branchIds?: string[];
+  labAuthorized?: boolean;
   createdAt: string;
   lastLogin?: string;
   phone?: string;
@@ -27,6 +30,9 @@ export interface AuthUser {
   avatarUrl?: string;
   department: string;
   clinicId: string;
+  branchId?: string;
+  branchIds?: string[];
+  labAuthorized?: boolean;
 }
 
 export type Gender = 'Male' | 'Female' | 'Other';
@@ -89,6 +95,7 @@ export interface Appointment {
   rescheduleReason?: string;
   rescheduleKey?: string;
   followUpId?: string;
+  branchId?: string;
 }
 
 export type PrescriptionApprovalStatus = 'Draft' | 'Approved';
@@ -158,6 +165,7 @@ export interface PatientVisit {
   lastDispensedAt?: string;
   lastDispensedByUid?: string;
   lastDispensedByName?: string;
+  branchId?: string;
 }
 
 export type Consultation = PatientVisit & {
@@ -233,9 +241,19 @@ export interface MedicineBatch {
   unit: string;
   rackLocation: string;
   receivedDate: string;
+  branchId?: string;
+  recalled?: boolean;
+  quarantined?: boolean;
+  recallReason?: string;
 }
 
-export type BillingType = 'medicine_only' | 'consultation_only' | 'both' | 'procedure_service' | 'other_income';
+export type BillingType =
+  | 'medicine_only'
+  | 'consultation_only'
+  | 'both'
+  | 'procedure_service'
+  | 'diagnostic_only'
+  | 'other_income';
 export type PaymentMode = 'Cash' | 'UPI' | 'Card' | 'Bank Transfer' | 'Pending';
 export type PaymentStatus = 'Paid' | 'Pending' | 'Partial' | 'Cancelled';
 export type ServiceIncomeCategory = 'Procedures' | 'Diagnostic/Service Charges' | 'Other Clinic Income';
@@ -292,8 +310,10 @@ export interface Invoice {
   prescriptionId?: string;
   consultationId?: string;
   dispensingId?: string;
+  diagnosticOrderId?: string;
   idempotencyKey?: string;
   returnedQtyByItem?: Record<string, number>;
+  branchId?: string;
 }
 
 export interface PaymentRecord {
@@ -317,6 +337,7 @@ export interface PaymentRecord {
   bankStatementRef?: string;
   notes?: string;
   idempotencyKey?: string;
+  branchId?: string;
 }
 
 export type MedicineReturnCondition =
@@ -359,6 +380,7 @@ export interface BillingRefund {
   returnItems?: MedicineReturnItem[];
   idempotencyKey?: string;
   restockProcessed?: boolean;
+  branchId?: string;
 }
 
 export interface DispensingItemRecord {
@@ -405,6 +427,7 @@ export interface DispensingRecord {
   idempotencyKey?: string;
   notes?: string;
   createdAt?: string;
+  branchId?: string;
 }
 
 export type StockMovementType =
@@ -417,7 +440,9 @@ export type StockMovementType =
   | 'CANCELLATION_QUARANTINE'
   | 'RETURN_RESTOCK'
   | 'RETURN_QUARANTINE'
-  | 'PURCHASE_RETURN';
+  | 'PURCHASE_RETURN'
+  | 'BRANCH_TRANSFER_OUT'
+  | 'BRANCH_TRANSFER_IN';
 
 export interface StockMovementRecord {
   id: string;
@@ -442,6 +467,30 @@ export interface StockMovementRecord {
   performedByName?: string;
   performedByRole?: StaffRole | string;
   createdAt: string;
+  branchId?: string;
+  targetBranchId?: string;
+  transferId?: string;
+}
+
+export interface BranchStockTransfer {
+  id: string;
+  transferNumber: string;
+  sourceBranchId: string;
+  sourceBranchName?: string;
+  destinationBranchId: string;
+  destinationBranchName?: string;
+  medicineId: string;
+  medicineName: string;
+  batchId: string;
+  batchNumber: string;
+  expiryDate: string;
+  quantity: number;
+  status: 'Completed' | 'Pending' | 'Cancelled';
+  initiatedByUid: string;
+  initiatedByName: string;
+  reason?: string;
+  createdAt: string;
+  completedAt?: string;
 }
 
 export interface Supplier {
@@ -627,6 +676,7 @@ export interface Expense {
   verifiedBy?: string;
   createdAt?: string;
   updatedAt?: string;
+  branchId?: string;
 }
 
 export interface ExpenseApproval {
@@ -698,11 +748,14 @@ export interface StaffMember {
   id: string;
   employeeId: string;
   uid?: string;
+  branchId?: string;
+  branchIds?: string[];
   name: string;
   fullName?: string;
   role: StaffRole;
   designation: string;
   department: string;
+  departmentIds?: string[];
   qualification?: string;
   licenseNumber?: string;
   phone: string;
@@ -712,6 +765,7 @@ export interface StaffMember {
   status: 'On Duty' | 'Off Duty' | 'On Leave' | 'Inactive';
   employmentStatus: EmploymentStatus;
   joiningDate: string;
+  labAuthorized?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -746,6 +800,7 @@ export type ClinicModuleId =
   | 'appointments'
   | 'consultations'
   | 'prescriptions'
+  | 'laboratory'
   | 'pharmacy'
   | 'medicineInventory'
   | 'salesBilling'
@@ -806,12 +861,30 @@ export interface ClinicSettings {
   updatedAt?: string;
 }
 
+export interface ClinicBranch {
+  id: string;
+  code: string;
+  name: string;
+  address: string;
+  phone: string;
+  email: string;
+  timezone: string;
+  openingHours: string;
+  closingHours: string;
+  active: boolean;
+  isDefault?: boolean;
+  updatedAt: string;
+}
+
 export interface DepartmentSetting {
   id: string;
+  branchId?: string;
+  branchIds?: string[];
   name: string;
   code: string;
   headDoctor?: string;
   roomRange?: string;
+  operatingHours?: string;
   description?: string;
   active: boolean;
   updatedAt: string;
@@ -820,6 +893,9 @@ export interface DepartmentSetting {
 export interface DoctorSetting {
   id: string;
   staffId?: string;
+  branchId?: string;
+  branchIds?: string[];
+  departmentIds?: string[];
   name: string;
   qualification: string;
   registrationNumber: string;
@@ -844,6 +920,7 @@ export interface NotificationPreferences {
   finance: boolean;
   approvals: boolean;
   adminAlerts: boolean;
+  laboratory?: boolean;
   desktopBadge: boolean;
 }
 
@@ -879,7 +956,13 @@ export type NotificationType =
   | 'patient_prescription_ready'
   | 'patient_invoice_issued'
   | 'patient_payment_updated'
-  | 'patient_announcement';
+  | 'patient_announcement'
+  | 'diagnostic_order_created'
+  | 'sample_collection_pending'
+  | 'lab_processing_completed'
+  | 'lab_result_awaiting_verification'
+  | 'lab_report_released'
+  | 'sample_recollection_required';
 
 export type NotificationCategory =
   | 'appointments'
@@ -887,7 +970,8 @@ export type NotificationCategory =
   | 'finance'
   | 'approvals'
   | 'admin'
-  | 'patient_portal';
+  | 'patient_portal'
+  | 'laboratory';
 
 export interface AppNotification {
   id: string;
@@ -1121,6 +1205,7 @@ export type PatientPortalNavTab =
   | 'appointments'
   | 'consultations'
   | 'prescriptions'
+  | 'lab_reports'
   | 'documents'
   | 'billing'
   | 'profile'
@@ -1528,4 +1613,238 @@ export interface DocumentStorageRuntimeStatus {
   integrityMechanism: string;
   encryptionAtRestClaim: string;
   notes: string;
+}
+
+// --- Phase 34: Laboratory & Diagnostic Test Management ---
+
+export type DiagnosticSampleType =
+  | 'Blood'
+  | 'Urine'
+  | 'Swab'
+  | 'Stool'
+  | 'Sputum'
+  | 'Imaging / Non-Specimen'
+  | 'Other';
+
+export type DiagnosticOrderPriority = 'Routine' | 'Urgent' | 'STAT';
+
+export type DiagnosticOrderStatus =
+  | 'Ordered'
+  | 'Sample Pending'
+  | 'Sample Collected'
+  | 'In Lab'
+  | 'Completed'
+  | 'Verified'
+  | 'Cancelled';
+
+export type DiagnosticSampleStatus =
+  | 'Pending Collection'
+  | 'Collected'
+  | 'Rejected'
+  | 'Recollection Required';
+
+export type LabProcessingStatus = 'Received' | 'Processing' | 'Completed' | 'Rejected';
+
+export type LabVerificationStatus = 'Unverified' | 'Verified';
+
+export type LabAbnormalFlag = 'Normal' | 'Low' | 'High' | 'Unspecified';
+
+export interface DiagnosticParameterConfig {
+  parameterId: string;
+  name: string;
+  unit?: string;
+  referenceRangeConfigured: boolean;
+  refMin?: number;
+  refMax?: number;
+  refText?: string;
+  configuredByUid?: string;
+  configuredByName?: string;
+  configuredAt?: string;
+}
+
+export interface DiagnosticTestCatalogItem {
+  id: string;
+  testCode: string;
+  name: string;
+  category: string;
+  description: string;
+  sampleType: DiagnosticSampleType;
+  preparationInstructions: string;
+  turnaroundHours: number;
+  price: number;
+  taxPercent: number;
+  active: boolean;
+  branchIds: string[];
+  parameters: DiagnosticParameterConfig[];
+  createdAt: string;
+  updatedAt: string;
+  updatedByName?: string;
+}
+
+export interface DiagnosticTestPackage {
+  id: string;
+  packageCode: string;
+  name: string;
+  description: string;
+  testIds: string[];
+  packagePrice: number;
+  taxPercent: number;
+  active: boolean;
+  branchIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DiagnosticOrderedTestLine {
+  testId: string;
+  testCode: string;
+  testName: string;
+  category: string;
+  sampleType: DiagnosticSampleType;
+  packageId?: string;
+  packageName?: string;
+  unitPrice: number;
+  taxPercent: number;
+}
+
+export interface DiagnosticOrder {
+  id: string;
+  orderNumber: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone?: string;
+  consultationId: string;
+  doctorId?: string;
+  doctorName: string;
+  orderingBranchId: string;
+  performingBranchId: string;
+  crossBranchAuthorized?: boolean;
+  crossBranchAuthorizedByUid?: string;
+  crossBranchAuthorizedByName?: string;
+  tests: DiagnosticOrderedTestLine[];
+  packageIds?: string[];
+  clinicalReason: string;
+  priority: DiagnosticOrderPriority;
+  status: DiagnosticOrderStatus;
+  billingStatus: 'Unbilled' | 'Billed' | 'Refunded' | 'Cancelled';
+  billedInvoiceId?: string;
+  billedInvoiceNumber?: string;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  cancelledByUid?: string;
+  cancelledByName?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
+export interface SampleTrackingEvent {
+  timestamp: string;
+  status: DiagnosticSampleStatus;
+  actorUid: string;
+  actorName: string;
+  notes?: string;
+}
+
+export interface DiagnosticSample {
+  id: string;
+  sampleId: string;
+  barcodeValue: string;
+  orderId: string;
+  orderNumber: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  branchId: string;
+  sampleType: DiagnosticSampleType;
+  collectionStatus: DiagnosticSampleStatus;
+  collectedAt?: string;
+  collectedByUid?: string;
+  collectedByName?: string;
+  rejectionReason?: string;
+  trackingHistory: SampleTrackingEvent[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LabProcessingHistoryEvent {
+  timestamp: string;
+  status: LabProcessingStatus;
+  actorUid: string;
+  actorName: string;
+  notes?: string;
+}
+
+export interface DiagnosticResultEntry {
+  testId: string;
+  testCode: string;
+  testName: string;
+  parameterId: string;
+  parameterName: string;
+  value: string;
+  numericValue?: number;
+  unit?: string;
+  referenceRangeConfigured: boolean;
+  configuredRefMin?: number;
+  configuredRefMax?: number;
+  configuredRefText?: string;
+  abnormalFlag: LabAbnormalFlag;
+}
+
+export interface DiagnosticResultRevision {
+  revisionNumber: number;
+  revisedAt: string;
+  revisedByUid: string;
+  revisedByName: string;
+  reason: string;
+  previousEntries: DiagnosticResultEntry[];
+  previousVerificationStatus: LabVerificationStatus;
+  previousVerifiedByName?: string;
+  previousVerifiedAt?: string;
+}
+
+export interface DiagnosticResultRecord {
+  id: string;
+  reportNumber: string;
+  orderId: string;
+  orderNumber: string;
+  sampleId: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  consultationId: string;
+  doctorId?: string;
+  doctorName: string;
+  orderingBranchId: string;
+  performingBranchId: string;
+  crossBranchAuthorized?: boolean;
+  crossBranchAuthorizedByName?: string;
+  processingStatus: LabProcessingStatus;
+  assignedLabStaffUid?: string;
+  assignedLabStaffName?: string;
+  enteredByUid?: string;
+  enteredByName?: string;
+  enteredAt?: string;
+  entries: DiagnosticResultEntry[];
+  internalLabNotes?: string;
+  reportSummaryNotes?: string;
+  processingHistory: LabProcessingHistoryEvent[];
+  verificationStatus: LabVerificationStatus;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  releasedToPatient: boolean;
+  releasedAt?: string;
+  releasedByUid?: string;
+  releasedByName?: string;
+  reportSha256?: string;
+  archivedDocumentId?: string;
+  revisionNumber: number;
+  revisionHistory: DiagnosticResultRevision[];
+  createdAt: string;
+  updatedAt: string;
 }

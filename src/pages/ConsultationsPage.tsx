@@ -2,8 +2,15 @@ import React, { useState, useRef, useMemo } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
-import { Consultation, PrescriptionApprovalStatus, PrescriptionItem } from '../types/clinic';
+import {
+  Consultation,
+  DiagnosticOrderPriority,
+  DiagnosticResultRecord,
+  PrescriptionApprovalStatus,
+  PrescriptionItem,
+} from '../types/clinic';
 import { PrescriptionPrintModal } from '../components/consultations/PrescriptionPrintModal';
+import { DiagnosticReportPrintModal } from '../components/laboratory/DiagnosticReportPrintModal';
 import {
   Stethoscope,
   Plus,
@@ -21,6 +28,7 @@ import {
   ChevronUp,
   CalendarCheck2,
   FolderOpen,
+  FlaskConical,
 } from 'lucide-react';
 import {
   canRoleCreateOrApproveFollowUp,
@@ -28,6 +36,7 @@ import {
 } from '../lib/followUpCare';
 import { PatientDocumentsPanel } from '../components/patients/PatientDocumentsPanel';
 import { canRoleOpenPatientDocuments } from '../lib/patientDocuments';
+import { DEFAULT_BRANCH_ID, resolveRecordBranchId } from '../lib/branchIsolation';
 
 interface ConsultationsPageProps {
   onPrescribe?: (consultation: Consultation) => void;
@@ -40,12 +49,19 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     patients,
     doctors,
     departments,
+    branches,
     followUps,
+    diagnosticTests,
+    diagnosticPackages,
+    diagnosticOrders,
+    diagnosticResults,
     addConsultation,
     updateConsultationRecord,
     setConsultationApprovalStatus,
     createFollowUpRecommendation,
+    createDiagnosticOrder,
     getClinicToday,
+    formatCurrency,
   } = useData();
   const { currentUser } = useAuth();
   const isDoctor =
@@ -120,6 +136,25 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   const fuIdemRef = useRef<string>(
     `con_fu_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   );
+
+  // Doctor Diagnostic Order modal state
+  const [isLabOrderModalOpen, setIsLabOrderModalOpen] = useState(false);
+  const [labSelectedTestIds, setLabSelectedTestIds] = useState<string[]>([]);
+  const [labSelectedPkgIds, setLabSelectedPkgIds] = useState<string[]>([]);
+  const [labClinicalReason, setLabClinicalReason] = useState('');
+  const [labPriority, setLabPriority] = useState<DiagnosticOrderPriority>('Routine');
+  const [labPerformingBranchId, setLabPerformingBranchId] = useState<string>(DEFAULT_BRANCH_ID);
+  const [labCrossBranchAuthorized, setLabCrossBranchAuth] = useState(false);
+  const [labOrderError, setLabOrderError] = useState<string | null>(null);
+  const [labOrderSuccess, setLabOrderSuccess] = useState<string | null>(null);
+  const [labOrderSaving, setLabOrderSaving] = useState(false);
+  const labOrderIdemRef = useRef<string>(
+    `lab_ord_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  );
+  const [labReportModalTarget, setLabReportModalTarget] = useState<{
+    result: DiagnosticResultRecord;
+    orderId: string;
+  } | null>(null);
 
   // Form state for new consultation & prescription builder
   const [patientId, setPatientId] = useState(activePatients[0]?.id || '');
@@ -524,6 +559,31 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                       <span>Record Follow-up</span>
                     </button>
                   )}
+                  {isDoctor && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLabOrderError(null);
+                        setLabOrderSuccess(null);
+                        setLabSelectedTestIds([]);
+                        setLabSelectedPkgIds([]);
+                        setLabClinicalReason('');
+                        setLabPriority('Routine');
+                        setLabPerformingBranchId(
+                          resolveRecordBranchId(activeConsultation.branchId) ||
+                            branches[0]?.id ||
+                            DEFAULT_BRANCH_ID
+                        );
+                        setLabCrossBranchAuth(false);
+                        labOrderIdemRef.current = `lab_ord_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                        setIsLabOrderModalOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <FlaskConical className="w-3.5 h-3.5" />
+                      <span>Order Diagnostic Tests</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -651,6 +711,61 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                             {eff}
                             {fu.scheduledDate ? ` (${fu.scheduledDate} ${fu.scheduledTime || ''})` : ''}
                           </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* Linked Diagnostic Orders & Lab Results */}
+              {(() => {
+                const linkedOrders = diagnosticOrders.filter(
+                  (ord) => ord.consultationId === activeConsultation.id
+                );
+                if (linkedOrders.length === 0 && !labOrderSuccess) return null;
+                return (
+                  <div className="pt-2 space-y-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
+                      Linked Diagnostic &amp; Laboratory Orders ({linkedOrders.length})
+                    </span>
+                    {labOrderSuccess && (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300">
+                        {labOrderSuccess}
+                      </div>
+                    )}
+                    {linkedOrders.map((ord) => {
+                      const linkedRes = diagnosticResults.find((r) => r.orderId === ord.id);
+                      return (
+                        <div
+                          key={ord.id}
+                          className="p-3 rounded-lg border border-indigo-200 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <div className="font-mono font-semibold text-slate-900 dark:text-white">
+                              {ord.orderNumber} · {ord.priority} · {ord.status}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                              Tests: {ord.tests.map((t) => `${t.testCode} (${t.testName})`).join(', ')}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Indication: {ord.clinicalReason} · Billing: {ord.billingStatus}
+                            </div>
+                          </div>
+                          {linkedRes && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLabReportModalTarget({ result: linkedRes, orderId: ord.id })
+                              }
+                              className="px-2.5 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              <FlaskConical className="w-3 h-3 text-teal-600" />
+                              <span>
+                                Lab Report ({linkedRes.verificationStatus})
+                              </span>
+                            </button>
+                          )}
                         </div>
                       );
                     })}
@@ -1464,6 +1579,248 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
           </div>
         </div>
       )}
+
+      {/* Doctor Diagnostic Test Order Modal */}
+      {isLabOrderModalOpen && activeConsultation && isDoctor && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden text-xs my-6">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-teal-600" />
+                  <span>Order Diagnostic &amp; Laboratory Tests</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {activeConsultation.patientName} · Consultation #{activeConsultation.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !labOrderSaving && setIsLabOrderModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (labOrderSaving) return;
+                setLabOrderError(null);
+                setLabOrderSaving(true);
+                try {
+                  const created = await createDiagnosticOrder({
+                    patientId: activeConsultation.patientId,
+                    consultationId: activeConsultation.id,
+                    selectedTestIds: labSelectedTestIds,
+                    selectedPackageIds: labSelectedPkgIds,
+                    clinicalReason: labClinicalReason,
+                    priority: labPriority,
+                    orderingBranchId: resolveRecordBranchId(activeConsultation.branchId),
+                    performingBranchId: labPerformingBranchId,
+                    crossBranchAuthorized: labCrossBranchAuthorized,
+                    idempotencyKey: labOrderIdemRef.current,
+                  });
+                  setIsLabOrderModalOpen(false);
+                  setLabOrderSuccess(
+                    `Diagnostic Order ${created.orderNumber} (${created.tests.length} test${created.tests.length === 1 ? '' : 's'}) queued for sample collection.`
+                  );
+                } catch (err: any) {
+                  setLabOrderError(err?.message || 'Unable to create diagnostic test order.');
+                } finally {
+                  setLabOrderSaving(false);
+                }
+              }}
+              className="p-5 space-y-3.5 max-h-[75vh] overflow-y-auto"
+            >
+              {labOrderError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center gap-2 text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{labOrderError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Performing Laboratory Branch *</label>
+                  <select
+                    value={labPerformingBranchId}
+                    onChange={(e) => {
+                      setLabPerformingBranchId(e.target.value);
+                      setLabSelectedTestIds([]);
+                      setLabSelectedPkgIds([]);
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    {branches
+                      .filter((b) => b.active)
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name} ({b.code})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Order Priority *</label>
+                  <select
+                    value={labPriority}
+                    onChange={(e) => setLabPriority(e.target.value as DiagnosticOrderPriority)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="Routine">Routine</option>
+                    <option value="Urgent">Urgent</option>
+                    <option value="STAT">STAT (Immediate)</option>
+                  </select>
+                </div>
+              </div>
+
+              {resolveRecordBranchId(activeConsultation.branchId) !== labPerformingBranchId && (
+                <label className="flex items-center gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={labCrossBranchAuthorized}
+                    onChange={(e) => setLabCrossBranchAuth(e.target.checked)}
+                  />
+                  <span>
+                    Explicitly authorize cross-branch laboratory referral from ordering branch
+                  </span>
+                </label>
+              )}
+
+              <div>
+                <label className="block font-semibold mb-1">Clinical Reason / Indication *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={labClinicalReason}
+                  onChange={(e) => setLabClinicalReason(e.target.value)}
+                  placeholder="Enter clinical reason for ordering these tests"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block font-semibold">
+                  Diagnostic Tests Available at Selected Branch *
+                </label>
+                <div className="max-h-44 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                  {diagnosticTests
+                    .filter(
+                      (t) => t.active && t.branchIds.includes(labPerformingBranchId)
+                    )
+                    .map((test) => {
+                      const checked = labSelectedTestIds.includes(test.id);
+                      return (
+                        <label
+                          key={test.id}
+                          className="flex items-center justify-between gap-2 p-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setLabSelectedTestIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, test.id]
+                                    : prev.filter((id) => id !== test.id)
+                                )
+                              }
+                            />
+                            <div>
+                              <span className="font-mono font-semibold">{test.testCode}</span> ·{' '}
+                              <span className="font-medium">{test.name}</span>
+                              <div className="text-[10px] text-slate-500">
+                                {test.sampleType} · {test.turnaroundHours}h TAT
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                            {formatCurrency(test.price)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+
+              {diagnosticPackages.some(
+                (p) => p.active && p.branchIds.includes(labPerformingBranchId)
+              ) && (
+                <div className="space-y-1.5">
+                  <label className="block font-semibold">Optional Diagnostic Packages</label>
+                  <div className="space-y-1.5 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5">
+                    {diagnosticPackages
+                      .filter((p) => p.active && p.branchIds.includes(labPerformingBranchId))
+                      .map((pkg) => {
+                        const checked = labSelectedPkgIds.includes(pkg.id);
+                        return (
+                          <label key={pkg.id} className="flex items-center justify-between cursor-pointer">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setLabSelectedPkgIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, pkg.id]
+                                      : prev.filter((id) => id !== pkg.id)
+                                  )
+                                }
+                              />
+                              <span>
+                                <strong className="font-mono">{pkg.packageCode}</strong> · {pkg.name} (
+                                {pkg.testIds.length} tests)
+                              </span>
+                            </div>
+                            <span className="font-mono font-semibold">
+                              {formatCurrency(pkg.packagePrice)}
+                            </span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsLabOrderModalOpen(false)}
+                  className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    labOrderSaving ||
+                    (labSelectedTestIds.length === 0 && labSelectedPkgIds.length === 0)
+                  }
+                  className="px-4 py-2 bg-slate-900 dark:bg-teal-600 text-white font-semibold rounded-lg cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {labOrderSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Issue Diagnostic Order</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Diagnostic Report Preview Modal */}
+      <DiagnosticReportPrintModal
+        result={labReportModalTarget?.result || null}
+        order={
+          labReportModalTarget
+            ? diagnosticOrders.find((o) => o.id === labReportModalTarget.orderId) || null
+            : null
+        }
+        isOpen={Boolean(labReportModalTarget)}
+        onClose={() => setLabReportModalTarget(null)}
+      />
 
       {/* Printable Prescription Modal */}
       <PrescriptionPrintModal

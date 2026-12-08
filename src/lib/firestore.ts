@@ -32,6 +32,7 @@ import {
   RolePermissionsMatrix,
   AuditLog,
   ClinicSettings,
+  ClinicBranch,
   DepartmentSetting,
   DoctorSetting,
   AppPreferences,
@@ -61,7 +62,13 @@ import {
   CommunicationDeliveryStatus,
   PatientDocumentRecord,
   PatientDocumentAuditEvent,
+  DiagnosticTestCatalogItem,
+  DiagnosticTestPackage,
+  DiagnosticOrder,
+  DiagnosticSample,
+  DiagnosticResultRecord,
 } from '../types/clinic';
+import { sanitizeDiagnosticResultForPatient } from './laboratory';
 import { handleFirestoreError, OperationType } from './errorHandling';
 import { STAFF_ROLES, normalizeRolePermissions } from './permissions';
 import { normalizePatientCommunicationPreferences } from './communicationConsent';
@@ -115,9 +122,16 @@ export async function getStaffProfile(uid: string): Promise<UserProfile | null> 
       status: (data.status as AccountStatus) || 'pending',
       department: data.department || 'Outpatient Clinical Department',
       clinicId: data.clinicId || CLINIC_ID,
+      branchId: data.branchId || 'branch-main',
+      branchIds: Array.isArray(data.branchIds)
+        ? data.branchIds.filter((b: unknown): b is string => typeof b === 'string' && b.trim().length > 0)
+        : data.branchId
+        ? [data.branchId]
+        : ['branch-main'],
       createdAt: data.createdAt || new Date().toISOString(),
       lastLogin: data.lastLogin || new Date().toISOString(),
       phone: data.phone || '',
+      labAuthorized: Boolean(data.labAuthorized),
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `users/${uid}`);
@@ -171,6 +185,8 @@ export async function syncUserProfileOnLogin(
       status: initialStatus,
       department: isPrimaryAdmin ? 'Clinic Administration' : 'Pending Department Assignment',
       clinicId: CLINIC_ID,
+      branchId: 'branch-main',
+      branchIds: ['branch-main'],
       createdAt: new Date().toISOString(),
       lastLogin: new Date().toISOString(),
       phone: fbUser.phoneNumber || '',
@@ -228,6 +244,43 @@ export async function updateStaffRoleAndStatus(
     await updateDoc(userDocRef, {
       role: newRole,
       status: newStatus,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
+    return false;
+  }
+}
+
+/**
+ * Admin action: Update a staff user's assigned clinic branches in /users/{uid}.
+ */
+export async function updateStaffBranchAssignment(
+  targetUid: string,
+  branchId: string,
+  branchIds: string[]
+): Promise<boolean> {
+  try {
+    const userDocRef = doc(db, 'users', targetUid);
+    await updateDoc(userDocRef, {
+      branchId,
+      branchIds,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
+    return false;
+  }
+}
+
+export async function updateStaffLabAuthorization(
+  targetUid: string,
+  labAuthorized: boolean
+): Promise<boolean> {
+  try {
+    const userDocRef = doc(db, 'users', targetUid);
+    await updateDoc(userDocRef, {
+      labAuthorized: Boolean(labAuthorized),
     });
     return true;
   } catch (err) {
@@ -536,6 +589,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   consents: PatientConsentRecord[];
   consentHistory: PatientConsentHistoryEntry[];
   documents: PatientDocumentRecord[];
+  labResults: DiagnosticResultRecord[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
 
@@ -554,6 +608,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     patConsentsSnap,
     patConsentHistSnap,
     patDocsSnap,
+    patLabResultsSnap,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch((err) => {
       handleFirestoreError(err, OperationType.GET, `patients/${linkedPatientDocId}`);
@@ -613,7 +668,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       query(
         collection(db, 'notifications'),
         where('recipientUid', '==', uid),
-        where('category', 'in', ['appointments', 'finance', 'patient_portal']),
+        where('category', 'in', ['appointments', 'finance', 'patient_portal', 'laboratory']),
         limit(50)
       )
     ).catch((err) => {
@@ -653,6 +708,16 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
         where('patientApproved', '==', true),
         where('accessClassification', '==', 'Patient Portal Approved'),
         where('status', '==', 'Active'),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'diagnosticResults'),
+        where('patientId', '==', linkedPatientDocId),
+        where('processingStatus', '==', 'Completed'),
+        where('verificationStatus', '==', 'Verified'),
+        where('releasedToPatient', '==', true),
         limit(100)
       )
     ).catch(() => null),
@@ -721,6 +786,11 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       ? patDocsSnap.docs
           .map((d) => d.data() as PatientDocumentRecord)
           .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
+      : [],
+    labResults: patLabResultsSnap
+      ? patLabResultsSnap.docs
+          .map((d) => sanitizeDiagnosticResultForPatient(d.data() as DiagnosticResultRecord))
+          .sort((a, b) => (b.verifiedAt || b.updatedAt).localeCompare(a.verifiedAt || a.updatedAt))
       : [],
   };
 }
@@ -999,11 +1069,16 @@ export async function saveClinicSettingsInFirestore(settings: ClinicSettings): P
 export async function loadClinicalConfigFromFirestore(): Promise<{
   doctors?: DoctorSetting[];
   departments?: DepartmentSetting[];
+  branches?: ClinicBranch[];
 } | null> {
   try {
     const snap = await getDoc(doc(db, 'clinicSettings', 'clinicalConfig'));
     if (!snap.exists()) return null;
-    return snap.data() as { doctors?: DoctorSetting[]; departments?: DepartmentSetting[] };
+    return snap.data() as {
+      doctors?: DoctorSetting[];
+      departments?: DepartmentSetting[];
+      branches?: ClinicBranch[];
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, 'clinicSettings/clinicalConfig');
     return null;
@@ -1013,6 +1088,7 @@ export async function loadClinicalConfigFromFirestore(): Promise<{
 export async function saveClinicalConfigInFirestore(payload: {
   doctors: DoctorSetting[];
   departments: DepartmentSetting[];
+  branches?: ClinicBranch[];
   updatedBy: string;
 }): Promise<boolean> {
   try {
@@ -1021,6 +1097,9 @@ export async function saveClinicalConfigInFirestore(payload: {
       {
         doctors: payload.doctors.map((d) => stripUndefinedFields(d)),
         departments: payload.departments.map((dep) => stripUndefinedFields(dep)),
+        ...(payload.branches
+          ? { branches: payload.branches.map((b) => stripUndefinedFields(b)) }
+          : {}),
         updatedBy: payload.updatedBy,
         updatedAt: new Date().toISOString(),
       },
@@ -2214,7 +2293,9 @@ export async function executeStagedRestoreBatchesInFirestore(params: {
             category: 'prescriptions',
             colPath: 'prescriptions',
             docId: id,
-            data: stripUndefinedFields(buildPrescriptionRecordFromConsultation(cons)),
+            data: stripUndefinedFields(
+              buildPrescriptionRecordFromConsultation(cons) as unknown as Record<string, unknown>
+            ),
             mode: 'create_if_missing',
           });
         }
@@ -2388,4 +2469,185 @@ export async function executeStagedRestoreBatchesInFirestore(params: {
         : `Non-destructive batched restore applied across ${completedBatches} batch(es). Existing records and audit logs remained intact.`,
   };
 }
+
+// ============================================================================
+// PHASE 34: LABORATORY & DIAGNOSTIC MANAGEMENT FIRESTORE OPERATIONS
+// ============================================================================
+
+export async function listDiagnosticCatalogFromFirestore(): Promise<{
+  tests: DiagnosticTestCatalogItem[];
+  packages: DiagnosticTestPackage[];
+}> {
+  const [testsSnap, pkgsSnap] = await Promise.all([
+    getDocs(query(collection(db, 'diagnosticTests'), limit(200))).catch(() => null),
+    getDocs(query(collection(db, 'diagnosticPackages'), limit(100))).catch(() => null),
+  ]);
+  return {
+    tests: testsSnap
+      ? testsSnap.docs
+          .map((d) => d.data() as DiagnosticTestCatalogItem)
+          .sort((a, b) => a.testCode.localeCompare(b.testCode))
+      : [],
+    packages: pkgsSnap
+      ? pkgsSnap.docs
+          .map((d) => d.data() as DiagnosticTestPackage)
+          .sort((a, b) => a.packageCode.localeCompare(b.packageCode))
+      : [],
+  };
+}
+
+export async function upsertDiagnosticTestInFirestore(
+  test: DiagnosticTestCatalogItem
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'diagnosticTests', test.id), stripUndefinedFields(test));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticTests/${test.id}`);
+    return false;
+  }
+}
+
+export async function upsertDiagnosticPackageInFirestore(
+  pkg: DiagnosticTestPackage
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'diagnosticPackages', pkg.id), stripUndefinedFields(pkg));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticPackages/${pkg.id}`);
+    return false;
+  }
+}
+
+export async function listDiagnosticOrdersFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 150
+): Promise<DiagnosticOrder[]> {
+  if (!role || role === 'Accountant') return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'diagnosticOrders'), orderBy('createdAt', 'desc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as DiagnosticOrder);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'diagnosticOrders');
+    return [];
+  }
+}
+
+export async function createDiagnosticOrderInFirestore(
+  order: DiagnosticOrder
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'diagnosticOrders', order.id), stripUndefinedFields(order));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `diagnosticOrders/${order.id}`);
+    return false;
+  }
+}
+
+export async function updateDiagnosticOrderInFirestore(
+  order: DiagnosticOrder
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'diagnosticOrders', order.id), stripUndefinedFields(order), {
+      merge: true,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `diagnosticOrders/${order.id}`);
+    return false;
+  }
+}
+
+export async function listDiagnosticSamplesFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 200
+): Promise<DiagnosticSample[]> {
+  if (!role || role === 'Accountant') return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'diagnosticSamples'), orderBy('updatedAt', 'desc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as DiagnosticSample);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'diagnosticSamples');
+    return [];
+  }
+}
+
+export async function upsertDiagnosticSampleWithOrderSyncInFirestore(params: {
+  sample: DiagnosticSample;
+  nextOrderStatus?: DiagnosticOrder['status'];
+  updatedAt: string;
+}): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const sampleRef = doc(db, 'diagnosticSamples', params.sample.id);
+      const orderRef = doc(db, 'diagnosticOrders', params.sample.orderId);
+      const orderSnap = await tx.get(orderRef);
+      tx.set(sampleRef, stripUndefinedFields(params.sample), { merge: true });
+      if (orderSnap.exists() && params.nextOrderStatus) {
+        tx.update(orderRef, {
+          status: params.nextOrderStatus,
+          updatedAt: params.updatedAt,
+        });
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticSamples/${params.sample.id}`);
+    return false;
+  }
+}
+
+export async function listDiagnosticResultsFromFirestore(params: {
+  role: StaffRole | undefined;
+  labAuthorized?: boolean;
+  maxResults?: number;
+}): Promise<DiagnosticResultRecord[]> {
+  if (!params.role || params.role === 'Accountant' || (params.role === 'Receptionist' && !params.labAuthorized)) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'diagnosticResults'),
+        orderBy('updatedAt', 'desc'),
+        limit(params.maxResults ?? 150)
+      )
+    );
+    return snap.docs.map((d) => d.data() as DiagnosticResultRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'diagnosticResults');
+    return [];
+  }
+}
+
+export async function saveDiagnosticResultWithOrderSyncInFirestore(params: {
+  result: DiagnosticResultRecord;
+  nextOrderStatus: DiagnosticOrder['status'];
+}): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const resRef = doc(db, 'diagnosticResults', params.result.id);
+      const orderRef = doc(db, 'diagnosticOrders', params.result.orderId);
+      const orderSnap = await tx.get(orderRef);
+      tx.set(resRef, stripUndefinedFields(params.result), { merge: true });
+      if (orderSnap.exists()) {
+        tx.update(orderRef, {
+          status: params.nextOrderStatus,
+          updatedAt: params.result.updatedAt,
+        });
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticResults/${params.result.id}`);
+    return false;
+  }
+}
+
 

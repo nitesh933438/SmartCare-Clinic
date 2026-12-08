@@ -21,6 +21,7 @@ export const DoctorsDepartmentsTab: React.FC = () => {
   const {
     departments,
     doctors,
+    branches,
     clinicSettings,
     saveDepartmentsAndDoctors,
     formatCurrency,
@@ -43,6 +44,7 @@ export const DoctorsDepartmentsTab: React.FC = () => {
 
   const openNewDoctor = () => {
     setError(null);
+    const defaultBranchId = branches.find((b) => b.isDefault)?.id || branches[0]?.id || 'branch-main';
     setEditingDoctor({
       id: `doc-${Date.now()}`,
       name: '',
@@ -50,6 +52,9 @@ export const DoctorsDepartmentsTab: React.FC = () => {
       registrationNumber: '',
       specialization: '',
       department: departments.find((d) => d.active)?.name || 'General Internal Medicine',
+      departmentIds: departments.find((d) => d.active)?.id ? [departments.find((d) => d.active)!.id] : [],
+      branchId: defaultBranchId,
+      branchIds: [defaultBranchId],
       consultationFee: clinicSettings.defaultConsultationFee || 600,
       workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
       workingHours: '09:00 AM - 02:00 PM',
@@ -77,6 +82,7 @@ export const DoctorsDepartmentsTab: React.FC = () => {
       code: '',
       headDoctor: '',
       roomRange: '',
+      operatingHours: '08:00 AM - 08:00 PM',
       description: '',
       active: true,
       updatedAt: new Date().toISOString().slice(0, 10),
@@ -316,9 +322,25 @@ export const DoctorsDepartmentsTab: React.FC = () => {
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         {docItem.specialization}
                       </div>
-                      {docItem.roomNumber && (
-                        <div className="text-[10px] text-slate-400">{docItem.roomNumber}</div>
-                      )}
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {(docItem.branchIds && docItem.branchIds.length > 0
+                          ? docItem.branchIds
+                          : [docItem.branchId || 'branch-main']
+                        ).map((bid) => {
+                          const b = branches.find((br) => br.id === bid);
+                          return (
+                            <span
+                              key={bid}
+                              className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800"
+                            >
+                              {b ? b.code : bid}
+                            </span>
+                          );
+                        })}
+                        {docItem.roomNumber && (
+                          <span className="text-[10px] text-slate-400 self-center">{docItem.roomNumber}</span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-1 text-slate-700 dark:text-slate-300 font-mono text-[11px]">
@@ -400,6 +422,7 @@ export const DoctorsDepartmentsTab: React.FC = () => {
                 <span>
                   Lead: <strong className="text-slate-800 dark:text-slate-200">{dept.headDoctor || 'Unassigned'}</strong>
                   {dept.roomRange ? ` · ${dept.roomRange}` : ''}
+                  {dept.operatingHours ? ` · ${dept.operatingHours}` : ''}
                 </span>
                 <button
                   type="button"
@@ -644,6 +667,47 @@ export const DoctorsDepartmentsTab: React.FC = () => {
                   })}
                 </div>
               </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Authorized Practicing Branches
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {branches.map((b) => {
+                    const currentIds =
+                      editingDoctor.branchIds && editingDoctor.branchIds.length > 0
+                        ? editingDoctor.branchIds
+                        : [editingDoctor.branchId || 'branch-main'];
+                    const selected = currentIds.includes(b.id);
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          const nextIds = selected
+                            ? currentIds.filter((id) => id !== b.id)
+                            : [...currentIds, b.id];
+                          if (nextIds.length === 0) return;
+                          setEditingDoctor({
+                            ...editingDoctor,
+                            branchIds: nextIds,
+                            branchId: nextIds.includes(editingDoctor.branchId || '')
+                              ? editingDoctor.branchId
+                              : nextIds[0],
+                          });
+                        }}
+                        className={`px-2.5 py-1 rounded border text-xs font-medium cursor-pointer ${
+                          selected
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {b.code} · {b.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900/90 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
@@ -740,6 +804,19 @@ export const DoctorsDepartmentsTab: React.FC = () => {
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Department Operating Hours
+                </label>
+                <input
+                  type="text"
+                  value={editingDept.operatingHours || ''}
+                  onChange={(e) => setEditingDept({ ...editingDept, operatingHours: e.target.value })}
+                  placeholder="08:00 AM - 08:00 PM"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                />
               </div>
 
               <div>

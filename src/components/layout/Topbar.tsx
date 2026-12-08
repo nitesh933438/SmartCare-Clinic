@@ -21,7 +21,9 @@ import {
   CheckCircle2,
   User,
   Lock,
+  Building2,
 } from 'lucide-react';
+import { canStaffAccessBranch } from '../../lib/branchIsolation';
 
 interface TopbarProps {
   currentModule: NavModule;
@@ -55,7 +57,13 @@ export const Topbar: React.FC<TopbarProps> = ({
     isFirebaseLive,
     formatDateTime,
     canPerform,
+    branches,
+    activeBranchId,
+    setActiveBranchId,
+    activeBranch,
   } = useData();
+
+  const accessibleBranches = branches.filter((b) => canStaffAccessBranch(currentUser, b.id));
 
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -103,6 +111,29 @@ export const Topbar: React.FC<TopbarProps> = ({
 
         {/* Environment mode (Demo Sandbox vs Live Firebase) + Network Status */}
         <NetworkStatusPill isDemoMode={isDemoMode || !firebaseUser} />
+        {accessibleBranches.length > 0 && (
+          <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs">
+            <Building2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+            {accessibleBranches.length > 1 || currentUser?.role === 'Admin' ? (
+              <select
+                aria-label="Active clinic branch"
+                value={activeBranchId}
+                onChange={(e) => setActiveBranchId(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-hidden cursor-pointer max-w-44 truncate"
+              >
+                {accessibleBranches.map((b) => (
+                  <option key={b.id} value={b.id} className="bg-white dark:bg-slate-900">
+                    {b.code} · {b.name} {!b.active ? '(Inactive)' : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate max-w-40">
+                {activeBranch?.code || 'MAIN'} · {activeBranch?.name || 'Main Clinic'}
+              </span>
+            )}
+          </div>
+        )}
         {!(isDemoMode || !firebaseUser) && (
           <div
             className={`hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border ${
@@ -110,9 +141,9 @@ export const Topbar: React.FC<TopbarProps> = ({
                 ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-200/80 dark:border-teal-800/80 text-teal-800 dark:text-teal-300'
                 : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
             }`}
-            title={`Active clinic timezone: ${clinicSettings.timezone}`}
+            title={`Active clinic timezone: ${activeBranch?.timezone || clinicSettings.timezone}`}
           >
-            <span className="font-mono text-[10px]">{clinicSettings.timezone}</span>
+            <span className="font-mono text-[10px]">{activeBranch?.timezone || clinicSettings.timezone}</span>
           </div>
         )}
       </div>

@@ -12,6 +12,7 @@ export const en = {
     appointments: 'Appointments',
     consultations: 'Consultations',
     prescriptions: 'Prescriptions',
+    laboratory: 'Laboratory & Diagnostics',
     pharmacy: 'Pharmacy',
     medicineInventory: 'Medicine Inventory',
     salesBilling: 'Sales & Billing',

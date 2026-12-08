@@ -6,6 +6,7 @@ import { Patient, Gender, BloodGroup } from '../../types/clinic';
 import { NewVisitModal } from './NewVisitModal';
 import { PatientDocumentsPanel } from './PatientDocumentsPanel';
 import { canRoleOpenPatientDocuments } from '../../lib/patientDocuments';
+import { filterPatientVisitsForStaff, resolveRecordBranchId } from '../../lib/branchIsolation';
 import {
   X,
   Phone,
@@ -22,6 +23,7 @@ import {
   History,
   Lock,
   FolderOpen,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface PatientProfileModalProps {
@@ -46,6 +48,9 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
     consultations,
     appointments,
     invoices,
+    branches,
+    activeBranchId,
+    requestCrossBranchClinicalAccess,
     updatePatientProfile,
     archivePatient,
     reactivatePatient,
@@ -58,6 +63,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
   const [expandedRevisions, setExpandedRevisions] = useState<Record<string, boolean>>({});
   const [profileTab, setProfileTab] = useState<'overview' | 'documents'>('overview');
+  const [crossBranchUnlocked, setCrossBranchUnlocked] = useState(false);
 
   // Edit form fields (patientId is immutable and never editable)
   const [editName, setEditName] = useState('');
@@ -87,6 +93,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
       setProfileTab('overview');
       setProfileError(null);
       setProfileSuccess(null);
+      setCrossBranchUnlocked(false);
     }
   }, [livePatient?.id, isOpen]);
 
@@ -103,8 +110,17 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   const patientAppointments = appointments.filter(
     (a) => a.patientId === livePatient.id || a.patientId === livePatient.patientId
   );
-  const patientConsultations = consultations.filter(
+  const rawPatientConsultations = consultations.filter(
     (c) => c.patientId === livePatient.id || c.patientId === livePatient.patientId
+  );
+  const patientConsultations = filterPatientVisitsForStaff(
+    rawPatientConsultations,
+    currentUser,
+    activeBranchId,
+    crossBranchUnlocked
+  );
+  const hiddenCrossBranchVisits = rawPatientConsultations.filter(
+    (v) => !patientConsultations.some((pv) => pv.id === v.id)
   );
   const patientInvoices = invoices.filter(
     (i) => i.patientId === livePatient.id || i.patientId === livePatient.patientId
@@ -505,6 +521,39 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
               )}
             </div>
 
+            {hiddenCrossBranchVisits.length > 0 && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    {hiddenCrossBranchVisits.length} clinical visit(s) from other clinic branches are hidden under branch isolation rules.
+                  </span>
+                </div>
+                {currentUser?.role === 'Doctor' ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const targetBid = resolveRecordBranchId(hiddenCrossBranchVisits[0]?.branchId);
+                      const res = await requestCrossBranchClinicalAccess(livePatient.id, targetBid);
+                      if (res.allowed) {
+                        setCrossBranchUnlocked(true);
+                        setProfileSuccess('Cross-branch clinical history unlocked and recorded in audit log.');
+                      } else {
+                        setProfileError(res.reason || 'Cross-branch clinical access denied.');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer"
+                  >
+                    Unlock Cross-Branch History (Audited)
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-medium">
+                    Doctor/Admin authorization required
+                  </span>
+                )}
+              </div>
+            )}
+
             {patientConsultations.length > 0 ? (
               <div className="space-y-3">
                 {patientConsultations.map((visit, idx) => {
@@ -534,6 +583,9 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
                           </span>
                         </div>
                         <div className="flex items-center gap-3 text-xs text-slate-500 font-mono">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px]">
+                            {branches.find((b) => b.id === resolveRecordBranchId(visit.branchId))?.code || 'MAIN'}
+                          </span>
                           <span>{visit.doctorName}</span>
                           <span>·</span>
                           <span>{visit.date}</span>
@@ -631,8 +683,11 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
                     className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between text-xs"
                   >
                     <div>
-                      <div className="font-mono font-semibold text-slate-900 dark:text-white">
-                        {inv.invoiceNumber}
+                      <div className="font-mono font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                        <span>{inv.invoiceNumber}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                          {branches.find((b) => b.id === resolveRecordBranchId(inv.branchId))?.code || 'MAIN'}
+                        </span>
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono">
                         {inv.date} · {inv.items.length} items

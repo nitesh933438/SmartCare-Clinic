@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Expense, ExpenseCategory } from '../../types/clinic';
+import { useData } from '../../context/DataContext';
+import { DEFAULT_BRANCH_ID } from '../../lib/branchIsolation';
 import { X, AlertCircle } from 'lucide-react';
 
 export const EXPENSE_CATEGORIES_12: ExpenseCategory[] = [
@@ -31,6 +33,7 @@ interface ExpenseFormModalProps {
       receiptNumber: string;
       description: string;
       attachmentRef: string;
+      branchId: string;
       saveAsDraft: boolean;
     },
     draftId?: string
@@ -43,6 +46,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   editingDraft,
   onSave,
 }) => {
+  const { branches, activeBranchId } = useData();
+  const activeBranches = branches.filter((b) => b.active);
+
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('Medical Supplies');
   const [amount, setAmount] = useState<number | ''>(1500);
@@ -51,6 +57,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   const [receiptNumber, setReceiptNumber] = useState('');
   const [description, setDescription] = useState('');
   const [attachmentRef, setAttachmentRef] = useState('');
+  const [branchId, setBranchId] = useState<string>(activeBranchId || DEFAULT_BRANCH_ID);
   const [saveAsDraft, setSaveAsDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,6 +71,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       setReceiptNumber(editingDraft.receiptNumber || '');
       setDescription(editingDraft.description || '');
       setAttachmentRef(editingDraft.attachmentRef || '');
+      setBranchId(editingDraft.branchId || activeBranchId || DEFAULT_BRANCH_ID);
       setSaveAsDraft(true);
     } else {
       setTitle('');
@@ -74,10 +82,11 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       setReceiptNumber('');
       setDescription('');
       setAttachmentRef('');
+      setBranchId(activeBranchId || DEFAULT_BRANCH_ID);
       setSaveAsDraft(false);
     }
     setError(null);
-  }, [editingDraft, isOpen]);
+  }, [editingDraft, isOpen, activeBranchId]);
 
   if (!isOpen) return null;
 
@@ -99,6 +108,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
           receiptNumber: receiptNumber.trim() || `VCH-${Date.now().toString().slice(-4)}`,
           description: description.trim(),
           attachmentRef: attachmentRef.trim(),
+          branchId,
           saveAsDraft,
         },
         editingDraft?.id
@@ -138,16 +148,32 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-          <div>
-            <label className="block font-semibold mb-1">Expense Title / Description *</label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Biomedical waste disposal service bill"
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block font-semibold mb-1">Expense Title / Description *</label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Biomedical waste disposal service bill"
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Clinic Branch *</label>
+              <select
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+              >
+                {(activeBranches.length > 0 ? activeBranches : branches).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

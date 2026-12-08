@@ -29,13 +29,19 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'patient_invoice_issued', label: 'New Clinic Invoice', category: 'patient_portal' },
   { type: 'patient_payment_updated', label: 'Payment Receipt Updated', category: 'patient_portal' },
   { type: 'patient_announcement', label: 'Clinic Announcement', category: 'patient_portal' },
+  { type: 'diagnostic_order_created', label: 'New Diagnostic Test Order', category: 'laboratory' },
+  { type: 'sample_collection_pending', label: 'Sample Collection Pending', category: 'laboratory' },
+  { type: 'lab_processing_completed', label: 'Lab Processing Completed', category: 'laboratory' },
+  { type: 'lab_result_awaiting_verification', label: 'Result Awaiting Doctor Verification', category: 'laboratory' },
+  { type: 'lab_report_released', label: 'Verified Lab Report Available', category: 'laboratory' },
+  { type: 'sample_recollection_required', label: 'Sample Recollection Required', category: 'laboratory' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal'],
-  Doctor: ['appointments', 'admin'],
-  Receptionist: ['appointments', 'admin', 'patient_portal'],
-  Pharmacist: ['inventory', 'admin'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory'],
+  Doctor: ['appointments', 'admin', 'laboratory'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory'],
+  Pharmacist: ['inventory', 'admin', 'laboratory'],
   Accountant: ['finance', 'approvals', 'admin'],
 };
 
@@ -76,6 +82,7 @@ export function getAuthorizedRolesForNotification(
     approvals: ['Admin', 'Accountant'],
     admin: ['Admin'],
     patient_portal: ['Admin', 'Receptionist'],
+    laboratory: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -223,6 +230,7 @@ export function canUserViewNotification(
     if (notif.category === 'approvals' && !prefs.approvals) return false;
     if (notif.category === 'admin' && !prefs.adminAlerts) return false;
     if (notif.category === 'patient_portal' && !prefs.appointments) return false;
+    if (notif.category === 'laboratory' && prefs.laboratory === false) return false;
   }
 
   return true;

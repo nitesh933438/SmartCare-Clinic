@@ -4,7 +4,7 @@ import {
   assertSucceeds,
   RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import {
   buildAppointmentSlotId,
   buildDoctorDayScheduleId,
@@ -1218,6 +1218,382 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       await assertFails(
         updateDoc(doc(admin, 'backupHistory', 'bkp-31-full'), {
           status: 'Completed',
+        })
+      );
+    });
+  });
+
+  describe('I. Phase 34: Laboratory & Diagnostic Test Management Security Rules', () => {
+    const adminCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+    const doctorCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+    const recepCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.receptionist.uid, {
+          email: TEST_USERS.receptionist.email,
+          email_verified: true,
+        })
+      );
+    const pharmaCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+    const acctCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+    const patient1Ctx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient1.uid, {
+          email: TEST_USERS.patient1.email,
+          email_verified: true,
+        })
+      );
+    const patient2Ctx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient2.uid, {
+          email: TEST_USERS.patient2.email,
+          email_verified: true,
+        })
+      );
+
+    it('blocks self-signup labAuthorized escalation and enforces Doctor-only clinical diagnostic ordering', async () => {
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const pharma = pharmaCtx();
+      const pat1 = patient1Ctx();
+
+      // Self-signup cannot grant labAuthorized: true
+      const pendingUid = 'pending-self-lab-esc';
+      const pendingCtx = asModularFirestore(
+        testEnv.authenticatedContext(pendingUid, {
+          email: 'pendinglab@smartcare.test',
+          email_verified: true,
+        })
+      );
+      await assertFails(
+        setDoc(doc(pendingCtx, 'users', pendingUid), {
+          uid: pendingUid,
+          name: 'Sneaky User',
+          email: 'pendinglab@smartcare.test',
+          role: 'Receptionist',
+          status: 'pending',
+          labAuthorized: true,
+        })
+      );
+
+      // Seed consultation under security rules disabled
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'consultations', 'cons-34-1'), {
+          id: 'cons-34-1',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          doctorId: TEST_DOCTORS.sharma.id,
+          doctorName: TEST_DOCTORS.sharma.name,
+          date: '2026-06-15',
+          diagnosis: 'Fever workup',
+          prescriptionStatus: 'Approved',
+        });
+      });
+
+      const baseOrder = {
+        id: 'diagord-34-1',
+        orderNumber: 'LAB-2026-0001',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        consultationId: 'cons-34-1',
+        doctorName: TEST_USERS.doctor.name,
+        orderingBranchId: 'branch-main',
+        performingBranchId: 'branch-main',
+        tests: [
+          {
+            testId: 'test-cbc',
+            testCode: 'CBC01',
+            testName: 'Complete Blood Count',
+            category: 'Hematology',
+            sampleType: 'Blood',
+            unitPrice: 450,
+            taxPercent: 0,
+          },
+        ],
+        clinicalReason: 'Persistent fever investigation',
+        priority: 'Routine',
+        status: 'Sample Pending',
+        billingStatus: 'Unbilled',
+        createdAt: '2026-06-15T10:00:00Z',
+        createdByUid: TEST_USERS.doctor.uid,
+        createdByName: TEST_USERS.doctor.name,
+        updatedAt: '2026-06-15T10:00:00Z',
+      };
+
+      // Receptionist, Pharmacist (lab), and Patient CANNOT issue clinical diagnostic orders
+      await assertFails(
+        setDoc(doc(recep, 'diagnosticOrders', 'diagord-recep-try'), {
+          ...baseOrder,
+          id: 'diagord-recep-try',
+          createdByUid: TEST_USERS.receptionist.uid,
+          createdByName: 'Anita Desk',
+        })
+      );
+      await assertFails(
+        setDoc(doc(pharma, 'diagnosticOrders', 'diagord-pharma-try'), {
+          ...baseOrder,
+          id: 'diagord-pharma-try',
+          createdByUid: TEST_USERS.pharmacist.uid,
+          createdByName: 'Vikram Pharma',
+        })
+      );
+      await assertFails(
+        setDoc(doc(pat1, 'diagnosticOrders', 'diagord-pat-try'), {
+          ...baseOrder,
+          id: 'diagord-pat-try',
+          createdByUid: TEST_USERS.patient1.uid,
+        })
+      );
+
+      // Active Doctor CAN create clinical order
+      await assertSucceeds(setDoc(doc(doctor, 'diagnosticOrders', 'diagord-34-1'), baseOrder));
+    });
+
+    it('enforces lab processing isolation, blocks lab self-verification, hides unreleased reports from patients, and blocks Accountant access', async () => {
+      const admin = adminCtx();
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const pharma = pharmaCtx();
+      const acct = acctCtx();
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'diagnosticOrders', 'diagord-34-2'), {
+          id: 'diagord-34-2',
+          orderNumber: 'LAB-2026-0002',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientCode: TEST_USERS.patient1.patientCode,
+          patientName: TEST_USERS.patient1.name,
+          consultationId: 'cons-34-2',
+          doctorName: TEST_USERS.doctor.name,
+          orderingBranchId: 'branch-main',
+          performingBranchId: 'branch-main',
+          tests: [
+            {
+              testId: 'test-cbc',
+              testCode: 'CBC01',
+              testName: 'Complete Blood Count',
+              category: 'Hematology',
+              sampleType: 'Blood',
+              unitPrice: 450,
+              taxPercent: 0,
+            },
+          ],
+          clinicalReason: 'Post-viral CBC follow-up',
+          priority: 'Urgent',
+          status: 'Sample Pending',
+          billingStatus: 'Unbilled',
+          createdAt: '2026-06-15T10:00:00Z',
+          createdByUid: TEST_USERS.doctor.uid,
+          createdByName: TEST_USERS.doctor.name,
+          updatedAt: '2026-06-15T10:00:00Z',
+        });
+      });
+
+      const sampleDoc = {
+        id: 'labsmp-34-2',
+        sampleId: 'SMP-26-0002',
+        barcodeValue: 'SC-LAB-20260002-0002',
+        orderId: 'diagord-34-2',
+        orderNumber: 'LAB-2026-0002',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        branchId: 'branch-main',
+        sampleType: 'Blood',
+        collectionStatus: 'Collected',
+        collectedAt: '2026-06-15T10:15:00Z',
+        collectedByUid: TEST_USERS.receptionist.uid,
+        collectedByName: 'Anita Desk',
+        trackingHistory: [
+          {
+            timestamp: '2026-06-15T10:15:00Z',
+            status: 'Collected',
+            actorUid: TEST_USERS.receptionist.uid,
+            actorName: 'Anita Desk',
+            notes: 'Collected in EDTA tube',
+          },
+        ],
+        createdAt: '2026-06-15T10:15:00Z',
+        updatedAt: '2026-06-15T10:15:00Z',
+      };
+
+      // Accountant denied sample access; Receptionist can collect sample
+      await assertFails(setDoc(doc(acct, 'diagnosticSamples', 'labsmp-acct-try'), { ...sampleDoc, id: 'labsmp-acct-try' }));
+      await assertSucceeds(setDoc(doc(recep, 'diagnosticSamples', 'labsmp-34-2'), sampleDoc));
+
+      const baseResult = {
+        id: 'labres-34-2',
+        reportNumber: 'RPT-LAB-2026-0002',
+        orderId: 'diagord-34-2',
+        orderNumber: 'LAB-2026-0002',
+        sampleId: 'labsmp-34-2',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        consultationId: 'cons-34-2',
+        doctorName: TEST_USERS.doctor.name,
+        orderingBranchId: 'branch-main',
+        performingBranchId: 'branch-main',
+        processingStatus: 'Completed',
+        assignedLabStaffUid: TEST_USERS.pharmacist.uid,
+        assignedLabStaffName: 'Vikram Pharma',
+        enteredByUid: TEST_USERS.pharmacist.uid,
+        enteredByName: 'Vikram Pharma',
+        enteredAt: '2026-06-15T11:00:00Z',
+        entries: [
+          {
+            testId: 'test-cbc',
+            testCode: 'CBC01',
+            testName: 'Complete Blood Count',
+            parameterId: 'param_hb',
+            parameterName: 'Hemoglobin',
+            value: '13.4',
+            numericValue: 13.4,
+            unit: 'g/dL',
+            referenceRangeConfigured: false,
+            abnormalFlag: 'Unspecified',
+          },
+        ],
+        internalLabNotes: 'Internal QC ok',
+        reportSummaryNotes: 'CBC completed',
+        processingHistory: [
+          {
+            timestamp: '2026-06-15T11:00:00Z',
+            status: 'Completed',
+            actorUid: TEST_USERS.pharmacist.uid,
+            actorName: 'Vikram Pharma',
+          },
+        ],
+        verificationStatus: 'Unverified',
+        releasedToPatient: false,
+        revisionNumber: 1,
+        revisionHistory: [],
+        createdAt: '2026-06-15T11:00:00Z',
+        updatedAt: '2026-06-15T11:00:00Z',
+      };
+
+      // Lab staff CANNOT create pre-verified or patient-released result
+      await assertFails(
+        setDoc(doc(pharma, 'diagnosticResults', 'labres-self-verify'), {
+          ...baseResult,
+          id: 'labres-self-verify',
+          verificationStatus: 'Verified',
+          releasedToPatient: true,
+        })
+      );
+
+      // Lab staff CAN create Unverified result
+      await assertSucceeds(setDoc(doc(pharma, 'diagnosticResults', 'labres-34-2'), baseResult));
+
+      // Lab staff CANNOT self-approve existing Unverified result
+      await assertFails(
+        updateDoc(doc(pharma, 'diagnosticResults', 'labres-34-2'), {
+          verificationStatus: 'Verified',
+          releasedToPatient: true,
+        })
+      );
+
+      // Accountant & non-lab Receptionist CANNOT read clinical lab results
+      await assertFails(getDoc(doc(acct, 'diagnosticResults', 'labres-34-2')));
+      await assertFails(getDoc(doc(recep, 'diagnosticResults', 'labres-34-2')));
+
+      // Patient CANNOT read Unverified / unreleased result
+      await assertFails(getDoc(doc(pat1, 'diagnosticResults', 'labres-34-2')));
+
+      // Admin CANNOT impersonate Doctor verification
+      await assertFails(
+        updateDoc(doc(admin, 'diagnosticResults', 'labres-34-2'), {
+          verificationStatus: 'Verified',
+          verifiedByUid: TEST_USERS.admin.uid,
+          verifiedByName: 'Dr. Admin',
+          verifiedAt: '2026-06-15T11:30:00Z',
+          updatedAt: '2026-06-15T11:30:00Z',
+        })
+      );
+
+      // Doctor CAN verify & release to Patient Portal
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'diagnosticResults', 'labres-34-2'), {
+          verificationStatus: 'Verified',
+          verifiedByUid: TEST_USERS.doctor.uid,
+          verifiedByName: TEST_USERS.doctor.name,
+          verifiedAt: '2026-06-15T11:30:00Z',
+          releasedToPatient: true,
+          releasedAt: '2026-06-15T11:30:00Z',
+          releasedByUid: TEST_USERS.doctor.uid,
+          releasedByName: TEST_USERS.doctor.name,
+          updatedAt: '2026-06-15T11:30:00Z',
+        })
+      );
+
+      // Patient 1 CAN now read & list own released verified report; Patient 2 strictly denied
+      await assertSucceeds(getDoc(doc(pat1, 'diagnosticResults', 'labres-34-2')));
+      await assertSucceeds(
+        getDocs(
+          query(
+            collection(pat1, 'diagnosticResults'),
+            where('patientId', '==', TEST_USERS.patient1.patientDocId),
+            where('processingStatus', '==', 'Completed'),
+            where('verificationStatus', '==', 'Verified'),
+            where('releasedToPatient', '==', true),
+            limit(100)
+          )
+        )
+      );
+      await assertFails(getDoc(doc(pat2, 'diagnosticResults', 'labres-34-2')));
+
+      // Lab staff CANNOT modify Verified result
+      await assertFails(
+        updateDoc(doc(pharma, 'diagnosticResults', 'labres-34-2'), {
+          reportSummaryNotes: 'Tampered post-verification',
+        })
+      );
+
+      // Doctor CAN perform revision-preserving amendment
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'diagnosticResults', 'labres-34-2'), {
+          reportSummaryNotes: 'Amended after manual smear review',
+          revisionNumber: 2,
+          revisionHistory: [
+            {
+              revisionNumber: 1,
+              revisedAt: '2026-06-15T12:00:00Z',
+              revisedByUid: TEST_USERS.doctor.uid,
+              revisedByName: TEST_USERS.doctor.name,
+              reason: 'Manual slide confirmation',
+              previousEntries: baseResult.entries,
+              previousVerificationStatus: 'Verified',
+            },
+          ],
+          updatedAt: '2026-06-15T12:00:00Z',
         })
       );
     });

@@ -10,6 +10,7 @@ import {
   ConsentStatus,
   Consultation,
   CorrectionField,
+  DiagnosticResultRecord,
   Invoice,
   PatientCommunicationPreferences,
   PatientPortalNavTab,
@@ -27,6 +28,7 @@ import {
 } from '../../lib/communicationConsent';
 import { PatientPortalFollowUpView } from '../../lib/followUpCare';
 import { PrescriptionPrintModal } from '../consultations/PrescriptionPrintModal';
+import { DiagnosticReportPrintModal } from '../laboratory/DiagnosticReportPrintModal';
 import { InvoiceModal } from '../billing/InvoiceModal';
 import { useNetwork } from '../../context/NetworkContext';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
@@ -69,6 +71,7 @@ import {
   FolderOpen,
   Download,
   FileCheck2,
+  FlaskConical,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -76,6 +79,7 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'appointments', label: 'Appointments', icon: Calendar },
   { id: 'consultations', label: 'Consultations', icon: Stethoscope },
   { id: 'prescriptions', label: 'Prescriptions', icon: FileText },
+  { id: 'lab_reports', label: 'Lab Reports', icon: FlaskConical },
   { id: 'documents', label: 'Documents', icon: FolderOpen },
   { id: 'billing', label: 'Invoices & Payments', icon: Receipt },
   { id: 'profile', label: 'Profile & Corrections', icon: User },
@@ -116,6 +120,7 @@ export const PatientPortalShell: React.FC = () => {
     patientConsents,
     patientConsentHistory,
     patientScopedDocuments,
+    patientScopedLabResults,
     documentStorageStatus,
     downloadPatientDocument,
     recordDocumentViewEvent,
@@ -132,6 +137,7 @@ export const PatientPortalShell: React.FC = () => {
   const isLiveOffline = !(isDemoPatient || !firebaseUser) && isOffline;
 
   const [activeTab, setActiveTab] = useState<PatientPortalNavTab>('dashboard');
+  const [selectedLabResult, setSelectedLabResult] = useState<DiagnosticResultRecord | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Modals
@@ -1396,6 +1402,86 @@ export const PatientPortalShell: React.FC = () => {
             </div>
           )}
 
+          {/* LAB REPORTS TAB (Doctor Verified & Released Only) */}
+          {activeTab === 'lab_reports' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-teal-600" />
+                  <span>Doctor-Verified Diagnostic Reports ({patientScopedLabResults.length})</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Only completed diagnostic reports verified and released by your attending physician
+                  appear here. Preliminary or unverified laboratory outputs remain locked.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {patientScopedLabResults.map((res) => (
+                  <div
+                    key={res.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs flex flex-col justify-between"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-mono text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                            {res.orderNumber} · Sample {res.sampleId}
+                          </div>
+                          <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                            Doctor-Verified Laboratory Report
+                          </h3>
+                          <div className="text-[11px] text-slate-500">
+                            Verified by {res.verifiedByName || 'Attending Physician'} ·{' '}
+                            {res.verifiedAt ? formatDateTime(res.verifiedAt) : formatDate(res.updatedAt)}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0">
+                          Verified
+                        </span>
+                      </div>
+
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
+                        {res.entries.slice(0, 4).map((entry, idx) => (
+                          <div key={idx} className="p-2.5 flex items-center justify-between gap-2">
+                            <div>
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {entry.parameterName}
+                              </div>
+                              <div className="text-[11px] text-slate-500 font-mono">
+                                {entry.referenceRangeConfigured
+                                  ? `Ref: ${entry.configuredRefText || `${entry.configuredRefMin ?? ''}–${entry.configuredRefMax ?? ''}`}`
+                                  : 'Reference range not configured'}
+                              </div>
+                            </div>
+                            <div className="text-right font-mono font-bold text-slate-900 dark:text-white">
+                              {entry.value} {entry.unit || ''}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedLabResult(res)}
+                      className="w-full py-2 px-3 rounded-lg bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Preview &amp; Print Report (A4)</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {patientScopedLabResults.length === 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
+                  No verified diagnostic reports have been released to your portal yet.
+                </div>
+              )}
+            </div>
+          )}
+
           {/* DOCUMENTS TAB */}
           {activeTab === 'documents' && (
             <div className="space-y-4">
@@ -2625,6 +2711,14 @@ export const PatientPortalShell: React.FC = () => {
         patient={myPatientRecord}
         isOpen={!!selectedRxConsultation}
         onClose={() => setSelectedRxConsultation(null)}
+      />
+
+      {/* Read-only Printable A4 Doctor-Verified Lab Report Modal */}
+      <DiagnosticReportPrintModal
+        result={selectedLabResult}
+        isOpen={!!selectedLabResult}
+        onClose={() => setSelectedLabResult(null)}
+        hideInternalNotes
       />
 
       {/* Read-only Printable Tax Invoice Modal */}

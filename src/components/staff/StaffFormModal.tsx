@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { StaffMember, StaffRole } from '../../types/clinic';
 import { STAFF_ROLES } from '../../lib/permissions';
+import { useData } from '../../context/DataContext';
+import { DEFAULT_BRANCH_ID } from '../../lib/branchIsolation';
 import { X, UserPlus, Save, AlertCircle } from 'lucide-react';
 
 interface StaffFormModalProps {
@@ -31,51 +33,88 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { branches, departments } = useData();
   const [employeeId, setEmployeeId] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [photoURL, setPhotoURL] = useState('');
   const [department, setDepartment] = useState(DEPARTMENTS[1]);
+  const [departmentIds, setDepartmentIds] = useState<string[]>([]);
+  const [branchId, setBranchId] = useState(DEFAULT_BRANCH_ID);
+  const [branchIds, setBranchIds] = useState<string[]>([DEFAULT_BRANCH_ID]);
   const [designation, setDesignation] = useState('');
   const [role, setRole] = useState<StaffRole>('Doctor');
   const [joiningDate, setJoiningDate] = useState('2026-03-07');
   const [shift, setShift] = useState<StaffMember['shift']>('Full Day');
   const [qualification, setQualification] = useState('');
   const [licenseNumber, setLicenseNumber] = useState('');
+  const [labAuthorized, setLabAuthorized] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const fallbackBranch = branches.find((b) => b.isDefault)?.id || branches[0]?.id || DEFAULT_BRANCH_ID;
     if (initialStaff) {
+      const initPrimaryBranch = initialStaff.branchId || fallbackBranch;
+      const initBranches =
+        initialStaff.branchIds && initialStaff.branchIds.length > 0
+          ? Array.from(new Set([initPrimaryBranch, ...initialStaff.branchIds]))
+          : [initPrimaryBranch];
       setEmployeeId(initialStaff.employeeId);
       setName(initialStaff.name);
       setEmail(initialStaff.email);
       setPhone(initialStaff.phone);
       setPhotoURL(initialStaff.photoURL || '');
       setDepartment(initialStaff.department);
+      setDepartmentIds(initialStaff.departmentIds || []);
+      setBranchId(initPrimaryBranch);
+      setBranchIds(initBranches);
       setDesignation(initialStaff.designation);
       setRole(initialStaff.role);
       setJoiningDate(initialStaff.joiningDate);
       setShift(initialStaff.shift);
       setQualification(initialStaff.qualification || '');
       setLicenseNumber(initialStaff.licenseNumber || '');
+      setLabAuthorized(Boolean(initialStaff.labAuthorized));
     } else {
       setEmployeeId('');
       setName('');
       setEmail('');
       setPhone('');
       setPhotoURL('');
-      setDepartment(DEPARTMENTS[1]);
+      setDepartment(departments[0]?.name || DEPARTMENTS[1]);
+      setDepartmentIds(departments[0]?.id ? [departments[0].id] : []);
+      setBranchId(fallbackBranch);
+      setBranchIds([fallbackBranch]);
       setDesignation('');
       setRole('Doctor');
       setJoiningDate(new Date().toISOString().split('T')[0]);
       setShift('Full Day');
       setQualification('');
       setLicenseNumber('');
+      setLabAuthorized(false);
     }
     setError(null);
-  }, [initialStaff, isOpen]);
+  }, [initialStaff, isOpen, branches, departments]);
+
+  const toggleBranchAssignment = (bid: string) => {
+    setBranchIds((prev) => {
+      if (prev.includes(bid)) {
+        const next = prev.filter((id) => id !== bid);
+        if (next.length === 0) return prev;
+        if (bid === branchId) setBranchId(next[0]);
+        return next;
+      }
+      return [...prev, bid];
+    });
+  };
+
+  const toggleDeptAssignment = (deptId: string) => {
+    setDepartmentIds((prev) =>
+      prev.includes(deptId) ? prev.filter((id) => id !== deptId) : [...prev, deptId]
+    );
+  };
 
   if (!isOpen) return null;
 
@@ -118,6 +157,10 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
           employmentStatus: initialStaff?.employmentStatus || 'Active',
           qualification: qualification.trim() || undefined,
           licenseNumber: licenseNumber.trim() || undefined,
+          branchId,
+          branchIds: Array.from(new Set([branchId, ...branchIds])),
+          departmentIds: departmentIds.length > 0 ? departmentIds : undefined,
+          labAuthorized,
         },
         initialStaff?.id
       );
@@ -252,16 +295,37 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
 
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Department *
+                Primary Department *
               </label>
               <select
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
                 className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
               >
-                {DEPARTMENTS.map((d) => (
+                {Array.from(new Set([...DEPARTMENTS, ...departments.map((d) => d.name)])).map((d) => (
                   <option key={d} value={d}>
                     {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Primary Branch *
+              </label>
+              <select
+                value={branchId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setBranchId(next);
+                  setBranchIds((prev) => Array.from(new Set([next, ...prev])));
+                }}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.code} · {b.name}
                   </option>
                 ))}
               </select>
@@ -332,6 +396,87 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
                 placeholder="https://..."
                 className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
               />
+            </div>
+
+            {branches.length > 0 && (
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Authorized Clinic Branches (Multi-Branch Access)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {branches.map((b) => {
+                    const checked = branchIds.includes(b.id) || branchId === b.id;
+                    return (
+                      <label
+                        key={b.id}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                          checked
+                            ? 'bg-teal-50 dark:bg-teal-950/50 border-teal-500 text-teal-800 dark:text-teal-200'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleBranchAssignment(b.id)}
+                          className="rounded text-teal-600"
+                        />
+                        <span className="font-mono font-semibold">{b.code}</span>
+                        <span>{b.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {departments.length > 0 && (
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Additional Clinical Departments
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {departments.map((d) => {
+                    const checked = departmentIds.includes(d.id);
+                    return (
+                      <label
+                        key={d.id}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                          checked
+                            ? 'bg-slate-900 text-white border-slate-900 dark:bg-teal-600 dark:border-teal-600'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDeptAssignment(d.id)}
+                          className="rounded text-teal-600"
+                        />
+                        <span>{d.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={labAuthorized}
+                  onChange={(e) => setLabAuthorized(e.target.checked)}
+                  className="mt-0.5 rounded text-teal-600"
+                />
+                <div>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                    Authorized Laboratory Specialist / Sample Technician
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Grants access to sample collection, lab processing workbench, and result entry. Does not grant clinical diagnostic ordering or doctor-verification rights unless role is Doctor.
+                  </span>
+                </div>
+              </label>
             </div>
           </div>
 

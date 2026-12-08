@@ -6,6 +6,7 @@ import { Appointment, AppointmentType, AppointmentStatus, Patient } from '../typ
 import { AddPatientModal } from '../components/patients/AddPatientModal';
 import { FollowUpCareTab } from '../components/appointments/FollowUpCareTab';
 import { canRoleAccessFollowUpModule } from '../lib/followUpCare';
+import { canDoctorServeBranch, resolveRecordBranchId } from '../lib/branchIsolation';
 import {
   Calendar,
   Plus,
@@ -39,6 +40,8 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     appointments,
     patients,
     doctors,
+    branches,
+    activeBranchId,
     clinicSettings,
     bookAppointment,
     updateAppointmentStatus,
@@ -49,6 +52,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     getClinicToday,
   } = useData();
 
+  const activeBranches = branches.filter((b) => b.active);
   const activeDoctors = doctors.filter((d) => d.active);
   const defaultDoc = activeDoctors[0] || doctors[0];
 
@@ -58,6 +62,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDoctor, setSelectedDoctor] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('all');
   const [isBookModalOpen, setIsBookModalOpen] = useState(false);
   const [isNewPatientModalOpen, setIsNewPatientModalOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -72,6 +77,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
 
   // Reschedule modal state
   const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
+  const [rescheduleBranchId, setRescheduleBranchId] = useState('');
   const [rescheduleDoctorName, setRescheduleDoctorName] = useState('');
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleTime, setRescheduleTime] = useState('');
@@ -90,6 +96,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const isCancelSubmittingRef = useRef(false);
 
   // New appointment form state
+  const [bookingBranchId, setBookingBranchId] = useState(activeBranchId);
   const [selectedPatientId, setSelectedPatientId] = useState(patients[0]?.id || '');
   const [doctorName, setDoctorName] = useState(defaultDoc?.name || 'Dr. Rajesh Sharma');
   const [department, setDepartment] = useState(
@@ -101,6 +108,13 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const [symptoms, setSymptoms] = useState('');
   const [fee, setFee] = useState<number>(
     defaultDoc?.consultationFee ?? clinicSettings.defaultConsultationFee
+  );
+
+  const bookingBranchDoctors = (activeDoctors.length > 0 ? activeDoctors : doctors).filter((d) =>
+    canDoctorServeBranch(d, bookingBranchId)
+  );
+  const rescheduleBranchDoctors = (activeDoctors.length > 0 ? activeDoctors : doctors).filter((d) =>
+    canDoctorServeBranch(d, rescheduleBranchId || activeBranchId)
   );
 
   // Filters
@@ -115,12 +129,24 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
 
     const matchesDoctor = selectedDoctor === 'all' || apt.doctorName === selectedDoctor;
     const matchesStatus = selectedStatus === 'all' || apt.status === selectedStatus;
+    const matchesBranch =
+      selectedBranchFilter === 'all' ||
+      resolveRecordBranchId(apt.branchId) === selectedBranchFilter;
 
-    return matchesSearch && matchesDoctor && matchesStatus;
+    return matchesSearch && matchesDoctor && matchesStatus && matchesBranch;
   });
 
   const handleOpenBookModal = () => {
     setFormError(null);
+    setBookingBranchId(activeBranchId);
+    const docsForBranch = (activeDoctors.length > 0 ? activeDoctors : doctors).filter((d) =>
+      canDoctorServeBranch(d, activeBranchId)
+    );
+    if (docsForBranch.length > 0) {
+      setDoctorName(docsForBranch[0].name);
+      setDepartment(docsForBranch[0].department);
+      setFee(docsForBranch[0].consultationFee);
+    }
     setDate(getClinicToday());
     setIsBookModalOpen(true);
   };
@@ -156,6 +182,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         durationMinutes:
           chosenDoctor?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15,
         idempotencyKey: appointmentIdempotencyKeyRef.current,
+        branchId: bookingBranchId,
       });
 
       appointmentIdempotencyKeyRef.current = `apt_idem_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -189,6 +216,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
 
   const openRescheduleModal = (apt: Appointment) => {
     setRescheduleTarget(apt);
+    setRescheduleBranchId(resolveRecordBranchId(apt.branchId));
     setRescheduleDoctorName(apt.doctorName);
     setRescheduleDate(apt.date);
     setRescheduleTime(apt.time);
@@ -212,7 +240,8 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         rescheduleReason,
         rescheduleDoctorName,
         chosenDoctor?.id,
-        rescheduleIdempotencyKeyRef.current
+        rescheduleIdempotencyKeyRef.current,
+        rescheduleBranchId || resolveRecordBranchId(rescheduleTarget.branchId)
       );
       rescheduleIdempotencyKeyRef.current = `apt_resched_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
       setRescheduleTarget(null);
@@ -464,6 +493,20 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
 
             <div className="flex items-center gap-2 overflow-x-auto">
               <select
+                aria-label="Filter by branch"
+                value={selectedBranchFilter}
+                onChange={(e) => setSelectedBranchFilter(e.target.value)}
+                className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+              >
+                <option value="all">All Branches</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.code} · {b.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 aria-label="Filter by doctor"
                 value={selectedDoctor}
                 onChange={(e) => setSelectedDoctor(e.target.value)}
@@ -547,8 +590,11 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                         <div className="text-slate-800 dark:text-slate-200 font-medium">
                           {apt.doctorName}
                         </div>
-                        <div className="text-[10px] text-slate-400">
-                          {apt.department}
+                        <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
+                          <span>{apt.department}</span>
+                          <span className="font-mono px-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {branches.find((b) => b.id === resolveRecordBranchId(apt.branchId))?.code || 'MAIN'}
+                          </span>
                         </div>
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">
@@ -720,7 +766,36 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
 
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Attending Doctor
+                  Clinic Branch *
+                </label>
+                <select
+                  aria-label="Select clinic branch"
+                  value={bookingBranchId}
+                  onChange={(e) => {
+                    const nextBid = e.target.value;
+                    setBookingBranchId(nextBid);
+                    const docsForBranch = (activeDoctors.length > 0 ? activeDoctors : doctors).filter((d) =>
+                      canDoctorServeBranch(d, nextBid)
+                    );
+                    if (docsForBranch.length > 0 && !docsForBranch.some((d) => d.name === doctorName)) {
+                      setDoctorName(docsForBranch[0].name);
+                      setDepartment(docsForBranch[0].department);
+                      setFee(docsForBranch[0].consultationFee);
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                >
+                  {(activeBranches.length > 0 ? activeBranches : branches).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.code} · {b.name} ({b.openingHours} - {b.closingHours})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Attending Doctor (Assigned to Branch)
                 </label>
                 <select
                   value={doctorName}
@@ -736,11 +811,16 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                   }}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                 >
-                  {(activeDoctors.length > 0 ? activeDoctors : doctors).map((d) => (
+                  {bookingBranchDoctors.map((d) => (
                     <option key={d.id} value={d.name}>
                       {d.name} ({d.specialization} · {d.slotDurationMinutes}m slot)
                     </option>
                   ))}
+                  {bookingBranchDoctors.length === 0 && (
+                    <option value="" disabled>
+                      No active doctors assigned to this branch
+                    </option>
+                  )}
                 </select>
               </div>
 
@@ -837,6 +917,34 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
 
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Destination Clinic Branch
+                </label>
+                <select
+                  aria-label="Destination Branch for Reschedule"
+                  value={rescheduleBranchId}
+                  onChange={(e) => {
+                    const nextBid = e.target.value;
+                    setRescheduleBranchId(nextBid);
+                    const docsForBranch = (activeDoctors.length > 0 ? activeDoctors : doctors).filter((d) =>
+                      canDoctorServeBranch(d, nextBid)
+                    );
+                    if (docsForBranch.length > 0 && !docsForBranch.some((d) => d.name === rescheduleDoctorName)) {
+                      setRescheduleDoctorName(docsForBranch[0].name);
+                    }
+                    rescheduleIdempotencyKeyRef.current = `apt_resched_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                >
+                  {(activeBranches.length > 0 ? activeBranches : branches).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.code} · {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Attending Doctor
                 </label>
                 <select
@@ -848,13 +956,13 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                   }}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                 >
-                  {(activeDoctors.length > 0 ? activeDoctors : doctors).map((d) => (
+                  {rescheduleBranchDoctors.map((d) => (
                     <option key={d.id} value={d.name}>
                       {d.name} ({d.specialization} · {d.slotDurationMinutes}m slot)
                     </option>
                   ))}
                   {rescheduleTarget &&
-                    !(activeDoctors.length > 0 ? activeDoctors : doctors).some(
+                    !rescheduleBranchDoctors.some(
                       (d) => d.name === rescheduleTarget.doctorName
                     ) && (
                       <option value={rescheduleTarget.doctorName}>

@@ -14,6 +14,7 @@ export const hi: TranslationKey = {
     appointments: 'अपॉइंटमेंट्स',
     consultations: 'डॉक्टर परामर्श',
     prescriptions: 'नुस्खे / पर्चियां',
+    laboratory: 'लैब एवं जांच (Diagnostics)',
     pharmacy: 'फार्मेसी (दवाएं)',
     medicineInventory: 'दवा इन्वेंटरी एवं स्टॉक',
     salesBilling: 'बिलिंग एवं बिक्री',

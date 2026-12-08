@@ -21,7 +21,7 @@ import { toPaise } from './financeMath';
 
 export function buildDeterministicPharmacyDocId(
   idempotencyKey: string | undefined,
-  prefix: 'disp' | 'inv' | 'pay' | 'ref' | 'bat' | 'mov'
+  prefix: 'disp' | 'inv' | 'pay' | 'ref' | 'bat' | 'mov' | 'diagord' | 'labsmp'
 ): string {
   const clean = (idempotencyKey || '')
     .trim()
@@ -120,7 +120,13 @@ export function selectFefoBatchAllocations(params: {
   }
 
   const unexpiredEligible = workingBatches
-    .filter((b) => b.stock > 0 && daysBetweenIso(todayIso, b.expiryDate) >= 0)
+    .filter(
+      (b) =>
+        b.stock > 0 &&
+        !b.recalled &&
+        !b.quarantined &&
+        daysBetweenIso(todayIso, b.expiryDate) >= 0
+    )
     .sort((a, b) => {
       const expCmp = a.expiryDate.localeCompare(b.expiryDate);
       if (expCmp !== 0) return expCmp;

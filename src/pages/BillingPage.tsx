@@ -11,6 +11,7 @@ import {
   formatPaiseINR,
   isCancelledInvoice,
 } from '../lib/financeMath';
+import { resolveRecordBranchId } from '../lib/branchIsolation';
 import { NewBillingModal } from '../components/billing/NewBillingModal';
 import { InvoiceModal } from '../components/billing/InvoiceModal';
 import {
@@ -36,6 +37,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
     invoices,
     payments,
     refunds,
+    branches,
     recordInvoicePayment,
     createBillingRefund,
     reviewBillingRefund,
@@ -44,6 +46,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
   const { currentUser } = useAuth();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('all');
   const [selectedType, setSelectedType] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [isNewModalOpen, setIsNewModalOpen] = useState(initialOpenNewModal);
@@ -81,10 +84,13 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
       inv.patientName.toLowerCase().includes(q) ||
       inv.patientPhone.includes(q);
 
+    const matchesBranch =
+      selectedBranchFilter === 'all' ||
+      resolveRecordBranchId(inv.branchId) === selectedBranchFilter;
     const matchesType = selectedType === 'all' || inv.type === selectedType;
     const matchesStatus = selectedStatus === 'all' || inv.paymentStatus === selectedStatus;
 
-    return matchesSearch && matchesType && matchesStatus;
+    return matchesSearch && matchesBranch && matchesType && matchesStatus;
   });
 
   // Integer-paise KPIs (exclude cancelled invoices from gross billed & outstanding receivables)
@@ -352,6 +358,20 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
 
         <div className="flex items-center gap-2 overflow-x-auto">
           <select
+            aria-label="Filter by branch"
+            value={selectedBranchFilter}
+            onChange={(e) => setSelectedBranchFilter(e.target.value)}
+            className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+          >
+            <option value="all">All Branches</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.code})
+              </option>
+            ))}
+          </select>
+
+          <select
             aria-label="Filter by transaction type"
             value={selectedType}
             onChange={(e) => setSelectedType(e.target.value)}
@@ -361,6 +381,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
             <option value="both">Unified (OPD + Meds)</option>
             <option value="medicine_only">Pharmacy Only</option>
             <option value="consultation_only">Consultation Only</option>
+            <option value="diagnostic_only">Diagnostic Tests (Lab)</option>
             <option value="procedure_service">Procedures / Labs</option>
             <option value="other_income">Other Income</option>
           </select>
@@ -411,6 +432,8 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
                     ? 'Unified (OPD + Meds)'
                     : inv.type === 'consultation_only'
                     ? 'Consultation'
+                    : inv.type === 'diagnostic_only'
+                    ? 'Diagnostic Tests'
                     : inv.type === 'procedure_service' || inv.type === 'other_income'
                     ? inv.serviceCategory || 'Procedures / Service'
                     : 'Pharmacy Only';
@@ -421,7 +444,10 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
                     className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
                   >
                     <td className="py-3 px-4 font-mono font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                      {inv.invoiceNumber}
+                      <div>{inv.invoiceNumber}</div>
+                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700">
+                        {branches.find((b) => b.id === resolveRecordBranchId(inv.branchId))?.code || 'MAIN'}
+                      </span>
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-500 whitespace-nowrap">
                       {inv.date} {inv.time}

@@ -24,6 +24,10 @@ service cloud.firestore {
       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidBranchId(val) {
+      return val is string && val.size() > 0 && val.size() <= 64 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     // Primary project admin or active Admin role holder (verified email required)
     function isAdmin() {
       return isSignedIn() && (
@@ -74,6 +78,38 @@ service cloud.firestore {
       return isAdmin() || hasRole('Receptionist');
     }
 
+    // --- Phase 34: Laboratory & Diagnostic Staff Role Helpers ---
+    function staffUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isNonAccountantStaff() {
+      return isStaffUser() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         staffUserDoc().role != 'Accountant')
+      );
+    }
+
+    function isLabAuthorizedStaff() {
+      return isStaffUser() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
+          staffUserDoc().role == 'Pharmacist' ||
+          ('labAuthorized' in staffUserDoc() && staffUserDoc().labAuthorized == true) ||
+          ('department' in staffUserDoc() && staffUserDoc().department == 'Diagnostics & Lab')
+        ))
+      );
+    }
+
+    function canReadClinicalLabResults() {
+      return isNonAccountantStaff() && (
+        isAdmin() ||
+        isDoctorRoleOnly() ||
+        isLabAuthorizedStaff()
+      );
+    }
+
     // --- Phase 13: Patient Portal Security Helpers ---
     function isEmailVerified() {
       return isSignedIn() && request.auth.token.email_verified == true;
@@ -120,7 +156,10 @@ service cloud.firestore {
         data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
         data.email is string && data.email.size() <= 128 &&
         data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
-        data.status in ['active', 'pending', 'suspended', 'rejected'];
+        data.status in ['active', 'pending', 'suspended', 'rejected'] &&
+        (!('branchId' in data) || isValidBranchId(data.branchId)) &&
+        (!('branchIds' in data) || (data.branchIds is list && data.branchIds.size() <= 32)) &&
+        (!('labAuthorized' in data) || data.labAuthorized is bool);
     }
 
     function isValidPatientAccount(data) {
@@ -185,7 +224,10 @@ service cloud.firestore {
         data.patientName is string && data.patientName.size() <= 128 &&
         data.grandTotal is number && data.grandTotal >= 0 &&
         data.paymentStatus in ['Paid', 'Pending', 'Partial', 'Cancelled'] &&
-        (!('status' in data) || data.status in ['Active', 'Cancelled']);
+        (!('type' in data) || data.type in ['medicine_only', 'consultation_only', 'both', 'procedure_service', 'other_income', 'diagnostic_only']) &&
+        (!('diagnosticOrderId' in data) || (data.diagnosticOrderId is string && data.diagnosticOrderId.size() <= 128)) &&
+        (!('status' in data) || data.status in ['Active', 'Cancelled']) &&
+        (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidPayment(data) {
@@ -193,7 +235,8 @@ service cloud.firestore {
         data.paymentId is string && data.paymentId.size() <= 64 &&
         data.invoiceId is string && data.invoiceId.size() <= 64 &&
         data.amount is number && data.amount > 0 &&
-        data.paymentMode in ['Cash', 'UPI', 'Card', 'Bank Transfer'];
+        data.paymentMode in ['Cash', 'UPI', 'Card', 'Bank Transfer'] &&
+        (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidBillingRefund(data) {
@@ -202,7 +245,8 @@ service cloud.firestore {
         data.invoiceId is string && data.invoiceId.size() <= 64 &&
         data.amount is number && data.amount > 0 &&
         data.refundMode in ['Cash', 'UPI', 'Card', 'Bank Transfer'] &&
-        data.status in ['Pending', 'Approved', 'Rejected'];
+        data.status in ['Pending', 'Approved', 'Rejected'] &&
+        (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidExpense(data) {
@@ -211,7 +255,8 @@ service cloud.firestore {
         data.category is string && data.category.size() <= 64 &&
         data.amount is number && data.amount > 0 &&
         data.date is string && data.date.size() <= 32 &&
-        (!('status' in data) || data.status in ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Cancelled']);
+        (!('status' in data) || data.status in ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Cancelled']) &&
+        (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidExpenseApproval(data) {
@@ -411,7 +456,8 @@ service cloud.firestore {
         (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128)) &&
         (!('rescheduledAt' in data) || (data.rescheduledAt is string && data.rescheduledAt.size() <= 64)) &&
         (!('rescheduleReason' in data) || (data.rescheduleReason is string && data.rescheduleReason.size() <= 256)) &&
-        (!('rescheduleKey' in data) || (data.rescheduleKey is string && data.rescheduleKey.size() <= 128));
+        (!('rescheduleKey' in data) || (data.rescheduleKey is string && data.rescheduleKey.size() <= 128)) &&
+        (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidAppointmentSlot(data) {
@@ -476,7 +522,8 @@ service cloud.firestore {
         data.diagnosis is string && data.diagnosis.size() <= 512 &&
         (!('prescriptionStatus' in data) || data.prescriptionStatus in ['Draft', 'Approved']) &&
         (!('revisionNumber' in data) || (data.revisionNumber is number && data.revisionNumber >= 1)) &&
-        (!('revisionHistory' in data) || data.revisionHistory is list);
+        (!('revisionHistory' in data) || data.revisionHistory is list) &&
+        (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function patientIsActiveInDb(patDocId) {
@@ -517,7 +564,11 @@ service cloud.firestore {
         data.medicineName is string && data.medicineName.size() <= 128 &&
         data.batchNumber is string && data.batchNumber.size() <= 64 &&
         data.expiryDate is string && data.expiryDate.size() <= 32 &&
-        data.stock is number && data.stock >= 0;
+        data.stock is number && data.stock >= 0 &&
+        (!('branchId' in data) || isValidBranchId(data.branchId)) &&
+        (!('recalled' in data) || data.recalled is bool) &&
+        (!('quarantined' in data) || data.quarantined is bool) &&
+        (!('recallReason' in data) || (data.recallReason is string && data.recallReason.size() <= 256));
     }
 
     function isValidSupplier(data) {
@@ -576,7 +627,11 @@ service cloud.firestore {
         data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
         data.email is string && data.email.size() <= 128 &&
         data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
-        data.employmentStatus in ['Active', 'Inactive', 'Pending'];
+        data.employmentStatus in ['Active', 'Inactive', 'Pending'] &&
+        (!('branchId' in data) || isValidBranchId(data.branchId)) &&
+        (!('branchIds' in data) || (data.branchIds is list && data.branchIds.size() <= 32)) &&
+        (!('departmentIds' in data) || (data.departmentIds is list && data.departmentIds.size() <= 32)) &&
+        (!('labAuthorized' in data) || data.labAuthorized is bool);
     }
 
     function isValidStaffInvitation(data) {
@@ -617,7 +672,7 @@ service cloud.firestore {
         data.title is string && data.title.size() > 0 && data.title.size() <= 128 &&
         data.message is string && data.message.size() > 0 && data.message.size() <= 256 &&
         data.type is string && data.type.size() <= 64 &&
-        data.category in ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal'] &&
+        data.category in ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory'] &&
         data.recipientRoles is list && data.recipientRoles.size() <= 5 &&
         data.readByUids is list && data.readByUids.size() <= 200 &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
@@ -883,6 +938,152 @@ service cloud.firestore {
         data.details is string && data.details.size() > 0 && data.details.size() <= 400;
     }
 
+    function isValidBranchStockTransfer(data) {
+      return data.keys().hasAll([
+          'id', 'transferNumber', 'sourceBranchId', 'destinationBranchId',
+          'medicineId', 'batchId', 'batchNumber', 'expiryDate',
+          'quantity', 'status', 'initiatedByUid', 'initiatedByName', 'createdAt'
+        ]) &&
+        isValidBranchId(data.sourceBranchId) &&
+        isValidBranchId(data.destinationBranchId) &&
+        data.sourceBranchId != data.destinationBranchId &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.transferNumber is string && data.transferNumber.size() > 0 && data.transferNumber.size() <= 64 &&
+        data.medicineId is string && data.medicineId.size() > 0 && data.medicineId.size() <= 128 &&
+        data.batchId is string && data.batchId.size() > 0 && data.batchId.size() <= 128 &&
+        data.batchNumber is string && data.batchNumber.size() > 0 && data.batchNumber.size() <= 64 &&
+        data.expiryDate is string && data.expiryDate.size() > 0 && data.expiryDate.size() <= 32 &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000 &&
+        data.status == 'Completed' &&
+        data.initiatedByUid is string && data.initiatedByUid.size() > 0 && data.initiatedByUid.size() <= 128 &&
+        data.initiatedByName is string && data.initiatedByName.size() > 0 && data.initiatedByName.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64)) &&
+        (!('medicineName' in data) || (data.medicineName is string && data.medicineName.size() <= 128)) &&
+        (!('sourceBranchName' in data) || (data.sourceBranchName is string && data.sourceBranchName.size() <= 128)) &&
+        (!('destinationBranchName' in data) || (data.destinationBranchName is string && data.destinationBranchName.size() <= 128)) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 256)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 256)) &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128));
+    }
+
+    function isValidDiagnosticTest(data) {
+      return data.keys().hasAll([
+          'id', 'testCode', 'name', 'category', 'sampleType',
+          'turnaroundHours', 'price', 'taxPercent', 'active',
+          'branchIds', 'parameters', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.testCode is string && data.testCode.size() >= 2 && data.testCode.size() <= 32 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.category is string && data.category.size() > 0 && data.category.size() <= 64 &&
+        data.sampleType in ['Blood', 'Urine', 'Swab', 'Stool', 'Sputum', 'Imaging / Non-Specimen', 'Other'] &&
+        data.turnaroundHours is number && data.turnaroundHours > 0 && data.turnaroundHours <= 720 &&
+        data.price is number && data.price >= 0 &&
+        data.taxPercent is number && data.taxPercent >= 0 && data.taxPercent <= 28 &&
+        data.active is bool &&
+        data.branchIds is list && data.branchIds.size() > 0 && data.branchIds.size() <= 32 &&
+        data.parameters is list && data.parameters.size() <= 40 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidDiagnosticPackage(data) {
+      return data.keys().hasAll([
+          'id', 'packageCode', 'name', 'testIds', 'packagePrice',
+          'taxPercent', 'active', 'branchIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.packageCode is string && data.packageCode.size() >= 2 && data.packageCode.size() <= 32 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.testIds is list && data.testIds.size() > 0 && data.testIds.size() <= 30 &&
+        data.packagePrice is number && data.packagePrice >= 0 &&
+        data.taxPercent is number && data.taxPercent >= 0 && data.taxPercent <= 28 &&
+        data.active is bool &&
+        data.branchIds is list && data.branchIds.size() > 0 && data.branchIds.size() <= 32 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidDiagnosticOrder(data) {
+      return data.keys().hasAll([
+          'id', 'orderNumber', 'patientId', 'patientName', 'consultationId',
+          'doctorName', 'orderingBranchId', 'performingBranchId', 'tests',
+          'clinicalReason', 'priority', 'status', 'billingStatus',
+          'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
+        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+        isValidBranchId(data.orderingBranchId) &&
+        isValidBranchId(data.performingBranchId) &&
+        data.tests is list && data.tests.size() > 0 && data.tests.size() <= 50 &&
+        data.clinicalReason is string && data.clinicalReason.size() >= 3 && data.clinicalReason.size() <= 512 &&
+        data.priority in ['Routine', 'Urgent', 'STAT'] &&
+        data.status in ['Sample Pending', 'Sample Collected', 'In Lab', 'Completed', 'Verified', 'Cancelled'] &&
+        data.billingStatus in ['Unbilled', 'Billed', 'Refunded', 'Cancelled'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidDiagnosticSample(data) {
+      return data.keys().hasAll([
+          'id', 'sampleId', 'barcodeValue', 'orderId', 'orderNumber',
+          'patientId', 'patientName', 'branchId', 'sampleType',
+          'collectionStatus', 'trackingHistory', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.sampleId is string && data.sampleId.size() > 0 && data.sampleId.size() <= 64 &&
+        data.barcodeValue is string && data.barcodeValue.size() >= 6 && data.barcodeValue.size() <= 80 &&
+        data.orderId is string && data.orderId.size() > 0 && data.orderId.size() <= 128 &&
+        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.sampleType in ['Blood', 'Urine', 'Swab', 'Stool', 'Sputum', 'Imaging / Non-Specimen', 'Other'] &&
+        data.collectionStatus in ['Pending Collection', 'Collected', 'Rejected', 'Recollection Required'] &&
+        data.trackingHistory is list && data.trackingHistory.size() > 0 && data.trackingHistory.size() <= 50 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidDiagnosticResult(data) {
+      return data.keys().hasAll([
+          'id', 'reportNumber', 'orderId', 'orderNumber', 'sampleId',
+          'patientId', 'patientName', 'consultationId', 'doctorName',
+          'orderingBranchId', 'performingBranchId', 'processingStatus',
+          'entries', 'processingHistory', 'verificationStatus',
+          'releasedToPatient', 'revisionNumber', 'revisionHistory',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.reportNumber is string && data.reportNumber.size() > 0 && data.reportNumber.size() <= 64 &&
+        data.orderId is string && data.orderId.size() > 0 && data.orderId.size() <= 128 &&
+        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
+        data.sampleId is string && data.sampleId.size() > 0 && data.sampleId.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
+        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+        isValidBranchId(data.orderingBranchId) &&
+        isValidBranchId(data.performingBranchId) &&
+        data.processingStatus in ['Received', 'Processing', 'Completed', 'Rejected'] &&
+        data.entries is list && data.entries.size() <= 60 &&
+        data.processingHistory is list && data.processingHistory.size() > 0 && data.processingHistory.size() <= 50 &&
+        data.verificationStatus in ['Unverified', 'Verified', 'Amended'] &&
+        data.releasedToPatient is bool &&
+        (!data.releasedToPatient || data.verificationStatus == 'Verified') &&
+        data.revisionNumber is number && data.revisionNumber >= 1 &&
+        data.revisionHistory is list && data.revisionHistory.size() <= 30 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     // --- Collection Rules ---
 
     // Connection testing (authenticated server-ping document only)
@@ -899,7 +1100,11 @@ service cloud.firestore {
         !exists(/databases/$(database)/documents/patientAccounts/$(request.auth.uid)) &&
         isValidUserProfile(incoming()) &&
         incoming().uid == userId && (
-          (incoming().status == 'pending' && incoming().role in ['Doctor', 'Receptionist', 'Pharmacist']) ||
+          (incoming().status == 'pending' &&
+           incoming().role in ['Doctor', 'Receptionist', 'Pharmacist'] &&
+           (!('labAuthorized' in incoming()) || incoming().labAuthorized == false) &&
+           (!('branchId' in incoming()) || incoming().branchId == 'branch-main') &&
+           (!('branchIds' in incoming()) || incoming().branchIds == ['branch-main'])) ||
           (request.auth.token.email == 'nitesh933438@gmail.com' &&
            request.auth.token.email_verified == true &&
            incoming().role == 'Admin' &&
@@ -1613,7 +1818,7 @@ service cloud.firestore {
       ) || (
         isVerifiedActivePatient() &&
         resource.data.recipientUid == request.auth.uid &&
-        resource.data.category in ['appointments', 'finance', 'patient_portal']
+        resource.data.category in ['appointments', 'finance', 'patient_portal', 'laboratory']
       );
       allow create: if (
         isStaffUser() && isValidId(notificationId) && isValidNotification(incoming()) &&
@@ -1938,6 +2143,165 @@ service cloud.firestore {
           )
         );
       allow update, delete: if false;
+    }
+
+    // 20. Phase 33: Controlled Branch-to-Branch Pharmacy Stock Transfers (Append-Only)
+    match /branchTransfers/{transferId} {
+      allow read: if isStaffUser();
+      allow create: if (hasRole('Pharmacist') || isAdmin()) &&
+        isValidId(transferId) &&
+        isValidBranchStockTransfer(incoming()) &&
+        incoming().id == transferId &&
+        incoming().initiatedByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // 21. Phase 34: Laboratory & Diagnostic Test Management
+    match /diagnosticTests/{testId} {
+      allow read: if isStaffUser() || isVerifiedActivePatient();
+      allow create, update: if (isAdmin() || isDoctorRoleOnly() || isLabAuthorizedStaff()) &&
+        isValidId(testId) &&
+        isValidDiagnosticTest(incoming()) &&
+        incoming().id == testId;
+      allow delete: if false;
+    }
+
+    match /diagnosticPackages/{packageId} {
+      allow read: if isStaffUser() || isVerifiedActivePatient();
+      allow create, update: if (isAdmin() || isDoctorRoleOnly() || isLabAuthorizedStaff()) &&
+        isValidId(packageId) &&
+        isValidDiagnosticPackage(incoming()) &&
+        incoming().id == packageId;
+      allow delete: if false;
+    }
+
+    match /diagnosticOrders/{orderId} {
+      allow get: if isNonAccountantStaff() || hasRole('Accountant');
+      allow list: if isNonAccountantStaff();
+      allow create: if isDoctorRoleOnly() &&
+        isValidId(orderId) &&
+        isValidDiagnosticOrder(incoming()) &&
+        incoming().id == orderId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().status == 'Sample Pending' &&
+        incoming().billingStatus == 'Unbilled' &&
+        patientIsActiveInDb(incoming().patientId);
+      allow update: if isValidId(orderId) &&
+        isValidDiagnosticOrder(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().consultationId == existing().consultationId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid && (
+          // Billing synchronization updates (atomic invoice create / cancel / refund)
+          (
+            isStaffUser() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'billingStatus', 'billedInvoiceId', 'billedInvoiceNumber', 'updatedAt'
+            ]) &&
+            incoming().status == existing().status
+          ) ||
+          // Doctor or Admin cancellation of unbilled order with mandatory documented reason
+          (
+            (isDoctorRoleOnly() || isAdmin()) &&
+            existing().billingStatus != 'Billed' &&
+            incoming().status == 'Cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'cancelledAt', 'cancelledByUid', 'cancelledByName', 'cancellationReason', 'updatedAt'
+            ]) &&
+            ('cancellationReason' in incoming()) &&
+            incoming().cancellationReason is string &&
+            incoming().cancellationReason.size() >= 3
+          ) ||
+          // Sample & Lab processing progress status sync (Verified strictly Doctor-only)
+          (
+            isNonAccountantStaff() &&
+            existing().status != 'Cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) && (
+              incoming().status in ['Sample Pending', 'Sample Collected', 'In Lab', 'Completed'] ||
+              (isDoctorRoleOnly() && incoming().status == 'Verified')
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /diagnosticSamples/{sampleId} {
+      allow read: if isNonAccountantStaff();
+      allow create: if isNonAccountantStaff() &&
+        isValidId(sampleId) &&
+        isValidDiagnosticSample(incoming()) &&
+        incoming().id == sampleId &&
+        exists(/databases/$(database)/documents/diagnosticOrders/$(incoming().orderId)) &&
+        get(/databases/$(database)/documents/diagnosticOrders/$(incoming().orderId)).data.status != 'Cancelled';
+      allow update: if isNonAccountantStaff() &&
+        isValidId(sampleId) &&
+        isValidDiagnosticSample(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().sampleId == existing().sampleId &&
+        incoming().barcodeValue == existing().barcodeValue &&
+        incoming().orderId == existing().orderId &&
+        incoming().patientId == existing().patientId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    match /diagnosticResults/{resultId} {
+      allow read: if canReadClinicalLabResults() || (
+        isVerifiedActivePatient() &&
+        matchesOwnPatient(resource.data) &&
+        resource.data.processingStatus == 'Completed' &&
+        resource.data.verificationStatus == 'Verified' &&
+        resource.data.releasedToPatient == true
+      );
+      allow create: if isLabAuthorizedStaff() &&
+        isValidId(resultId) &&
+        isValidDiagnosticResult(incoming()) &&
+        incoming().id == resultId &&
+        incoming().verificationStatus == 'Unverified' &&
+        incoming().releasedToPatient == false &&
+        incoming().enteredByUid == request.auth.uid &&
+        patientIsActiveInDb(incoming().patientId) &&
+        exists(/databases/$(database)/documents/diagnosticOrders/$(incoming().orderId)) &&
+        exists(/databases/$(database)/documents/diagnosticSamples/$(incoming().sampleId)) &&
+        get(/databases/$(database)/documents/diagnosticSamples/$(incoming().sampleId)).data.collectionStatus == 'Collected';
+      allow update: if isValidId(resultId) &&
+        isValidDiagnosticResult(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().orderId == existing().orderId &&
+        incoming().sampleId == existing().sampleId &&
+        incoming().patientId == existing().patientId &&
+        incoming().consultationId == existing().consultationId &&
+        incoming().createdAt == existing().createdAt && (
+          // Path A: Lab-authorized staff updating Unverified measurements (self-verification & release forbidden)
+          (
+            isLabAuthorizedStaff() &&
+            existing().verificationStatus == 'Unverified' &&
+            incoming().verificationStatus == 'Unverified' &&
+            incoming().releasedToPatient == false &&
+            incoming().enteredByUid == request.auth.uid
+          ) ||
+          // Path B: Doctor verification or release toggle on Completed result
+          (
+            isDoctorRoleOnly() &&
+            existing().processingStatus == 'Completed' &&
+            incoming().verificationStatus == 'Verified' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'verificationStatus', 'verifiedByUid', 'verifiedByName', 'verifiedAt',
+              'releasedToPatient', 'releasedAt', 'releasedByUid', 'releasedByName', 'updatedAt'
+            ]) &&
+            (!('verifiedByUid' in incoming()) || incoming().verifiedByUid == request.auth.uid || existing().verifiedByUid == incoming().verifiedByUid)
+          ) ||
+          // Path C: Doctor revision-preserving amendment of existing result
+          (
+            isDoctorRoleOnly() &&
+            ('revisionNumber' in incoming()) &&
+            incoming().revisionNumber > existing().revisionNumber &&
+            incoming().revisionHistory.size() >= existing().revisionHistory.size() + 1 &&
+            (!incoming().releasedToPatient || incoming().verificationStatus == 'Verified')
+          )
+        );
+      allow delete: if false;
     }
   }
 }

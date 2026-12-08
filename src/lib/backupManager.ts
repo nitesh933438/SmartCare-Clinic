@@ -471,7 +471,7 @@ export interface BackupBundlePayload {
   records: Partial<Record<BackupCategory, unknown[]>>;
 }
 
-export function assertBackupExportAuthorized(role: StaffRole | undefined): void {
+export function assertBackupExportAuthorized(role: StaffRole | 'Patient' | undefined): void {
   if (role !== 'Admin') {
     throw new Error(
       'Access denied: only an active Clinic Admin can export, verify, or restore clinic backups.'

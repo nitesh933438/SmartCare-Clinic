@@ -58,6 +58,8 @@ import {
   AuditLog,
   AuditResult,
   ClinicSettings,
+  ClinicBranch,
+  BranchStockTransfer,
   DepartmentSetting,
   DoctorSetting,
   AppPreferences,
@@ -103,6 +105,15 @@ import {
   PatientDocumentRecord,
   PatientDocumentAuditEvent,
   DocumentStorageRuntimeStatus,
+  DiagnosticTestCatalogItem,
+  DiagnosticTestPackage,
+  DiagnosticOrder,
+  DiagnosticOrderPriority,
+  DiagnosticSample,
+  DiagnosticSampleType,
+  DiagnosticSampleStatus,
+  DiagnosticResultRecord,
+  LabProcessingStatus,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -133,6 +144,11 @@ import {
   DEMO_SEED_DOCUMENT_LABELS,
   INITIAL_PATIENT_DOCUMENTS,
   INITIAL_PATIENT_DOCUMENT_EVENTS,
+  INITIAL_DIAGNOSTIC_TESTS,
+  INITIAL_DIAGNOSTIC_PACKAGES,
+  INITIAL_DIAGNOSTIC_ORDERS,
+  INITIAL_DIAGNOSTIC_SAMPLES,
+  INITIAL_DIAGNOSTIC_RESULTS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -181,6 +197,8 @@ import {
   saveStaffMemberInFirestore,
   saveUserPreferencesInFirestore,
   updateStaffRoleAndStatus,
+  updateStaffBranchAssignment,
+  updateStaffLabAuthorization,
   listPatientAccountsFromFirestore,
   listMyPatientLinkRequestsFromFirestore,
   listAllPatientLinkRequestsFromFirestore,
@@ -212,6 +230,16 @@ import {
   listDocumentAuditEventsForStaffFromFirestore,
   exportClinicCollectionsPaginatedFromFirestore,
   executeStagedRestoreBatchesInFirestore,
+  listDiagnosticCatalogFromFirestore,
+  upsertDiagnosticTestInFirestore,
+  upsertDiagnosticPackageInFirestore,
+  listDiagnosticOrdersFromFirestore,
+  createDiagnosticOrderInFirestore,
+  updateDiagnosticOrderInFirestore,
+  listDiagnosticSamplesFromFirestore,
+  upsertDiagnosticSampleWithOrderSyncInFirestore,
+  listDiagnosticResultsFromFirestore,
+  saveDiagnosticResultWithOrderSyncInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -337,6 +365,41 @@ import {
   validateMedicineReturnAndReversal,
   validatePrescriptionDispensing,
 } from '../lib/pharmacyIntegrity';
+import {
+  DEFAULT_BRANCH_ID,
+  resolveRecordBranchId,
+  canStaffAccessBranch,
+  canDoctorAccessPatientCrossBranch,
+  filterPatientVisitsForStaff,
+  canDoctorServeBranch,
+  validateAppointmentBranch,
+  selectFefoBatchAllocationsForBranch,
+  validateAndPlanStockTransfer,
+  validateBranchBillingConsistency,
+  computeBranchFinancialReport,
+  computeBranchOperationalMetrics,
+  generateBranchMigrationPreview,
+  BranchFinancialSummary,
+  BranchOperationalSummary,
+  BranchMigrationPreview,
+} from '../lib/branchIsolation';
+import {
+  LabActorContext,
+  canActorCancelDiagnosticOrder,
+  canActorCollectSample,
+  canActorCreateClinicalDiagnosticOrder,
+  canActorProcessLabResults,
+  canActorVerifyDiagnosticResult,
+  redactDiagnosticResultForRole,
+  validateDiagnosticTestInput,
+  buildDiagnosticOrderRecord,
+  buildSampleCollectionRecord,
+  buildOrUpdateDiagnosticResultRecord,
+  verifyDiagnosticResultByDoctor,
+  amendVerifiedDiagnosticResult,
+  filterReleasedLabResultsForPatient,
+  validateDiagnosticOrderForBilling,
+} from '../lib/laboratory';
 import { useLanguage } from './LanguageContext';
 import { useTheme } from './ThemeContext';
 
@@ -347,6 +410,37 @@ const DEFAULT_EXPENSE_POLICY: ExpenseApprovalPolicy = {
   allowPharmacistSubmit: true,
   allowDoctorSubmit: true,
 };
+
+const INITIAL_BRANCHES: ClinicBranch[] = [
+  {
+    id: 'branch-main',
+    code: 'MAIN',
+    name: 'SmartCare Central Clinic',
+    address: '102, Healthcare Plaza, MG Road, New Delhi',
+    phone: '+91 11 2345 6789',
+    email: 'main@smartcareclinic.com',
+    timezone: 'Asia/Kolkata',
+    openingHours: '08:00 AM',
+    closingHours: '08:00 PM',
+    active: true,
+    isDefault: true,
+    updatedAt: '2026-03-01',
+  },
+  {
+    id: 'branch-north',
+    code: 'NORTH',
+    name: 'SmartCare North OPD & Pharmacy',
+    address: '45, Ring Road, Model Town, New Delhi',
+    phone: '+91 11 8765 4321',
+    email: 'north@smartcareclinic.com',
+    timezone: 'Asia/Kolkata',
+    openingHours: '09:00 AM',
+    closingHours: '06:00 PM',
+    active: true,
+    isDefault: false,
+    updatedAt: '2026-03-01',
+  },
+];
 
 const INITIAL_DEPARTMENTS: DepartmentSetting[] = [
   {
@@ -656,7 +750,12 @@ interface DataContextType {
   addMedicine: (
     med: Omit<Medicine, 'id'> & { idempotencyKey?: string }
   ) => Promise<Medicine>;
-  adjustMedicineStock: (id: string, amount: number, reason?: string) => Promise<void>;
+  adjustMedicineStock: (
+    id: string,
+    amount: number,
+    reason?: string,
+    branchId?: string
+  ) => Promise<void>;
   dispensePrescription: (params: {
     prescriptionId: string;
     lines: Array<{
@@ -672,6 +771,7 @@ interface DataContextType {
     paidAmount?: number;
     discountAmount?: number;
     notes?: string;
+    branchId?: string;
     idempotencyKey?: string;
   }) => Promise<{
     dispensing: DispensingRecord;
@@ -681,6 +781,7 @@ interface DataContextType {
   addInvoice: (
     invoice: Omit<Invoice, 'id' | 'invoiceNumber' | 'date' | 'time'> & {
       overrideReason?: string;
+      allowCrossBranch?: boolean;
       idempotencyKey?: string;
     }
   ) => Promise<Invoice>;
@@ -722,7 +823,8 @@ interface DataContextType {
     reason?: string,
     newDoctorName?: string,
     newDoctorId?: string,
-    rescheduleKey?: string
+    rescheduleKey?: string,
+    newBranchId?: string
   ) => Promise<Appointment>;
   addConsultation: (
     cons: Omit<Consultation, 'id' | 'date'> & { idempotencyKey?: string }
@@ -792,6 +894,10 @@ interface DataContextType {
   expiringMedicines: Medicine[];
   unreadAlertsCount: number;
   clinicSettings: ClinicSettings;
+  branches: ClinicBranch[];
+  activeBranchId: string;
+  activeBranch: ClinicBranch | undefined;
+  setActiveBranchId: (id: string) => void;
   departments: DepartmentSetting[];
   doctors: DoctorSetting[];
   clinicDefaultPreferences: AppPreferences;
@@ -805,6 +911,30 @@ interface DataContextType {
     nextDepts: DepartmentSetting[],
     nextDoctors: DoctorSetting[]
   ) => Promise<void>;
+  saveBranches: (nextBranches: ClinicBranch[]) => Promise<void>;
+  stockTransfers: BranchStockTransfer[];
+  transferBranchStock: (params: {
+    sourceBranchId: string;
+    destinationBranchId: string;
+    medicineId: string;
+    batchNumber: string;
+    quantity: number;
+    reason?: string;
+    idempotencyKey?: string;
+  }) => Promise<BranchStockTransfer>;
+  getBranchFinancialReport: (branchId?: string) => {
+    summaries: BranchFinancialSummary[];
+    consolidated: BranchFinancialSummary;
+  };
+  getBranchOperationalReport: (branchId?: string) => {
+    summaries: BranchOperationalSummary[];
+    consolidated: BranchOperationalSummary;
+  };
+  getBranchMigrationPreview: (defaultBranchId?: string) => BranchMigrationPreview;
+  requestCrossBranchClinicalAccess: (
+    patientId: string,
+    recordBranchId: string
+  ) => Promise<{ allowed: boolean; reason: string }>;
   updateUserPreferences: (
     prefs: AppPreferences,
     applyAsClinicDefault?: boolean
@@ -1024,6 +1154,83 @@ interface DataContextType {
     reason: string;
   }) => Promise<PatientDocumentRecord>;
   recordDocumentViewEvent: (documentId: string) => Promise<void>;
+  // Phase 34: Laboratory & Diagnostic Test Management
+  diagnosticTests: DiagnosticTestCatalogItem[];
+  diagnosticPackages: DiagnosticTestPackage[];
+  diagnosticOrders: DiagnosticOrder[];
+  diagnosticSamples: DiagnosticSample[];
+  diagnosticResults: DiagnosticResultRecord[];
+  patientScopedLabResults: DiagnosticResultRecord[];
+  saveDiagnosticTest: (
+    data: Omit<DiagnosticTestCatalogItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => Promise<DiagnosticTestCatalogItem>;
+  saveDiagnosticPackage: (
+    data: Omit<DiagnosticTestPackage, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => Promise<DiagnosticTestPackage>;
+  createDiagnosticOrder: (params: {
+    patientId: string;
+    consultationId: string;
+    selectedTestIds: string[];
+    selectedPackageIds?: string[];
+    clinicalReason: string;
+    priority: DiagnosticOrderPriority;
+    orderingBranchId?: string;
+    performingBranchId?: string;
+    crossBranchAuthorized?: boolean;
+    idempotencyKey?: string;
+  }) => Promise<DiagnosticOrder>;
+  cancelDiagnosticOrder: (params: { orderId: string; reason: string }) => Promise<DiagnosticOrder>;
+  collectDiagnosticSample: (params: {
+    orderId: string;
+    sampleType: DiagnosticSampleType;
+    collectionStatus?: DiagnosticSampleStatus;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<DiagnosticSample>;
+  updateDiagnosticSampleStatus: (params: {
+    sampleId: string;
+    status: DiagnosticSampleStatus;
+    notes: string;
+  }) => Promise<DiagnosticSample>;
+  saveDiagnosticLabResult: (params: {
+    orderId: string;
+    sampleId: string;
+    processingStatus: LabProcessingStatus;
+    rawEntries: Array<{
+      testId: string;
+      testCode: string;
+      testName: string;
+      parameterId: string;
+      parameterName: string;
+      value: string;
+      unit?: string;
+    }>;
+    internalLabNotes?: string;
+    reportSummaryNotes?: string;
+  }) => Promise<DiagnosticResultRecord>;
+  verifyDiagnosticResult: (params: {
+    resultId: string;
+    releaseToPatient?: boolean;
+  }) => Promise<DiagnosticResultRecord>;
+  amendDiagnosticResult: (params: {
+    resultId: string;
+    updatedEntries: Array<{
+      testId: string;
+      testCode: string;
+      testName: string;
+      parameterId: string;
+      parameterName: string;
+      value: string;
+      unit?: string;
+    }>;
+    reason: string;
+    reportSummaryNotes?: string;
+    reverifyImmediately?: boolean;
+  }) => Promise<DiagnosticResultRecord>;
+  releaseDiagnosticResultToPatient: (params: {
+    resultId: string;
+    released: boolean;
+  }) => Promise<DiagnosticResultRecord>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -1116,8 +1323,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
 
-  // Phase 11 States
+  // Phase 11 & 32 States
   const [clinicSettings, setClinicSettings] = useState<ClinicSettings>(DEFAULT_CLINIC_SETTINGS);
+  const [branches, setBranches] = useState<ClinicBranch[]>(INITIAL_BRANCHES);
+  const [activeBranchId, setActiveBranchIdState] = useState<string>('branch-main');
+  const activeBranch = useMemo(
+    () => branches.find((b) => b.id === activeBranchId) || branches[0],
+    [branches, activeBranchId]
+  );
+  const setActiveBranchId = useCallback(
+    (nextId: string) => {
+      if (!nextId) return;
+      if (currentUser && currentUser.role !== 'Admin' && !canStaffAccessBranch(currentUser, nextId)) {
+        return;
+      }
+      setActiveBranchIdState(nextId);
+    },
+    [currentUser]
+  );
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (currentUser.role !== 'Admin' && !canStaffAccessBranch(currentUser, activeBranchId)) {
+      setActiveBranchIdState(currentUser.branchId || currentUser.branchIds?.[0] || DEFAULT_BRANCH_ID);
+    }
+  }, [currentUser, activeBranchId]);
   const [departments, setDepartments] = useState<DepartmentSetting[]>(INITIAL_DEPARTMENTS);
   const [doctors, setDoctors] = useState<DoctorSetting[]>(INITIAL_DOCTORS);
   const [clinicDefaultPreferences, setClinicDefaultPreferences] = useState<AppPreferences>(
@@ -1126,6 +1356,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [userPreferences, setUserPreferences] = useState<AppPreferences>(DEFAULT_APP_PREFERENCES);
   const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
   const [backupHistory, setBackupHistory] = useState<BackupRecord[]>([]);
+  const [stockTransfers, setStockTransfers] = useState<BranchStockTransfer[]>([]);
 
   const [purchaseReceipts, setPurchaseReceipts] = useState<PurchaseReceipt[]>([]);
   const [purchaseInvoices, setPurchaseInvoices] = useState<PurchaseInvoice[]>([
@@ -1264,6 +1495,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [patientScopedDocumentsRaw, setPatientScopedDocumentsRaw] = useState<
     PatientDocumentRecord[]
   >([]);
+  const [diagnosticTests, setDiagnosticTests] = useState<DiagnosticTestCatalogItem[]>([]);
+  const [diagnosticPackages, setDiagnosticPackages] = useState<DiagnosticTestPackage[]>([]);
+  const [diagnosticOrders, setDiagnosticOrders] = useState<DiagnosticOrder[]>([]);
+  const [diagnosticSamples, setDiagnosticSamples] = useState<DiagnosticSample[]>([]);
+  const [diagnosticResults, setDiagnosticResults] = useState<DiagnosticResultRecord[]>([]);
+  const [patientScopedLabResults, setPatientScopedLabResults] = useState<DiagnosticResultRecord[]>(
+    []
+  );
   const [patientLoading, setPatientLoading] = useState<boolean>(false);
 
   const demoDocumentStorageRef = useRef<DemoMemoryDocumentStorageAdapter | null>(null);
@@ -1319,6 +1558,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMedicineBatches([]);
       setDispensings([]);
       setStockMovements([]);
+      setStockTransfers([]);
       setInvoices([]);
       setPayments([]);
       setRefunds([]);
@@ -1363,6 +1603,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientDocumentsRaw([]);
       setPatientDocumentEventsRaw([]);
       setPatientScopedDocumentsRaw([]);
+      setDiagnosticTests([]);
+      setDiagnosticPackages([]);
+      setDiagnosticOrders([]);
+      setDiagnosticSamples([]);
+      setDiagnosticResults([]);
+      setPatientScopedLabResults([]);
       return;
     }
 
@@ -1414,6 +1660,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 patientDocId: demoPatient.id,
                 patientCode: demoPatient.patientId,
               })
+            );
+            setPatientScopedLabResults(
+              filterReleasedLabResultsForPatient(
+                INITIAL_DIAGNOSTIC_RESULTS,
+                demoPatient.id,
+                demoPatient.patientId
+              )
             );
             const initialDemoPrefs = INITIAL_PATIENT_COMM_PREFERENCES.find(
               (p) => p.patientUid === demoUid
@@ -1506,6 +1759,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 if (Array.isArray(remoteClinicalConfig.doctors) && remoteClinicalConfig.doctors.length > 0) {
                   setDoctors(remoteClinicalConfig.doctors);
                 }
+                if (Array.isArray(remoteClinicalConfig.branches) && remoteClinicalConfig.branches.length > 0) {
+                  setBranches(remoteClinicalConfig.branches);
+                }
               }
 
               setMyPatientRecord(scoped.patient);
@@ -1548,6 +1804,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   patientCode: patientAccount.linkedPatientId,
                 })
               );
+              setPatientScopedLabResults(
+                filterReleasedLabResultsForPatient(
+                  scoped.labResults,
+                  patientAccount.linkedPatientDocId,
+                  patientAccount.linkedPatientId
+                )
+              );
             } else {
               setMyPatientRecord(null);
               setPatientScopedAppointments([]);
@@ -1568,6 +1831,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setPatientDocumentsRaw([]);
               setPatientDocumentEventsRaw([]);
               setPatientScopedDocumentsRaw([]);
+              setPatientScopedLabResults([]);
             }
             reportConnectivitySuccess();
           }
@@ -1604,10 +1868,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           unit: m.unit,
           rackLocation: m.rackLocation,
           receivedDate: '2026-03-01',
+          branchId: DEFAULT_BRANCH_ID,
         }))
       );
       setDispensings([]);
       setStockMovements([]);
+      setStockTransfers([]);
       setInvoices(INITIAL_INVOICES);
       setPayments(INITIAL_PAYMENTS);
       setRefunds(INITIAL_REFUNDS);
@@ -1668,6 +1934,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPatientDocumentEventsRaw([]);
       }
       setPatientScopedDocumentsRaw([]);
+      const demoLabActor: LabActorContext = {
+        uid: currentUser?.uid || currentUser?.id || 'demo-staff',
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role,
+        status: currentUser?.status || 'active',
+        labAuthorized: currentUser?.labAuthorized,
+        branchId: currentUser?.branchId,
+        branchIds: currentUser?.branchIds,
+      };
+      setDiagnosticTests(INITIAL_DIAGNOSTIC_TESTS);
+      setDiagnosticPackages(INITIAL_DIAGNOSTIC_PACKAGES);
+      setDiagnosticOrders(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_DIAGNOSTIC_ORDERS
+      );
+      setDiagnosticSamples(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_DIAGNOSTIC_SAMPLES
+      );
+      setDiagnosticResults(
+        INITIAL_DIAGNOSTIC_RESULTS.map((r) => redactDiagnosticResultForRole(r, demoLabActor)).filter(
+          (r): r is DiagnosticResultRecord => Boolean(r)
+        )
+      );
+      setPatientScopedLabResults([]);
       return;
     }
 
@@ -1679,6 +1968,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMedicineBatches([]);
       setDispensings([]);
       setStockMovements([]);
+      setStockTransfers([]);
       setInvoices([]);
       setPayments([]);
       setRefunds([]);
@@ -1714,6 +2004,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientDocumentsRaw([]);
       setPatientDocumentEventsRaw([]);
       setPatientScopedDocumentsRaw([]);
+      setDiagnosticTests([]);
+      setDiagnosticPackages([]);
+      setDiagnosticOrders([]);
+      setDiagnosticSamples([]);
+      setDiagnosticResults([]);
+      setPatientScopedLabResults([]);
 
       try {
         await testConnection();
@@ -1835,6 +2131,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteCommHistory,
           remotePatDocuments,
           remotePatDocEvents,
+          remoteBranchTransfers,
         ] = await Promise.all([
           listPatientAccountsFromFirestore(100).catch(() => []),
           listAllPatientLinkRequestsFromFirestore(100).catch(() => []),
@@ -1883,7 +2180,35 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           role === 'Admin' || role === 'Doctor'
             ? listDocumentAuditEventsForStaffFromFirestore(role, 200).catch(() => [])
             : Promise.resolve([]),
+          canReadStockMovements
+            ? getDocs(query(collection(db, 'branchTransfers'), limit(150)))
+                .then((s) => s.docs.map((d) => d.data() as BranchStockTransfer))
+                .catch(() => [])
+            : Promise.resolve([]),
         ]);
+
+        const [diagCatalog, remoteDiagOrders, remoteDiagSamples, remoteDiagResults] =
+          await Promise.all([
+            listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
+            listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
+            listDiagnosticSamplesFromFirestore(role, 200).catch(() => []),
+            listDiagnosticResultsFromFirestore({
+              role,
+              labAuthorized: currentUser?.labAuthorized,
+              maxResults: 150,
+            }).catch(() => []),
+          ]);
+
+        const liveLabActor: LabActorContext = {
+          uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system',
+          name: currentUser?.name || 'Clinic Staff',
+          role: currentUser?.role,
+          status: currentUser?.status || 'active',
+          labAuthorized: currentUser?.labAuthorized,
+          branchId: currentUser?.branchId,
+          branchIds: currentUser?.branchIds,
+        };
+
         if (isMounted) {
           setPatientAccounts(remotePatAccts);
           setPatientLinkRequests(remoteLinkReqs);
@@ -1892,6 +2217,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setMedicineBatches(remoteBatches);
           setDispensings(remoteDispensings);
           setStockMovements(remoteMovements);
+          setStockTransfers(remoteBranchTransfers);
           setFollowUps(remoteFollowUps);
           setFollowUpRecalls(remoteFollowUpRecalls);
           setPatientCommPreferencesList(remotePatPrefs);
@@ -1900,6 +2226,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setCommunicationHistory(remoteCommHistory);
           setPatientDocumentsRaw(remotePatDocuments);
           setPatientDocumentEventsRaw(remotePatDocEvents);
+          setDiagnosticTests(diagCatalog.tests);
+          setDiagnosticPackages(diagCatalog.packages);
+          setDiagnosticOrders(remoteDiagOrders);
+          setDiagnosticSamples(remoteDiagSamples);
+          setDiagnosticResults(
+            remoteDiagResults
+              .map((r) => redactDiagnosticResultForRole(r, liveLabActor))
+              .filter((r): r is DiagnosticResultRecord => Boolean(r))
+          );
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -1942,6 +2277,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           if (Array.isArray(remoteClinicalConfig.doctors) && remoteClinicalConfig.doctors.length > 0) {
             setDoctors(remoteClinicalConfig.doctors);
+          }
+          if (Array.isArray(remoteClinicalConfig.branches) && remoteClinicalConfig.branches.length > 0) {
+            setBranches(remoteClinicalConfig.branches);
           }
         }
         if (isMounted && remoteClinicPrefs) {
@@ -2288,6 +2626,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? listDocumentAuditEventsForStaffFromFirestore(role, 200).catch(() => [])
           : Promise.resolve([]),
       ]);
+      const [diagCatalog, remoteDiagOrders, remoteDiagSamples, remoteDiagResults] =
+        await Promise.all([
+          listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
+          listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
+          listDiagnosticSamplesFromFirestore(role, 200).catch(() => []),
+          listDiagnosticResultsFromFirestore({
+            role,
+            labAuthorized: currentUser?.labAuthorized,
+            maxResults: 150,
+          }).catch(() => []),
+        ]);
+      const refreshLabActor: LabActorContext = {
+        uid: firebaseUser.uid,
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role,
+        status: currentUser?.status || 'active',
+        labAuthorized: currentUser?.labAuthorized,
+        branchId: currentUser?.branchId,
+        branchIds: currentUser?.branchIds,
+      };
       setStaff(remoteStaff);
       setPatientAccounts(remotePatAccts);
       setPatientLinkRequests(remoteLinkReqs);
@@ -2306,6 +2664,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCommunicationHistory(remoteCommHistory);
       setPatientDocumentsRaw(remotePatDocuments);
       setPatientDocumentEventsRaw(remotePatDocEvents);
+      setDiagnosticTests(diagCatalog.tests);
+      setDiagnosticPackages(diagCatalog.packages);
+      setDiagnosticOrders(remoteDiagOrders);
+      setDiagnosticSamples(remoteDiagSamples);
+      setDiagnosticResults(
+        remoteDiagResults
+          .map((r) => redactDiagnosticResultForRole(r, refreshLabActor))
+          .filter((r): r is DiagnosticResultRecord => Boolean(r))
+      );
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -2630,6 +2997,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updated.role,
           updated.employmentStatus === 'Active' ? 'active' : 'suspended'
         );
+      }
+    }
+
+    if (
+      updated.uid &&
+      (updates.branchId !== undefined || updates.branchIds !== undefined)
+    ) {
+      const nextPrimaryBranch = updated.branchId || DEFAULT_BRANCH_ID;
+      const nextBranchList =
+        Array.isArray(updated.branchIds) && updated.branchIds.length > 0
+          ? updated.branchIds
+          : [nextPrimaryBranch];
+      setStaffUsers((prev) =>
+        prev.map((u) =>
+          u.uid === updated.uid
+            ? { ...u, branchId: nextPrimaryBranch, branchIds: nextBranchList }
+            : u
+        )
+      );
+      if (firebaseUser && !isDemoMode) {
+        await updateStaffBranchAssignment(updated.uid, nextPrimaryBranch, nextBranchList);
+      }
+    }
+
+    if (updated.uid && updates.labAuthorized !== undefined) {
+      const nextLabAuth = Boolean(updated.labAuthorized);
+      setStaffUsers((prev) =>
+        prev.map((u) => (u.uid === updated.uid ? { ...u, labAuthorized: nextLabAuth } : u))
+      );
+      if (firebaseUser && !isDemoMode) {
+        await updateStaffLabAuthorization(updated.uid, nextLabAuth);
       }
     }
 
@@ -4398,6 +4796,347 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
+  const saveBranches = async (nextBranches: ClinicBranch[]): Promise<void> => {
+    assertOnlineForLiveWrite('save clinic branches');
+    try {
+      assertAdminActor(currentUser?.role, rolePermissions);
+    } catch (err: any) {
+      await logAccessDenied('settings', 'manage', 'clinicSettings/branches', err.message);
+      throw err;
+    }
+    setBranches(nextBranches);
+
+    if (firebaseUser && !isDemoMode) {
+      await saveClinicalConfigInFirestore({
+        branches: nextBranches,
+        departments,
+        doctors,
+        updatedBy: currentUser?.name || 'Admin',
+      });
+    }
+
+    await logAction(
+      'CLINIC_BRANCHES_UPDATED',
+      'Settings',
+      `Updated clinic branches network (${nextBranches.length} branch(es)).`,
+      currentUser?.name,
+      {
+        targetId: 'clinicSettings/branches',
+        metadata: { branchesCount: nextBranches.length },
+      }
+    );
+  };
+
+  const requestCrossBranchClinicalAccess = async (
+    patientId: string,
+    recordBranchId: string
+  ): Promise<{ allowed: boolean; reason: string }> => {
+    const decision = canDoctorAccessPatientCrossBranch(currentUser, recordBranchId, true);
+    await logAction(
+      decision.allowed ? 'CROSS_BRANCH_CLINICAL_ACCESS' : 'ACCESS_DENIED',
+      'Patients',
+      decision.allowed
+        ? `Authorized cross-branch clinical history access for patient ${patientId} from branch ${recordBranchId}`
+        : `Blocked unauthorized cross-branch clinical history access for patient ${patientId} (${recordBranchId}): ${decision.reason}`,
+      currentUser?.name,
+      {
+        targetId: patientId,
+        result: decision.allowed ? 'Success' : 'Denied',
+        reason: decision.reason,
+        metadata: {
+          recordBranchId,
+          actorBranchId: currentUser?.branchId || activeBranchId,
+          actorRole: currentUser?.role,
+        },
+      }
+    );
+    return decision;
+  };
+
+  const transferBranchStock: DataContextType['transferBranchStock'] = async (params) => {
+    assertOnlineForLiveWrite('transfer stock between branches');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
+      await logAccessDenied('medicineInventory', 'edit', params.medicineId);
+      throw new Error('Access denied: only Pharmacist or Admin can transfer inventory between branches.');
+    }
+
+    const srcBranch = branches.find((b) => b.id === params.sourceBranchId);
+    const destBranch = branches.find((b) => b.id === params.destinationBranchId);
+    if (!srcBranch) throw new Error(`Unknown source branch (${params.sourceBranchId}).`);
+    if (!destBranch) throw new Error(`Unknown destination branch (${params.destinationBranchId}).`);
+
+    const today = getClinicToday();
+    const cleanIdem = (params.idempotencyKey || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, '');
+    const transferId = cleanIdem
+      ? (cleanIdem.startsWith('tr-') ? cleanIdem : `tr-${cleanIdem}`).slice(0, 120)
+      : `tr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const transferNumber = `TRF-2026-${String(stockTransfers.length + 1).padStart(4, '0')}`;
+    const actorUid = firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'staff';
+    const actorName = currentUser?.name || 'Pharmacy Staff';
+
+    if (isDemoMode || !firebaseUser) {
+      if (cleanIdem) {
+        const existingTr = stockTransfers.find((t) => t.id === transferId);
+        if (existingTr) return existingTr;
+      }
+      const med = medicines.find((m) => m.id === params.medicineId);
+      if (!med) throw new Error(`Referenced medicine (${params.medicineId}) was not found.`);
+
+      const sourceBatch = medicineBatches.find(
+        (b) =>
+          b.medicineId === params.medicineId &&
+          b.batchNumber === params.batchNumber &&
+          resolveRecordBranchId(b.branchId) === params.sourceBranchId
+      );
+      if (!sourceBatch) {
+        throw new Error(
+          `Batch ${params.batchNumber} for ${med.name} was not found at source branch (${srcBranch.name}).`
+        );
+      }
+
+      const existingDestBatch = medicineBatches.find(
+        (b) =>
+          b.medicineId === params.medicineId &&
+          b.batchNumber === params.batchNumber &&
+          resolveRecordBranchId(b.branchId) === params.destinationBranchId
+      );
+
+      const planned = validateAndPlanStockTransfer({
+        transferNumber,
+        sourceBranchId: params.sourceBranchId,
+        sourceBranchName: srcBranch.name,
+        sourceBranchActive: srcBranch.active,
+        destinationBranchId: params.destinationBranchId,
+        destinationBranchName: destBranch.name,
+        destinationBranchActive: destBranch.active,
+        medicine: med,
+        sourceBatch,
+        existingDestBatch,
+        quantity: params.quantity,
+        actorUid,
+        actorName,
+        todayIso: today,
+        reason: params.reason,
+        transferId,
+      });
+
+      setMedicineBatches((prev) => {
+        const updated = prev.map((b) => {
+          if (b.id === planned.updatedSourceBatch.id) return planned.updatedSourceBatch;
+          if (b.id === planned.updatedDestBatch.id) return planned.updatedDestBatch;
+          return b;
+        });
+        return updated.some((b) => b.id === planned.updatedDestBatch.id)
+          ? updated
+          : [planned.updatedDestBatch, ...updated];
+      });
+      setStockMovements((prev) => [planned.outwardMovement, planned.inwardMovement, ...prev]);
+      setStockTransfers((prev) => [planned.transfer, ...prev]);
+
+      await logAction(
+        'BRANCH_STOCK_TRANSFER',
+        'Inventory',
+        `Transferred ${params.quantity} unit(s) of ${med.name} (Batch ${params.batchNumber}) from ${srcBranch.name} to ${destBranch.name}`,
+        actorName,
+        {
+          targetId: planned.transfer.transferNumber,
+          metadata: {
+            sourceBranchId: params.sourceBranchId,
+            destinationBranchId: params.destinationBranchId,
+            quantity: params.quantity,
+            batchNumber: params.batchNumber,
+          },
+        }
+      );
+
+      return planned.transfer;
+    }
+
+    // Live Firestore atomic cross-branch stock transfer transaction
+    const batchSnap = await getDocs(
+      query(collection(db, 'medicineBatches'), where('medicineId', '==', params.medicineId))
+    );
+    const localSource = batchSnap.docs
+      .map((d) => d.data() as MedicineBatch)
+      .find(
+        (b) =>
+          b.batchNumber === params.batchNumber &&
+          resolveRecordBranchId(b.branchId) === params.sourceBranchId
+      );
+    if (!localSource) {
+      throw new Error(
+        `Batch ${params.batchNumber} was not found at source branch (${srcBranch.name}).`
+      );
+    }
+    const localDest = batchSnap.docs
+      .map((d) => d.data() as MedicineBatch)
+      .find(
+        (b) =>
+          b.batchNumber === params.batchNumber &&
+          resolveRecordBranchId(b.branchId) === params.destinationBranchId
+      );
+    const destBatchDocId =
+      localDest?.id ||
+      `bat-${params.medicineId}-${params.destinationBranchId}-${params.batchNumber}`
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .slice(0, 120);
+
+    let committedResult: ReturnType<typeof validateAndPlanStockTransfer> | null = null;
+    let committedTransfer: BranchStockTransfer | null = null;
+    let wasIdempotentHit = false;
+
+    try {
+      await runTransaction(db, async (tx) => {
+        committedResult = null;
+        committedTransfer = null;
+        wasIdempotentHit = false;
+
+        const trRef = doc(db, 'branchTransfers', transferId);
+        const existingTrSnap = await tx.get(trRef);
+        if (existingTrSnap.exists()) {
+          if (!cleanIdem) {
+            throw new Error(`Stock transfer ${transferId} already exists.`);
+          }
+          committedTransfer = existingTrSnap.data() as BranchStockTransfer;
+          wasIdempotentHit = true;
+          return;
+        }
+
+        const medRef = doc(db, 'medicines', params.medicineId);
+        const srcBatchRef = doc(db, 'medicineBatches', localSource.id);
+        const destBatchRef = doc(db, 'medicineBatches', destBatchDocId);
+
+        const [medSnap, srcSnap, destSnap] = await Promise.all([
+          tx.get(medRef),
+          tx.get(srcBatchRef),
+          tx.get(destBatchRef),
+        ]);
+
+        if (!medSnap.exists()) throw new Error('Referenced medicine not found in Firestore.');
+        if (!srcSnap.exists()) throw new Error('Source batch not found in Firestore.');
+
+        const liveMed = medSnap.data() as Medicine;
+        const liveSrcBatch = srcSnap.data() as MedicineBatch;
+        const liveDestBatch = destSnap.exists() ? (destSnap.data() as MedicineBatch) : undefined;
+
+        const planned = validateAndPlanStockTransfer({
+          transferNumber,
+          sourceBranchId: params.sourceBranchId,
+          sourceBranchName: srcBranch.name,
+          sourceBranchActive: srcBranch.active,
+          destinationBranchId: params.destinationBranchId,
+          destinationBranchName: destBranch.name,
+          destinationBranchActive: destBranch.active,
+          medicine: liveMed,
+          sourceBatch: liveSrcBatch,
+          existingDestBatch: liveDestBatch,
+          quantity: params.quantity,
+          actorUid,
+          actorName,
+          todayIso: today,
+          reason: params.reason,
+          transferId,
+        });
+
+        tx.set(trRef, omitUndefined(planned.transfer as unknown as Record<string, unknown>));
+        tx.set(srcBatchRef, omitUndefined(planned.updatedSourceBatch as unknown as Record<string, unknown>));
+        tx.set(destBatchRef, omitUndefined(planned.updatedDestBatch as unknown as Record<string, unknown>));
+        tx.set(doc(db, 'stockMovements', planned.outwardMovement.id), omitUndefined(planned.outwardMovement as unknown as Record<string, unknown>));
+        tx.set(doc(db, 'stockMovements', planned.inwardMovement.id), omitUndefined(planned.inwardMovement as unknown as Record<string, unknown>));
+
+        committedResult = planned;
+        committedTransfer = planned.transfer;
+      });
+      reportConnectivitySuccess();
+    } catch (error) {
+      reportConnectivityFailure(error);
+      throw error;
+    }
+
+    if (!committedTransfer) {
+      throw new Error('Branch stock transfer transaction did not complete.');
+    }
+    const finalTransfer = committedTransfer as BranchStockTransfer;
+
+    if (!wasIdempotentHit && committedResult) {
+      const res = committedResult as ReturnType<typeof validateAndPlanStockTransfer>;
+      setMedicineBatches((prev) => {
+        const mapped = prev.map((b) => {
+          if (b.id === res.updatedSourceBatch.id) return res.updatedSourceBatch;
+          if (b.id === res.updatedDestBatch.id) return res.updatedDestBatch;
+          return b;
+        });
+        return mapped.some((b) => b.id === res.updatedDestBatch.id)
+          ? mapped
+          : [res.updatedDestBatch, ...mapped];
+      });
+      setStockMovements((prev) => [res.outwardMovement, res.inwardMovement, ...prev]);
+      setStockTransfers((prev) => [finalTransfer, ...prev]);
+
+      await logAction(
+        'BRANCH_STOCK_TRANSFER',
+        'Inventory',
+        `Transferred ${params.quantity} unit(s) of ${finalTransfer.medicineName} (Batch ${params.batchNumber}) from ${srcBranch.name} to ${destBranch.name}`,
+        actorName,
+        {
+          targetId: finalTransfer.transferNumber,
+          metadata: {
+            sourceBranchId: params.sourceBranchId,
+            destinationBranchId: params.destinationBranchId,
+            quantity: params.quantity,
+            batchNumber: params.batchNumber,
+          },
+        }
+      );
+    }
+
+    return finalTransfer;
+  };
+
+  const getBranchFinancialReport = (branchId?: string) => {
+    return computeBranchFinancialReport({
+      branches,
+      invoices,
+      payments,
+      refunds,
+      expenses,
+      targetBranchId: branchId,
+    });
+  };
+
+  const getBranchOperationalReport = (branchId?: string) => {
+    return computeBranchOperationalMetrics({
+      branches,
+      visits: consultations,
+      appointments,
+      dispensings,
+      batches: medicineBatches,
+      invoices,
+      payments,
+      refunds,
+      expenses,
+      targetBranchId: branchId,
+    });
+  };
+
+  const getBranchMigrationPreview = (defaultBranchId?: string) => {
+    return generateBranchMigrationPreview({
+      patients,
+      visits: consultations,
+      appointments,
+      batches: medicineBatches,
+      dispensings,
+      stockMovements,
+      invoices,
+      payments,
+      refunds,
+      expenses,
+      defaultBranchId,
+    });
+  };
+
   const updateUserPreferences = async (
     prefs: AppPreferences,
     applyAsClinicDefault: boolean = false
@@ -5202,6 +5941,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ? (cleanIdem.startsWith('pat-') ? cleanIdem : `pat-${cleanIdem}`).slice(0, 120)
       : `pat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
+    const dupMatch = detectDuplicatePatient(patients, {
+      phone: patientFields.phone,
+      name: patientFields.name,
+    });
+    if (
+      dupMatch &&
+      (dupMatch.matchType === 'patientId' ||
+        dupMatch.patient.name.trim().toLowerCase() === patientFields.name.trim().toLowerCase())
+    ) {
+      throw new Error(
+        `Patient profile already exists globally (${dupMatch.patient.patientId} — ${dupMatch.patient.name}). Reuse the permanent patient profile across clinic branches instead of creating a duplicate.`
+      );
+    }
+
     const generatedCode = generateNextPatientCode(patients, today.slice(0, 4));
     const codeConflict = detectDuplicatePatient(patients, { patientId: generatedCode });
     if (codeConflict) {
@@ -5453,6 +6206,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let newVisit: Consultation = {
       ...data,
       id: recordId,
+      branchId: data.branchId || activeBranchId || DEFAULT_BRANCH_ID,
       patientId: targetPatient.id,
       patientName: targetPatient.name,
       doctorId: data.doctorId || matchedDoc?.id,
@@ -5606,6 +6360,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...(idempotencyKey ? { idempotencyKey } : {}),
     });
 
+    const targetBranchId = activeBranchId || DEFAULT_BRANCH_ID;
     const initialBatch: MedicineBatch = omitUndefined({
       id: `bat-${newMed.id}-primary`,
       medicineId: newMed.id,
@@ -5619,6 +6374,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unit: newMed.unit,
       rackLocation: newMed.rackLocation,
       receivedDate: today,
+      branchId: targetBranchId,
     });
 
     const initialMovement: StockMovementRecord | null =
@@ -5724,7 +6480,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const adjustMedicineStock = async (
     id: string,
     amount: number,
-    reason?: string
+    reason?: string,
+    targetBranchId?: string
   ): Promise<void> => {
     assertOnlineForLiveWrite('adjust medicine stock');
     if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
@@ -5736,12 +6493,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const today = getClinicToday();
+    const branchId = targetBranchId || activeBranchId || DEFAULT_BRANCH_ID;
 
     if (isDemoMode || !firebaseUser) {
       const existingMed = medicines.find((m) => m.id === id);
       if (!existingMed) throw new Error('Referenced medicine not found in inventory.');
 
       const batchesForMed = medicineBatches.filter((b) => b.medicineId === id);
+      const branchBatchesForMed = batchesForMed.filter(
+        (b) => resolveRecordBranchId(b.branchId) === branchId
+      );
       let updatedBatchList: MedicineBatch[] = [];
       let createdFallback: MedicineBatch | undefined;
       let nextStock = existingMed.stock;
@@ -5749,14 +6510,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const nowIso = new Date().toISOString();
 
       if (amount < 0) {
-        const fefo = selectFefoBatchAllocations({
-          medicine: existingMed,
-          batchesForMedicine: batchesForMed,
-          requestedQty: Math.abs(amount),
-          todayIso: today,
-        });
+        const fefo =
+          batchesForMed.length === 0 && branchId === DEFAULT_BRANCH_ID
+            ? selectFefoBatchAllocations({
+                medicine: existingMed,
+                batchesForMedicine: batchesForMed,
+                requestedQty: Math.abs(amount),
+                todayIso: today,
+              })
+            : selectFefoBatchAllocationsForBranch({
+                medicine: existingMed,
+                batches: batchesForMed,
+                requestedQty: Math.abs(amount),
+                branchId,
+                todayIso: today,
+              });
         updatedBatchList = fefo.updatedBatches;
-        createdFallback = fefo.createdFallbackBatch;
+        createdFallback = fefo.createdFallbackBatch
+          ? { ...fefo.createdFallbackBatch, branchId }
+          : undefined;
         nextStock = fefo.nextMedicineStock;
         for (const alloc of fefo.allocations) {
           const batchObj =
@@ -5781,16 +6553,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               performedByName: currentUser?.name || 'Pharmacy Staff',
               performedByRole: currentUser?.role,
               createdAt: nowIso,
+              branchId,
             })
           );
         }
       } else {
         const workingBatches =
-          batchesForMed.length > 0
-            ? batchesForMed.map((b) => ({ ...b }))
+          branchBatchesForMed.length > 0
+            ? branchBatchesForMed.map((b) => ({ ...b }))
             : [
                 {
-                  id: `bat-${existingMed.id}-primary`,
+                  id:
+                    branchId === DEFAULT_BRANCH_ID
+                      ? `bat-${existingMed.id}-primary`
+                      : `bat-${existingMed.id}-${branchId}-${existingMed.batchNumber}`,
                   medicineId: existingMed.id,
                   medicineName: existingMed.name,
                   batchNumber: existingMed.batchNumber,
@@ -5798,13 +6574,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   mrp: existingMed.mrp,
                   sellingPrice: existingMed.sellingPrice,
                   purchasePrice: existingMed.purchasePrice,
-                  stock: existingMed.stock,
+                  stock: batchesForMed.length === 0 && branchId === DEFAULT_BRANCH_ID ? existingMed.stock : 0,
                   unit: existingMed.unit,
                   rackLocation: existingMed.rackLocation,
                   receivedDate: today,
+                  branchId,
                 },
               ];
-        if (batchesForMed.length === 0) createdFallback = workingBatches[0];
+        if (branchBatchesForMed.length === 0) createdFallback = workingBatches[0];
         const targetBatch = workingBatches
           .filter((b) => daysBetweenIso(today, b.expiryDate) >= 0)
           .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))[0];
@@ -5921,19 +6698,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const movementsToWrite: StockMovementRecord[] = [];
 
         if (amount < 0) {
-          const fefo = selectFefoBatchAllocations({
-            medicine: liveMed,
-            batchesForMedicine: liveBatches,
-            requestedQty: Math.abs(amount),
-            todayIso: today,
-          });
+          const fefo =
+            liveBatches.length === 0 && branchId === DEFAULT_BRANCH_ID
+              ? selectFefoBatchAllocations({
+                  medicine: liveMed,
+                  batchesForMedicine: liveBatches,
+                  requestedQty: Math.abs(amount),
+                  todayIso: today,
+                })
+              : selectFefoBatchAllocationsForBranch({
+                  medicine: liveMed,
+                  batches: liveBatches,
+                  requestedQty: Math.abs(amount),
+                  branchId,
+                  todayIso: today,
+                });
           nextMedStock = fefo.nextMedicineStock;
           nextPrimaryBatchNumber = fefo.primaryBatchNumber;
           nextPrimaryExpiryDate = fefo.primaryExpiryDate;
           if (fefo.createdFallbackBatch && !existingBatchDocIds.has(fefo.createdFallbackBatch.id)) {
             const finalCreated =
               fefo.updatedBatches.find((b) => b.id === fefo.createdFallbackBatch!.id) ||
-              fefo.createdFallbackBatch;
+              { ...fefo.createdFallbackBatch, branchId };
             batchesToWrite.push(finalCreated);
           }
           for (const ub of fefo.updatedBatches) {
@@ -5962,6 +6748,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 performedByName: currentUser?.name || 'Pharmacy Staff',
                 performedByRole: currentUser?.role,
                 createdAt: nowIso,
+                branchId,
               })
             );
           }
@@ -6093,6 +6880,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Only Pharmacist or Admin can dispense prescriptions.');
     }
 
+    const targetBranchId = params.branchId || activeBranchId || DEFAULT_BRANCH_ID;
     const today = getClinicToday();
     const now = new Date();
     const nowIso = now.toISOString();
@@ -6164,12 +6952,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         const existingBatches = workingBatchesByMed.get(med.id) || [];
-        const fefo = selectFefoBatchAllocations({
-          medicine: med,
-          batchesForMedicine: existingBatches,
-          requestedQty: vLine.dispenseQty,
-          todayIso: today,
-        });
+        const fefo =
+          existingBatches.length === 0 && targetBranchId === DEFAULT_BRANCH_ID
+            ? selectFefoBatchAllocations({
+                medicine: med,
+                batchesForMedicine: existingBatches,
+                requestedQty: vLine.dispenseQty,
+                todayIso: today,
+              })
+            : selectFefoBatchAllocationsForBranch({
+                medicine: med,
+                batches: existingBatches,
+                requestedQty: vLine.dispenseQty,
+                branchId: targetBranchId,
+                todayIso: today,
+              });
 
         // Apply updated batches back to working map so subsequent lines for same med stay exact
         const updatedMap = new Map(fefo.updatedBatches.map((b) => [b.id, b]));
@@ -6179,7 +6976,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           !nextMedBatches.some((b) => b.id === fefo.createdFallbackBatch!.id)
         ) {
           nextMedBatches.push(
-            updatedMap.get(fefo.createdFallbackBatch.id) || fefo.createdFallbackBatch
+            updatedMap.get(fefo.createdFallbackBatch.id) || {
+              ...fefo.createdFallbackBatch,
+              branchId: targetBranchId,
+            }
           );
         }
         workingBatchesByMed.set(med.id, nextMedBatches);
@@ -6261,6 +7061,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               performedByName: currentUser?.name || 'Pharmacist',
               performedByRole: currentUser?.role,
               createdAt: nowIso,
+              branchId: targetBranchId,
             })
           );
         }
@@ -6323,6 +7124,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           consultationId:
             'consultationId' in liveRx ? liveRx.consultationId || liveRx.id : liveRx.id,
           dispensingId: dispId,
+          branchId: targetBranchId,
           ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
         });
 
@@ -6342,6 +7144,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             date: today,
             collectedBy: currentUser?.name || 'Pharmacist',
             verificationStatus: 'Recorded',
+            branchId: targetBranchId,
             ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
           });
         }
@@ -6368,6 +7171,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dispensedByName: currentUser?.name || 'Pharmacist',
         dispensedAt: nowIso,
         date: today,
+        branchId: targetBranchId,
         notes: params.notes?.trim() || undefined,
         ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
       });
@@ -6771,6 +7575,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addInvoice = async (
     data: Omit<Invoice, 'id' | 'invoiceNumber' | 'date' | 'time'> & {
       overrideReason?: string;
+      allowCrossBranch?: boolean;
       idempotencyKey?: string;
     }
   ): Promise<Invoice> => {
@@ -6784,7 +7589,59 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Only Admin, Receptionist, or Pharmacist can generate billing invoices.');
     }
 
-    const { overrideReason, idempotencyKey, ...rawInvoiceData } = data;
+    const { overrideReason, allowCrossBranch, idempotencyKey, ...rawInvoiceData } = data;
+    const targetBranchId = rawInvoiceData.branchId || activeBranchId || DEFAULT_BRANCH_ID;
+    const canCrossBranchBill = Boolean(allowCrossBranch && currentUser?.role === 'Admin');
+
+    if (rawInvoiceData.consultationId) {
+      const linkedCons = consultations.find((c) => c.id === rawInvoiceData.consultationId);
+      if (linkedCons) {
+        const consCheck = validateBranchBillingConsistency({
+          invoiceBranchId: targetBranchId,
+          consultationBranchId: resolveRecordBranchId(linkedCons.branchId),
+          allowCrossBranch: canCrossBranchBill,
+        });
+        if (!consCheck.valid) {
+          throw new Error(consCheck.reason || 'Consultation branch mismatch.');
+        }
+      }
+    }
+
+    if (rawInvoiceData.dispensingId) {
+      const linkedDisp = dispensings.find((d) => d.id === rawInvoiceData.dispensingId);
+      if (linkedDisp) {
+        const dispCheck = validateBranchBillingConsistency({
+          invoiceBranchId: targetBranchId,
+          dispensingBranchId: resolveRecordBranchId(linkedDisp.branchId),
+          allowCrossBranch: canCrossBranchBill,
+        });
+        if (!dispCheck.valid) {
+          throw new Error(dispCheck.reason || 'Dispensing branch mismatch.');
+        }
+      }
+    }
+
+    if (rawInvoiceData.type === 'diagnostic_only' && !rawInvoiceData.diagnosticOrderId) {
+      throw new Error('Select a diagnostic test order before generating a diagnostic invoice.');
+    }
+
+    if (rawInvoiceData.diagnosticOrderId) {
+      const linkedDiagOrder = diagnosticOrders.find(
+        (o) => o.id === rawInvoiceData.diagnosticOrderId
+      );
+      if (linkedDiagOrder) {
+        const diagCheck = validateDiagnosticOrderForBilling({
+          order: linkedDiagOrder,
+          existingInvoices: invoices,
+          billingBranchId: targetBranchId,
+          allowCrossBranch: canCrossBranchBill,
+        });
+        if (!diagCheck.valid) {
+          throw new Error(diagCheck.reason || 'Diagnostic order cannot be billed.');
+        }
+      }
+    }
+
     const now = new Date();
     const nowIso = now.toISOString();
     const today = getClinicToday();
@@ -6840,6 +7697,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             date: today,
             collectedBy: rawInvoiceData.billedBy,
             verificationStatus: 'Recorded',
+            branchId: inv.branchId || targetBranchId,
             ...(idempotencyKey ? { idempotencyKey } : {}),
           })
         : null;
@@ -6925,12 +7783,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const med = workingMedMap.get(item.medicineId)!;
         const existingBatches = workingBatchesByMed.get(med.id) || [];
 
-        const fefo = selectFefoBatchAllocations({
-          medicine: med,
-          batchesForMedicine: existingBatches,
-          requestedQty: item.quantity,
-          todayIso: today,
-        });
+        const fefo =
+          existingBatches.length === 0 && targetBranchId === DEFAULT_BRANCH_ID
+            ? selectFefoBatchAllocations({
+                medicine: med,
+                batchesForMedicine: existingBatches,
+                requestedQty: item.quantity,
+                todayIso: today,
+              })
+            : selectFefoBatchAllocationsForBranch({
+                medicine: med,
+                batches: existingBatches,
+                requestedQty: item.quantity,
+                branchId: targetBranchId,
+                todayIso: today,
+              });
 
         const updatedMap = new Map(fefo.updatedBatches.map((b) => [b.id, b]));
         const nextMedBatches = existingBatches.map((b) => updatedMap.get(b.id) || b);
@@ -6939,7 +7806,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           !nextMedBatches.some((b) => b.id === fefo.createdFallbackBatch!.id)
         ) {
           nextMedBatches.push(
-            updatedMap.get(fefo.createdFallbackBatch.id) || fefo.createdFallbackBatch
+            updatedMap.get(fefo.createdFallbackBatch.id) || {
+              ...fefo.createdFallbackBatch,
+              branchId: targetBranchId,
+            }
           );
         }
         workingBatchesByMed.set(med.id, nextMedBatches);
@@ -7015,6 +7885,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               performedByName: currentUser?.name || 'Clinic Staff',
               performedByRole: currentUser?.role,
               createdAt: nowIso,
+              branchId: targetBranchId,
             })
           );
         }
@@ -7046,6 +7917,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               dispensedByName: currentUser?.name || 'Clinic Staff',
               dispensedAt: nowIso,
               date: today,
+              branchId: targetBranchId,
               ...(idempotencyKey ? { idempotencyKey } : {}),
             })
           : null;
@@ -7063,6 +7935,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         refundedAmount: 0,
         paymentStatus: derivedStatus,
         status: 'Active',
+        branchId: targetBranchId,
         ...(dispensingDoc ? { dispensingId: dispensingDoc.id } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
       });
@@ -7112,6 +7985,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           refundedAmount: 0,
           paymentStatus: derivedStatus,
           status: 'Active',
+          branchId: targetBranchId,
           ...(idempotencyKey ? { idempotencyKey } : {}),
         });
         const paymentDoc = buildInvoicePayment(invoiceDoc);
@@ -7187,6 +8061,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setInvoices((prev) => [bundle.invoiceDoc, ...prev]);
       if (bundle.paymentDoc) {
         setPayments((prev) => [bundle.paymentDoc!, ...prev]);
+      }
+      if (rawInvoiceData.diagnosticOrderId) {
+        const linkedDiagOrder = diagnosticOrders.find(
+          (o) => o.id === rawInvoiceData.diagnosticOrderId
+        );
+        if (!linkedDiagOrder) {
+          throw new Error('Referenced diagnostic order was not found.');
+        }
+        setDiagnosticOrders((prev) =>
+          prev.map((o) =>
+            o.id === linkedDiagOrder.id
+              ? {
+                  ...o,
+                  billingStatus: 'Billed',
+                  billedInvoiceId: bundle.invoiceDoc.id,
+                  billedInvoiceNumber: bundle.invoiceDoc.invoiceNumber,
+                  updatedAt: nowIso,
+                }
+              : o
+          )
+        );
       }
 
       await logAction(
@@ -7285,6 +8180,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               `Dispensing ${linkedDisp.dispenseNumber} is already billed under invoice ${linkedDisp.invoiceNumber || linkedDisp.invoiceId}.`
             );
           }
+          const liveDispBranchCheck = validateBranchBillingConsistency({
+            invoiceBranchId: targetBranchId,
+            dispensingBranchId: resolveRecordBranchId(linkedDisp.branchId),
+            allowCrossBranch: canCrossBranchBill,
+          });
+          if (!liveDispBranchCheck.valid) {
+            throw new Error(liveDispBranchCheck.reason || 'Dispensing branch mismatch.');
+          }
 
           const invoiceDoc: Invoice = omitUndefined({
             ...rawInvoiceData,
@@ -7298,6 +8201,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             refundedAmount: 0,
             paymentStatus: derivedStatus,
             status: 'Active',
+            branchId: targetBranchId,
             ...(idempotencyKey ? { idempotencyKey } : {}),
           });
           const paymentDoc = buildInvoicePayment(invoiceDoc);
@@ -7318,7 +8222,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
-        // Case B: Direct sale or Rx-linked billing with atomic FEFO stock deduction
+        // Case B: Direct sale, diagnostic_only, or Rx-linked billing with atomic FEFO stock deduction
+        let liveDiagOrder: DiagnosticOrder | undefined;
+        if (rawInvoiceData.diagnosticOrderId) {
+          const diagSnap = await tx.get(
+            doc(db, 'diagnosticOrders', rawInvoiceData.diagnosticOrderId)
+          );
+          if (!diagSnap.exists()) {
+            throw new Error('Referenced diagnostic order was not found in Firestore.');
+          }
+          liveDiagOrder = diagSnap.data() as DiagnosticOrder;
+          const liveDiagCheck = validateDiagnosticOrderForBilling({
+            order: liveDiagOrder,
+            existingInvoices: invoices,
+            billingBranchId: targetBranchId,
+            allowCrossBranch: canCrossBranchBill,
+          });
+          if (!liveDiagCheck.valid) {
+            throw new Error(liveDiagCheck.reason || 'Diagnostic order cannot be billed.');
+          }
+        }
+
         let liveRx: PrescriptionRecord | undefined;
         if (rawInvoiceData.prescriptionId) {
           const rxSnap = await tx.get(doc(db, 'prescriptions', rawInvoiceData.prescriptionId));
@@ -7382,6 +8306,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
           tx.update(doc(db, 'prescriptions', liveRx.id), rxPatch);
           committedRxPatch = rxPatch;
+        }
+        if (liveDiagOrder) {
+          tx.update(doc(db, 'diagnosticOrders', liveDiagOrder.id), {
+            billingStatus: 'Billed',
+            billedInvoiceId: bundle.invoiceDoc.id,
+            billedInvoiceNumber: bundle.invoiceDoc.invoiceNumber,
+            updatedAt: nowIso,
+          });
         }
         tx.set(invRef, bundle.invoiceDoc);
         if (bundle.paymentDoc) {
@@ -7457,6 +8389,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setInvoices((prev) =>
         prev.some((i) => i.id === finalInv.id) ? prev : [finalInv, ...prev]
       );
+      if (finalInv.diagnosticOrderId) {
+        setDiagnosticOrders((prev) =>
+          prev.map((o) =>
+            o.id === finalInv.diagnosticOrderId
+              ? {
+                  ...o,
+                  billingStatus: 'Billed',
+                  billedInvoiceId: finalInv.id,
+                  billedInvoiceNumber: finalInv.invoiceNumber,
+                  updatedAt: nowIso,
+                }
+              : o
+          )
+        );
+      }
       if (committedPayment) {
         const savedPay = committedPayment as PaymentRecord;
         setPayments((prev) =>
@@ -7673,6 +8620,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           prev.map((d) => (d.id === target.dispensingId ? { ...d, status: 'Reversed' } : d))
         );
       }
+      if (target.diagnosticOrderId) {
+        setDiagnosticOrders((prev) =>
+          prev.map((o) =>
+            o.id === target.diagnosticOrderId
+              ? {
+                  ...o,
+                  billingStatus: 'Unbilled',
+                  billedInvoiceId: undefined,
+                  billedInvoiceNumber: undefined,
+                  updatedAt: nowIso,
+                }
+              : o
+          )
+        );
+      }
       if (res.updatedMeds.length > 0) {
         const upMedMap = new Map(res.updatedMeds.map((m) => [m.id, m]));
         setMedicines((prev) => prev.map((m) => upMedMap.get(m.id) || m));
@@ -7712,6 +8674,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let committedBatches: MedicineBatch[] = [];
     let committedMovements: StockMovementRecord[] = [];
     let linkedDispensingId: string | undefined;
+    let linkedDiagnosticOrderId: string | undefined;
 
     try {
       await runTransaction(db, async (tx) => {
@@ -7719,6 +8682,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         committedBatches = [];
         committedMovements = [];
         linkedDispensingId = undefined;
+        linkedDiagnosticOrderId = undefined;
 
         const invRef = doc(db, 'invoices', invoiceId);
         const invSnap = await tx.get(invRef);
@@ -7728,6 +8692,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let liveDispSnap: any = null;
         if (liveInv.dispensingId) {
           liveDispSnap = await tx.get(doc(db, 'dispensings', liveInv.dispensingId));
+        }
+
+        let liveDiagOrdSnap: any = null;
+        if (liveInv.diagnosticOrderId) {
+          liveDiagOrdSnap = await tx.get(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId));
         }
 
         const medSnaps = await Promise.all(medIds.map((id) => tx.get(doc(db, 'medicines', id))));
@@ -7754,6 +8723,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (liveInv.dispensingId && liveDispSnap?.exists()) {
           tx.update(doc(db, 'dispensings', liveInv.dispensingId), { status: 'Reversed' });
           linkedDispensingId = liveInv.dispensingId;
+        }
+        if (liveInv.diagnosticOrderId && liveDiagOrdSnap?.exists()) {
+          tx.update(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId), {
+            billingStatus: 'Unbilled',
+            billedInvoiceId: '',
+            billedInvoiceNumber: '',
+            updatedAt: nowIso,
+          });
+          linkedDiagnosticOrderId = liveInv.diagnosticOrderId;
         }
         for (const b of res.updatedBatches) {
           tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
@@ -7786,6 +8764,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (linkedDispensingId) {
       setDispensings((prev) =>
         prev.map((d) => (d.id === linkedDispensingId ? { ...d, status: 'Reversed' } : d))
+      );
+    }
+    if (linkedDiagnosticOrderId) {
+      setDiagnosticOrders((prev) =>
+        prev.map((o) =>
+          o.id === linkedDiagnosticOrderId
+            ? {
+                ...o,
+                billingStatus: 'Unbilled',
+                billedInvoiceId: undefined,
+                billedInvoiceNumber: undefined,
+                updatedAt: nowIso,
+              }
+            : o
+        )
       );
     }
     if (committedMeds.length > 0) {
@@ -7884,6 +8877,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         date: today,
         collectedBy: collector,
         verificationStatus: 'Recorded',
+        branchId: inv.branchId || activeBranchId || DEFAULT_BRANCH_ID,
         notes: notes?.trim() || undefined,
         ...(idempotencyKey ? { idempotencyKey } : {}),
       });
@@ -7982,6 +8976,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           date: today,
           collectedBy: collector,
           verificationStatus: 'Recorded',
+          branchId: liveInv.branchId || activeBranchId || DEFAULT_BRANCH_ID,
           notes: notes?.trim() || undefined,
           ...(idempotencyKey ? { idempotencyKey } : {}),
         });
@@ -8109,6 +9104,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 unit: med.unit,
                 rackLocation: med.rackLocation,
                 receivedDate: today,
+                branchId: liveInv.branchId || activeBranchId || DEFAULT_BRANCH_ID,
               };
           workingBatches.set(updatedBatch.id, updatedBatch);
           touchedBatches.set(updatedBatch.id, updatedBatch);
@@ -8136,6 +9132,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               performedByName: currentUser?.name || 'Finance Staff',
               performedByRole: currentUser?.role,
               createdAt: nowIso,
+              branchId: liveInv.branchId || activeBranchId || DEFAULT_BRANCH_ID,
             })
           );
         } else {
@@ -8158,6 +9155,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               performedByName: currentUser?.name || 'Finance Staff',
               performedByRole: currentUser?.role,
               createdAt: nowIso,
+              branchId: liveInv.branchId || activeBranchId || DEFAULT_BRANCH_ID,
             })
           );
         }
@@ -8205,6 +9203,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         status: canAutoApprove ? 'Approved' : 'Pending',
         approvedBy: canAutoApprove ? rawRefund.createdBy : undefined,
         verificationStatus: 'Recorded',
+        branchId: inv.branchId || activeBranchId || DEFAULT_BRANCH_ID,
         returnItems:
           retVal.normalizedReturnItems.length > 0 ? retVal.normalizedReturnItems : undefined,
         restockApplied: canAutoApprove && retVal.normalizedReturnItems.length > 0,
@@ -8231,6 +9230,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               : item
           )
         );
+        if (inv.diagnosticOrderId && toPaise(updatedRefunded) >= toPaise(inv.grandTotal)) {
+          setDiagnosticOrders((prev) =>
+            prev.map((o) =>
+              o.id === inv.diagnosticOrderId
+                ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
+                : o
+            )
+          );
+        }
         if (retVal.normalizedReturnItems.length > 0) {
           const medMap = new Map(medicines.map((m) => [m.id, m]));
           const batchMap = new Map(medicineBatches.map((b) => [b.id, b]));
@@ -8303,6 +9311,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let committedMeds: Medicine[] = [];
     let committedBatches: MedicineBatch[] = [];
     let committedMovements: StockMovementRecord[] = [];
+    let committedRefundedDiagOrderId: string | undefined;
     let wasIdempotentHit = false;
 
     try {
@@ -8313,6 +9322,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         committedMeds = [];
         committedBatches = [];
         committedMovements = [];
+        committedRefundedDiagOrderId = undefined;
         wasIdempotentHit = false;
 
         // 1. Idempotency check FIRST
@@ -8336,6 +9346,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const invSnap = await tx.get(invRef);
         if (!invSnap.exists()) throw new Error('Referenced invoice not found.');
         const liveInv = invSnap.data() as Invoice;
+
+        let liveDiagOrdSnap: any = null;
+        if (canAutoApprove && liveInv.diagnosticOrderId) {
+          liveDiagOrdSnap = await tx.get(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId));
+        }
 
         const existingRefundSnaps = await Promise.all(
           existingRefIds.map((rid) => tx.get(doc(db, 'refunds', rid)))
@@ -8392,6 +9407,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           status: canAutoApprove ? 'Approved' : 'Pending',
           approvedBy: canAutoApprove ? rawRefund.createdBy : undefined,
           verificationStatus: 'Recorded',
+          branchId: liveInv.branchId || activeBranchId || DEFAULT_BRANCH_ID,
           returnItems:
             retVal.normalizedReturnItems.length > 0 ? retVal.normalizedReturnItems : undefined,
           restockApplied: canAutoApprove && retVal.normalizedReturnItems.length > 0,
@@ -8402,9 +9418,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         tx.set(refDocRef, newRefund);
 
         if (canAutoApprove) {
-          const updatedRefunded = fromPaise(
-            toPaise(liveInv.refundedAmount || 0) + toPaise(newRefund.amount)
-          );
+          const updatedRefundedPaise =
+            toPaise(liveInv.refundedAmount || 0) + toPaise(newRefund.amount);
+          const updatedRefunded = fromPaise(updatedRefundedPaise);
           const invPatch: Record<string, any> = { refundedAmount: updatedRefunded };
           if (retVal.normalizedReturnItems.length > 0) {
             invPatch.returnedQtyByItem = retVal.nextReturnedQtyByItem;
@@ -8412,6 +9428,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           tx.update(invRef, invPatch);
           committedRefundedAmount = updatedRefunded;
+          if (
+            liveInv.diagnosticOrderId &&
+            liveDiagOrdSnap?.exists() &&
+            updatedRefundedPaise >= toPaise(liveInv.grandTotal)
+          ) {
+            tx.update(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId), {
+              billingStatus: 'Refunded',
+              updatedAt: nowIso,
+            });
+            committedRefundedDiagOrderId = liveInv.diagnosticOrderId;
+          }
 
           if (retVal.normalizedReturnItems.length > 0) {
             const stockRes = applyApprovedReturnStock({
@@ -8467,6 +9494,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   ...(committedReturnedQty ? { returnedQtyByItem: committedReturnedQty } : {}),
                 }
               : item
+          )
+        );
+      }
+      if (committedRefundedDiagOrderId) {
+        setDiagnosticOrders((prev) =>
+          prev.map((o) =>
+            o.id === committedRefundedDiagOrderId
+              ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
+              : o
           )
         );
       }
@@ -8675,6 +9711,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               : i
           )
         );
+        if (inv.diagnosticOrderId && toPaise(updatedRefunded) >= toPaise(inv.grandTotal)) {
+          setDiagnosticOrders((prev) =>
+            prev.map((o) =>
+              o.id === inv.diagnosticOrderId
+                ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
+                : o
+            )
+          );
+        }
         if (stockRes.updatedMeds.length > 0) {
           const mMap = new Map(stockRes.updatedMeds.map((m) => [m.id, m]));
           setMedicines((prev) => prev.map((m) => mMap.get(m.id) || m));
@@ -8730,6 +9775,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let committedBatches: MedicineBatch[] = [];
     let committedMovements: StockMovementRecord[] = [];
     let committedRestockApplied = false;
+    let committedReviewedDiagOrderId: string | undefined;
 
     try {
       await runTransaction(db, async (tx) => {
@@ -8739,6 +9785,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         committedBatches = [];
         committedMovements = [];
         committedRestockApplied = false;
+        committedReviewedDiagOrderId = undefined;
 
         const refRef = doc(db, 'refunds', refundId);
         const refSnap = await tx.get(refRef);
@@ -8763,6 +9810,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const liveInv = invSnap.data() as Invoice;
         if (isCancelledInvoice(liveInv)) {
           throw new Error('Cannot approve refund on a cancelled invoice.');
+        }
+
+        let liveDiagOrdSnap: any = null;
+        if (liveInv.diagnosticOrderId) {
+          liveDiagOrdSnap = await tx.get(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId));
         }
 
         const paidPaise = toPaise(liveInv.paidAmount || 0);
@@ -8792,7 +9844,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           batchMap,
         });
 
-        const updatedRefunded = fromPaise(alreadyRefundedPaise + reqPaise);
+        const updatedRefundedPaise = alreadyRefundedPaise + reqPaise;
+        const updatedRefunded = fromPaise(updatedRefundedPaise);
         const restockApplied = Boolean(liveRefund.returnItems?.length);
 
         tx.update(refRef, {
@@ -8807,6 +9860,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? { returnedQtyByItem: stockRes.nextReturnedQtyByItem }
             : {}),
         });
+        if (
+          liveInv.diagnosticOrderId &&
+          liveDiagOrdSnap?.exists() &&
+          updatedRefundedPaise >= toPaise(liveInv.grandTotal)
+        ) {
+          tx.update(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId), {
+            billingStatus: 'Refunded',
+            updatedAt: nowIso,
+          });
+          committedReviewedDiagOrderId = liveInv.diagnosticOrderId;
+        }
 
         for (const b of stockRes.updatedBatches) {
           tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
@@ -8859,6 +9923,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 ...(committedReturnedQty ? { returnedQtyByItem: committedReturnedQty } : {}),
               }
             : i
+        )
+      );
+    }
+    if (committedReviewedDiagOrderId) {
+      setDiagnosticOrders((prev) =>
+        prev.map((o) =>
+          o.id === committedReviewedDiagOrderId
+            ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
+            : o
         )
       );
     }
@@ -8920,10 +9993,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Please enter a valid appointment time (e.g. 11:30 AM or 14:30).');
     }
 
+    const targetBranchId = data.branchId || activeBranchId || DEFAULT_BRANCH_ID;
+    const targetBranch = branches.find((b) => b.id === targetBranchId);
+    if (!targetBranch) {
+      throw new Error(`Invalid or unknown clinic branch (${targetBranchId}).`);
+    }
+    if (!targetBranch.active) {
+      throw new Error(`Cannot book appointment at inactive branch (${targetBranch.name}).`);
+    }
+
     const { docSetting, canonicalDoctorName, doctorId, stableDoctorKey } = resolveDoctorMeta(
       data.doctorName,
       data.doctorId
     );
+
+    if (docSetting) {
+      const branchCheck = validateAppointmentBranch({
+        branch: targetBranch,
+        doctor: docSetting,
+        date: data.date,
+        time: normalizedTime,
+        approvedLeaves: leaveRequests,
+      });
+      if (!branchCheck.valid) {
+        throw new Error(branchCheck.reason || 'Doctor or branch schedule validation failed.');
+      }
+    }
 
     const docAvail = isDoctorAvailableForAppointment({
       doctorId,
@@ -9129,6 +10224,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             tokenNumber: assignedToken,
             status: 'Scheduled',
             durationMinutes: duration,
+            branchId: targetBranchId,
           });
           transaction.set(aptRef, aptPayload);
         });
@@ -9193,6 +10289,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       tokenNumber: assignedToken,
       status: 'Scheduled',
       durationMinutes: duration,
+      branchId: targetBranchId,
     });
 
     setAppointments((prev) =>
@@ -9504,12 +10601,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     reason?: string,
     newDoctorName?: string,
     newDoctorId?: string,
-    rescheduleKey?: string
+    rescheduleKey?: string,
+    newBranchId?: string
   ): Promise<Appointment> => {
     assertOnlineForLiveWrite('reschedule an appointment');
     const targetApt = appointments.find((a) => a.id === appointmentId);
     if (!targetApt) {
       throw new Error('Appointment not found.');
+    }
+
+    const oldBranchId = resolveRecordBranchId(targetApt.branchId);
+    const targetBranchId = newBranchId || oldBranchId;
+    const targetBranch = branches.find((b) => b.id === targetBranchId);
+    if (!targetBranch) {
+      throw new Error(`Invalid destination clinic branch (${targetBranchId}).`);
+    }
+    if (!targetBranch.active) {
+      throw new Error(`Cannot reschedule appointment to inactive branch (${targetBranch.name}).`);
     }
 
     const oldDocMeta = resolveDoctorMeta(targetApt.doctorName, targetApt.doctorId);
@@ -9522,6 +10630,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       requestedDoctorName || targetApt.doctorName,
       isSwitchingByName ? newDoctorId : (newDoctorId ?? targetApt.doctorId)
     );
+
+    if (destDocMeta.docSetting) {
+      const normalizedTargetTime = normalizeAppointmentTime(newTime) || newTime;
+      const branchCheck = validateAppointmentBranch({
+        branch: targetBranch,
+        doctor: destDocMeta.docSetting,
+        date: newDate,
+        time: normalizedTargetTime,
+        approvedLeaves: leaveRequests,
+      });
+      if (!branchCheck.valid) {
+        throw new Error(branchCheck.reason || 'Destination branch/doctor availability check failed.');
+      }
+    }
 
     const docAvail = isDoctorAvailableForAppointment({
       doctorId: destDocMeta.doctorId,
@@ -9567,7 +10689,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       rescheduleKey,
     });
 
-    if (preflightPlan.isAlreadyApplied) {
+    const isBranchChanged = targetBranchId !== oldBranchId;
+    if (preflightPlan.isAlreadyApplied && !isBranchChanged) {
       return targetApt; // Idempotent retry or unchanged destination
     }
 
@@ -9690,7 +10813,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             rescheduleKey,
           });
 
-          if (basePlan.isAlreadyApplied) {
+          if (basePlan.isAlreadyApplied && !isBranchChanged) {
             isRetry = true;
             retriedAppointment = currentData;
             assignedToken = currentData.tokenNumber;
@@ -9896,6 +11019,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               time: finalPlan.newTimeNormalized,
               tokenNumber: assignedToken,
               durationMinutes: finalPlan.durationMinutes,
+              branchId: targetBranchId,
               rescheduledAt: nowIso,
               ...(reason?.trim() ? { rescheduleReason: reason.trim() } : {}),
               ...(rescheduleKey ? { rescheduleKey } : {}),
@@ -9935,6 +11059,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       doctorId: authoritativeDestDoctorId,
       doctorName: authoritativeDestDoctorName,
       department: authoritativeDestDepartment,
+      branchId: targetBranchId,
       date: newDate,
       time: authoritativeNewTime,
       tokenNumber: assignedToken,
@@ -10050,6 +11175,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let newCons: Consultation = {
       ...data,
       id: recordId,
+      branchId: data.branchId || activeBranchId || DEFAULT_BRANCH_ID,
       patientId: targetPatient.id,
       patientName: targetPatient.name,
       doctorId: data.doctorId || matchedDoc?.id,
@@ -10328,6 +11454,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...data,
       id: `exp-${Date.now()}`,
       expenseId: data.expenseId || expenseCode,
+      branchId: data.branchId || activeBranchId || DEFAULT_BRANCH_ID,
       date: today,
       status: initialStatus,
       approvedBy,
@@ -10864,6 +11991,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       medUpdates.push({ id: ri.medicineId, fields });
 
+      const targetBranchId = activeBranchId || DEFAULT_BRANCH_ID;
       const batchObj: MedicineBatch = {
         id: `bat-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         medicineId: ri.medicineId,
@@ -10877,6 +12005,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         unit: existingMed?.unit || 'Strip (10 tabs)',
         rackLocation: existingMed?.rackLocation || 'Main Store',
         receivedDate: receipt.receivedDate,
+        branchId: targetBranchId,
       };
       createdBatches.push(batchObj);
 
@@ -10900,6 +12029,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             performedByName: currentUser?.name || 'Pharmacy Staff',
             performedByRole: currentUser?.role,
             createdAt: nowIso,
+            branchId: targetBranchId,
           })
         );
       }
@@ -11340,6 +12470,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setMyPatientCommPreferences(scoped.communicationPreferences);
           setPatientConsents(scoped.consents);
           setPatientConsentHistory(scoped.consentHistory);
+          setPatientScopedLabResults(
+            filterReleasedLabResultsForPatient(
+              scoped.labResults,
+              patientAccount.linkedPatientDocId,
+              patientAccount.linkedPatientId
+            )
+          );
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -13817,6 +14954,721 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
+  // =========================================================================
+  // PHASE 34: LABORATORY & DIAGNOSTIC TEST MANAGEMENT ACTIONS
+  // =========================================================================
+
+  const buildLabActorContext = useCallback((): LabActorContext => {
+    return {
+      uid:
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? firebaseUser.uid
+          : currentUser?.uid || currentUser?.id || 'demo-staff',
+      name: currentUser?.name || 'Clinic Staff',
+      role: currentUser?.role,
+      status: currentUser?.status || 'active',
+      department: currentUser?.department,
+      labAuthorized: currentUser?.labAuthorized,
+      branchId: currentUser?.branchId,
+      branchIds: currentUser?.branchIds,
+    };
+  }, [firebaseUser, isDemoMode, isDemoPatient, currentUser]);
+
+  const saveDiagnosticTest: DataContextType['saveDiagnosticTest'] = async (data) => {
+    assertOnlineForLiveWrite('save diagnostic test catalogue');
+    const actor = buildLabActorContext();
+    const canManageCatalog =
+      actor.role === 'Admin' || actor.role === 'Doctor' || actor.labAuthorized === true;
+    if (isPatientSession || !canManageCatalog) {
+      await logAccessDenied('laboratory', 'edit', data.testCode);
+      throw new Error(
+        'Access denied: only Admin, Doctor, or lab-authorized personnel can configure the diagnostic test catalogue.'
+      );
+    }
+
+    const validated = validateDiagnosticTestInput(data, diagnosticTests, actor);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertDiagnosticTestInFirestore(validated);
+      if (!ok) throw new Error('Unable to save diagnostic test catalogue item.');
+    }
+
+    setDiagnosticTests((prev) => {
+      const exists = prev.some((t) => t.id === validated.id);
+      return exists ? prev.map((t) => (t.id === validated.id ? validated : t)) : [validated, ...prev];
+    });
+
+    await logAction(
+      'DIAGNOSTIC_TEST_SAVED',
+      'Laboratory',
+      `Saved diagnostic test ${validated.testCode} (${validated.name})`,
+      actor.name,
+      { targetId: validated.id, metadata: { price: validated.price, active: validated.active } }
+    );
+    return validated;
+  };
+
+  const saveDiagnosticPackage: DataContextType['saveDiagnosticPackage'] = async (data) => {
+    assertOnlineForLiveWrite('save diagnostic test package');
+    const actor = buildLabActorContext();
+    const canManageCatalog =
+      actor.role === 'Admin' || actor.role === 'Doctor' || actor.labAuthorized === true;
+    if (isPatientSession || !canManageCatalog) {
+      await logAccessDenied('laboratory', 'edit', data.packageCode);
+      throw new Error(
+        'Access denied: only Admin, Doctor, or lab-authorized personnel can configure test packages.'
+      );
+    }
+
+    const code = (data.packageCode || '').trim().toUpperCase();
+    const name = (data.name || '').trim();
+    if (!code || code.length < 2) throw new Error('Package code is required.');
+    if (!name || name.length < 2) throw new Error('Package name is required.');
+    if (!Array.isArray(data.testIds) || data.testIds.length === 0) {
+      throw new Error('Select at least one test to include in the diagnostic package.');
+    }
+    const dupPkg = diagnosticPackages.find(
+      (p) => p.id !== data.id && p.packageCode.trim().toUpperCase() === code
+    );
+    if (dupPkg) {
+      throw new Error(`Package code "${code}" already exists (${dupPkg.name}).`);
+    }
+    if (!Number.isFinite(data.packagePrice) || data.packagePrice < 0) {
+      throw new Error('Package price must be zero or positive.');
+    }
+    if (!Number.isFinite(data.taxPercent) || data.taxPercent < 0 || data.taxPercent > 28) {
+      throw new Error('Package tax percentage must be between 0% and 28%.');
+    }
+    const branchIds = Array.from(
+      new Set((data.branchIds || [DEFAULT_BRANCH_ID]).map((b) => b.trim()).filter(Boolean))
+    );
+    if (branchIds.length === 0) {
+      throw new Error('At least one clinic branch must be enabled for this package.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const existing = diagnosticPackages.find((p) => p.id === data.id);
+    const savedPkg: DiagnosticTestPackage = {
+      id: data.id || `diagpkg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      packageCode: code,
+      name,
+      description: (data.description || '').trim(),
+      testIds: Array.from(new Set(data.testIds)),
+      packagePrice: fromPaise(toPaise(data.packagePrice)),
+      taxPercent: Number(data.taxPercent),
+      active: Boolean(data.active),
+      branchIds,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertDiagnosticPackageInFirestore(savedPkg);
+      if (!ok) throw new Error('Unable to save diagnostic package.');
+    }
+
+    setDiagnosticPackages((prev) =>
+      prev.some((p) => p.id === savedPkg.id)
+        ? prev.map((p) => (p.id === savedPkg.id ? savedPkg : p))
+        : [savedPkg, ...prev]
+    );
+
+    await logAction(
+      'DIAGNOSTIC_PACKAGE_SAVED',
+      'Laboratory',
+      `Saved diagnostic package ${savedPkg.packageCode} (${savedPkg.name})`,
+      actor.name,
+      { targetId: savedPkg.id, metadata: { testCount: savedPkg.testIds.length } }
+    );
+    return savedPkg;
+  };
+
+  const createDiagnosticOrder: DataContextType['createDiagnosticOrder'] = async (params) => {
+    assertOnlineForLiveWrite('create diagnostic test order');
+    const actor = buildLabActorContext();
+    const authCheck = canActorCreateClinicalDiagnosticOrder(actor);
+    if (isPatientSession || !authCheck.allowed) {
+      await logAccessDenied('laboratory', 'create', params.patientId, authCheck.reason);
+      throw new Error(authCheck.reason || 'Only an active Doctor can create diagnostic orders.');
+    }
+
+    if (params.idempotencyKey) {
+      const existing = diagnosticOrders.find((o) => o.idempotencyKey === params.idempotencyKey);
+      if (existing) return existing;
+    }
+
+    const patient = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+    if (!patient) throw new Error('Referenced patient profile not found.');
+    const consultation = consultations.find((c) => c.id === params.consultationId);
+    if (!consultation) throw new Error('Referenced consultation record not found.');
+
+    const orderingBranchId = resolveRecordBranchId(
+      params.orderingBranchId || consultation.branchId || activeBranchId
+    );
+    const performingBranchId = resolveRecordBranchId(params.performingBranchId || orderingBranchId);
+    const isCrossBranch = orderingBranchId !== performingBranchId;
+
+    const orderNum = `LAB-2026-${String(diagnosticOrders.length + 1).padStart(4, '0')}`;
+    const order = buildDiagnosticOrderRecord({
+      actor,
+      patient,
+      consultation,
+      testsCatalog: diagnosticTests,
+      packagesCatalog: diagnosticPackages,
+      selectedTestIds: params.selectedTestIds,
+      selectedPackageIds: params.selectedPackageIds,
+      clinicalReason: params.clinicalReason,
+      priority: params.priority,
+      orderingBranchId,
+      performingBranchId,
+      crossBranchAuthorized: isCrossBranch ? params.crossBranchAuthorized : false,
+      crossBranchAuthorizedByUid: isCrossBranch ? actor.uid : undefined,
+      crossBranchAuthorizedByName: isCrossBranch ? actor.name : undefined,
+      orderNumber: orderNum,
+      id: params.idempotencyKey
+        ? buildDeterministicPharmacyDocId(params.idempotencyKey, 'diagord')
+        : undefined,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createDiagnosticOrderInFirestore(order);
+      if (!ok) throw new Error('Unable to save diagnostic order to Firestore.');
+    }
+
+    setDiagnosticOrders((prev) =>
+      prev.some((o) => o.id === order.id) ? prev : [order, ...prev]
+    );
+
+    await logAction(
+      'DIAGNOSTIC_ORDER_CREATED',
+      'Laboratory',
+      `Dr. ${actor.name} ordered ${order.tests.length} diagnostic test(s) (${order.orderNumber}) for ${order.patientName}`,
+      actor.name,
+      {
+        targetId: order.id,
+        metadata: {
+          orderNumber: order.orderNumber,
+          priority: order.priority,
+          performingBranchId: order.performingBranchId,
+        },
+      }
+    );
+
+    if (isCrossBranch) {
+      await logAction(
+        'CROSS_BRANCH_LAB_PROCESSING',
+        'Laboratory',
+        `Authorized cross-branch diagnostic order ${order.orderNumber} (${orderingBranchId} -> ${performingBranchId})`,
+        actor.name,
+        { targetId: order.id }
+      );
+    }
+
+    createNotification({
+      recipientRoles: ['Admin', 'Pharmacist', 'Receptionist'],
+      title: 'New Diagnostic Order Created',
+      message: `${order.orderNumber} (${order.priority}) awaiting sample collection (${order.tests.length} test(s)).`,
+      type: 'diagnostic_order_created',
+      category: 'laboratory',
+      relatedRecordId: order.id,
+      actionModule: 'laboratory',
+      priority: order.priority === 'STAT' ? 'high' : 'normal',
+    }).catch(() => {});
+
+    return order;
+  };
+
+  const cancelDiagnosticOrder: DataContextType['cancelDiagnosticOrder'] = async (params) => {
+    assertOnlineForLiveWrite('cancel diagnostic order');
+    const actor = buildLabActorContext();
+    const auth = canActorCancelDiagnosticOrder(actor);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'delete', params.orderId, auth.reason);
+      throw new Error(auth.reason || 'Unauthorized to cancel diagnostic orders.');
+    }
+
+    const existing = diagnosticOrders.find((o) => o.id === params.orderId);
+    if (!existing) throw new Error('Diagnostic order not found.');
+    if (existing.status === 'Cancelled') throw new Error('Diagnostic order is already cancelled.');
+    if (existing.billingStatus === 'Billed') {
+      throw new Error(
+        `Cannot cancel billed diagnostic order ${existing.orderNumber}. Cancel or refund invoice ${existing.billedInvoiceNumber || existing.billedInvoiceId} first.`
+      );
+    }
+    const cleanReason = (params.reason || '').trim();
+    if (cleanReason.length < 3) {
+      throw new Error('Documented cancellation reason (minimum 3 characters) is required.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: DiagnosticOrder = {
+      ...existing,
+      status: 'Cancelled',
+      cancelledAt: nowIso,
+      cancelledByUid: actor.uid,
+      cancelledByName: actor.name,
+      cancellationReason: cleanReason,
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateDiagnosticOrderInFirestore(updated);
+      if (!ok) throw new Error('Unable to update diagnostic order cancellation.');
+    }
+
+    setDiagnosticOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+
+    await logAction(
+      'DIAGNOSTIC_ORDER_CANCELLED',
+      'Laboratory',
+      `Cancelled diagnostic order ${updated.orderNumber}: ${cleanReason}`,
+      actor.name,
+      { targetId: updated.id, reason: cleanReason }
+    );
+    return updated;
+  };
+
+  const collectDiagnosticSample: DataContextType['collectDiagnosticSample'] = async (params) => {
+    assertOnlineForLiveWrite('record sample collection');
+    const actor = buildLabActorContext();
+    const auth = canActorCollectSample(actor);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'create', params.orderId, auth.reason);
+      throw new Error(auth.reason || 'Unauthorized to collect laboratory samples.');
+    }
+
+    if (params.idempotencyKey) {
+      const dupKeySample = diagnosticSamples.find(
+        (s) => s.idempotencyKey === params.idempotencyKey
+      );
+      if (dupKeySample) return dupKeySample;
+    }
+
+    const order = diagnosticOrders.find((o) => o.id === params.orderId);
+    if (!order) throw new Error('Referenced diagnostic order not found.');
+
+    const sampleCode = `SMP-26-${String(diagnosticSamples.length + 1).padStart(4, '0')}`;
+    const sample = buildSampleCollectionRecord({
+      actor,
+      order,
+      sampleType: params.sampleType,
+      existingSamples: diagnosticSamples,
+      sampleCode,
+      collectionStatus: params.collectionStatus,
+      notes: params.notes,
+      id: params.idempotencyKey
+        ? buildDeterministicPharmacyDocId(params.idempotencyKey, 'labsmp')
+        : undefined,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    const nowIso = sample.updatedAt;
+    const nextOrderStatus: DiagnosticOrder['status'] =
+      sample.collectionStatus === 'Collected'
+        ? 'Sample Collected'
+        : sample.collectionStatus === 'Rejected' || sample.collectionStatus === 'Recollection Required'
+          ? 'Sample Pending'
+          : order.status;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertDiagnosticSampleWithOrderSyncInFirestore({
+        sample,
+        nextOrderStatus,
+        updatedAt: nowIso,
+      });
+      if (!ok) throw new Error('Unable to record laboratory sample collection.');
+    }
+
+    setDiagnosticSamples((prev) =>
+      prev.some((s) => s.id === sample.id) ? prev : [sample, ...prev]
+    );
+    setDiagnosticOrders((prev) =>
+      prev.map((o) =>
+        o.id === order.id ? { ...o, status: nextOrderStatus, updatedAt: nowIso } : o
+      )
+    );
+
+    await logAction(
+      'LAB_SAMPLE_COLLECTED',
+      'Laboratory',
+      `Sample ${sample.sampleId} (${sample.sampleType}) marked "${sample.collectionStatus}" for order ${order.orderNumber}`,
+      actor.name,
+      { targetId: sample.id, metadata: { barcodeValue: sample.barcodeValue } }
+    );
+
+    if (
+      sample.collectionStatus === 'Rejected' ||
+      sample.collectionStatus === 'Recollection Required'
+    ) {
+      createNotification({
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+        title: 'Sample Recollection Required',
+        message: `${sample.sampleId} (${sample.sampleType}) requires recollection for order ${order.orderNumber}.`,
+        type: 'sample_recollection_required',
+        category: 'laboratory',
+        relatedRecordId: order.id,
+        actionModule: 'laboratory',
+        priority: 'high',
+      }).catch(() => {});
+    }
+    return sample;
+  };
+
+  const updateDiagnosticSampleStatus: DataContextType['updateDiagnosticSampleStatus'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update sample status');
+    const actor = buildLabActorContext();
+    const auth = canActorCollectSample(actor);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'edit', params.sampleId, auth.reason);
+      throw new Error(auth.reason || 'Unauthorized to update laboratory sample status.');
+    }
+
+    const existing = diagnosticSamples.find((s) => s.id === params.sampleId);
+    if (!existing) throw new Error('Laboratory sample record not found.');
+    const order = diagnosticOrders.find((o) => o.id === existing.orderId);
+    if (!order) throw new Error('Referenced diagnostic order not found.');
+
+    const cleanNotes = (params.notes || '').trim();
+    if (
+      (params.status === 'Rejected' || params.status === 'Recollection Required') &&
+      cleanNotes.length < 3
+    ) {
+      throw new Error('A documented reason is required when marking a sample Rejected or Recollection Required.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: DiagnosticSample = {
+      ...existing,
+      collectionStatus: params.status,
+      ...(params.status === 'Collected'
+        ? {
+            collectedAt: existing.collectedAt || nowIso,
+            collectedByUid: existing.collectedByUid || actor.uid,
+            collectedByName: existing.collectedByName || actor.name,
+          }
+        : {}),
+      ...(params.status === 'Rejected' || params.status === 'Recollection Required'
+        ? { rejectionReason: cleanNotes }
+        : {}),
+      trackingHistory: [
+        ...(existing.trackingHistory || []),
+        {
+          timestamp: nowIso,
+          status: params.status,
+          actorUid: actor.uid,
+          actorName: actor.name,
+          notes: cleanNotes || `Sample status updated to ${params.status}`,
+        },
+      ],
+      updatedAt: nowIso,
+    };
+
+    const nextOrderStatus: DiagnosticOrder['status'] =
+      params.status === 'Collected'
+        ? 'Sample Collected'
+        : params.status === 'Rejected' || params.status === 'Recollection Required'
+          ? 'Sample Pending'
+          : order.status;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertDiagnosticSampleWithOrderSyncInFirestore({
+        sample: updated,
+        nextOrderStatus,
+        updatedAt: nowIso,
+      });
+      if (!ok) throw new Error('Unable to update laboratory sample status.');
+    }
+
+    setDiagnosticSamples((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    setDiagnosticOrders((prev) =>
+      prev.map((o) =>
+        o.id === order.id ? { ...o, status: nextOrderStatus, updatedAt: nowIso } : o
+      )
+    );
+
+    await logAction(
+      'LAB_SAMPLE_STATUS_UPDATED',
+      'Laboratory',
+      `Updated sample ${updated.sampleId} status to "${params.status}" (${cleanNotes || 'Routine update'})`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    if (params.status === 'Rejected' || params.status === 'Recollection Required') {
+      createNotification({
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+        title: 'Sample Recollection Required',
+        message: `${updated.sampleId} (${updated.sampleType}) requires recollection: ${cleanNotes}.`,
+        type: 'sample_recollection_required',
+        category: 'laboratory',
+        relatedRecordId: order.id,
+        actionModule: 'laboratory',
+        priority: 'high',
+      }).catch(() => {});
+    }
+
+    return updated;
+  };
+
+  const saveDiagnosticLabResult: DataContextType['saveDiagnosticLabResult'] = async (params) => {
+    assertOnlineForLiveWrite('save diagnostic laboratory results');
+    const actor = buildLabActorContext();
+    const procAuth = canActorProcessLabResults(actor);
+    if (isPatientSession || !procAuth.allowed) {
+      await logAccessDenied('laboratory', 'edit', params.orderId, procAuth.reason);
+      throw new Error(procAuth.reason || 'Unauthorized to process laboratory results.');
+    }
+
+    const order = diagnosticOrders.find((o) => o.id === params.orderId);
+    if (!order) throw new Error('Referenced diagnostic order not found.');
+    const sample = diagnosticSamples.find((s) => s.id === params.sampleId);
+    if (!sample) throw new Error('Referenced sample record not found.');
+    const existingResult = diagnosticResults.find(
+      (r) => r.orderId === order.id && r.sampleId === sample.id
+    );
+
+    const reportNumber =
+      existingResult?.reportNumber ||
+      `RPT-LAB-2026-${String(diagnosticResults.length + 1).padStart(4, '0')}`;
+    const resultRecord = buildOrUpdateDiagnosticResultRecord({
+      actor,
+      order,
+      sample,
+      testsCatalog: diagnosticTests,
+      existingResult,
+      processingStatus: params.processingStatus,
+      rawEntries: params.rawEntries,
+      internalLabNotes: params.internalLabNotes,
+      reportSummaryNotes: params.reportSummaryNotes,
+      reportNumber,
+    });
+
+    const nextOrderStatus: DiagnosticOrder['status'] =
+      resultRecord.processingStatus === 'Completed'
+        ? 'Completed'
+        : resultRecord.processingStatus === 'Rejected'
+          ? 'Sample Pending'
+          : 'In Lab';
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveDiagnosticResultWithOrderSyncInFirestore({
+        result: resultRecord,
+        nextOrderStatus,
+      });
+      if (!ok) throw new Error('Unable to save laboratory result record.');
+    }
+
+    const visibleResult = redactDiagnosticResultForRole(resultRecord, actor) || resultRecord;
+    setDiagnosticResults((prev) =>
+      prev.some((r) => r.id === visibleResult.id)
+        ? prev.map((r) => (r.id === visibleResult.id ? visibleResult : r))
+        : [visibleResult, ...prev]
+    );
+    setDiagnosticOrders((prev) =>
+      prev.map((o) =>
+        o.id === order.id
+          ? { ...o, status: nextOrderStatus, updatedAt: resultRecord.updatedAt }
+          : o
+      )
+    );
+
+    await logAction(
+      'LAB_RESULT_SAVED',
+      'Laboratory',
+      `Saved lab processing (${resultRecord.processingStatus}) for ${resultRecord.reportNumber} (${order.orderNumber})`,
+      actor.name,
+      { targetId: resultRecord.id }
+    );
+
+    if (resultRecord.processingStatus === 'Completed') {
+      createNotification({
+        recipientRoles: ['Doctor', 'Admin'],
+        title: 'Lab Results Ready for Doctor Verification',
+        message: `Report ${resultRecord.reportNumber} for order ${order.orderNumber} is awaiting Doctor verification.`,
+        type: 'lab_result_awaiting_verification',
+        category: 'laboratory',
+        relatedRecordId: resultRecord.id,
+        actionModule: 'laboratory',
+        priority: order.priority === 'STAT' ? 'high' : 'normal',
+      }).catch(() => {});
+    }
+    return visibleResult;
+  };
+
+  const verifyDiagnosticResult: DataContextType['verifyDiagnosticResult'] = async (params) => {
+    assertOnlineForLiveWrite('verify diagnostic results');
+    const actor = buildLabActorContext();
+    const existing = diagnosticResults.find((r) => r.id === params.resultId);
+    if (!existing) throw new Error('Diagnostic result record not found.');
+
+    const auth = canActorVerifyDiagnosticResult(actor, existing);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'approve', params.resultId, auth.reason);
+      throw new Error(auth.reason || 'Only an authorized Doctor can verify laboratory results.');
+    }
+
+    const verified = verifyDiagnosticResultByDoctor({
+      actor,
+      result: existing,
+      releaseToPatient: params.releaseToPatient,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveDiagnosticResultWithOrderSyncInFirestore({
+        result: verified,
+        nextOrderStatus: 'Verified',
+      });
+      if (!ok) throw new Error('Unable to save Doctor verification for laboratory result.');
+    }
+
+    setDiagnosticResults((prev) => prev.map((r) => (r.id === verified.id ? verified : r)));
+    setDiagnosticOrders((prev) =>
+      prev.map((o) =>
+        o.id === verified.orderId
+          ? { ...o, status: 'Verified', updatedAt: verified.updatedAt }
+          : o
+      )
+    );
+
+    await logAction(
+      'LAB_RESULT_VERIFIED',
+      'Laboratory',
+      `Dr. ${actor.name} verified ${verified.reportNumber}${verified.releasedToPatient ? ' and released to Patient Portal' : ''}`,
+      actor.name,
+      { targetId: verified.id }
+    );
+
+    if (verified.releasedToPatient) {
+      const pat = patients.find((p) => p.id === verified.patientId);
+      if (pat?.portalUid) {
+        createNotification({
+          recipientUid: pat.portalUid,
+          recipientPatientId: pat.id,
+          title: 'Verified Lab Report Available',
+          message: `Your doctor-verified diagnostic report ${verified.reportNumber} is now available in your Patient Portal.`,
+          type: 'lab_report_released',
+          category: 'laboratory',
+          relatedRecordId: verified.id,
+        }).catch(() => {});
+      }
+    }
+    return verified;
+  };
+
+  const amendDiagnosticResult: DataContextType['amendDiagnosticResult'] = async (params) => {
+    assertOnlineForLiveWrite('amend diagnostic results');
+    const actor = buildLabActorContext();
+    if (isPatientSession || actor.role !== 'Doctor') {
+      await logAccessDenied('laboratory', 'edit', params.resultId);
+      throw new Error('Only a licensed Doctor can amend verified diagnostic results.');
+    }
+
+    const existing = diagnosticResults.find((r) => r.id === params.resultId);
+    if (!existing) throw new Error('Diagnostic result record not found.');
+
+    const amended = amendVerifiedDiagnosticResult({
+      actor,
+      result: existing,
+      testsCatalog: diagnosticTests,
+      updatedEntries: params.updatedEntries,
+      reason: params.reason,
+      reportSummaryNotes: params.reportSummaryNotes,
+      reverifyImmediately: params.reverifyImmediately,
+    });
+
+    const nextOrderStatus: DiagnosticOrder['status'] =
+      amended.verificationStatus === 'Verified' ? 'Verified' : 'Completed';
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveDiagnosticResultWithOrderSyncInFirestore({
+        result: amended,
+        nextOrderStatus,
+      });
+      if (!ok) throw new Error('Unable to save diagnostic result amendment.');
+    }
+
+    setDiagnosticResults((prev) => prev.map((r) => (r.id === amended.id ? amended : r)));
+    setDiagnosticOrders((prev) =>
+      prev.map((o) =>
+        o.id === amended.orderId
+          ? { ...o, status: nextOrderStatus, updatedAt: amended.updatedAt }
+          : o
+      )
+    );
+
+    await logAction(
+      'LAB_RESULT_AMENDED',
+      'Laboratory',
+      `Dr. ${actor.name} amended ${amended.reportNumber} (Rev ${amended.revisionNumber}). Reason: ${params.reason.trim()}`,
+      actor.name,
+      { targetId: amended.id, reason: params.reason.trim() }
+    );
+    return amended;
+  };
+
+  const releaseDiagnosticResultToPatient: DataContextType['releaseDiagnosticResultToPatient'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update patient release status');
+    const actor = buildLabActorContext();
+    if (isPatientSession || actor.role !== 'Doctor') {
+      await logAccessDenied('laboratory', 'approve', params.resultId);
+      throw new Error('Only an authorized Doctor can release or unrelease laboratory reports to the Patient Portal.');
+    }
+
+    const existing = diagnosticResults.find((r) => r.id === params.resultId);
+    if (!existing) throw new Error('Diagnostic result record not found.');
+    if (params.released && existing.verificationStatus !== 'Verified') {
+      throw new Error('Laboratory results must be Doctor Verified before releasing to the Patient Portal.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: DiagnosticResultRecord = {
+      ...existing,
+      releasedToPatient: params.released,
+      ...(params.released
+        ? { releasedAt: nowIso, releasedByUid: actor.uid, releasedByName: actor.name }
+        : {}),
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveDiagnosticResultWithOrderSyncInFirestore({
+        result: updated,
+        nextOrderStatus: updated.verificationStatus === 'Verified' ? 'Verified' : 'Completed',
+      });
+      if (!ok) throw new Error('Unable to update patient portal release status.');
+    }
+
+    setDiagnosticResults((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      params.released ? 'LAB_REPORT_RELEASED' : 'LAB_REPORT_WITHHELD',
+      'Laboratory',
+      `Dr. ${actor.name} ${params.released ? 'released' : 'revoked release of'} ${updated.reportNumber}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    if (params.released) {
+      const pat = patients.find((p) => p.id === updated.patientId);
+      if (pat?.portalUid) {
+        createNotification({
+          recipientUid: pat.portalUid,
+          recipientPatientId: pat.id,
+          title: 'Verified Lab Report Available',
+          message: `Your doctor-verified diagnostic report ${updated.reportNumber} is now available in your Patient Portal.`,
+          type: 'lab_report_released',
+          category: 'laboratory',
+          relatedRecordId: updated.id,
+        }).catch(() => {});
+      }
+    }
+    return updated;
+  };
+
   return (
     <DataContext.Provider
       value={{
@@ -13894,6 +15746,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         expiringMedicines,
         unreadAlertsCount,
         clinicSettings,
+        branches,
+        activeBranchId,
+        activeBranch,
+        setActiveBranchId,
         departments,
         doctors,
         clinicDefaultPreferences,
@@ -13904,6 +15760,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         backupHistory,
         updateClinicSettings,
         saveDepartmentsAndDoctors,
+        saveBranches,
+        stockTransfers,
+        transferBranchStock,
+        getBranchFinancialReport,
+        getBranchOperationalReport,
+        getBranchMigrationPreview,
+        requestCrossBranchClinicalAccess,
         updateUserPreferences,
         createNotification,
         markNotificationRead,
@@ -13989,6 +15852,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         restorePatientDocument,
         softDeletePatientDocument,
         recordDocumentViewEvent,
+        diagnosticTests,
+        diagnosticPackages,
+        diagnosticOrders,
+        diagnosticSamples,
+        diagnosticResults,
+        patientScopedLabResults,
+        saveDiagnosticTest,
+        saveDiagnosticPackage,
+        createDiagnosticOrder,
+        cancelDiagnosticOrder,
+        collectDiagnosticSample,
+        updateDiagnosticSampleStatus,
+        saveDiagnosticLabResult,
+        verifyDiagnosticResult,
+        amendDiagnosticResult,
+        releaseDiagnosticResultToPatient,
       }}
     >
       {children}

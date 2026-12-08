@@ -129,15 +129,19 @@ function allocateInvoiceCategoriesPaise(
 
   const consultWeight = toPaise(inv.consultationFee);
   const medsBase = sumPaise(inv.items.map((it) => it.total));
-  const medsTax = inv.type === 'consultation_only' ? 0 : toPaise(inv.taxAmount);
+  const isPureDiagnostic =
+    inv.type === 'diagnostic_only' ||
+    (inv.items.length === 0 && inv.serviceCategory === 'Diagnostic/Service Charges');
+  const medsTax =
+    inv.type === 'consultation_only' || isPureDiagnostic ? 0 : toPaise(inv.taxAmount);
   const pharmacyWeight = medsBase + medsTax;
 
   const serviceWeight = toPaise(inv.serviceFee || 0);
   let procWeight = 0;
-  let diagWeight = 0;
+  let diagWeight = isPureDiagnostic ? serviceWeight + toPaise(inv.taxAmount) : 0;
   let otherWeight = 0;
 
-  if (serviceWeight > 0) {
+  if (serviceWeight > 0 && !isPureDiagnostic) {
     if (inv.serviceCategory === 'Procedures') procWeight = serviceWeight;
     else if (inv.serviceCategory === 'Diagnostic/Service Charges') diagWeight = serviceWeight;
     else otherWeight = serviceWeight;

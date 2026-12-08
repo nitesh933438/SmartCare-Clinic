@@ -29,6 +29,11 @@ const DetailedReportsHub = lazy(() =>
     default: m.DetailedReportsHub,
   }))
 );
+const BranchNetworkReportSection = lazy(() =>
+  import('../components/analytics/BranchNetworkReportSection').then((m) => ({
+    default: m.BranchNetworkReportSection,
+  }))
+);
 import { maskPhoneNumber } from '../lib/analyticsEngine';
 import { isCancelledInvoice, getInvoicePaidPaise, fromPaise, toPaise } from '../lib/financeMath';
 import { buildReportCsvContent, triggerCsvDownload } from '../lib/reportExporter';
@@ -42,9 +47,10 @@ import {
   PieChart,
   Lock,
   AlertTriangle,
+  Building2,
 } from 'lucide-react';
 
-type ReportsHubTab = 'bi' | 'dashboard' | 'income' | 'reconciliation' | 'reports';
+type ReportsHubTab = 'bi' | 'branches' | 'dashboard' | 'income' | 'reconciliation' | 'reports';
 
 export const ReportsPage: React.FC = () => {
   const { t } = useLanguage();
@@ -141,6 +147,7 @@ export const ReportsPage: React.FC = () => {
             label: t.bi?.biHubTab || 'BI Reports (16) & Charts',
             Icon: PieChart,
           },
+          { id: 'branches', label: 'Branch Network & Consolidated', Icon: Building2 },
           { id: 'dashboard', label: t.finance.financialDashboard, Icon: BarChart3 },
           { id: 'income', label: t.finance.incomeManagement, Icon: TrendingUp },
           { id: 'reconciliation', label: t.finance.paymentReconciliation, Icon: Scale },
@@ -152,6 +159,7 @@ export const ReportsPage: React.FC = () => {
             label: t.bi?.biHubTab || 'BI Reports & Visual Analytics',
             Icon: PieChart,
           },
+          { id: 'branches', label: 'Branch Operational Metrics', Icon: Building2 },
         ];
 
   return (
@@ -221,6 +229,7 @@ export const ReportsPage: React.FC = () => {
 
       <Suspense fallback={<ModuleLoadingSkeleton label="Loading analytics & financial reports..." />}>
         {activeTab === 'bi' && <DetailedReportsHub />}
+        {activeTab === 'branches' && <BranchNetworkReportSection />}
         {canViewFinanceTabs && activeTab === 'dashboard' && <FinancialDashboardSection />}
         {canViewFinanceTabs && activeTab === 'income' && <IncomeLedgerSection />}
         {canViewFinanceTabs && activeTab === 'reconciliation' && <ReconciliationSection />}

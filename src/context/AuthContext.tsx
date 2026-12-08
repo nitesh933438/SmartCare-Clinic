@@ -202,6 +202,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         avatarUrl: fbUser.photoURL || profile.photoURL,
         department: profile.department,
         clinicId: profile.clinicId,
+        branchId: profile.branchId || 'branch-main',
+        branchIds: profile.branchIds || (profile.branchId ? [profile.branchId] : ['branch-main']),
+        labAuthorized: profile.labAuthorized,
       };
 
       setCurrentUser(activeUser);
@@ -712,6 +715,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       status: foundUser.status,
       department: foundUser.department,
       clinicId: foundUser.clinicId,
+      branchId: foundUser.branchId || 'branch-main',
+      branchIds: foundUser.branchIds || (foundUser.branchId ? [foundUser.branchId] : ['branch-main']),
+      labAuthorized: foundUser.labAuthorized,
       createdAt: new Date().toISOString(),
     });
     setSessionStatus('active');
@@ -808,6 +814,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       status: user.status,
       department: user.department,
       clinicId: user.clinicId,
+      branchId: user.branchId || 'branch-main',
+      branchIds: user.branchIds || (user.branchId ? [user.branchId] : ['branch-main']),
+      labAuthorized: user.labAuthorized,
       createdAt: new Date().toISOString(),
     });
     setSessionStatus('active');

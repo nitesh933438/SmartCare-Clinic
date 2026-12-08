@@ -10,6 +10,7 @@ import {
   Receipt,
   Calendar,
   ArrowRight,
+  FlaskConical,
 } from 'lucide-react';
 
 interface SearchModalProps {
@@ -23,7 +24,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   onClose,
   onNavigate,
 }) => {
-  const { patients, medicines, invoices, appointments } = useData();
+  const { patients, medicines, invoices, appointments, diagnosticOrders } = useData();
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
 
@@ -80,11 +81,27 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       ).slice(0, 3)
     : [];
 
+  const filteredLabOrders = query
+    ? diagnosticOrders
+        .filter(
+          (o) =>
+            o.orderNumber.toLowerCase().includes(trimmed) ||
+            o.patientName.toLowerCase().includes(trimmed) ||
+            o.tests.some(
+              (test) =>
+                test.testCode.toLowerCase().includes(trimmed) ||
+                test.testName.toLowerCase().includes(trimmed)
+            )
+        )
+        .slice(0, 3)
+    : [];
+
   const hasResults =
     filteredPatients.length > 0 ||
     filteredMedicines.length > 0 ||
     filteredInvoices.length > 0 ||
-    filteredAppointments.length > 0;
+    filteredAppointments.length > 0 ||
+    filteredLabOrders.length > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in">
@@ -264,6 +281,38 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                         {a.doctorName} · {a.time} ({a.status})
                       </div>
                     </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Diagnostic Lab Orders Section */}
+          {filteredLabOrders.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <FlaskConical className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.laboratory} ({filteredLabOrders.length})
+              </div>
+              <div className="space-y-1">
+                {filteredLabOrders.map((ord) => (
+                  <button
+                    key={ord.id}
+                    onClick={() => {
+                      onNavigate('laboratory');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono">
+                        {ord.orderNumber} · {ord.patientName}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {ord.tests.map((test) => test.testName).join(', ')} ({ord.status})
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all" />
                   </button>
                 ))}
               </div>

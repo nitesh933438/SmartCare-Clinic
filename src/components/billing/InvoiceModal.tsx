@@ -25,7 +25,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   onClose,
 }) => {
   const { t } = useLanguage();
-  const { clinicSettings, formatDate, formatTime, formatCurrency } = useData();
+  const { clinicSettings, diagnosticOrders, formatDate, formatTime, formatCurrency } = useData();
 
   if (!isOpen || !invoice) return null;
 
@@ -43,11 +43,17 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const balanceDuePaise = Math.max(0, grandTotalPaise - paidPaise);
   const refundedPaise = toPaise(invoice.refundedAmount || 0);
 
+  const linkedDiagnosticOrder = invoice.diagnosticOrderId
+    ? diagnosticOrders.find((o) => o.id === invoice.diagnosticOrderId)
+    : undefined;
+
   const profileLabel =
     invoice.type === 'both'
       ? 'Unified (Consultation + Pharmacy)'
       : invoice.type === 'consultation_only'
       ? 'Doctor Consultation OPD'
+      : invoice.type === 'diagnostic_only'
+      ? 'Diagnostic & Laboratory Tests'
       : invoice.type === 'procedure_service' || invoice.type === 'other_income'
       ? invoice.serviceCategory || 'Clinical Procedure / Service'
       : 'Pharmacy Over-The-Counter Dispense';
@@ -211,21 +217,47 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                   </tr>
                 )}
 
-                {invoice.serviceFee && invoice.serviceFee > 0 && (
-                  <tr>
-                    <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
-                      {invoice.serviceDescription || invoice.serviceCategory || 'Clinical Service'}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-400 font-mono">—</td>
-                    <td className="py-2.5 px-3 text-center font-mono">1</td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                      {invoice.serviceFee.toFixed(2)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-slate-400">0%</td>
-                    <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums text-slate-900 dark:text-white">
-                      {invoice.serviceFee.toFixed(2)}
-                    </td>
-                  </tr>
+                {linkedDiagnosticOrder && linkedDiagnosticOrder.tests.length > 0 ? (
+                  linkedDiagnosticOrder.tests.map((testLine, idx) => (
+                    <tr key={`${testLine.testId}-${idx}`}>
+                      <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                        {testLine.testName} ({linkedDiagnosticOrder.orderNumber})
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-500 font-mono">{testLine.testCode}</td>
+                      <td className="py-2.5 px-3 text-center font-mono">1</td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                        {testLine.unitPrice.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                        {testLine.taxPercent}%
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums text-slate-900 dark:text-white">
+                        {testLine.unitPrice.toFixed(2)}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  invoice.serviceFee &&
+                  invoice.serviceFee > 0 && (
+                    <tr>
+                      <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                        {invoice.serviceDescription || invoice.serviceCategory || 'Clinical Service'}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-400 font-mono">—</td>
+                      <td className="py-2.5 px-3 text-center font-mono">1</td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                        {invoice.serviceFee.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-slate-500">
+                        {(invoice.taxAmount ?? 0) > 0 && invoice.items.length === 0
+                          ? `${Math.round(((invoice.taxAmount ?? 0) / invoice.serviceFee) * 100)}%`
+                          : '0%'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums text-slate-900 dark:text-white">
+                        {invoice.serviceFee.toFixed(2)}
+                      </td>
+                    </tr>
+                  )
                 )}
 
                 {invoice.items.map((it, idx) => (

@@ -9,6 +9,7 @@ import {
   formatPaiseINR,
   isDateInRange,
 } from '../lib/financeMath';
+import { resolveRecordBranchId } from '../lib/branchIsolation';
 import { ExpenseFormModal, EXPENSE_CATEGORIES_12 } from '../components/finance/ExpenseFormModal';
 import { PayrollTab } from '../components/finance/PayrollTab';
 import {
@@ -39,6 +40,7 @@ export const ExpensesPage: React.FC = () => {
     expensePolicy,
     salaryPayments,
     supplierPayments,
+    branches,
     addExpense,
     updateDraftExpense,
     transitionExpenseStatus,
@@ -48,6 +50,7 @@ export const ExpensesPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<ExpenseTab>('expenses');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [startDate, setStartDate] = useState('');
@@ -96,6 +99,12 @@ export const ExpensesPage: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     return expenses.filter((e) => {
       if (!isDateInRange(e.date, startDate || undefined, endDate || undefined)) return false;
+      if (
+        selectedBranchFilter !== 'all' &&
+        resolveRecordBranchId(e.branchId) !== selectedBranchFilter
+      ) {
+        return false;
+      }
       const normCat = normalizeExpenseCategory(e.category);
       const matchesSearch =
         !q ||
@@ -109,7 +118,15 @@ export const ExpensesPage: React.FC = () => {
         selectedStatus === 'all' || (e.status || 'Approved') === selectedStatus;
       return matchesSearch && matchesCat && matchesStatus;
     });
-  }, [expenses, searchQuery, selectedCategory, selectedStatus, startDate, endDate]);
+  }, [
+    expenses,
+    searchQuery,
+    selectedBranchFilter,
+    selectedCategory,
+    selectedStatus,
+    startDate,
+    endDate,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredExpenses.length / pageSize));
   const paginatedExpenses = filteredExpenses.slice(
@@ -129,6 +146,7 @@ export const ExpensesPage: React.FC = () => {
       receiptNumber: string;
       description: string;
       attachmentRef: string;
+      branchId: string;
       saveAsDraft: boolean;
     },
     draftId?: string
@@ -146,6 +164,7 @@ export const ExpensesPage: React.FC = () => {
           receiptNumber: payload.receiptNumber,
           description: payload.description || undefined,
           attachmentRef: payload.attachmentRef || undefined,
+          branchId: payload.branchId,
         },
         currentUser?.name || 'Clinic Staff',
         role
@@ -163,6 +182,7 @@ export const ExpensesPage: React.FC = () => {
         receiptNumber: payload.receiptNumber,
         description: payload.description || undefined,
         attachmentRef: payload.attachmentRef || undefined,
+        branchId: payload.branchId,
         recordedBy: currentUser?.name || 'Clinic Staff',
         createdByUid: currentUser?.id,
         status: payload.saveAsDraft ? 'Draft' : 'Pending Approval',
@@ -435,6 +455,23 @@ export const ExpensesPage: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-2">
               <select
+                aria-label="Filter by branch"
+                value={selectedBranchFilter}
+                onChange={(e) => {
+                  setSelectedBranchFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                <option value="all">All Branches</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </select>
+
+              <select
                 aria-label="Filter by expense category"
                 value={selectedCategory}
                 onChange={(e) => {
@@ -518,7 +555,12 @@ export const ExpensesPage: React.FC = () => {
                           <div className="font-semibold text-slate-700 dark:text-slate-300">
                             {exp.expenseId || exp.id}
                           </div>
-                          <div className="text-[11px] text-slate-400">{exp.date}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {exp.date} ·{' '}
+                            <span className="text-teal-700 dark:text-teal-300 font-semibold">
+                              {branches.find((b) => b.id === resolveRecordBranchId(exp.branchId))?.code || 'MAIN'}
+                            </span>
+                          </div>
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-slate-900 dark:text-white">

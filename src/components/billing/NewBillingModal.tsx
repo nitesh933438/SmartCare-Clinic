@@ -4,6 +4,7 @@ import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { toPaise, fromPaise } from '../../lib/financeMath';
 import { daysBetweenIso } from '../../lib/analyticsEngine';
+import { canStaffAccessBranch, DEFAULT_BRANCH_ID, resolveRecordBranchId } from '../../lib/branchIsolation';
 import {
   BillingType,
   PaymentMode,
@@ -21,7 +22,9 @@ import {
   Stethoscope,
   Pill,
   ClipboardPlus,
+  FlaskConical,
 } from 'lucide-react';
+import { computeDiagnosticOrderTotalsPaise } from '../../lib/laboratory';
 
 interface NewBillingModalProps {
   isOpen: boolean;
@@ -37,10 +40,29 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   onInvoiceCreated,
 }) => {
   const { t } = useLanguage();
-  const { patients, medicines, doctors, clinicSettings, addInvoice, getClinicToday } = useData();
+  const {
+    patients,
+    medicines,
+    medicineBatches,
+    consultations,
+    dispensings,
+    diagnosticOrders,
+    doctors,
+    branches,
+    activeBranchId,
+    clinicSettings,
+    addInvoice,
+    getClinicToday,
+  } = useData();
   const { currentUser } = useAuth();
 
   const todayStr = getClinicToday();
+  const activeBranches = branches.filter((b) => b.active && canStaffAccessBranch(currentUser, b.id));
+  const branchChoices = activeBranches.length > 0 ? activeBranches : branches.filter((b) => b.active);
+
+  const [billingBranchId, setBillingBranchId] = useState<string>(
+    activeBranchId || DEFAULT_BRANCH_ID
+  );
   const activeDoctors = doctors.filter((d) => d.active);
   const initialDoctor = activeDoctors[0] || doctors[0];
 
@@ -52,6 +74,11 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const [walkInName, setWalkInName] = useState('Walk-in Customer');
   const [walkInPhone, setWalkInPhone] = useState('+91 ');
 
+  // Optional Consultation / Dispensing cross-branch verification links
+  const [linkedConsultationId, setLinkedConsultationId] = useState<string>('');
+  const [linkedDispensingId, setLinkedDispensingId] = useState<string>('');
+  const [allowCrossBranch, setAllowCrossBranch] = useState<boolean>(false);
+
   // Doctor & consultation
   const [doctorName, setDoctorName] = useState(initialDoctor?.name || '');
   const [consultationFee, setConsultationFee] = useState<number>(
@@ -62,12 +89,30 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const [serviceCategory, setServiceCategory] = useState<ServiceIncomeCategory>('Procedures');
   const [serviceDescription, setServiceDescription] = useState('12-Lead ECG / Dressing Procedure');
   const [serviceFee, setServiceFee] = useState<number>(850);
+  const [selectedDiagOrderId, setSelectedDiagOrderId] = useState<string>('');
+
+  const getBranchUsableStock = (medicineId: string, branchId: string = billingBranchId): number => {
+    const medBatches = medicineBatches.filter((b) => b.medicineId === medicineId);
+    if (medBatches.length === 0) {
+      const m = medicines.find((med) => med.id === medicineId);
+      return m && daysBetweenIso(todayStr, m.expiryDate) >= 0 ? m.stock : 0;
+    }
+    return medBatches
+      .filter(
+        (b) =>
+          resolveRecordBranchId(b.branchId) === branchId &&
+          b.stock > 0 &&
+          !b.recalled &&
+          !b.quarantined &&
+          daysBetweenIso(todayStr, b.expiryDate) >= 0
+      )
+      .reduce((sum, b) => sum + b.stock, 0);
+  };
 
   // Medicine items
   const [items, setItems] = useState<InvoiceItem[]>(() => {
-    const firstValidMed = medicines.find(
-      (m) => m.stock > 0 && daysBetweenIso(todayStr, m.expiryDate) >= 0
-    );
+    const initBranch = activeBranchId || DEFAULT_BRANCH_ID;
+    const firstValidMed = medicines.find((m) => getBranchUsableStock(m.id, initBranch) > 0);
     if (!firstValidMed) return [];
     return [
       {
@@ -93,28 +138,55 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   if (!isOpen) return null;
 
   const currentPatient = patients.find((p) => p.id === selectedPatientId);
+  const patientConsultations = !isWalkIn && currentPatient
+    ? consultations.filter((c) => c.patientId === currentPatient.id)
+    : [];
+  const patientDispensings = !isWalkIn && currentPatient
+    ? dispensings.filter((d) => d.patientId === currentPatient.id && d.status !== 'Reversed')
+    : [];
+  const selectedCons = patientConsultations.find((c) => c.id === linkedConsultationId);
+  const selectedDisp = patientDispensings.find((d) => d.id === linkedDispensingId);
+  const hasBranchMismatch =
+    (selectedCons && resolveRecordBranchId(selectedCons.branchId) !== billingBranchId) ||
+    (selectedDisp && resolveRecordBranchId(selectedDisp.branchId) !== billingBranchId);
+  const isAdmin = currentUser?.role === 'Admin';
+  const isDiagnosticOrderFlow = billingType === 'diagnostic_only';
   const isServiceFlow = billingType === 'procedure_service' || billingType === 'other_income';
   const showDoctorFields = billingType === 'both' || billingType === 'consultation_only';
   const showMedicineFields = billingType === 'both' || billingType === 'medicine_only';
+
+  const unbilledDiagnosticOrders = diagnosticOrders.filter(
+    (o) =>
+      o.status !== 'Cancelled' &&
+      o.billingStatus !== 'Billed' &&
+      (isWalkIn || !currentPatient ? true : o.patientId === currentPatient.id)
+  );
+  const selectedDiagOrder = diagnosticOrders.find((o) => o.id === selectedDiagOrderId) || null;
+  const diagTotals = selectedDiagOrder
+    ? computeDiagnosticOrderTotalsPaise(selectedDiagOrder)
+    : null;
+  const hasDiagBranchMismatch = Boolean(
+    isDiagnosticOrderFlow &&
+      selectedDiagOrder &&
+      resolveRecordBranchId(selectedDiagOrder.performingBranchId) !== billingBranchId &&
+      resolveRecordBranchId(selectedDiagOrder.orderingBranchId) !== billingBranchId
+  );
 
   const handleAddItem = (medicineId: string) => {
     setError(null);
     const med = medicines.find((m) => m.id === medicineId);
     if (!med) return;
 
-    if (daysBetweenIso(todayStr, med.expiryDate) < 0) {
-      setError(`Cannot dispense expired medicine: ${med.name} (expired ${med.expiryDate}).`);
-      return;
-    }
-    if (med.stock <= 0) {
-      setError(`${med.name} is currently out of stock.`);
+    const branchStock = getBranchUsableStock(med.id, billingBranchId);
+    if (branchStock <= 0) {
+      setError(`${med.name} has no usable unexpired stock at the selected branch.`);
       return;
     }
 
     const existingIdx = items.findIndex((i) => i.medicineId === medicineId);
     if (existingIdx >= 0) {
-      if (items[existingIdx].quantity + 1 > med.stock) {
-        setError(`Only ${med.stock} units of ${med.name} are available in stock.`);
+      if (items[existingIdx].quantity + 1 > branchStock) {
+        setError(`Only ${branchStock} usable units of ${med.name} are available at this branch.`);
         return;
       }
       const updated = [...items];
@@ -149,8 +221,9 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
     }
     const targetItem = items[index];
     const med = medicines.find((m) => m.id === targetItem?.medicineId);
-    if (med && qty > med.stock) {
-      setError(`Cannot exceed available stock (${med.stock}) for ${med.name}.`);
+    const branchStock = med ? getBranchUsableStock(med.id, billingBranchId) : 0;
+    if (med && qty > branchStock) {
+      setError(`Cannot exceed available branch stock (${branchStock}) for ${med.name}.`);
       return;
     }
     setError(null);
@@ -170,17 +243,20 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   // Decimal-safe integer paise calculations
   const consultPaise = showDoctorFields ? Math.max(0, toPaise(consultationFee)) : 0;
   const servicePaise = isServiceFlow ? Math.max(0, toPaise(serviceFee)) : 0;
+  const diagSubtotalPaise = isDiagnosticOrderFlow && diagTotals ? diagTotals.subtotalPaise : 0;
   const medsSubtotalPaise = showMedicineFields
     ? items.reduce((sum, item) => sum + toPaise(item.total), 0)
     : 0;
 
-  const subtotalPaise = consultPaise + servicePaise + medsSubtotalPaise;
-  const taxPaise = showMedicineFields
+  const subtotalPaise = consultPaise + servicePaise + diagSubtotalPaise + medsSubtotalPaise;
+  const medsTaxPaise = showMedicineFields
     ? items.reduce(
         (sum, item) => sum + Math.round((toPaise(item.total) * (item.taxPercent ?? 0)) / 100),
         0
       )
     : 0;
+  const diagTaxPaise = isDiagnosticOrderFlow && diagTotals ? diagTotals.taxPaise : 0;
+  const taxPaise = medsTaxPaise + diagTaxPaise;
 
   const discountPaise = Math.min(subtotalPaise, Math.max(0, toPaise(discountAmount)));
   const grandTotalPaise = Math.max(0, subtotalPaise - discountPaise + taxPaise);
@@ -196,6 +272,17 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
       return;
     }
 
+    if (isDiagnosticOrderFlow) {
+      if (!selectedDiagOrder || !diagTotals) {
+        setError('Please select an unbilled diagnostic test order to invoice.');
+        return;
+      }
+      if (isWalkIn) {
+        setError('Diagnostic order invoices must be linked to the ordered registered patient.');
+        return;
+      }
+    }
+
     if (showMedicineFields && items.length === 0) {
       setError('Please add at least one medicine item to the invoice.');
       return;
@@ -208,12 +295,13 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
           setError(`Medicine "${item.medicineName}" is no longer in inventory.`);
           return;
         }
-        if (daysBetweenIso(todayStr, med.expiryDate) < 0) {
-          setError(`Cannot bill expired medicine "${med.name}" (expired ${med.expiryDate}).`);
+        const branchStock = getBranchUsableStock(med.id, billingBranchId);
+        if (branchStock <= 0) {
+          setError(`"${med.name}" has no unexpired, non-recalled stock at the selected branch.`);
           return;
         }
-        if (item.quantity > med.stock) {
-          setError(`Insufficient stock for "${med.name}" (${med.stock} available).`);
+        if (item.quantity > branchStock) {
+          setError(`Insufficient branch stock for "${med.name}" (${branchStock} available at selected branch).`);
           return;
         }
       }
@@ -247,7 +335,9 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
     const patientId = isWalkIn ? 'walk-in' : currentPatient?.id || '';
 
     const resolvedType: BillingType =
-      isServiceFlow && serviceCategory === 'Other Clinic Income'
+      isDiagnosticOrderFlow
+        ? 'diagnostic_only'
+        : isServiceFlow && serviceCategory === 'Other Clinic Income'
         ? 'other_income'
         : isServiceFlow
         ? 'procedure_service'
@@ -260,11 +350,29 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
         patientId,
         patientName,
         patientPhone,
-        doctorName: showDoctorFields || isServiceFlow ? doctorName : undefined,
+        doctorName: isDiagnosticOrderFlow
+          ? selectedDiagOrder?.doctorName
+          : showDoctorFields || isServiceFlow
+          ? doctorName
+          : undefined,
         consultationFee: fromPaise(consultPaise),
-        serviceCategory: isServiceFlow ? serviceCategory : undefined,
-        serviceDescription: isServiceFlow ? serviceDescription.trim() : undefined,
-        serviceFee: isServiceFlow ? fromPaise(servicePaise) : undefined,
+        serviceCategory: isDiagnosticOrderFlow
+          ? 'Diagnostic/Service Charges'
+          : isServiceFlow
+          ? serviceCategory
+          : undefined,
+        serviceDescription:
+          isDiagnosticOrderFlow && diagTotals
+            ? diagTotals.description
+            : isServiceFlow
+            ? serviceDescription.trim()
+            : undefined,
+        serviceFee:
+          isDiagnosticOrderFlow && diagTotals
+            ? diagTotals.subtotal
+            : isServiceFlow
+            ? fromPaise(servicePaise)
+            : undefined,
         items: showMedicineFields ? items : [],
         subtotal: fromPaise(subtotalPaise),
         discountAmount: fromPaise(discountPaise),
@@ -275,6 +383,15 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
         paymentStatus: finalStatus,
         notes: notes.trim() || undefined,
         billedBy: currentUser?.name || 'Clinic Operator',
+        branchId: billingBranchId,
+        consultationId:
+          isDiagnosticOrderFlow && selectedDiagOrder
+            ? selectedDiagOrder.consultationId
+            : linkedConsultationId || undefined,
+        dispensingId: linkedDispensingId || undefined,
+        diagnosticOrderId:
+          isDiagnosticOrderFlow && selectedDiagOrder ? selectedDiagOrder.id : undefined,
+        allowCrossBranch: isAdmin ? allowCrossBranch : false,
       });
 
       onInvoiceCreated(newInvoice);
@@ -322,12 +439,12 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
             </div>
           )}
 
-          {/* 1. Transaction Type Switcher (4 Profiles) */}
+          {/* 1. Transaction Type Switcher (5 Profiles) */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
               {t.billing.transactionType}
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
               <button
                 type="button"
                 onClick={() => setBillingType('both')}
@@ -378,6 +495,25 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
 
               <button
                 type="button"
+                onClick={() => {
+                  setIsWalkIn(false);
+                  setBillingType('diagnostic_only');
+                }}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  isDiagnosticOrderFlow
+                    ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/30 text-teal-900 dark:text-teal-200 ring-1 ring-teal-600'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-xs">
+                  <FlaskConical className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span>Diagnostic Order</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">Linked Lab Tests</p>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setBillingType('procedure_service')}
                 className={`p-3 rounded-xl border text-left transition-all ${
                   isServiceFlow
@@ -387,61 +523,168 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
               >
                 <div className="flex items-center gap-1.5 font-semibold text-xs">
                   <ClipboardPlus className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                  <span>Procedures & Lab</span>
+                  <span>Procedures</span>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1">ECG, Labs, Other Fees</p>
+                <p className="text-[11px] text-slate-500 mt-1">ECG, Dressing, Fees</p>
               </button>
             </div>
           </div>
 
-          {/* 2. Patient Selector or Walk-in */}
+          {/* 2. Billing Branch, Patient Selector & Linked Encounter */}
           <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {t.billing.patientDetails}
-              </span>
-              <label className="flex items-center gap-1.5 cursor-pointer text-xs text-slate-600 dark:text-slate-400">
-                <input
-                  type="checkbox"
-                  checked={isWalkIn}
-                  onChange={(e) => setIsWalkIn(e.target.checked)}
-                  className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                />
-                <span>{t.billing.walkInCustomer}</span>
-              </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Billing Branch *
+                </label>
+                <select
+                  aria-label="Billing branch"
+                  value={billingBranchId}
+                  onChange={(e) => {
+                    setBillingBranchId(e.target.value);
+                    setItems([]);
+                  }}
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                >
+                  {(branchChoices.length > 0 ? branchChoices : branches).map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-end pb-1.5">
+                <label className="flex items-center gap-1.5 cursor-pointer text-xs text-slate-600 dark:text-slate-400">
+                  <input
+                    type="checkbox"
+                    checked={isWalkIn}
+                    onChange={(e) => {
+                      setIsWalkIn(e.target.checked);
+                      setLinkedConsultationId('');
+                      setLinkedDispensingId('');
+                    }}
+                    className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  <span>{t.billing.walkInCustomer}</span>
+                </label>
+              </div>
             </div>
 
-            {isWalkIn ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={walkInName}
-                  onChange={(e) => setWalkInName(e.target.value)}
-                  placeholder="Customer / Patient Name"
-                  className="px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={walkInPhone}
-                  onChange={(e) => setWalkInPhone(e.target.value)}
-                  placeholder="Phone (+91)"
-                  className="px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
-                />
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                {t.billing.patientDetails}
+              </span>
+              {isWalkIn ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={walkInName}
+                    onChange={(e) => setWalkInName(e.target.value)}
+                    placeholder="Customer / Patient Name"
+                    className="px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    value={walkInPhone}
+                    onChange={(e) => setWalkInPhone(e.target.value)}
+                    placeholder="Phone (+91)"
+                    className="px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                  />
+                </div>
+              ) : (
+                <select
+                  aria-label="Select patient"
+                  value={selectedPatientId}
+                  onChange={(e) => {
+                    setSelectedPatientId(e.target.value);
+                    setLinkedConsultationId('');
+                    setLinkedDispensingId('');
+                  }}
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                >
+                  {patients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.patientId}) · {p.phone} · Blood {p.bloodGroup}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {!isWalkIn && (patientConsultations.length > 0 || patientDispensings.length > 0) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                {patientConsultations.length > 0 && (
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      Link Consultation (Optional)
+                    </label>
+                    <select
+                      value={linkedConsultationId}
+                      onChange={(e) => setLinkedConsultationId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      <option value="">None (Standalone invoice)</option>
+                      {patientConsultations.slice(0, 10).map((c) => {
+                        const cBranchCode =
+                          branches.find((b) => b.id === resolveRecordBranchId(c.branchId))?.code || 'MAIN';
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.date} · Dr. {c.doctorName} [{cBranchCode}]
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
+
+                {patientDispensings.length > 0 && (
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      Link Dispensing Record (Optional)
+                    </label>
+                    <select
+                      value={linkedDispensingId}
+                      onChange={(e) => setLinkedDispensingId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      <option value="">None</option>
+                      {patientDispensings.slice(0, 10).map((d) => {
+                        const dBranchCode =
+                          branches.find((b) => b.id === resolveRecordBranchId(d.branchId))?.code || 'MAIN';
+                        return (
+                          <option key={d.id} value={d.id}>
+                            {d.dispensingNumber || d.dispenseNumber || d.id} · {d.date || 'Today'} [{dBranchCode}]
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
               </div>
-            ) : (
-              <select
-                aria-label="Select patient"
-                value={selectedPatientId}
-                onChange={(e) => setSelectedPatientId(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-              >
-                {patients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.patientId}) · {p.phone} · Blood {p.bloodGroup}
-                  </option>
-                ))}
-              </select>
+            )}
+
+            {hasBranchMismatch && (
+              <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+                <div className="font-semibold">
+                  Cross-Branch Encounter Warning: Linked consultation or dispensing belongs to a different branch than the billing branch.
+                </div>
+                {isAdmin ? (
+                  <label className="flex items-center gap-2 cursor-pointer text-[11px] font-medium">
+                    <input
+                      type="checkbox"
+                      checked={allowCrossBranch}
+                      onChange={(e) => setAllowCrossBranch(e.target.checked)}
+                      className="rounded border-amber-400 text-teal-600"
+                    />
+                    <span>Admin Override: Allow Cross-Branch Billing Consolidation</span>
+                  </label>
+                ) : (
+                  <p className="text-[11px]">
+                    Select the matching branch or ask a Clinic Admin to authorize a cross-branch billing override.
+                  </p>
+                )}
+              </div>
             )}
           </div>
 
@@ -483,6 +726,81 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                   className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
                 />
               </div>
+            </div>
+          )}
+
+          {/* 3C. Linked Diagnostic Order Billing Selector */}
+          {isDiagnosticOrderFlow && (
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Select Unbilled Diagnostic Test Order *
+                </label>
+                <select
+                  value={selectedDiagOrderId}
+                  onChange={(e) => {
+                    const ordId = e.target.value;
+                    setSelectedDiagOrderId(ordId);
+                    const ord = diagnosticOrders.find((o) => o.id === ordId);
+                    if (ord) {
+                      setIsWalkIn(false);
+                      setSelectedPatientId(ord.patientId);
+                      setLinkedConsultationId(ord.consultationId);
+                      setBillingBranchId(resolveRecordBranchId(ord.performingBranchId));
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  <option value="">Select diagnostic order...</option>
+                  {unbilledDiagnosticOrders.map((o) => {
+                    const tot = computeDiagnosticOrderTotalsPaise(o);
+                    return (
+                      <option key={o.id} value={o.id}>
+                        {o.orderNumber} · {o.patientName} · {o.tests.length} tests · ₹
+                        {tot.grandTotal.toFixed(2)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              {selectedDiagOrder && diagTotals && (
+                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {selectedDiagOrder.orderNumber} · {selectedDiagOrder.priority}
+                    </span>
+                    <span>
+                      Subtotal ₹{diagTotals.subtotal.toFixed(2)} · GST ₹
+                      {diagTotals.taxAmount.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Ordered by {selectedDiagOrder.doctorName} · Tests:{' '}
+                    {selectedDiagOrder.tests
+                      .map((t) => `${t.testCode} (${t.testName} - ₹${t.unitPrice})`)
+                      .join(', ')}
+                  </div>
+                </div>
+              )}
+
+              {hasDiagBranchMismatch && (
+                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 space-y-1">
+                  <div>
+                    Selected billing branch differs from the diagnostic order performing branch.
+                  </div>
+                  {isAdmin && (
+                    <label className="flex items-center gap-2 cursor-pointer font-medium">
+                      <input
+                        type="checkbox"
+                        checked={allowCrossBranch}
+                        onChange={(e) => setAllowCrossBranch(e.target.checked)}
+                      />
+                      <span>Admin Override: Allow Cross-Branch Diagnostic Billing</span>
+                    </label>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -555,15 +873,11 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                     + Add Medicine From Stock...
                   </option>
                   {medicines.map((m) => {
-                    const isExpired = daysBetweenIso(todayStr, m.expiryDate) < 0;
-                    const suffix = isExpired
-                      ? ' [EXPIRED]'
-                      : m.stock <= 0
-                        ? ' [OUT OF STOCK]'
-                        : '';
+                    const branchQty = getBranchUsableStock(m.id, billingBranchId);
+                    const suffix = branchQty <= 0 ? ' [NO BRANCH STOCK]' : '';
                     return (
-                      <option key={m.id} value={m.id} disabled={m.stock <= 0 || isExpired}>
-                        {m.name} ({m.stock} in stock) — ₹{m.sellingPrice}
+                      <option key={m.id} value={m.id} disabled={branchQty <= 0}>
+                        {m.name} ({branchQty} at branch) — ₹{m.sellingPrice}
                         {suffix}
                       </option>
                     );
@@ -585,7 +899,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {items.map((item, index) => {
-                      const med = medicines.find((m) => m.id === item.medicineId);
+                      const branchQty = getBranchUsableStock(item.medicineId, billingBranchId);
                       return (
                       <tr key={index}>
                         <td className="py-2 px-3 font-medium text-slate-900 dark:text-white">
@@ -596,7 +910,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                           <input
                             type="number"
                             min="1"
-                            max={med ? Math.max(1, med.stock) : 99}
+                            max={Math.max(1, branchQty)}
                             value={item.quantity}
                             onChange={(e) => handleUpdateItemQty(index, Number(e.target.value))}
                             className="w-14 text-center py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded font-mono"

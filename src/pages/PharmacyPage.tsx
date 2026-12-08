@@ -3,6 +3,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { Medicine, MedicineCategory } from '../types/clinic';
 import { daysBetweenIso } from '../lib/analyticsEngine';
+import { resolveRecordBranchId } from '../lib/branchIsolation';
 import { AddMedicineModal } from '../components/pharmacy/AddMedicineModal';
 import {
   Search,
@@ -24,8 +25,27 @@ interface PharmacyPageProps {
 
 export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
   const { t } = useLanguage();
-  const { medicines, adjustMedicineStock, getClinicToday } = useData();
+  const {
+    medicines,
+    medicineBatches,
+    activeBranchId,
+    activeBranch,
+    adjustMedicineStock,
+    getClinicToday,
+  } = useData();
   const todayStr = getClinicToday();
+
+  const getBranchUsableStock = (medicineId: string) =>
+    medicineBatches
+      .filter(
+        (b) =>
+          b.medicineId === medicineId &&
+          resolveRecordBranchId(b.branchId) === activeBranchId &&
+          !b.recalled &&
+          !b.quarantined &&
+          b.stock > 0
+      )
+      .reduce((sum, b) => sum + b.stock, 0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -66,7 +86,7 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
             {t.pharmacy.title}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {t.pharmacy.subtitle} · Catalogue Size: {medicines.length} SKUs
+            {t.pharmacy.subtitle} · Catalogue Size: {medicines.length} SKUs · Active Branch: <span className="font-semibold text-teal-700 dark:text-teal-300">{activeBranch?.code || 'MAIN'}</span>
           </p>
         </div>
 
@@ -325,7 +345,10 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
                               : 'text-slate-900 dark:text-white'
                           }`}
                         >
-                          {med.stock}
+                          {getBranchUsableStock(med.id)}
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          / {med.stock} net
                         </span>
                         {isLowStock && (
                           <span className="text-[10px] text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950 px-1 rounded border border-rose-200">
@@ -334,7 +357,7 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
                         )}
                       </div>
                       <div className="text-[10px] text-slate-400 font-mono">
-                        Min: {med.reorderLevel}
+                        Branch {activeBranch?.code || 'MAIN'} · Min: {med.reorderLevel}
                       </div>
                     </td>
 

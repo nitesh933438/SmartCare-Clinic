@@ -13,9 +13,12 @@
         "status": { "type": "string", "enum": ["active", "pending", "suspended", "rejected"] },
         "department": { "type": "string", "maxLength": 128 },
         "clinicId": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "branchIds": { "type": "array" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "lastLogin": { "type": "string", "maxLength": 64 },
-        "phone": { "type": "string", "maxLength": 32 }
+        "phone": { "type": "string", "maxLength": 32 },
+        "labAuthorized": { "type": "boolean" }
       },
       "required": ["uid", "name", "email", "role", "status"]
     },
@@ -75,7 +78,8 @@
         "updatedByName": { "type": "string", "maxLength": 128 },
         "revisionNumber": { "type": "number" },
         "revisionHistory": { "type": "array" },
-        "idempotencyKey": { "type": "string", "maxLength": 128 }
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 }
       },
       "required": ["patientId", "doctorName", "date", "diagnosis"]
     },
@@ -148,7 +152,11 @@
         "stock": { "type": "number" },
         "unit": { "type": "string", "maxLength": 64 },
         "rackLocation": { "type": "string", "maxLength": 64 },
-        "receivedDate": { "type": "string", "maxLength": 32 }
+        "receivedDate": { "type": "string", "maxLength": 32 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "recalled": { "type": "boolean" },
+        "quarantined": { "type": "boolean" },
+        "recallReason": { "type": "string", "maxLength": 256 }
       },
       "required": ["medicineId", "batchNumber", "expiryDate", "stock"]
     },
@@ -161,7 +169,7 @@
         "invoiceNumber": { "type": "string", "maxLength": 64 },
         "date": { "type": "string", "maxLength": 32 },
         "time": { "type": "string", "maxLength": 32 },
-        "type": { "type": "string", "enum": ["medicine_only", "consultation_only", "both", "procedure_service", "other_income"] },
+        "type": { "type": "string", "enum": ["medicine_only", "consultation_only", "both", "procedure_service", "other_income", "diagnostic_only"] },
         "patientId": { "type": "string", "maxLength": 64 },
         "patientName": { "type": "string", "maxLength": 128 },
         "patientPhone": { "type": "string", "maxLength": 32 },
@@ -185,8 +193,10 @@
         "prescriptionId": { "type": "string", "maxLength": 128 },
         "consultationId": { "type": "string", "maxLength": 128 },
         "dispensingId": { "type": "string", "maxLength": 128 },
+        "diagnosticOrderId": { "type": "string", "maxLength": 128 },
         "idempotencyKey": { "type": "string", "maxLength": 128 },
-        "returnedQtyByItem": { "type": "object" }
+        "returnedQtyByItem": { "type": "object" },
+        "branchId": { "type": "string", "maxLength": 64 }
       },
       "required": ["invoiceNumber", "patientName", "grandTotal", "paymentStatus"]
     },
@@ -212,7 +222,8 @@
         "verifiedBy": { "type": "string", "maxLength": 128 },
         "verifiedAt": { "type": "string", "maxLength": 32 },
         "bankStatementRef": { "type": "string", "maxLength": 128 },
-        "notes": { "type": "string", "maxLength": 512 }
+        "notes": { "type": "string", "maxLength": 512 },
+        "branchId": { "type": "string", "maxLength": 64 }
       },
       "required": ["paymentId", "invoiceId", "amount", "paymentMode"]
     },
@@ -239,7 +250,8 @@
         "dispensingId": { "type": "string", "maxLength": 128 },
         "returnItems": { "type": "array" },
         "idempotencyKey": { "type": "string", "maxLength": 128 },
-        "restockProcessed": { "type": "boolean" }
+        "restockProcessed": { "type": "boolean" },
+        "branchId": { "type": "string", "maxLength": 64 }
       },
       "required": ["refundNumber", "invoiceId", "amount", "refundMode", "status"]
     },
@@ -271,7 +283,8 @@
         "durationMinutes": { "type": "number" },
         "rescheduledAt": { "type": "string", "maxLength": 64 },
         "rescheduleReason": { "type": "string", "maxLength": 256 },
-        "rescheduleKey": { "type": "string", "maxLength": 128 }
+        "rescheduleKey": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 }
       },
       "required": ["tokenNumber", "patientName", "doctorName", "date", "time", "status"]
     },
@@ -409,7 +422,8 @@
         "approvalReason": { "type": "string", "maxLength": 512 },
         "rejectionReason": { "type": "string", "maxLength": 512 },
         "verificationStatus": { "type": "string", "enum": ["Recorded", "Verified", "Disputed"] },
-        "verifiedBy": { "type": "string", "maxLength": 128 }
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 }
       },
       "required": ["title", "category", "amount", "date", "status"]
     },
@@ -478,6 +492,10 @@
         "status": { "type": "string", "enum": ["On Duty", "Off Duty", "On Leave", "Inactive"] },
         "employmentStatus": { "type": "string", "enum": ["Active", "Inactive", "Pending"] },
         "joiningDate": { "type": "string", "maxLength": 32 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "branchIds": { "type": "array" },
+        "departmentIds": { "type": "array" },
+        "labAuthorized": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 32 },
         "updatedAt": { "type": "string", "maxLength": 32 }
       },
@@ -599,7 +617,7 @@
         "title": { "type": "string", "maxLength": 128 },
         "message": { "type": "string", "maxLength": 256 },
         "type": { "type": "string", "maxLength": 64 },
-        "category": { "type": "string", "enum": ["appointments", "inventory", "finance", "approvals", "admin", "patient_portal"] },
+        "category": { "type": "string", "enum": ["appointments", "inventory", "finance", "approvals", "admin", "patient_portal", "laboratory"] },
         "relatedRecordId": { "type": "string", "maxLength": 128 },
         "actionModule": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "maxLength": 64 },
@@ -804,6 +822,9 @@
         "reason": { "type": "string", "maxLength": 256 },
         "actorUid": { "type": "string", "maxLength": 128 },
         "actorName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "targetBranchId": { "type": "string", "maxLength": 64 },
+        "transferId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["medicineId", "delta", "createdAt"]
@@ -833,6 +854,7 @@
         "dispensedByUid": { "type": "string", "maxLength": 128 },
         "dispensedByName": { "type": "string", "maxLength": 128 },
         "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["medicineId", "quantity", "createdAt"]
@@ -1126,6 +1148,161 @@
         "details": { "type": "string", "maxLength": 400 }
       },
       "required": ["id", "documentId", "patientId", "action", "actorUid", "actorName", "actorRole", "timestamp", "outcome", "details"]
+    },
+    "BranchStockTransfer": {
+      "title": "BranchStockTransfer",
+      "description": "Controlled, atomic inter-branch pharmacy batch stock transfer record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "transferNumber": { "type": "string", "maxLength": 64 },
+        "sourceBranchId": { "type": "string", "maxLength": 64 },
+        "sourceBranchName": { "type": "string", "maxLength": 128 },
+        "destinationBranchId": { "type": "string", "maxLength": 64 },
+        "destinationBranchName": { "type": "string", "maxLength": 128 },
+        "medicineId": { "type": "string", "maxLength": 128 },
+        "medicineName": { "type": "string", "maxLength": 128 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "batchNumber": { "type": "string", "maxLength": 64 },
+        "expiryDate": { "type": "string", "maxLength": 32 },
+        "quantity": { "type": "number" },
+        "status": { "type": "string", "enum": ["Completed"] },
+        "initiatedByUid": { "type": "string", "maxLength": 128 },
+        "initiatedByName": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 256 },
+        "notes": { "type": "string", "maxLength": 256 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "transferNumber", "sourceBranchId", "destinationBranchId", "medicineId", "batchId", "batchNumber", "expiryDate", "quantity", "status", "initiatedByUid", "initiatedByName", "createdAt"]
+    },
+    "DiagnosticTest": {
+      "title": "DiagnosticTest",
+      "description": "Diagnostic test catalogue entry with pricing, branch availability, sample type, and optional clinic-configured parameters",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "testCode": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 512 },
+        "sampleType": { "type": "string", "enum": ["Blood", "Urine", "Swab", "Stool", "Sputum", "Imaging / Non-Specimen", "Other"] },
+        "preparationInstructions": { "type": "string", "maxLength": 512 },
+        "turnaroundHours": { "type": "number" },
+        "price": { "type": "number" },
+        "taxPercent": { "type": "number" },
+        "active": { "type": "boolean" },
+        "branchIds": { "type": "array" },
+        "parameters": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "testCode", "name", "category", "sampleType", "turnaroundHours", "price", "taxPercent", "active", "branchIds", "parameters", "createdAt", "updatedAt"]
+    },
+    "DiagnosticPackage": {
+      "title": "DiagnosticPackage",
+      "description": "Bundled diagnostic test package with branch availability and package pricing",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "packageCode": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 512 },
+        "testIds": { "type": "array" },
+        "packagePrice": { "type": "number" },
+        "taxPercent": { "type": "number" },
+        "active": { "type": "boolean" },
+        "branchIds": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "packageCode", "name", "testIds", "packagePrice", "taxPercent", "active", "branchIds", "createdAt", "updatedAt"]
+    },
+    "DiagnosticOrder": {
+      "title": "DiagnosticOrder",
+      "description": "Doctor-approved clinical diagnostic test order linked to patient, consultation, and ordering/performing branches",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "orderingBranchId": { "type": "string", "maxLength": 64 },
+        "performingBranchId": { "type": "string", "maxLength": 64 },
+        "crossBranchAuthorized": { "type": "boolean" },
+        "tests": { "type": "array" },
+        "clinicalReason": { "type": "string", "maxLength": 512 },
+        "priority": { "type": "string", "enum": ["Routine", "Urgent", "STAT"] },
+        "status": { "type": "string", "enum": ["Sample Pending", "Sample Collected", "In Lab", "Completed", "Verified", "Cancelled"] },
+        "billingStatus": { "type": "string", "enum": ["Unbilled", "Billed", "Refunded", "Cancelled"] },
+        "billedInvoiceId": { "type": "string", "maxLength": 128 },
+        "billedInvoiceNumber": { "type": "string", "maxLength": 64 },
+        "cancellationReason": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "orderNumber", "patientId", "patientName", "consultationId", "doctorName", "orderingBranchId", "performingBranchId", "tests", "clinicalReason", "priority", "status", "billingStatus", "createdAt", "createdByUid", "createdByName", "updatedAt"]
+    },
+    "DiagnosticSample": {
+      "title": "DiagnosticSample",
+      "description": "Specimen collection, barcode identity, rejection/recollection tracking, and chain-of-custody history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "sampleId": { "type": "string", "maxLength": 64 },
+        "barcodeValue": { "type": "string", "maxLength": 80 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "sampleType": { "type": "string", "enum": ["Blood", "Urine", "Swab", "Stool", "Sputum", "Imaging / Non-Specimen", "Other"] },
+        "collectionStatus": { "type": "string", "enum": ["Pending Collection", "Collected", "Rejected", "Recollection Required"] },
+        "rejectionReason": { "type": "string", "maxLength": 256 },
+        "trackingHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "sampleId", "barcodeValue", "orderId", "orderNumber", "patientId", "patientName", "branchId", "sampleType", "collectionStatus", "trackingHistory", "createdAt", "updatedAt"]
+    },
+    "DiagnosticResult": {
+      "title": "DiagnosticResult",
+      "description": "Laboratory measurements, Doctor verification metadata, Patient Portal release state, and revision history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "reportNumber": { "type": "string", "maxLength": 64 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 64 },
+        "sampleId": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "orderingBranchId": { "type": "string", "maxLength": 64 },
+        "performingBranchId": { "type": "string", "maxLength": 64 },
+        "processingStatus": { "type": "string", "enum": ["Received", "Processing", "Completed", "Rejected"] },
+        "entries": { "type": "array" },
+        "internalLabNotes": { "type": "string", "maxLength": 512 },
+        "reportSummaryNotes": { "type": "string", "maxLength": 512 },
+        "processingHistory": { "type": "array" },
+        "verificationStatus": { "type": "string", "enum": ["Unverified", "Verified", "Amended"] },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "releasedToPatient": { "type": "boolean" },
+        "revisionNumber": { "type": "number" },
+        "revisionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "reportNumber", "orderId", "orderNumber", "sampleId", "patientId", "patientName", "consultationId", "doctorName", "orderingBranchId", "performingBranchId", "processingStatus", "entries", "processingHistory", "verificationStatus", "releasedToPatient", "revisionNumber", "revisionHistory", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1328,6 +1505,30 @@
     "/patientDocumentEvents/{eventId}": {
       "schema": { "$ref": "#/entities/PatientDocumentAuditEvent" },
       "description": "Immutable append-only audit events for patient document uploads, downloads, approvals, and lifecycle actions"
+    },
+    "/branchTransfers/{transferId}": {
+      "schema": { "$ref": "#/entities/BranchStockTransfer" },
+      "description": "Append-only controlled inter-branch pharmacy batch stock transfers"
+    },
+    "/diagnosticTests/{testId}": {
+      "schema": { "$ref": "#/entities/DiagnosticTest" },
+      "description": "Branch-scoped diagnostic test catalogue items and clinic-configured parameters"
+    },
+    "/diagnosticPackages/{packageId}": {
+      "schema": { "$ref": "#/entities/DiagnosticPackage" },
+      "description": "Bundled diagnostic test packages across branches"
+    },
+    "/diagnosticOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/DiagnosticOrder" },
+      "description": "Doctor-approved diagnostic test orders with billing and branch linkage"
+    },
+    "/diagnosticSamples/{sampleId}": {
+      "schema": { "$ref": "#/entities/DiagnosticSample" },
+      "description": "Barcode-tracked laboratory specimen collection and chain-of-custody records"
+    },
+    "/diagnosticResults/{resultId}": {
+      "schema": { "$ref": "#/entities/DiagnosticResult" },
+      "description": "Laboratory measurement entries with Doctor verification, Patient Portal release gate, and revision history"
     }
   }
 }

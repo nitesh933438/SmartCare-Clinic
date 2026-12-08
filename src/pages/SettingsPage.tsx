@@ -32,6 +32,11 @@ const BackupRecoveryTab = lazy(() =>
     default: m.BackupRecoveryTab,
   }))
 );
+const BranchesTab = lazy(() =>
+  import('../components/settings/BranchesTab').then((m) => ({
+    default: m.BranchesTab,
+  }))
+);
 import {
   Building2,
   Stethoscope,
@@ -42,7 +47,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 
-type SettingsTabId = 'profile' | 'clinical' | 'preferences' | 'notifications' | 'backup';
+type SettingsTabId = 'profile' | 'branches' | 'clinical' | 'preferences' | 'notifications' | 'backup';
 
 interface SettingsPageProps {
   onNavigate?: (module: NavModule) => void;
@@ -67,6 +72,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
       id: 'profile',
       label: t.phase11?.clinicProfileTab || 'Clinic Profile',
       icon: <Building2 className="w-3.5 h-3.5" />,
+    },
+    {
+      id: 'branches',
+      label: 'Branches & Units',
+      icon: <Building2 className="w-3.5 h-3.5" />,
+      adminOnly: true,
     },
     {
       id: 'clinical',
@@ -179,6 +190,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
       {/* Active Tab Content */}
       <Suspense fallback={<ModuleLoadingSkeleton label="Loading settings panel..." />}>
         {activeTab === 'profile' && <ClinicProfileTab />}
+        {activeTab === 'branches' && <BranchesTab />}
         {activeTab === 'clinical' && <DoctorsDepartmentsTab />}
         {activeTab === 'preferences' && <PreferencesTab />}
         {activeTab === 'notifications' && <NotificationCenterPanel onNavigate={onNavigate} />}
