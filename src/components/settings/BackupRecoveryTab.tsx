@@ -1,8 +1,16 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { BackupCategory, BackupFileFormat } from '../../types/clinic';
-import { ALL_BACKUP_CATEGORIES, RestoreValidationReport } from '../../lib/backupManager';
+import {
+  ALL_BACKUP_CATEGORIES,
+  BackupDomainGroup,
+  BackupManifest,
+  RecoveryVerificationReport,
+  RestoreExecutionProgress,
+  RestoreExecutionSummary,
+  RestoreValidationReport,
+} from '../../lib/backupManager';
 import {
   Database,
   Download,
@@ -14,7 +22,19 @@ import {
   FileCheck,
   History,
   Info,
+  ShieldCheck,
+  Play,
+  Lock,
 } from 'lucide-react';
+
+const DOMAIN_ORDER: BackupDomainGroup[] = [
+  'Clinical & Continuity',
+  'Pharmacy & Procurement',
+  'Finance & Payroll',
+  'Staff Operations',
+  'Consent, Documents & Audit',
+  'Clinic Settings',
+];
 
 export const BackupRecoveryTab: React.FC = () => {
   const { currentUser } = useAuth();
@@ -23,6 +43,7 @@ export const BackupRecoveryTab: React.FC = () => {
     exportClinicBackup,
     validateRestoreBundle,
     applyValidatedRestore,
+    runSafeRecoveryVerification,
     formatDateTime,
   } = useData();
 
@@ -33,10 +54,12 @@ export const BackupRecoveryTab: React.FC = () => {
   );
   const [exportFormat, setExportFormat] = useState<BackupFileFormat>('JSON');
   const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<string>('');
+  const [lastManifest, setLastManifest] = useState<BackupManifest | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
 
-  // Restore validation state
+  // Staged Restore workflow state
   const [rawRestoreJson, setRawRestoreJson] = useState<string>('');
   const [uploadedFilename, setUploadedFilename] = useState<string>('');
   const [validationReport, setValidationReport] = useState<RestoreValidationReport | null>(null);
@@ -44,6 +67,23 @@ export const BackupRecoveryTab: React.FC = () => {
   const [confirmSafetyChecked, setConfirmSafetyChecked] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [applyingRestore, setApplyingRestore] = useState(false);
+  const [restoreProgress, setRestoreProgress] = useState<RestoreExecutionProgress | null>(null);
+  const [restoreSummary, setRestoreSummary] = useState<RestoreExecutionSummary | null>(null);
+
+  // Safe synthetic verification state
+  const [runningVerification, setRunningVerification] = useState(false);
+  const [verificationReport, setVerificationReport] = useState<RecoveryVerificationReport | null>(null);
+
+  const groupedCategories = useMemo(() => {
+    const map = new Map<BackupDomainGroup, typeof ALL_BACKUP_CATEGORIES>();
+    DOMAIN_ORDER.forEach((d) => map.set(d, []));
+    ALL_BACKUP_CATEGORIES.forEach((cat) => {
+      const list = map.get(cat.domain) || [];
+      list.push(cat);
+      map.set(cat.domain, list);
+    });
+    return map;
+  }, []);
 
   if (!isAdmin) {
     return (
@@ -53,7 +93,7 @@ export const BackupRecoveryTab: React.FC = () => {
           Backup &amp; Recovery Restricted to Clinic Admins
         </h3>
         <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-          Only active Clinic Admins can export clinic datasets, view backup history, or run backup restore validation.
+          Only active Clinic Admins can export clinic datasets, view backup manifests, run recovery verification, or execute staged restores.
         </p>
       </div>
     );
@@ -68,17 +108,27 @@ export const BackupRecoveryTab: React.FC = () => {
   const handleExport = async () => {
     setStatusError(null);
     setStatusSuccess(null);
+    setLastManifest(null);
     if (selectedCategories.length === 0) {
       setStatusError('Select at least one data category to export.');
       return;
     }
 
     setExporting(true);
+    setExportProgress('Starting paginated export...');
     try {
-      const { record, content, filename } = await exportClinicBackup(
+      const { record, content, filename, manifest } = await exportClinicBackup(
         selectedCategories,
-        exportFormat
+        exportFormat,
+        (label, completed, total) => {
+          setExportProgress(`Reading ${label} (${completed}/${total})...`);
+        }
       );
+
+      if (manifest) {
+        setLastManifest(manifest);
+      }
+
       const mimeType =
         exportFormat === 'JSON' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8';
       const blob = new Blob([content], { type: mimeType });
@@ -98,12 +148,15 @@ export const BackupRecoveryTab: React.FC = () => {
       setStatusError(err?.message || 'Backup export failed.');
     } finally {
       setExporting(false);
+      setExportProgress('');
     }
   };
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     setValidationReport(null);
+    setRestoreProgress(null);
+    setRestoreSummary(null);
     setConfirmSafetyChecked(false);
     setConfirmText('');
     setStatusError(null);
@@ -118,8 +171,9 @@ export const BackupRecoveryTab: React.FC = () => {
   const handleValidateRestore = async () => {
     setStatusError(null);
     setStatusSuccess(null);
+    setRestoreSummary(null);
     if (!rawRestoreJson.trim()) {
-      setStatusError('Upload a SmartCare JSON backup file before validating.');
+      setStatusError('Upload a SmartCare JSON backup file before running integrity checks.');
       return;
     }
     setValidating(true);
@@ -138,10 +192,14 @@ export const BackupRecoveryTab: React.FC = () => {
     setStatusError(null);
     setStatusSuccess(null);
     setApplyingRestore(true);
+    setRestoreProgress(null);
     try {
-      const res = await applyValidatedRestore(validationReport, confirmText);
+      const summary = await applyValidatedRestore(validationReport, confirmText, (prog) => {
+        setRestoreProgress(prog);
+      });
+      setRestoreSummary(summary);
       setStatusSuccess(
-        `Non-destructive restore applied: ${res.addedCount} new record(s) merged; ${res.skippedDuplicates} existing record(s) and audit logs preserved untouched.`
+        `Staged restore ${summary.backupId} [${summary.status}]: ${summary.addedCount} added, ${summary.updatedCount} updated, ${summary.skippedDuplicates} skipped.`
       );
       setValidationReport(null);
       setRawRestoreJson('');
@@ -155,16 +213,45 @@ export const BackupRecoveryTab: React.FC = () => {
     }
   };
 
+  const handleRunSafeVerification = async () => {
+    setStatusError(null);
+    setStatusSuccess(null);
+    setRunningVerification(true);
+    try {
+      const report = await runSafeRecoveryVerification();
+      setVerificationReport(report);
+      setStatusSuccess(
+        `Synthetic recovery verification ${report.runId} completed (${report.checks.filter((c) => c.passed).length}/${report.checks.length} checks passed; zero production writes).`
+      );
+    } catch (err: any) {
+      setStatusError(err?.message || 'Recovery verification suite failed.');
+    } finally {
+      setRunningVerification(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
-      {/* Free-tier limitation notice */}
-      <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-        <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-        <div>
-          <p className="font-semibold">Free-Tier Spark Mode: Manual Verified Exports Only</p>
-          <p className="text-[11px] opacity-90 mt-0.5">
-            Automated background cloud scheduling (Cloud Scheduler / Cloud Functions) is not enabled on the Firebase free plan. Download verified JSON/CSV backups regularly and store them securely offline. All exports automatically strip credentials, tokens, and secret keys.
-          </p>
+      {/* Honest Free-Tier, Plaintext & R2 Separation Disclosure */}
+      <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/80 space-y-2 text-xs text-amber-950 dark:text-amber-200">
+        <div className="flex items-start gap-2.5">
+          <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-bold">
+              Spark Free Tier &amp; Security Disclosure (Manual Exports · Unencrypted Plaintext · Metadata-Only Documents)
+            </p>
+            <ul className="list-disc pl-4 text-[11px] space-y-0.5 opacity-95">
+              <li>
+                <strong>No Automated Cloud Scheduling:</strong> Firebase Spark free tier does not run scheduled Cloud Functions. Perform manual exports here regularly.
+              </li>
+              <li>
+                <strong>Plaintext Verified via SHA-256 (Not Encrypted):</strong> Exports are unencrypted structured JSON/CSV files signed with a canonical SHA-256 tamper-detection checksum. Store downloaded backup files in encrypted offline storage. Passwords, OAuth tokens, and API secrets are always stripped.
+              </li>
+              <li>
+                <strong>R2 Attachment Files Excluded from JSON/CSV:</strong> Patient document metadata (<code>patientDocuments</code> + SHA-256 checksums + R2 object keys) is included, while raw binary attachment files in Cloudflare R2 must be backed up separately at the R2 bucket level.
+              </li>
+            </ul>
+          </div>
         </div>
       </div>
 
@@ -181,14 +268,19 @@ export const BackupRecoveryTab: React.FC = () => {
         </div>
       )}
 
-      {/* Manual Data Export Builder */}
+      {/* 1. Paginated Data Export Builder */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Structured Clinic Backup &amp; Export
-            </h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Complete Paginated Clinic Backup &amp; Manifest Export
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Uses cursor pagination across all {ALL_BACKUP_CATEGORIES.length} clinic domains including patient visit subcollections, follow-ups, consents, and document metadata.
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2 text-[11px]">
             <button
@@ -208,38 +300,51 @@ export const BackupRecoveryTab: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-          {ALL_BACKUP_CATEGORIES.map((cat) => {
-            const checked = selectedCategories.includes(cat.id);
+        <div className="space-y-4">
+          {DOMAIN_ORDER.map((domain) => {
+            const items = groupedCategories.get(domain) || [];
+            if (items.length === 0) return null;
             return (
-              <label
-                key={cat.id}
-                className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
-                  checked
-                    ? 'bg-teal-50/40 dark:bg-teal-950/20 border-teal-300 dark:border-teal-800'
-                    : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggleCategory(cat.id)}
-                  className="mt-0.5 rounded border-slate-300 text-teal-600"
-                />
-                <div className="min-w-0">
-                  <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                    {cat.label}
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    {cat.description}
-                  </div>
+              <div key={domain} className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {domain} ({items.length})
                 </div>
-              </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+                  {items.map((cat) => {
+                    const checked = selectedCategories.includes(cat.id);
+                    return (
+                      <label
+                        key={cat.id}
+                        className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-teal-50/40 dark:bg-teal-950/20 border-teal-300 dark:border-teal-800'
+                            : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCategory(cat.id)}
+                          className="mt-0.5 rounded border-slate-300 text-teal-600"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {cat.label}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {cat.description}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </div>
 
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-xs">
             <span className="font-semibold text-slate-700 dark:text-slate-300">Export Format:</span>
             {(['JSON', 'CSV'] as BackupFileFormat[]).map((fmt) => (
@@ -256,6 +361,11 @@ export const BackupRecoveryTab: React.FC = () => {
                 {fmt}
               </button>
             ))}
+            {exportProgress && (
+              <span className="text-[11px] font-mono text-teal-600 dark:text-teal-400">
+                {exportProgress}
+              </span>
+            )}
           </div>
 
           <button
@@ -267,23 +377,131 @@ export const BackupRecoveryTab: React.FC = () => {
             <Download className="w-4 h-4" />
             <span>
               {exporting
-                ? 'Generating Checksum...'
+                ? 'Exporting & Hashing...'
                 : `Export ${exportFormat} (${selectedCategories.length} categories)`}
             </span>
           </button>
         </div>
+
+        {lastManifest && (
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-slate-500" />
+                <span>Manifest {lastManifest.backupId}</span>
+              </div>
+              <span className="font-mono text-[11px] text-slate-500">
+                {lastManifest.schemaVersion} · {lastManifest.pagination.mode}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+              <div>
+                <span className="text-slate-400">Total Records: </span>
+                <strong>{lastManifest.totalRecords}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400">Collections: </span>
+                <strong>{lastManifest.collectionsIncluded.length}</strong>
+              </div>
+              <div>
+                <span className="text-slate-400">Encrypted: </span>
+                <strong className="text-amber-600">False (Plaintext)</strong>
+              </div>
+              <div className="truncate">
+                <span className="text-slate-400">SHA-256: </span>
+                <strong>{lastManifest.checksumSha256.slice(0, 14)}…</strong>
+              </div>
+            </div>
+            {lastManifest.warnings.length > 0 && (
+              <div className="text-[11px] text-amber-700 dark:text-amber-300 space-y-0.5">
+                {lastManifest.warnings.map((w, idx) => (
+                  <div key={idx}>• {w}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Safe Restore Validation & Recovery */}
+      {/* 2. Safe Recovery Verification Suite */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Safe Recovery Verification Mode (Fictional Test Dataset)
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Verifies export bundle generation, secret redaction, SHA-256 tamper rejection, orphan-reference detection, and staged dry-run counts in memory without modifying production records.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={runningVerification}
+            onClick={handleRunSafeVerification}
+            className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Play className="w-3.5 h-3.5" />
+            <span>{runningVerification ? 'Verifying...' : 'Run Safe Recovery Verification'}</span>
+          </button>
+        </div>
+
+        {verificationReport && (
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold flex items-center gap-1.5">
+                {verificationReport.overallPassed ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600" />
+                )}
+                <span>
+                  Verification {verificationReport.runId}:{' '}
+                  {verificationReport.overallPassed ? 'ALL CHECKS PASSED' : 'FAILURES DETECTED'}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] text-slate-500">
+                Bundle: {verificationReport.syntheticBundleId} · {verificationReport.syntheticRecordCount} fictional records
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              {verificationReport.checks.map((chk, i) => (
+                <div
+                  key={i}
+                  className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-start justify-between gap-3"
+                >
+                  <div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-200">{chk.name}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">{chk.details}</div>
+                  </div>
+                  <span
+                    className={`font-mono text-[11px] font-bold shrink-0 ${
+                      chk.passed ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    {chk.passed ? 'PASS' : 'FAIL'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 3. Staged Non-Destructive Restore Workflow */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
         <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
           <FileCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Safe Restore Validation &amp; Non-Destructive Recovery
+              Staged Non-Destructive Restore Workflow
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Validates schema version, SHA-256 integrity checksum, and duplicate IDs before merging only missing records. Audit logs are never modified or erased.
+              10-stage integrity pipeline: selects file → verifies SHA-256 &amp; schema → checks cross-domain references → previews create/update/skip counts → applies bounded batches with explicit Admin confirmation.
             </p>
           </div>
         </div>
@@ -306,15 +524,15 @@ export const BackupRecoveryTab: React.FC = () => {
             onClick={handleValidateRestore}
             className="px-4 py-2 rounded-lg bg-slate-800 dark:bg-slate-700 text-white font-semibold cursor-pointer disabled:opacity-50"
           >
-            {validating ? 'Validating Checksum...' : 'Validate Backup Integrity'}
+            {validating ? 'Running Integrity & Reference Checks...' : 'Validate & Preview Restore'}
           </button>
         </div>
 
         {validationReport && (
           <div
-            className={`p-4 rounded-xl border space-y-3 text-xs ${
+            className={`p-4 rounded-xl border space-y-4 text-xs ${
               validationReport.valid
-                ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
+                ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
                 : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
             }`}
           >
@@ -324,7 +542,7 @@ export const BackupRecoveryTab: React.FC = () => {
                   <>
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                     <span className="text-emerald-800 dark:text-emerald-300">
-                      Backup Integrity Verified (SHA-256 Match)
+                      Integrity &amp; Referential Checks Passed ({validationReport.backupId || 'v1/v2'})
                     </span>
                   </>
                 ) : (
@@ -337,7 +555,7 @@ export const BackupRecoveryTab: React.FC = () => {
                 )}
               </div>
               <span className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                Schema: {validationReport.schemaVersion}
+                {validationReport.schemaVersion} · {validationReport.encryptionStatus}
               </span>
             </div>
 
@@ -349,32 +567,79 @@ export const BackupRecoveryTab: React.FC = () => {
               </ul>
             )}
 
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <div className="p-2.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                <div className="text-[10px] text-slate-500">Records in File</div>
+                <div className="font-mono font-bold tabular-nums text-sm">
+                  {validationReport.totalRecordsInFile}
+                </div>
+              </div>
+              <div className="p-2.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                <div className="text-[10px] text-slate-500">New Creates</div>
+                <div className="font-mono font-bold tabular-nums text-sm text-emerald-600">
+                  {validationReport.createCount}
+                </div>
+              </div>
+              <div className="p-2.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                <div className="text-[10px] text-slate-500">Safe Config Updates</div>
+                <div className="font-mono font-bold tabular-nums text-sm text-teal-600">
+                  {validationReport.updateCount}
+                </div>
+              </div>
+              <div className="p-2.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                <div className="text-[10px] text-slate-500">Protected / Skips</div>
+                <div className="font-mono font-bold tabular-nums text-sm text-amber-600">
+                  {validationReport.skipCount}
+                </div>
+              </div>
+              <div className="p-2.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                <div className="text-[10px] text-slate-500">SHA-256 Checksum</div>
+                <div className="font-semibold text-xs mt-0.5">
+                  {validationReport.checksumMatched ? 'Matched' : 'Mismatch'}
+                </div>
+              </div>
+            </div>
+
             {validationReport.categorySummary.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                <div className="p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                  <div className="text-[10px] text-slate-500">Records in File</div>
-                  <div className="font-mono font-bold tabular-nums text-sm">
-                    {validationReport.totalRecordsInFile}
-                  </div>
-                </div>
-                <div className="p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                  <div className="text-[10px] text-slate-500">New Records to Add</div>
-                  <div className="font-mono font-bold tabular-nums text-sm text-emerald-600">
-                    {validationReport.newNonDuplicateCount}
-                  </div>
-                </div>
-                <div className="p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                  <div className="text-[10px] text-slate-500">Duplicates Skipped</div>
-                  <div className="font-mono font-bold tabular-nums text-sm text-amber-600">
-                    {validationReport.duplicateIdsCount}
-                  </div>
-                </div>
-                <div className="p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                  <div className="text-[10px] text-slate-500">Checksum Status</div>
-                  <div className="font-semibold text-xs mt-0.5">
-                    {validationReport.checksumMatched ? 'Matched' : 'Mismatch'}
-                  </div>
-                </div>
+              <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th className="py-2 px-3 font-semibold">Category</th>
+                      <th className="py-2 px-3 font-semibold text-right">Incoming</th>
+                      <th className="py-2 px-3 font-semibold text-right">Create</th>
+                      <th className="py-2 px-3 font-semibold text-right">Update</th>
+                      <th className="py-2 px-3 font-semibold text-right">Skip</th>
+                      <th className="py-2 px-3 font-semibold">Protection Policy</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {validationReport.categorySummary.map((row) => (
+                      <tr key={row.category}>
+                        <td className="py-1.5 px-3 font-mono font-semibold">{row.category}</td>
+                        <td className="py-1.5 px-3 text-right font-mono">{row.incomingCount}</td>
+                        <td className="py-1.5 px-3 text-right font-mono text-emerald-600 font-semibold">
+                          {row.createCount}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono text-teal-600 font-semibold">
+                          {row.updateCount}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono text-amber-600 font-semibold">
+                          {row.skipCount}
+                        </td>
+                        <td className="py-1.5 px-3 text-slate-500">{row.protectionPolicy}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {validationReport.warnings.length > 0 && (
+              <div className="p-2.5 rounded bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 space-y-0.5">
+                {validationReport.warnings.map((w, idx) => (
+                  <div key={idx}>• {w}</div>
+                ))}
               </div>
             )}
 
@@ -388,7 +653,7 @@ export const BackupRecoveryTab: React.FC = () => {
                     className="mt-0.5 rounded border-slate-300 text-teal-600"
                   />
                   <span className="text-slate-800 dark:text-slate-200">
-                    I confirm this non-destructive merge will preserve existing clinic records and audit logs untouched and only import {validationReport.newNonDuplicateCount} missing record(s).
+                    I confirm this non-destructive staged restore will preserve existing clinical, financial, and audit records untouched and only add {validationReport.createCount} missing record(s) and {validationReport.updateCount} newer setting document(s).
                   </span>
                 </label>
 
@@ -410,21 +675,45 @@ export const BackupRecoveryTab: React.FC = () => {
                     onClick={handleApplyRestore}
                     className="px-4 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    {applyingRestore ? 'Applying Merge...' : 'Apply Safe Restore'}
+                    {applyingRestore ? 'Executing Batches...' : 'Apply Staged Restore'}
                   </button>
                 </div>
+
+                {restoreProgress && (
+                  <div className="p-2.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px]">
+                    Stage: {restoreProgress.stage} · Batches: {restoreProgress.completedBatches}/{restoreProgress.totalBatches} · Added: {restoreProgress.addedCount} · Updated: {restoreProgress.updatedCount} · Skipped: {restoreProgress.skippedCount} · Errors: {restoreProgress.errorCount}
+                  </div>
+                )}
               </div>
+            )}
+          </div>
+        )}
+
+        {restoreSummary && (
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 text-xs space-y-2">
+            <div className="font-bold text-slate-900 dark:text-white">
+              Restore Summary ({restoreSummary.backupId}): {restoreSummary.status}
+            </div>
+            <div className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+              Added: {restoreSummary.addedCount} · Updated: {restoreSummary.updatedCount} · Skipped Protected/Existing: {restoreSummary.skippedDuplicates} · Batches: {restoreSummary.completedBatches}/{restoreSummary.totalBatches}
+            </div>
+            {restoreSummary.errors.length > 0 && (
+              <ul className="list-disc pl-5 text-[11px] text-amber-700 dark:text-amber-300 space-y-0.5">
+                {restoreSummary.errors.map((err, i) => (
+                  <li key={i}>{err}</li>
+                ))}
+              </ul>
             )}
           </div>
         )}
       </div>
 
-      {/* Backup & Validation History */}
+      {/* 4. Backup & Restore Verification History */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
           <History className="w-4 h-4 text-teal-600 dark:text-teal-400" />
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            Backup &amp; Restore Verification History
+            Backup &amp; Recovery Verification History
           </h3>
         </div>
 
@@ -436,7 +725,7 @@ export const BackupRecoveryTab: React.FC = () => {
                 <th className="py-2.5 px-4 font-semibold">Timestamp</th>
                 <th className="py-2.5 px-4 font-semibold">Format / Scope</th>
                 <th className="py-2.5 px-4 font-semibold">Initiated By</th>
-                <th className="py-2.5 px-4 font-semibold">Status &amp; Verification</th>
+                <th className="py-2.5 px-4 font-semibold">Status &amp; Integrity</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Records</th>
               </tr>
             </thead>
@@ -444,7 +733,7 @@ export const BackupRecoveryTab: React.FC = () => {
               {backupHistory.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-400">
-                    No backup exports or restore validations recorded yet.
+                    No backup exports, restore validations, or recovery verifications recorded yet.
                   </td>
                 </tr>
               ) : (

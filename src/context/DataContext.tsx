@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   collection,
   doc,
@@ -83,6 +83,26 @@ import {
   RxDispensingStatus,
   BatchDeductionAllocation,
   InvoiceItem,
+  StaffDutySchedule,
+  StaffAttendanceRecord,
+  StaffLeaveRequest,
+  FollowUpRecommendation,
+  FollowUpRecallAttempt,
+  RecallMethod,
+  RecallOutcome,
+  FollowUpStatus,
+  PatientCommunicationPreferences,
+  PatientConsentRecord,
+  PatientConsentHistoryEntry,
+  CommunicationHistoryRecord,
+  ConsentPurpose,
+  ConsentChannel,
+  ConsentStatus,
+  DocumentCategory,
+  DocumentAccessClassification,
+  PatientDocumentRecord,
+  PatientDocumentAuditEvent,
+  DocumentStorageRuntimeStatus,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -101,7 +121,27 @@ import {
   INITIAL_STAFF,
   INITIAL_INVITATIONS,
   INITIAL_AUDIT_LOGS,
+  INITIAL_DUTY_SCHEDULES,
+  INITIAL_ATTENDANCE_RECORDS,
+  INITIAL_LEAVE_REQUESTS,
+  INITIAL_FOLLOW_UPS,
+  INITIAL_FOLLOW_UP_RECALLS,
+  INITIAL_PATIENT_COMM_PREFERENCES,
+  INITIAL_PATIENT_CONSENTS,
+  INITIAL_PATIENT_CONSENT_HISTORY,
+  INITIAL_COMMUNICATION_HISTORY,
+  DEMO_SEED_DOCUMENT_LABELS,
+  INITIAL_PATIENT_DOCUMENTS,
+  INITIAL_PATIENT_DOCUMENT_EVENTS,
 } from '../data/mockData';
+import {
+  validateShiftOverlap,
+  processStaffCheckIn,
+  processStaffCheckOut,
+  applyAttendanceCorrection,
+  validateStaffLeaveRequest,
+  isDoctorAvailableForAppointment,
+} from '../lib/staffOperations';
 import {
   cloneDefaultRolePermissions,
   normalizeRolePermissions,
@@ -156,8 +196,46 @@ import {
   submitPatientCorrectionRequestInFirestore,
   listAllCorrectionRequestsFromFirestore,
   reviewCorrectionRequestInFirestore,
+  savePatientCommPreferencesInFirestore,
+  listPatientCommPreferencesForStaffFromFirestore,
+  savePatientConsentChangeInFirestore,
+  listPatientConsentsForStaffFromFirestore,
+  listPatientConsentHistoryForStaffFromFirestore,
+  createCommunicationHistoryInFirestore,
+  listCommunicationHistoryFromFirestore,
+  markCommunicationHistoryStatusInFirestore,
+  correctCommunicationMetadataInFirestore,
+  listPatientDocumentsForStaffFromFirestore,
+  createPatientDocumentWithAuditInFirestore,
+  updatePatientDocumentWithAuditInFirestore,
+  appendDocumentAuditEventInFirestore,
+  listDocumentAuditEventsForStaffFromFirestore,
+  exportClinicCollectionsPaginatedFromFirestore,
+  executeStagedRestoreBatchesInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
+import {
+  buildDemoSamplePdfBytes,
+  buildDocumentAuditEvent,
+  buildSafeStorageObjectKey,
+  canPatientViewDocument,
+  canRoleApproveDocumentForPatient,
+  canRoleArchiveOrRestoreDocument,
+  canRoleDownloadDocument,
+  canRoleOpenPatientDocuments,
+  canRoleSoftDeleteDocument,
+  CloudflareR2DocumentStorageAdapter,
+  computeBinarySha256Hex,
+  DemoMemoryDocumentStorageAdapter,
+  filterDocumentsForPatientPortal,
+  filterDocumentsForStaffRole,
+  findDuplicatePatientDocument,
+  getConfiguredR2PresignEndpoint,
+  getDocumentStorageRuntimeStatus,
+  normalizeAccessClassificationForUpload,
+  validateDocumentUploadCandidate,
+  verifyDownloadedBytesIntegrity,
+} from '../lib/patientDocuments';
 import {
   buildAppointmentSlotId,
   buildDoctorDayScheduleId,
@@ -190,14 +268,51 @@ import {
   canUserViewNotification,
   createSafeNotification,
   isNotificationReadByUser,
+  shouldSuppressDuplicateNotification,
 } from '../lib/notifications';
 import {
+  assertCanTransitionFollowUpStatus,
+  buildFollowUpReminderNotification,
+  canRoleAccessFollowUpModule,
+  canRoleCreateOrApproveFollowUp,
+  canRoleRecordRecallAttempt,
+  canRoleScheduleFromFollowUp,
+  getPatientVisibleFollowUps,
+  PatientPortalFollowUpView,
+  validateAndBuildRecallAttempt,
+  validateAndPrepareFollowUp,
+} from '../lib/followUpCare';
+import {
+  applyCommunicationMetadataCorrection,
+  buildCommunicationHistoryRecord,
+  canRoleCorrectCommunicationMetadata,
+  canRoleManageAnnouncements,
+  canRoleViewCommunicationHistory,
+  canRoleViewConsentStatus,
+  createDefaultPatientCommunicationPreferences,
+  evaluatePatientCommunicationEligibility,
+  filterCommunicationHistoryForRole,
+  getPatientConsentStatus,
+  normalizePatientCommunicationPreferences,
+  prepareConsentChange,
+  validateSanitizedAnnouncement,
+} from '../lib/communicationConsent';
+import {
   assertBackupExportAuthorized,
+  BACKUP_SCHEMA_VERSION,
+  BackupManifest,
   buildSanitizedBackupBundle,
   computeSha256Hex,
   convertDatasetsToCsv,
   createBackupHistoryEntry,
+  DEFAULT_KNOWN_OMISSIONS,
+  IMMUTABLE_BACKUP_CATEGORIES,
+  RecoveryVerificationReport,
+  RestoreExistingIndex,
+  RestoreExecutionProgress,
+  RestoreExecutionSummary,
   RestoreValidationReport,
+  runRecoveryVerificationSuite,
   validateRestoreBackupJson,
 } from '../lib/backupManager';
 import {
@@ -417,6 +532,70 @@ interface DataContextType {
   staff: StaffMember[];
   staffUsers: UserProfile[];
   staffInvitations: StaffInvitation[];
+  dutySchedules: StaffDutySchedule[];
+  attendanceRecords: StaffAttendanceRecord[];
+  leaveRequests: StaffLeaveRequest[];
+  addDutySchedule: (
+    data: Omit<StaffDutySchedule, 'id' | 'createdAt'>
+  ) => Promise<StaffDutySchedule>;
+  cancelDutySchedule: (id: string, reason?: string) => Promise<void>;
+  checkInStaffAttendance: (params?: {
+    staffId?: string;
+    checkInTime?: string;
+  }) => Promise<StaffAttendanceRecord>;
+  checkOutStaffAttendance: (params?: {
+    staffId?: string;
+    checkOutTime?: string;
+  }) => Promise<StaffAttendanceRecord>;
+  correctStaffAttendance: (params: {
+    attendanceId: string;
+    newCheckIn?: string;
+    newCheckOut?: string;
+    newStatus?: StaffAttendanceRecord['status'];
+    reason: string;
+  }) => Promise<StaffAttendanceRecord>;
+  submitStaffLeaveRequest: (
+    data: Omit<StaffLeaveRequest, 'id' | 'status' | 'appliedAt'>
+  ) => Promise<StaffLeaveRequest>;
+  reviewStaffLeaveRequest: (params: {
+    leaveId: string;
+    status: 'Approved' | 'Rejected' | 'Cancelled';
+    reviewNotes?: string;
+  }) => Promise<StaffLeaveRequest>;
+  followUps: FollowUpRecommendation[];
+  followUpRecalls: FollowUpRecallAttempt[];
+  createFollowUpRecommendation: (params: {
+    patientId: string;
+    consultationId: string;
+    department: string;
+    recommendedDate: string;
+    reason: string;
+    doctorApproved?: boolean;
+    idempotencyKey?: string;
+  }) => Promise<FollowUpRecommendation>;
+  scheduleAppointmentFromFollowUp: (params: {
+    followUpId: string;
+    doctorName: string;
+    department: string;
+    date: string;
+    time: string;
+    symptoms?: string;
+    fee?: number;
+    idempotencyKey?: string;
+  }) => Promise<{ appointment: Appointment; followUp: FollowUpRecommendation }>;
+  updateFollowUpStatus: (params: {
+    followUpId: string;
+    status: 'Completed' | 'Cancelled';
+    cancellationReason?: string;
+  }) => Promise<FollowUpRecommendation>;
+  recordFollowUpRecallAttempt: (params: {
+    followUpId: string;
+    attemptDate: string;
+    method: RecallMethod;
+    outcome: RecallOutcome;
+    internalNotes?: string;
+    idempotencyKey?: string;
+  }) => Promise<FollowUpRecallAttempt>;
   rolePermissions: RolePermissionsMatrix;
   auditLogs: AuditLog[];
   logAction: (
@@ -632,6 +811,7 @@ interface DataContextType {
   ) => Promise<void>;
   createNotification: (params: {
     recipientUid?: string;
+    recipientPatientId?: string;
     recipientRoles?: StaffRole[];
     title: string;
     message: string;
@@ -640,19 +820,29 @@ interface DataContextType {
     relatedRecordId?: string;
     actionModule?: ClinicModuleId;
     priority?: 'normal' | 'high';
+    dedupKey?: string;
+    isEssentialSecurity?: boolean;
   }) => Promise<AppNotification>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   isNotificationRead: (notif: AppNotification) => boolean;
   exportClinicBackup: (
     categories: BackupCategory[],
-    format: BackupFileFormat
-  ) => Promise<{ record: BackupRecord; content: string; filename: string }>;
+    format: BackupFileFormat,
+    onProgress?: (label: string, completed: number, total: number) => void
+  ) => Promise<{
+    record: BackupRecord;
+    content: string;
+    filename: string;
+    manifest?: BackupManifest;
+  }>;
   validateRestoreBundle: (rawJson: string) => Promise<RestoreValidationReport>;
   applyValidatedRestore: (
     report: RestoreValidationReport,
-    confirmationText: string
-  ) => Promise<{ addedCount: number; skippedDuplicates: number }>;
+    confirmationText: string,
+    onProgress?: (progress: RestoreExecutionProgress) => void
+  ) => Promise<RestoreExecutionSummary>;
+  runSafeRecoveryVerification: () => Promise<RecoveryVerificationReport>;
   formatDate: (input: string | Date) => string;
   formatTime: (input: string | Date) => string;
   formatDateTime: (input: string | Date) => string;
@@ -683,6 +873,7 @@ interface DataContextType {
   patientScopedPayments: PaymentRecord[];
   patientScopedRefunds: BillingRefund[];
   patientScopedNotifications: AppNotification[];
+  patientScopedFollowUps: PatientPortalFollowUpView[];
   patientLoading: boolean;
   submitPatientLinkRequest: (params: {
     claimedPatientCode?: string;
@@ -727,6 +918,12 @@ interface DataContextType {
     symptoms: string;
     idempotencyKey?: string;
   }) => Promise<Appointment>;
+  bookFollowUpFromPatientPortal: (params: {
+    followUpId: string;
+    date: string;
+    time: string;
+    idempotencyKey?: string;
+  }) => Promise<{ appointment: Appointment; followUp: PatientPortalFollowUpView }>;
   requestPatientAppointmentCancellation: (
     appointmentId: string,
     reason: string
@@ -738,6 +935,95 @@ interface DataContextType {
   markPatientNotificationRead: (notifId: string) => Promise<void>;
   markAllPatientNotificationsRead: () => Promise<void>;
   refreshPatientWorkspace: () => Promise<void>;
+  // Phase 29: Patient Communication, Consent & Notification Preferences
+  patientCommPreferencesList: PatientCommunicationPreferences[];
+  myPatientCommPreferences: PatientCommunicationPreferences | null;
+  patientConsents: PatientConsentRecord[];
+  patientConsentHistory: PatientConsentHistoryEntry[];
+  communicationHistory: CommunicationHistoryRecord[];
+  visibleCommunicationHistory: CommunicationHistoryRecord[];
+  updatePatientCommunicationPreferences: (
+    updates: Partial<
+      Pick<
+        PatientCommunicationPreferences,
+        | 'appointmentReminders'
+        | 'followUpReminders'
+        | 'prescriptionReady'
+        | 'billingAndPayment'
+        | 'generalAnnouncements'
+      >
+    >
+  ) => Promise<PatientCommunicationPreferences>;
+  recordPatientConsentChange: (params: {
+    patientUid: string;
+    patientDocId: string;
+    patientCode?: string;
+    patientName: string;
+    purpose: ConsentPurpose;
+    channel: ConsentChannel;
+    action: ConsentStatus;
+    notes?: string;
+  }) => Promise<{ record: PatientConsentRecord; historyEntry: PatientConsentHistoryEntry }>;
+  sendPatientAnnouncement: (params: {
+    title: string;
+    message: string;
+    targetPatientUid?: string;
+    priority?: 'normal' | 'high';
+    dedupKey?: string;
+  }) => Promise<{
+    sentCount: number;
+    suppressedCount: number;
+    duplicateSkippedCount: number;
+  }>;
+  correctCommunicationHistoryMetadata: (params: {
+    commId: string;
+    field: 'deliveryStatus' | 'notes';
+    newValue: string;
+    reason: string;
+  }) => Promise<CommunicationHistoryRecord>;
+  // Phase 30: Patient Document Management, Attachments & Secure File Access
+  patientDocuments: PatientDocumentRecord[];
+  patientDocumentEvents: PatientDocumentAuditEvent[];
+  patientScopedDocuments: PatientDocumentRecord[];
+  documentStorageStatus: DocumentStorageRuntimeStatus;
+  uploadPatientDocument: (params: {
+    patientId: string;
+    consultationId?: string;
+    category: DocumentCategory;
+    accessClassification: DocumentAccessClassification;
+    patientApproved?: boolean;
+    file?: File;
+    filename?: string;
+    mimeType?: string;
+    bytes?: Uint8Array;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<{ document: PatientDocumentRecord; deduplicated?: boolean }>;
+  downloadPatientDocument: (documentId: string) => Promise<{
+    bytes: Uint8Array;
+    filename: string;
+    mimeType: string;
+    sha256Verified: boolean;
+    record: PatientDocumentRecord;
+  }>;
+  setPatientDocumentApproval: (params: {
+    documentId: string;
+    approved: boolean;
+    reason?: string;
+  }) => Promise<PatientDocumentRecord>;
+  archivePatientDocument: (params: {
+    documentId: string;
+    reason: string;
+  }) => Promise<PatientDocumentRecord>;
+  restorePatientDocument: (params: {
+    documentId: string;
+    reason: string;
+  }) => Promise<PatientDocumentRecord>;
+  softDeletePatientDocument: (params: {
+    documentId: string;
+    reason: string;
+  }) => Promise<PatientDocumentRecord>;
+  recordDocumentViewEvent: (documentId: string) => Promise<void>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -816,6 +1102,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [staffUsers, setStaffUsers] = useState<UserProfile[]>([]);
   const [staffInvitations, setStaffInvitations] =
     useState<StaffInvitation[]>(INITIAL_INVITATIONS);
+  const [dutySchedules, setDutySchedules] =
+    useState<StaffDutySchedule[]>(INITIAL_DUTY_SCHEDULES);
+  const [attendanceRecords, setAttendanceRecords] =
+    useState<StaffAttendanceRecord[]>(INITIAL_ATTENDANCE_RECORDS);
+  const [leaveRequests, setLeaveRequests] =
+    useState<StaffLeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
+  const [followUps, setFollowUps] = useState<FollowUpRecommendation[]>(INITIAL_FOLLOW_UPS);
+  const [followUpRecalls, setFollowUpRecalls] =
+    useState<FollowUpRecallAttempt[]>(INITIAL_FOLLOW_UP_RECALLS);
   const [rolePermissions, setRolePermissions] = useState<RolePermissionsMatrix>(() =>
     cloneDefaultRolePermissions()
   );
@@ -947,7 +1242,44 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [patientScopedNotifications, setPatientScopedNotifications] = useState<AppNotification[]>(
     []
   );
+  const [patientScopedFollowUps, setPatientScopedFollowUps] = useState<PatientPortalFollowUpView[]>(
+    []
+  );
+  const [patientCommPreferencesList, setPatientCommPreferencesList] = useState<
+    PatientCommunicationPreferences[]
+  >([]);
+  const [myPatientCommPreferences, setMyPatientCommPreferences] =
+    useState<PatientCommunicationPreferences | null>(null);
+  const [patientConsents, setPatientConsents] = useState<PatientConsentRecord[]>([]);
+  const [patientConsentHistory, setPatientConsentHistory] = useState<
+    PatientConsentHistoryEntry[]
+  >([]);
+  const [communicationHistory, setCommunicationHistory] = useState<CommunicationHistoryRecord[]>(
+    []
+  );
+  const [patientDocumentsRaw, setPatientDocumentsRaw] = useState<PatientDocumentRecord[]>([]);
+  const [patientDocumentEventsRaw, setPatientDocumentEventsRaw] = useState<
+    PatientDocumentAuditEvent[]
+  >([]);
+  const [patientScopedDocumentsRaw, setPatientScopedDocumentsRaw] = useState<
+    PatientDocumentRecord[]
+  >([]);
   const [patientLoading, setPatientLoading] = useState<boolean>(false);
+
+  const demoDocumentStorageRef = useRef<DemoMemoryDocumentStorageAdapter | null>(null);
+  if (!demoDocumentStorageRef.current) {
+    const adapter = new DemoMemoryDocumentStorageAdapter();
+    for (const seedDoc of INITIAL_PATIENT_DOCUMENTS) {
+      const label = DEMO_SEED_DOCUMENT_LABELS[seedDoc.id] || seedDoc.id;
+      adapter.seedObject(seedDoc.storageObjectKey, buildDemoSamplePdfBytes(label));
+    }
+    demoDocumentStorageRef.current = adapter;
+  }
+
+  const documentStorageStatus = useMemo(
+    () => getDocumentStorageRuntimeStatus(isDemoMode || isDemoPatient || !firebaseUser),
+    [isDemoMode, isDemoPatient, firebaseUser]
+  );
 
   const canAccessPayroll =
     !isPatientSession &&
@@ -1020,6 +1352,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientScopedPayments([]);
       setPatientScopedRefunds([]);
       setPatientScopedNotifications([]);
+      setPatientScopedFollowUps([]);
+      setFollowUps([]);
+      setFollowUpRecalls([]);
+      setPatientCommPreferencesList([]);
+      setMyPatientCommPreferences(null);
+      setPatientConsents([]);
+      setPatientConsentHistory([]);
+      setCommunicationHistory([]);
+      setPatientDocumentsRaw([]);
+      setPatientDocumentEventsRaw([]);
+      setPatientScopedDocumentsRaw([]);
       return;
     }
 
@@ -1031,6 +1374,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (isDemoPatient) {
             setIsFirebaseLive(false);
             const demoPatient = INITIAL_PATIENTS.find((p) => p.id === 'pat-1') || INITIAL_PATIENTS[0];
+            const demoUid = patientAccount?.uid || 'demo-patient-pat-1';
             if (!isMounted) return;
             setMyPatientRecord(demoPatient);
             setPatientScopedAppointments(
@@ -1050,10 +1394,60 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setPatientScopedRefunds(
               INITIAL_REFUNDS.filter((r) => isRecordOwnedByPatient(r.patientId, demoPatient.id, demoPatient.patientId))
             );
+            setPatientScopedFollowUps(
+              getPatientVisibleFollowUps(
+                INITIAL_FOLLOW_UPS,
+                demoPatient.id,
+                demoPatient.patientId,
+                getTodayInTimezone(clinicSettings.timezone)
+              )
+            );
+            setFollowUps([]);
+            setFollowUpRecalls([]);
+            setCommunicationHistory([]);
+            setPatientCommPreferencesList([]);
+            setPatientDocumentsRaw([]);
+            setPatientDocumentEventsRaw([]);
+            setPatientScopedDocumentsRaw(
+              filterDocumentsForPatientPortal({
+                docs: INITIAL_PATIENT_DOCUMENTS,
+                patientDocId: demoPatient.id,
+                patientCode: demoPatient.patientId,
+              })
+            );
+            const initialDemoPrefs = INITIAL_PATIENT_COMM_PREFERENCES.find(
+              (p) => p.patientUid === demoUid
+            );
+            setMyPatientCommPreferences(
+              normalizePatientCommunicationPreferences(
+                initialDemoPrefs,
+                demoUid,
+                demoPatient.id,
+                demoPatient.patientId
+              )
+            );
+            setPatientConsents(
+              INITIAL_PATIENT_CONSENTS.filter((c) => c.patientUid === demoUid)
+            );
+            setPatientConsentHistory(
+              INITIAL_PATIENT_CONSENT_HISTORY.filter((h) => h.patientUid === demoUid)
+            );
             setPatientScopedNotifications([
               createSafeNotification({
+                id: 'pat-notif-link-demo',
+                recipientUid: demoUid,
+                recipientPatientId: demoPatient.id,
+                title: 'Patient Portal Verified',
+                message: `Your portal account is verified for patient ID ${demoPatient.patientId}. Security alerts remain enabled.`,
+                type: 'patient_link_approved',
+                category: 'patient_portal',
+                relatedRecordId: demoPatient.patientId,
+                isEssentialSecurity: true,
+              }),
+              createSafeNotification({
                 id: 'pat-notif-1',
-                recipientUid: 'demo-patient-pat-1',
+                recipientUid: demoUid,
+                recipientPatientId: demoPatient.id,
                 title: 'Approved Prescription Available',
                 message: 'Your doctor-approved prescription order from Dr. Rajesh Sharma is ready to view or print.',
                 type: 'patient_prescription_ready',
@@ -1062,7 +1456,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }),
               createSafeNotification({
                 id: 'pat-notif-2',
-                recipientUid: 'demo-patient-pat-1',
+                recipientUid: demoUid,
+                recipientPatientId: demoPatient.id,
                 title: 'Payment Receipt Recorded',
                 message: 'Payment receipt for invoice INV-2026-0891 is settled and available for download.',
                 type: 'patient_payment_updated',
@@ -1071,7 +1466,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }),
               createSafeNotification({
                 id: 'pat-notif-3',
-                recipientUid: 'demo-patient-pat-1',
+                recipientUid: demoUid,
+                recipientPatientId: demoPatient.id,
                 title: 'Follow-up Reminder',
                 message: 'Your attending physician scheduled a routine follow-up review in 14 days.',
                 type: 'follow_up_reminder',
@@ -1129,6 +1525,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setAppointmentSlots(scoped.slotLocks);
               setPatientCorrectionRequests(scoped.correctionRequests);
               setPatientScopedNotifications(scoped.notifications);
+              setPatientScopedFollowUps(
+                getPatientVisibleFollowUps(
+                  scoped.followUps,
+                  patientAccount.linkedPatientDocId,
+                  patientAccount.linkedPatientId,
+                  getTodayInTimezone(
+                    remoteClinicSettings?.timezone || clinicSettings.timezone
+                  )
+                )
+              );
+              setMyPatientCommPreferences(scoped.communicationPreferences);
+              setPatientConsents(scoped.consents);
+              setPatientConsentHistory(scoped.consentHistory);
+              setCommunicationHistory([]);
+              setPatientDocumentsRaw([]);
+              setPatientDocumentEventsRaw([]);
+              setPatientScopedDocumentsRaw(
+                filterDocumentsForPatientPortal({
+                  docs: scoped.documents,
+                  patientDocId: patientAccount.linkedPatientDocId,
+                  patientCode: patientAccount.linkedPatientId,
+                })
+              );
             } else {
               setMyPatientRecord(null);
               setPatientScopedAppointments([]);
@@ -1137,6 +1556,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setPatientScopedPayments([]);
               setPatientScopedRefunds([]);
               setPatientScopedNotifications([]);
+              setPatientScopedFollowUps([]);
+              setMyPatientCommPreferences(
+                createDefaultPatientCommunicationPreferences({
+                  patientUid: firebaseUser.uid,
+                })
+              );
+              setPatientConsents([]);
+              setPatientConsentHistory([]);
+              setCommunicationHistory([]);
+              setPatientDocumentsRaw([]);
+              setPatientDocumentEventsRaw([]);
+              setPatientScopedDocumentsRaw([]);
             }
             reportConnectivitySuccess();
           }
@@ -1204,6 +1635,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientLinkRequests([]);
       setPatientCorrectionRequests([]);
       setAppointmentSlots([]);
+      if (canRoleAccessFollowUpModule(currentUser?.role)) {
+        setFollowUps(INITIAL_FOLLOW_UPS);
+        setFollowUpRecalls(INITIAL_FOLLOW_UP_RECALLS);
+      } else {
+        setFollowUps([]);
+        setFollowUpRecalls([]);
+      }
+      if (canRoleViewConsentStatus(currentUser?.role)) {
+        setPatientCommPreferencesList(INITIAL_PATIENT_COMM_PREFERENCES);
+        setPatientConsents(INITIAL_PATIENT_CONSENTS);
+        setPatientConsentHistory(INITIAL_PATIENT_CONSENT_HISTORY);
+      } else {
+        setPatientCommPreferencesList([]);
+        setPatientConsents([]);
+        setPatientConsentHistory([]);
+      }
+      if (canRoleViewCommunicationHistory(currentUser?.role)) {
+        setCommunicationHistory(INITIAL_COMMUNICATION_HISTORY);
+      } else {
+        setCommunicationHistory([]);
+      }
+      if (canRoleOpenPatientDocuments(currentUser?.role)) {
+        setPatientDocumentsRaw(INITIAL_PATIENT_DOCUMENTS);
+        setPatientDocumentEventsRaw(
+          currentUser?.role === 'Admin' || currentUser?.role === 'Doctor'
+            ? INITIAL_PATIENT_DOCUMENT_EVENTS
+            : []
+        );
+      } else {
+        setPatientDocumentsRaw([]);
+        setPatientDocumentEventsRaw([]);
+      }
+      setPatientScopedDocumentsRaw([]);
       return;
     }
 
@@ -1240,6 +1704,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientLinkRequests([]);
       setPatientCorrectionRequests([]);
       setAppointmentSlots([]);
+      setFollowUps([]);
+      setFollowUpRecalls([]);
+      setPatientCommPreferencesList([]);
+      setMyPatientCommPreferences(null);
+      setPatientConsents([]);
+      setPatientConsentHistory([]);
+      setCommunicationHistory([]);
+      setPatientDocumentsRaw([]);
+      setPatientDocumentEventsRaw([]);
+      setPatientScopedDocumentsRaw([]);
 
       try {
         await testConnection();
@@ -1343,6 +1817,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           role === 'Admin' || role === 'Pharmacist' || role === 'Doctor' || role === 'Receptionist';
         const canReadStockMovements =
           role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
+        const canReadFollowUps = canRoleAccessFollowUpModule(role);
 
         const [
           remotePatAccts,
@@ -1352,6 +1827,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteBatches,
           remoteDispensings,
           remoteMovements,
+          remoteFollowUps,
+          remoteFollowUpRecalls,
+          remotePatPrefs,
+          remotePatConsents,
+          remotePatConsentHist,
+          remoteCommHistory,
+          remotePatDocuments,
+          remotePatDocEvents,
         ] = await Promise.all([
           listPatientAccountsFromFirestore(100).catch(() => []),
           listAllPatientLinkRequestsFromFirestore(100).catch(() => []),
@@ -1372,6 +1855,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 .then((s) => s.docs.map((d) => d.data() as StockMovementRecord))
                 .catch(() => [])
             : Promise.resolve([]),
+          canReadFollowUps
+            ? getDocs(query(collection(db, 'followUps'), limit(150)))
+                .then((s) => s.docs.map((d) => d.data() as FollowUpRecommendation))
+                .catch(() => [])
+            : Promise.resolve([]),
+          canReadFollowUps
+            ? getDocs(query(collection(db, 'followUpRecalls'), limit(150)))
+                .then((s) => s.docs.map((d) => d.data() as FollowUpRecallAttempt))
+                .catch(() => [])
+            : Promise.resolve([]),
+          canRoleViewConsentStatus(role)
+            ? listPatientCommPreferencesForStaffFromFirestore(150).catch(() => [])
+            : Promise.resolve([]),
+          canRoleViewConsentStatus(role)
+            ? listPatientConsentsForStaffFromFirestore(150).catch(() => [])
+            : Promise.resolve([]),
+          canRoleViewConsentStatus(role)
+            ? listPatientConsentHistoryForStaffFromFirestore(200).catch(() => [])
+            : Promise.resolve([]),
+          canRoleViewCommunicationHistory(role)
+            ? listCommunicationHistoryFromFirestore(200).catch(() => [])
+            : Promise.resolve([]),
+          canRoleOpenPatientDocuments(role)
+            ? listPatientDocumentsForStaffFromFirestore(role, 150).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || role === 'Doctor'
+            ? listDocumentAuditEventsForStaffFromFirestore(role, 200).catch(() => [])
+            : Promise.resolve([]),
         ]);
         if (isMounted) {
           setPatientAccounts(remotePatAccts);
@@ -1381,6 +1892,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setMedicineBatches(remoteBatches);
           setDispensings(remoteDispensings);
           setStockMovements(remoteMovements);
+          setFollowUps(remoteFollowUps);
+          setFollowUpRecalls(remoteFollowUpRecalls);
+          setPatientCommPreferencesList(remotePatPrefs);
+          setPatientConsents(remotePatConsents);
+          setPatientConsentHistory(remotePatConsentHist);
+          setCommunicationHistory(remoteCommHistory);
+          setPatientDocumentsRaw(remotePatDocuments);
+          setPatientDocumentEventsRaw(remotePatDocEvents);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -1692,6 +2211,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role === 'Admin' || role === 'Pharmacist' || role === 'Doctor' || role === 'Receptionist';
       const canReadStockMovements =
         role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
+      const canReadFollowUps = canRoleAccessFollowUpModule(role);
 
       const [
         remoteStaff,
@@ -1701,6 +2221,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteBatches,
         remoteDispensings,
         remoteMovements,
+        remoteDutySchedules,
+        remoteAttendance,
+        remoteLeaves,
+        remoteFollowUps,
+        remoteFollowUpRecalls,
+        remotePatPrefs,
+        remotePatConsents,
+        remotePatConsentHist,
+        remoteCommHistory,
+        remotePatDocuments,
+        remotePatDocEvents,
       ] = await Promise.all([
         listStaffMembersFromFirestore(100),
         listPatientAccountsFromFirestore(100).catch(() => []),
@@ -1719,6 +2250,43 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               .then((s) => s.docs.map((d) => d.data() as StockMovementRecord))
               .catch(() => [])
           : Promise.resolve([]),
+        getDocs(query(collection(db, 'dutySchedules'), limit(200)))
+          .then((s) => s.docs.map((d) => d.data() as StaffDutySchedule))
+          .catch(() => []),
+        getDocs(query(collection(db, 'staffAttendance'), limit(200)))
+          .then((s) => s.docs.map((d) => d.data() as StaffAttendanceRecord))
+          .catch(() => []),
+        getDocs(query(collection(db, 'staffLeaves'), limit(150)))
+          .then((s) => s.docs.map((d) => d.data() as StaffLeaveRequest))
+          .catch(() => []),
+        canReadFollowUps
+          ? getDocs(query(collection(db, 'followUps'), limit(150)))
+              .then((s) => s.docs.map((d) => d.data() as FollowUpRecommendation))
+              .catch(() => [])
+          : Promise.resolve([]),
+        canReadFollowUps
+          ? getDocs(query(collection(db, 'followUpRecalls'), limit(150)))
+              .then((s) => s.docs.map((d) => d.data() as FollowUpRecallAttempt))
+              .catch(() => [])
+          : Promise.resolve([]),
+        canRoleViewConsentStatus(role)
+          ? listPatientCommPreferencesForStaffFromFirestore(150).catch(() => [])
+          : Promise.resolve([]),
+        canRoleViewConsentStatus(role)
+          ? listPatientConsentsForStaffFromFirestore(150).catch(() => [])
+          : Promise.resolve([]),
+        canRoleViewConsentStatus(role)
+          ? listPatientConsentHistoryForStaffFromFirestore(200).catch(() => [])
+          : Promise.resolve([]),
+        canRoleViewCommunicationHistory(role)
+          ? listCommunicationHistoryFromFirestore(200).catch(() => [])
+          : Promise.resolve([]),
+        canRoleOpenPatientDocuments(role)
+          ? listPatientDocumentsForStaffFromFirestore(role, 150).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor'
+          ? listDocumentAuditEventsForStaffFromFirestore(role, 200).catch(() => [])
+          : Promise.resolve([]),
       ]);
       setStaff(remoteStaff);
       setPatientAccounts(remotePatAccts);
@@ -1727,6 +2295,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMedicineBatches(remoteBatches);
       setDispensings(remoteDispensings);
       setStockMovements(remoteMovements);
+      if (remoteDutySchedules.length > 0) setDutySchedules(remoteDutySchedules);
+      if (remoteAttendance.length > 0) setAttendanceRecords(remoteAttendance);
+      if (remoteLeaves.length > 0) setLeaveRequests(remoteLeaves);
+      setFollowUps(remoteFollowUps);
+      setFollowUpRecalls(remoteFollowUpRecalls);
+      setPatientCommPreferencesList(remotePatPrefs);
+      setPatientConsents(remotePatConsents);
+      setPatientConsentHistory(remotePatConsentHist);
+      setCommunicationHistory(remoteCommHistory);
+      setPatientDocumentsRaw(remotePatDocuments);
+      setPatientDocumentEventsRaw(remotePatDocEvents);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -1793,6 +2372,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const unreadNotificationsCount = useMemo(
     () => visibleNotifications.filter((n) => !isNotificationReadByUser(n, currentUser?.id)).length,
     [visibleNotifications, currentUser?.id]
+  );
+
+  const visibleCommunicationHistory = useMemo(
+    () => filterCommunicationHistoryForRole(communicationHistory, currentUser?.role),
+    [communicationHistory, currentUser?.role]
+  );
+
+  const patientDocuments = useMemo(
+    () => filterDocumentsForStaffRole(patientDocumentsRaw, currentUser?.role),
+    [patientDocumentsRaw, currentUser?.role]
+  );
+
+  const patientDocumentEvents = useMemo(() => {
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Doctor') {
+      return [];
+    }
+    return [...patientDocumentEventsRaw].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }, [patientDocumentEventsRaw, currentUser?.role]);
+
+  const patientScopedDocuments = useMemo(
+    () =>
+      filterDocumentsForPatientPortal({
+        docs: patientScopedDocumentsRaw,
+        patientDocId: myPatientRecord?.id || patientAccount?.linkedPatientDocId,
+        patientCode: myPatientRecord?.patientId || patientAccount?.linkedPatientId,
+      }),
+    [
+      patientScopedDocumentsRaw,
+      myPatientRecord?.id,
+      myPatientRecord?.patientId,
+      patientAccount?.linkedPatientDocId,
+      patientAccount?.linkedPatientId,
+    ]
   );
 
   const unreadAlertsCount = useMemo(
@@ -2414,6 +3026,1121 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // =========================================================================
+  // PHASE 27: STAFF DUTY SCHEDULING, ATTENDANCE & LEAVE MANAGEMENT
+  // =========================================================================
+
+  const addDutySchedule = async (
+    data: Omit<StaffDutySchedule, 'id' | 'createdAt'>
+  ): Promise<StaffDutySchedule> => {
+    assertOnlineForLiveWrite('create duty schedule');
+    if (currentUser?.role !== 'Admin' && !canPerform('staffRoles', 'manage')) {
+      await logAccessDenied('staffRoles', 'manage', data.staffId, 'Only Admin or manager can create duty schedules');
+      throw new Error('Permission denied: only an Administrator can schedule staff duty shifts.');
+    }
+
+    const overlap = validateShiftOverlap({
+      existingSchedules: dutySchedules,
+      staffId: data.staffId,
+      date: data.date,
+      startTime: data.startTime,
+      endTime: data.endTime,
+    });
+    if (overlap.hasConflict) {
+      throw new Error(
+        `Schedule conflict: ${data.staffName} already has an overlapping shift on ${data.date} (${overlap.conflictingSchedule?.startTime} - ${overlap.conflictingSchedule?.endTime}).`
+      );
+    }
+
+    const onLeave = leaveRequests.find(
+      (l) =>
+        l.staffId === data.staffId &&
+        l.status === 'Approved' &&
+        data.date >= l.startDate &&
+        data.date <= l.endDate
+    );
+    if (onLeave) {
+      throw new Error(
+        `Cannot schedule shift: ${data.staffName} is on approved ${onLeave.leaveType} leave on ${data.date}.`
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const resolvedRole = data.role || data.staffRole || 'Doctor';
+    const resolvedShift = data.shiftType || data.shift || 'Custom';
+    const newSchedule: StaffDutySchedule = {
+      ...data,
+      role: resolvedRole,
+      staffRole: data.staffRole || resolvedRole,
+      shiftType: resolvedShift,
+      shift: data.shift || resolvedShift,
+      id: `sched-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: nowIso,
+    };
+
+    setDutySchedules((prev) => [newSchedule, ...prev]);
+
+    await logAction(
+      'DUTY_SCHEDULE_CREATED',
+      'Staff & Roles',
+      `Assigned ${newSchedule.shift} (${newSchedule.startTime} - ${newSchedule.endTime}) to ${newSchedule.staffName} on ${newSchedule.date}`,
+      currentUser?.name,
+      { targetId: newSchedule.id, metadata: { staffId: newSchedule.staffId, date: newSchedule.date } }
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'dutySchedules', newSchedule.id), omitUndefined(newSchedule));
+      } catch (e) {
+        console.warn('Duty schedule persist notice:', e);
+      }
+    }
+
+    return newSchedule;
+  };
+
+  const cancelDutySchedule = async (id: string, reason?: string): Promise<void> => {
+    assertOnlineForLiveWrite('cancel duty schedule');
+    if (currentUser?.role !== 'Admin' && !canPerform('staffRoles', 'manage')) {
+      throw new Error('Permission denied: only an Administrator can cancel duty schedules.');
+    }
+
+    const target = dutySchedules.find((s) => s.id === id);
+    if (!target) throw new Error('Duty schedule not found.');
+
+    const nowIso = new Date().toISOString();
+    const updated: StaffDutySchedule = {
+      ...target,
+      status: 'Cancelled',
+      notes: reason ? `${target.notes || ''} [Cancelled: ${reason.trim()}]` : target.notes,
+      updatedAt: nowIso,
+    };
+
+    setDutySchedules((prev) => prev.map((s) => (s.id === id ? updated : s)));
+
+    await logAction(
+      'DUTY_SCHEDULE_CANCELLED',
+      'Staff & Roles',
+      `Cancelled shift on ${target.date} for ${target.staffName}. ${reason ? `Reason: ${reason.trim()}` : ''}`,
+      currentUser?.name,
+      { targetId: id }
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'dutySchedules', id), { status: 'Cancelled', updatedAt: nowIso });
+      } catch (e) {
+        console.warn('Duty schedule cancel notice:', e);
+      }
+    }
+  };
+
+  const checkInStaffAttendance = async (params?: {
+    staffId?: string;
+    checkInTime?: string;
+  }): Promise<StaffAttendanceRecord> => {
+    assertOnlineForLiveWrite('record staff check-in');
+    const today = getClinicToday();
+    const now = new Date();
+    const timeStr = params?.checkInTime || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    let targetMember: StaffMember | undefined;
+    if (params?.staffId) {
+      targetMember = staff.find((s) => s.id === params.staffId || s.employeeId === params.staffId);
+    } else if (currentUser) {
+      targetMember = staff.find(
+        (s) =>
+          (s.uid && s.uid === currentUser.id) ||
+          s.email.toLowerCase() === currentUser.email.toLowerCase()
+      );
+    }
+
+    if (!targetMember) {
+      targetMember = staff[0];
+    }
+    if (!targetMember) {
+      throw new Error('No valid staff profile found to check in.');
+    }
+
+    const scheduleForToday = dutySchedules.find(
+      (s) => s.staffId === targetMember!.id && s.date === today && s.status !== 'Cancelled'
+    );
+    const existingRecordToday = attendanceRecords.find(
+      (a) => a.staffId === targetMember!.id && a.date === today
+    );
+
+    const record = processStaffCheckIn({
+      staffId: targetMember.id,
+      staffName: targetMember.name,
+      staffRole: targetMember.role,
+      date: today,
+      checkInTime: timeStr,
+      scheduleForToday,
+      existingRecordToday,
+    });
+
+    setAttendanceRecords((prev) => {
+      const idx = prev.findIndex((a) => a.id === record.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = record;
+        return next;
+      }
+      return [record, ...prev];
+    });
+
+    await logAction(
+      'ATTENDANCE_CHECK_IN',
+      'Staff & Roles',
+      `Check-in recorded for ${record.staffName} at ${record.checkInTime} (${record.status})`,
+      currentUser?.name,
+      { targetId: record.id, metadata: { isLate: record.isLate ?? false } }
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'staffAttendance', record.id), omitUndefined(record));
+      } catch (e) {
+        console.warn('Attendance persist notice:', e);
+      }
+    }
+
+    return record;
+  };
+
+  const checkOutStaffAttendance = async (params?: {
+    staffId?: string;
+    checkOutTime?: string;
+  }): Promise<StaffAttendanceRecord> => {
+    assertOnlineForLiveWrite('record staff check-out');
+    const today = getClinicToday();
+    const now = new Date();
+    const timeStr = params?.checkOutTime || `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    let targetMember: StaffMember | undefined;
+    if (params?.staffId) {
+      targetMember = staff.find((s) => s.id === params.staffId || s.employeeId === params.staffId);
+    } else if (currentUser) {
+      targetMember = staff.find(
+        (s) =>
+          (s.uid && s.uid === currentUser.id) ||
+          s.email.toLowerCase() === currentUser.email.toLowerCase()
+      );
+    }
+
+    if (!targetMember) targetMember = staff[0];
+    if (!targetMember) throw new Error('No valid staff profile found.');
+
+    const existingRecord = attendanceRecords.find(
+      (a) => a.staffId === targetMember!.id && a.date === today
+    );
+    if (!existingRecord) {
+      throw new Error(`Cannot check out: No active check-in record found for ${targetMember.name} today.`);
+    }
+
+    const scheduleForToday = dutySchedules.find(
+      (s) => s.staffId === targetMember!.id && s.date === today && s.status !== 'Cancelled'
+    );
+
+    const record = processStaffCheckOut({
+      record: existingRecord,
+      checkOutTime: timeStr,
+      scheduleForToday,
+    });
+
+    setAttendanceRecords((prev) => prev.map((a) => (a.id === record.id ? record : a)));
+
+    await logAction(
+      'ATTENDANCE_CHECK_OUT',
+      'Staff & Roles',
+      `Check-out recorded for ${record.staffName} at ${record.checkOutTime}${record.isEarlyDeparture ? ' (Early Departure)' : ''}`,
+      currentUser?.name,
+      { targetId: record.id }
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'staffAttendance', record.id), omitUndefined(record));
+      } catch (e) {
+        console.warn('Attendance update notice:', e);
+      }
+    }
+
+    return record;
+  };
+
+  const correctStaffAttendance = async (params: {
+    attendanceId: string;
+    newCheckIn?: string;
+    newCheckOut?: string;
+    newStatus?: StaffAttendanceRecord['status'];
+    reason: string;
+  }): Promise<StaffAttendanceRecord> => {
+    assertOnlineForLiveWrite('correct staff attendance');
+    assertAdminActor(currentUser?.role, rolePermissions);
+
+    const existing = attendanceRecords.find((a) => a.id === params.attendanceId);
+    if (!existing) throw new Error('Attendance record not found.');
+
+    const corrected = applyAttendanceCorrection({
+      record: existing,
+      newCheckIn: params.newCheckIn,
+      newCheckOut: params.newCheckOut,
+      newStatus: params.newStatus,
+      reason: params.reason,
+      actor: {
+        uid: currentUser?.id || 'admin',
+        name: currentUser?.name || 'Administrator',
+        role: currentUser?.role || 'Admin',
+      },
+    });
+
+    setAttendanceRecords((prev) => prev.map((a) => (a.id === corrected.id ? corrected : a)));
+
+    await logAction(
+      'ATTENDANCE_CORRECTED',
+      'Staff & Roles',
+      `Corrected attendance for ${corrected.staffName} on ${corrected.date}. Reason: ${params.reason.trim()}`,
+      currentUser?.name,
+      { targetId: corrected.id, reason: params.reason.trim() }
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'staffAttendance', corrected.id), omitUndefined(corrected));
+      } catch (e) {
+        console.warn('Attendance correction persist notice:', e);
+      }
+    }
+
+    return corrected;
+  };
+
+  const submitStaffLeaveRequest = async (
+    data: Omit<StaffLeaveRequest, 'id' | 'status' | 'appliedAt'>
+  ): Promise<StaffLeaveRequest> => {
+    assertOnlineForLiveWrite('submit leave request');
+    const val = validateStaffLeaveRequest({
+      staffId: data.staffId,
+      startDate: data.startDate,
+      endDate: data.endDate,
+      existingLeaves: leaveRequests,
+    });
+    if (!val.valid) throw new Error(val.error);
+
+    const today = getClinicToday();
+    const computedDays =
+      data.daysCount ??
+      Math.max(1, Math.round(daysBetweenIso(data.startDate, data.endDate)) + 1);
+    const resolvedRole = data.role || data.staffRole || 'Doctor';
+    const newLeave: StaffLeaveRequest = {
+      ...data,
+      role: resolvedRole,
+      staffRole: data.staffRole || resolvedRole,
+      daysCount: computedDays,
+      id: `leave-${Date.now()}`,
+      status: 'Pending',
+      appliedAt: today,
+    };
+
+    setLeaveRequests((prev) => [newLeave, ...prev]);
+
+    await logAction(
+      'LEAVE_REQUESTED',
+      'Staff & Roles',
+      `${newLeave.staffName} requested ${newLeave.daysCount} day(s) ${newLeave.leaveType} leave (${newLeave.startDate} to ${newLeave.endDate})`,
+      currentUser?.name,
+      { targetId: newLeave.id, metadata: { staffId: newLeave.staffId, leaveType: newLeave.leaveType } }
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'staffLeaves', newLeave.id), omitUndefined(newLeave));
+      } catch (e) {
+        console.warn('Leave request persist notice:', e);
+      }
+    }
+
+    return newLeave;
+  };
+
+  const reviewStaffLeaveRequest = async (params: {
+    leaveId: string;
+    status: 'Approved' | 'Rejected' | 'Cancelled';
+    reviewNotes?: string;
+  }): Promise<StaffLeaveRequest> => {
+    assertOnlineForLiveWrite('review leave request');
+
+    const target = leaveRequests.find((l) => l.id === params.leaveId);
+    if (!target) throw new Error('Leave request not found.');
+
+    if (params.status !== 'Cancelled') {
+      assertAdminActor(currentUser?.role, rolePermissions);
+    } else {
+      const isOwner =
+        currentUser &&
+        (target.staffId === currentUser.id ||
+          target.staffName.toLowerCase() === currentUser.name.toLowerCase());
+      if (!isOwner && currentUser?.role !== 'Admin') {
+        throw new Error('You are not authorized to cancel this leave request.');
+      }
+    }
+
+    if (params.status === 'Approved') {
+      const conflictingSchedule = dutySchedules.find(
+        (s) =>
+          s.staffId === target.staffId &&
+          s.status !== 'Cancelled' &&
+          s.date >= target.startDate &&
+          s.date <= target.endDate
+      );
+      if (conflictingSchedule) {
+        throw new Error(
+          `Cannot approve leave: ${target.staffName} has an assigned duty schedule on ${conflictingSchedule.date} (${conflictingSchedule.startTime} - ${conflictingSchedule.endTime}). Reassign or cancel the duty schedule first.`
+        );
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: StaffLeaveRequest = {
+      ...target,
+      status: params.status,
+      reviewedBy: currentUser?.id || 'admin',
+      reviewedByName: currentUser?.name || 'Administrator',
+      reviewedAt: nowIso,
+      reviewNotes: params.reviewNotes?.trim() || undefined,
+    };
+
+    setLeaveRequests((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+
+    await logAction(
+      params.status === 'Approved' ? 'LEAVE_APPROVED' : 'LEAVE_REJECTED',
+      'Staff & Roles',
+      `${params.status} leave request for ${updated.staffName} (${updated.startDate} to ${updated.endDate})`,
+      currentUser?.name,
+      { targetId: updated.id }
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'staffLeaves', updated.id), omitUndefined(updated));
+      } catch (e) {
+        console.warn('Leave review persist notice:', e);
+      }
+    }
+
+    return updated;
+  };
+
+  // =========================================================================
+  // PHASE 28: PATIENT FOLLOW-UP, RECALL & CONTINUITY OF CARE WORKFLOWS
+  // =========================================================================
+
+  const createFollowUpRecommendation: DataContextType['createFollowUpRecommendation'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create follow-up recommendation');
+    const actorRole = currentUser?.role;
+    if (!currentUser || !canRoleCreateOrApproveFollowUp(actorRole)) {
+      await logAccessDenied('appointments', 'create_follow_up', params.consultationId);
+      throw new Error(
+        'Access denied: only Doctors or Clinic Admins can create follow-up recommendations.'
+      );
+    }
+
+    const patient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    const consultation = consultations.find((c) => c.id === params.consultationId);
+    const matchingDoctor = doctors.find(
+      (d) =>
+        (currentUser.id && d.staffId === currentUser.id) ||
+        d.name.trim().toLowerCase() === currentUser.name.trim().toLowerCase()
+    );
+
+    let created = validateAndPrepareFollowUp({
+      actor: {
+        uid: firebaseUser?.uid || currentUser.id || 'staff',
+        name: currentUser.name,
+        role: currentUser.role,
+        doctorId: matchingDoctor?.id,
+      },
+      patient,
+      consultation,
+      department: params.department,
+      recommendedDate: params.recommendedDate,
+      reason: params.reason,
+      doctorApproved: params.doctorApproved,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    // Idempotent duplicate protection in local state before write
+    const existingLocal = followUps.find(
+      (fu) =>
+        fu.id === created.id ||
+        (params.idempotencyKey && fu.idempotencyKey === params.idempotencyKey) ||
+        (fu.consultationId === created.consultationId &&
+          fu.recommendedDate === created.recommendedDate &&
+          fu.status !== 'Cancelled')
+    );
+    if (existingLocal) {
+      return existingLocal;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        const fuRef = doc(db, 'followUps', created.id);
+        const patRef = doc(db, 'patients', created.patientId);
+        const consRef = doc(db, 'consultations', created.consultationId);
+        let wasRetry = false;
+
+        created = await runTransaction(db, async (tx) => {
+          wasRetry = false;
+          const [fuSnap, patSnap, consSnap] = await Promise.all([
+            tx.get(fuRef),
+            tx.get(patRef),
+            tx.get(consRef),
+          ]);
+
+          if (fuSnap.exists()) {
+            const existing = fuSnap.data() as FollowUpRecommendation;
+            if (
+              (params.idempotencyKey && existing.idempotencyKey === params.idempotencyKey) ||
+              (existing.consultationId === created.consultationId &&
+                existing.recommendedDate === created.recommendedDate)
+            ) {
+              wasRetry = true;
+              return existing;
+            }
+            throw new Error(`Follow-up record ${created.id} already exists for another submission.`);
+          }
+          if (!patSnap.exists() || (patSnap.data() as Patient).status === 'Archived') {
+            throw new Error('Linked patient record not found or is archived.');
+          }
+          if (!consSnap.exists()) {
+            throw new Error('Linked consultation record not found in Firestore.');
+          }
+
+          tx.set(fuRef, omitUndefined(created as unknown as Record<string, unknown>));
+          return created;
+        });
+
+        reportConnectivitySuccess();
+        if (wasRetry) {
+          setFollowUps((prev) =>
+            prev.some((f) => f.id === created.id) ? prev : [created, ...prev]
+          );
+          return created;
+        }
+      } catch (error: any) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Follow-up recommendation was not saved.');
+        }
+        throw new Error(error?.message || 'Unable to save follow-up recommendation.');
+      }
+    }
+
+    setFollowUps((prev) => (prev.some((f) => f.id === created.id) ? prev : [created, ...prev]));
+
+    await logAction(
+      'FOLLOW_UP_CREATED',
+      'Appointments',
+      `Created follow-up recommendation for ${created.patientName} (${created.recommendedDate}) with ${created.doctorName}`,
+      currentUser.name,
+      { targetId: created.id, metadata: { consultationId: created.consultationId } }
+    );
+
+    const staffNotif = buildFollowUpReminderNotification({
+      followUp: created,
+      eventKind: 'created',
+      createdByUid: currentUser.id,
+    });
+    setNotifications((prev) => [staffNotif, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await createNotificationInFirestore(staffNotif).catch(() => {});
+    }
+
+    if (created.doctorApproved && patient?.portalUid) {
+      const patientNotif = buildFollowUpReminderNotification({
+        followUp: created,
+        recipientUid: patient.portalUid,
+        eventKind: 'created',
+        createdByUid: currentUser.id,
+      });
+      if (firebaseUser && !isDemoMode) {
+        await createNotificationInFirestore(patientNotif).catch(() => {});
+      }
+    }
+
+    return created;
+  };
+
+  const scheduleAppointmentFromFollowUp: DataContextType['scheduleAppointmentFromFollowUp'] =
+    async (params) => {
+      assertOnlineForLiveWrite('schedule follow-up appointment');
+      if (!currentUser || !canRoleScheduleFromFollowUp(currentUser.role)) {
+        await logAccessDenied('appointments', 'schedule_follow_up', params.followUpId);
+        throw new Error(
+          'Access denied: only Doctors, Admins, or Receptionists can schedule follow-up appointments.'
+        );
+      }
+
+      const targetFu = followUps.find((f) => f.id === params.followUpId);
+      if (!targetFu) {
+        throw new Error('Follow-up recommendation not found.');
+      }
+      if (targetFu.status === 'Completed' || targetFu.status === 'Cancelled') {
+        throw new Error(`Cannot schedule appointment: follow-up is already ${targetFu.status}.`);
+      }
+
+      if (!isValidClinicDateString(params.date)) {
+        throw new Error('Please choose a valid appointment date (YYYY-MM-DD).');
+      }
+      const normalizedTime = normalizeAppointmentTime(params.time);
+      const startMins = normalizedTime ? parseTimeToMinutes(normalizedTime) : null;
+      if (!normalizedTime || startMins === null) {
+        throw new Error('Please enter a valid appointment time (e.g. 11:30 AM).');
+      }
+
+      const { docSetting, canonicalDoctorName, doctorId, stableDoctorKey } = resolveDoctorMeta(
+        params.doctorName || targetFu.doctorName,
+        targetFu.doctorId
+      );
+
+      const docAvail = isDoctorAvailableForAppointment({
+        doctorId,
+        doctorName: canonicalDoctorName,
+        date: params.date,
+        time: normalizedTime,
+        doctorSchedules: dutySchedules,
+        approvedLeaves: leaveRequests,
+        clinicDoctors: doctors,
+      });
+      if (!docAvail.available) {
+        throw new Error(docAvail.reason || 'Doctor is not available at the requested date/time.');
+      }
+
+      const duration = Math.max(
+        5,
+        docSetting?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15
+      );
+      const endMins = Math.min(1440, startMins + duration);
+      const step =
+        docSetting?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15;
+      const coveredSlots = getAppointmentCoveredSlots(
+        canonicalDoctorName,
+        params.date,
+        normalizedTime,
+        duration,
+        step
+      );
+
+      const patient = patients.find(
+        (p) => p.id === targetFu.patientId || p.patientId === targetFu.patientId
+      );
+      if (!patient || patient.status === 'Archived') {
+        throw new Error('Linked patient record not found or is archived.');
+      }
+
+      const aptRecordId = params.idempotencyKey
+        ? sanitizeFirestoreDocId(params.idempotencyKey, 'apt-fu-')
+        : sanitizeFirestoreDocId(`fu_${targetFu.id}_${params.date}_${normalizedTime}`, 'apt-fu-');
+      const nowIso = new Date().toISOString();
+      const matchesDoctor = (a: Appointment) =>
+        a.doctorName === canonicalDoctorName || (Boolean(doctorId) && a.doctorId === doctorId);
+
+      const existingMaxToken = appointments
+        .filter((a) => a.date === params.date && matchesDoctor(a))
+        .reduce((max, a) => Math.max(max, Number(a.tokenNumber) || 0), 0);
+
+      let assignedToken = existingMaxToken + 1;
+      let isRetry = false;
+      let finalAppointment: Appointment | null = null;
+      let finalFollowUp: FollowUpRecommendation | null = null;
+
+      if (firebaseUser && !isDemoMode) {
+        const fuRef = doc(db, 'followUps', targetFu.id);
+        const aptRef = doc(db, 'appointments', aptRecordId);
+        const slotRefs = coveredSlots.map((s) => doc(db, 'appointmentSlots', s.slotId));
+        const counterId = buildQueueCounterId(stableDoctorKey, params.date);
+        const counterRef = doc(db, 'queueCounters', counterId);
+        const scheduleId = buildDoctorDayScheduleId(stableDoctorKey, params.date);
+        const scheduleRef = doc(db, 'doctorDaySchedules', scheduleId);
+
+        try {
+          await runTransaction(db, async (tx) => {
+            isRetry = false;
+            finalAppointment = null;
+            finalFollowUp = null;
+
+            const [fuSnap, aptSnap, scheduleSnap, counterSnap, ...slotSnaps] = await Promise.all([
+              tx.get(fuRef),
+              tx.get(aptRef),
+              tx.get(scheduleRef),
+              tx.get(counterRef),
+              ...slotRefs.map((r) => tx.get(r)),
+            ]);
+
+            if (!fuSnap.exists()) {
+              throw new Error('Follow-up recommendation was not found in Firestore.');
+            }
+            const liveFu = fuSnap.data() as FollowUpRecommendation;
+            if (liveFu.status === 'Completed' || liveFu.status === 'Cancelled') {
+              throw new Error(`Follow-up is ${liveFu.status} and cannot be scheduled.`);
+            }
+            if (liveFu.status === 'Scheduled' && liveFu.scheduledAppointmentId) {
+              if (aptSnap.exists()) {
+                isRetry = true;
+                finalAppointment = aptSnap.data() as Appointment;
+                finalFollowUp = liveFu;
+                return;
+              }
+              throw new Error(
+                `Follow-up already has scheduled appointment (${liveFu.scheduledAppointmentId}).`
+              );
+            }
+
+            if (aptSnap.exists()) {
+              const existingApt = aptSnap.data() as Appointment;
+              if (params.idempotencyKey && existingApt.idempotencyKey === params.idempotencyKey) {
+                isRetry = true;
+                finalAppointment = existingApt;
+                finalFollowUp = {
+                  ...liveFu,
+                  status: 'Scheduled',
+                  scheduledAppointmentId: existingApt.id,
+                  scheduledDate: existingApt.date,
+                  scheduledTime: existingApt.time,
+                };
+                return;
+              }
+              throw new Error(`Appointment ID ${aptRecordId} already exists.`);
+            }
+
+            const existingIntervals: DoctorDayScheduleInterval[] = scheduleSnap.exists()
+              ? ((scheduleSnap.data()?.bookedIntervals || []) as DoctorDayScheduleInterval[]).filter(
+                  (iv) => iv.status === 'Booked' && iv.appointmentId !== aptRecordId
+                )
+              : [];
+
+            const overlap = existingIntervals.find(
+              (iv) => Math.max(startMins, iv.startMinutes) < Math.min(endMins, iv.endMinutes)
+            );
+            if (overlap) {
+              throw new Error(
+                `${canonicalDoctorName} already has an appointment (${overlap.time}) overlapping ${normalizedTime} on ${params.date}.`
+              );
+            }
+            for (const sSnap of slotSnaps) {
+              if (sSnap.exists() && (sSnap.data() as AppointmentSlotRecord).status === 'Booked') {
+                throw new Error(
+                  `${canonicalDoctorName} already has a confirmed slot at ${normalizedTime} on ${params.date}.`
+                );
+              }
+            }
+
+            const nextSeq = counterSnap.exists()
+              ? Math.max(1, Number(counterSnap.data()?.nextSequence) || 1)
+              : Math.max(1, existingMaxToken + 1);
+            assignedToken = nextSeq;
+
+            const aptPayload: Appointment = omitUndefined({
+              id: aptRecordId,
+              tokenNumber: assignedToken,
+              patientId: patient.id,
+              patientName: patient.name,
+              patientPhone: patient.phone,
+              doctorId,
+              doctorName: canonicalDoctorName,
+              department: params.department || targetFu.department,
+              date: params.date,
+              time: normalizedTime,
+              type: 'Follow-up',
+              status: 'Scheduled',
+              symptoms: (params.symptoms || 'Scheduled follow-up visit').trim(),
+              fee: params.fee ?? docSetting?.consultationFee ?? clinicSettings.defaultConsultationFee,
+              bookingSource: 'Follow-up',
+              followUpId: liveFu.id,
+              durationMinutes: duration,
+              idempotencyKey: params.idempotencyKey,
+            });
+
+            const nextFollowUp: FollowUpRecommendation = omitUndefined({
+              ...liveFu,
+              status: 'Scheduled',
+              scheduledAppointmentId: aptRecordId,
+              scheduledDate: params.date,
+              scheduledTime: normalizedTime,
+              updatedAt: nowIso,
+              updatedByUid: currentUser.id,
+              updatedByName: currentUser.name,
+            });
+
+            tx.set(
+              counterRef,
+              omitUndefined({
+                id: counterId,
+                doctorId,
+                doctorName: canonicalDoctorName,
+                date: params.date,
+                nextSequence: nextSeq + 1,
+                lastAppointmentId: aptRecordId,
+                updatedAt: nowIso,
+              })
+            );
+
+            tx.set(
+              scheduleRef,
+              omitUndefined({
+                id: scheduleId,
+                doctorId,
+                doctorName: canonicalDoctorName,
+                date: params.date,
+                bookedIntervals: [
+                  ...existingIntervals,
+                  {
+                    appointmentId: aptRecordId,
+                    startMinutes: startMins,
+                    endMinutes: endMins,
+                    time: normalizedTime,
+                    status: 'Booked' as const,
+                  },
+                ],
+                lastAppointmentId: aptRecordId,
+                updatedAt: nowIso,
+              })
+            );
+
+            coveredSlots.forEach((slotObj, idx) => {
+              tx.set(
+                slotRefs[idx],
+                omitUndefined({
+                  id: slotObj.slotId,
+                  doctorId,
+                  doctorName: canonicalDoctorName,
+                  date: params.date,
+                  time: slotObj.time,
+                  status: 'Booked' as const,
+                  appointmentId: aptRecordId,
+                  updatedAt: nowIso,
+                })
+              );
+            });
+
+            tx.set(aptRef, aptPayload);
+            tx.set(fuRef, nextFollowUp as unknown as Record<string, unknown>);
+
+            finalAppointment = aptPayload;
+            finalFollowUp = nextFollowUp;
+          });
+          reportConnectivitySuccess();
+        } catch (error: any) {
+          reportConnectivityFailure(error);
+          if (isLikelyNetworkError(error)) {
+            throw new Error('Network connection lost. Follow-up appointment was not scheduled.');
+          }
+          throw new Error(error?.message || 'Failed to schedule follow-up appointment.');
+        }
+
+        if (isRetry && finalAppointment && finalFollowUp) {
+          setAppointments((prev) =>
+            prev.some((a) => a.id === finalAppointment!.id) ? prev : [...prev, finalAppointment!]
+          );
+          setFollowUps((prev) =>
+            prev.map((f) => (f.id === finalFollowUp!.id ? finalFollowUp! : f))
+          );
+          return { appointment: finalAppointment, followUp: finalFollowUp };
+        }
+      } else {
+        if (targetFu.status === 'Scheduled' && targetFu.scheduledAppointmentId) {
+          const existingLinkedApt = appointments.find(
+            (a) => a.id === targetFu.scheduledAppointmentId
+          );
+          if (
+            existingLinkedApt &&
+            params.idempotencyKey &&
+            existingLinkedApt.idempotencyKey === params.idempotencyKey
+          ) {
+            return { appointment: existingLinkedApt, followUp: targetFu };
+          }
+          throw new Error(
+            `Follow-up already has scheduled appointment (${targetFu.scheduledAppointmentId}).`
+          );
+        }
+
+        const conflicting = appointments.find((a) => {
+          if (a.date !== params.date || !matchesDoctor(a) || a.status === 'Cancelled') {
+            return false;
+          }
+          const existingDur =
+            a.durationMinutes ||
+            docSetting?.slotDurationMinutes ||
+            clinicSettings.defaultSlotDurationMinutes ||
+            15;
+          return isAppointmentTimeOverlapping(normalizedTime, duration, a.time, existingDur);
+        });
+        if (conflicting) {
+          throw new Error(
+            `${canonicalDoctorName} already has a confirmed appointment overlapping with ${normalizedTime} on ${params.date}.`
+          );
+        }
+      }
+
+      const createdApt: Appointment =
+        finalAppointment ||
+        omitUndefined({
+          id: aptRecordId,
+          tokenNumber: assignedToken,
+          patientId: patient.id,
+          patientName: patient.name,
+          patientPhone: patient.phone,
+          doctorId,
+          doctorName: canonicalDoctorName,
+          department: params.department || targetFu.department,
+          date: params.date,
+          time: normalizedTime,
+          type: 'Follow-up',
+          status: 'Scheduled',
+          symptoms: (params.symptoms || 'Scheduled follow-up visit').trim(),
+          fee: params.fee ?? docSetting?.consultationFee ?? clinicSettings.defaultConsultationFee,
+          bookingSource: 'Follow-up',
+          followUpId: targetFu.id,
+          durationMinutes: duration,
+          idempotencyKey: params.idempotencyKey,
+        });
+
+      const updatedFu: FollowUpRecommendation =
+        finalFollowUp ||
+        omitUndefined({
+          ...targetFu,
+          status: 'Scheduled',
+          scheduledAppointmentId: createdApt.id,
+          scheduledDate: createdApt.date,
+          scheduledTime: createdApt.time,
+          updatedAt: nowIso,
+          updatedByUid: currentUser.id,
+          updatedByName: currentUser.name,
+        });
+
+      setAppointments((prev) =>
+        prev.some((a) => a.id === createdApt.id) ? prev : [...prev, createdApt]
+      );
+      setAppointmentSlots((prev) => {
+        const coveredSet = new Set(coveredSlots.map((s) => s.slotId));
+        const nextLocks: AppointmentSlotRecord[] = coveredSlots.map((s) => ({
+          id: s.slotId,
+          doctorId,
+          doctorName: canonicalDoctorName,
+          date: params.date,
+          time: s.time,
+          status: 'Booked',
+          appointmentId: createdApt.id,
+          updatedAt: nowIso,
+        }));
+        return [...prev.filter((s) => !coveredSet.has(s.id)), ...nextLocks];
+      });
+      setFollowUps((prev) => prev.map((f) => (f.id === updatedFu.id ? updatedFu : f)));
+
+      await logAction(
+        'FOLLOW_UP_SCHEDULED',
+        'Appointments',
+        `Scheduled follow-up Token #${createdApt.tokenNumber} for ${updatedFu.patientName} (${createdApt.date} ${createdApt.time})`,
+        currentUser.name,
+        {
+          targetId: updatedFu.id,
+          metadata: { appointmentId: createdApt.id },
+        }
+      );
+
+      const notif = buildFollowUpReminderNotification({
+        followUp: updatedFu,
+        eventKind: 'scheduled',
+        createdByUid: currentUser.id,
+      });
+      setNotifications((prev) => [notif, ...prev]);
+      if (firebaseUser && !isDemoMode) {
+        await createNotificationInFirestore(notif).catch(() => {});
+        if (updatedFu.doctorApproved && patient.portalUid) {
+          const patNotif = buildFollowUpReminderNotification({
+            followUp: updatedFu,
+            recipientUid: patient.portalUid,
+            eventKind: 'scheduled',
+            createdByUid: currentUser.id,
+          });
+          await createNotificationInFirestore(patNotif).catch(() => {});
+        }
+      }
+
+      return { appointment: createdApt, followUp: updatedFu };
+    };
+
+  const updateFollowUpStatus: DataContextType['updateFollowUpStatus'] = async (params) => {
+    assertOnlineForLiveWrite('update follow-up status');
+    if (!currentUser || !canRoleAccessFollowUpModule(currentUser.role)) {
+      await logAccessDenied('appointments', 'update_follow_up_status', params.followUpId);
+      throw new Error('Access denied: unauthorized role cannot update follow-up status.');
+    }
+
+    const target = followUps.find((f) => f.id === params.followUpId);
+    if (!target) {
+      throw new Error('Follow-up record not found.');
+    }
+
+    assertCanTransitionFollowUpStatus({
+      followUp: target,
+      nextStatus: params.status as FollowUpStatus,
+      actorRole: currentUser.role,
+    });
+
+    const nowIso = new Date().toISOString();
+    let updated: FollowUpRecommendation = omitUndefined({
+      ...target,
+      status: params.status,
+      updatedAt: nowIso,
+      updatedByUid: currentUser.id,
+      updatedByName: currentUser.name,
+      ...(params.status === 'Completed'
+        ? {
+            completedAt: nowIso,
+            completedByUid: currentUser.id,
+            completedByName: currentUser.name,
+          }
+        : {
+            cancelledAt: nowIso,
+            cancellationReason: params.cancellationReason?.trim() || 'Cancelled by clinic staff',
+          }),
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const fuRef = doc(db, 'followUps', target.id);
+      try {
+        updated = await runTransaction(db, async (tx) => {
+          const snap = await tx.get(fuRef);
+          if (!snap.exists()) {
+            throw new Error('Follow-up record not found in Firestore.');
+          }
+          const live = snap.data() as FollowUpRecommendation;
+          assertCanTransitionFollowUpStatus({
+            followUp: live,
+            nextStatus: params.status as FollowUpStatus,
+            actorRole: currentUser.role,
+          });
+          const merged = omitUndefined({
+            ...live,
+            status: params.status,
+            updatedAt: nowIso,
+            updatedByUid: currentUser.id,
+            updatedByName: currentUser.name,
+            ...(params.status === 'Completed'
+              ? {
+                  completedAt: nowIso,
+                  completedByUid: currentUser.id,
+                  completedByName: currentUser.name,
+                }
+              : {
+                  cancelledAt: nowIso,
+                  cancellationReason:
+                    params.cancellationReason?.trim() || 'Cancelled by clinic staff',
+                }),
+          });
+          tx.set(fuRef, merged as unknown as Record<string, unknown>);
+          return merged;
+        });
+        reportConnectivitySuccess();
+      } catch (error: any) {
+        reportConnectivityFailure(error);
+        throw new Error(error?.message || 'Failed to update follow-up status in Firestore.');
+      }
+    }
+
+    setFollowUps((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+
+    await logAction(
+      `FOLLOW_UP_${params.status.toUpperCase()}`,
+      'Appointments',
+      `Marked follow-up ${updated.id} for ${updated.patientName} as ${params.status}`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+
+    return updated;
+  };
+
+  const recordFollowUpRecallAttempt: DataContextType['recordFollowUpRecallAttempt'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record patient recall attempt');
+    if (!currentUser || !canRoleRecordRecallAttempt(currentUser.role)) {
+      await logAccessDenied('appointments', 'record_recall_attempt', params.followUpId);
+      throw new Error(
+        'Access denied: unauthorized role cannot record patient recall attempts.'
+      );
+    }
+
+    const followUp = followUps.find((f) => f.id === params.followUpId);
+    let attempt = validateAndBuildRecallAttempt({
+      actor: {
+        uid: firebaseUser?.uid || currentUser.id || 'staff',
+        name: currentUser.name,
+        role: currentUser.role,
+      },
+      followUp,
+      attemptDate: params.attemptDate,
+      method: params.method,
+      outcome: params.outcome,
+      internalNotes: params.internalNotes,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (params.idempotencyKey) {
+      const existingLocal = followUpRecalls.find(
+        (r) => r.idempotencyKey === params.idempotencyKey || r.id === attempt.id
+      );
+      if (existingLocal) return existingLocal;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const recallRef = doc(db, 'followUpRecalls', attempt.id);
+      const fuRef = doc(db, 'followUps', attempt.followUpId);
+      try {
+        attempt = await runTransaction(db, async (tx) => {
+          const [recallSnap, fuSnap] = await Promise.all([tx.get(recallRef), tx.get(fuRef)]);
+          if (recallSnap.exists()) {
+            return recallSnap.data() as FollowUpRecallAttempt;
+          }
+          if (!fuSnap.exists()) {
+            throw new Error('Linked follow-up record was not found in Firestore.');
+          }
+          const liveFu = fuSnap.data() as FollowUpRecommendation;
+          if (liveFu.status === 'Completed' || liveFu.status === 'Cancelled') {
+            throw new Error(`Cannot record recall: follow-up is ${liveFu.status}.`);
+          }
+          tx.set(recallRef, omitUndefined(attempt as unknown as Record<string, unknown>));
+          return attempt;
+        });
+        reportConnectivitySuccess();
+      } catch (error: any) {
+        reportConnectivityFailure(error);
+        throw new Error(error?.message || 'Unable to save recall attempt in Firestore.');
+      }
+    }
+
+    setFollowUpRecalls((prev) =>
+      prev.some((r) => r.id === attempt.id) ? prev : [attempt, ...prev]
+    );
+
+    await logAction(
+      'FOLLOW_UP_RECALL_RECORDED',
+      'Appointments',
+      `Recorded ${attempt.method} recall outreach (${attempt.outcome}) for ${attempt.patientName}`,
+      currentUser.name,
+      { targetId: attempt.id, metadata: { followUpId: attempt.followUpId } }
+    );
+
+    return attempt;
+  };
+
+  // =========================================================================
   // PHASE 11: CLINIC SETTINGS, DOCTORS/DEPTS, PREFERENCES, NOTIFICATIONS, BACKUP
   // =========================================================================
 
@@ -2422,19 +4149,128 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (params.type === 'admin_alert' && currentUser?.role !== 'Admin') {
         throw new Error('Only an Admin can create administrative broadcast alerts.');
       }
+      const actorUid =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? firebaseUser.uid
+          : currentUser?.id || patientAccount?.uid || 'system';
       const notif = createSafeNotification({
         ...params,
-        createdByUid: currentUser?.id,
+        createdByUid: actorUid,
       });
 
-      setNotifications((prev) => [notif, ...prev]);
+      // Duplicate notification prevention within suppression window or matching dedupKey
+      const existingPool = params.recipientUid
+        ? [...notifications, ...patientScopedNotifications]
+        : notifications;
+      const duplicate = shouldSuppressDuplicateNotification(existingPool, notif, 60);
+      if (duplicate) {
+        return duplicate;
+      }
 
-      if (firebaseUser && !isDemoMode) {
+      // Check whether recipientUid targets a Patient Portal account so preferences & consent are enforced
+      const targetPatientAcct = params.recipientUid
+        ? patientAccounts.find((a) => a.uid === params.recipientUid) ||
+          (patientAccount?.uid === params.recipientUid ? patientAccount : undefined)
+        : undefined;
+      const targetPatientDoc =
+        (params.recipientPatientId
+          ? patients.find((p) => p.id === params.recipientPatientId)
+          : undefined) ||
+        (params.recipientUid
+          ? patients.find((p) => p.portalUid === params.recipientUid)
+          : undefined);
+
+      const isPatientTarget = Boolean(
+        params.recipientUid &&
+          (params.category === 'patient_portal' ||
+            params.recipientPatientId ||
+            targetPatientAcct ||
+            targetPatientDoc)
+      );
+
+      if (isPatientTarget && params.recipientUid) {
+        const patPrefs =
+          myPatientCommPreferences?.patientUid === params.recipientUid
+            ? myPatientCommPreferences
+            : patientCommPreferencesList.find((p) => p.patientUid === params.recipientUid) ||
+              null;
+        const patConsents = patientConsents.filter(
+          (c) => c.patientUid === params.recipientUid
+        );
+        const eligibility = evaluatePatientCommunicationEligibility({
+          type: params.type,
+          isEssentialSecurity: params.isEssentialSecurity,
+          preferences: patPrefs,
+          consents: patConsents,
+          patientUid: params.recipientUid,
+        });
+
+        const recipientLabel = targetPatientDoc
+          ? `${targetPatientDoc.name} (${targetPatientDoc.patientId})`
+          : targetPatientAcct?.name || params.recipientUid;
+
+        const commRecord = buildCommunicationHistoryRecord({
+          category: eligibility.commCategory,
+          intendedRecipientType: 'Patient',
+          intendedRecipientUid: params.recipientUid,
+          intendedRecipientPatientId:
+            params.recipientPatientId || targetPatientDoc?.id || targetPatientAcct?.linkedPatientDocId,
+          intendedRecipientCode:
+            targetPatientDoc?.patientId || targetPatientAcct?.linkedPatientId,
+          intendedRecipientLabel: recipientLabel,
+          notificationId: eligibility.allowed ? notif.id : undefined,
+          title: notif.title,
+          preview: eligibility.allowed
+            ? notif.message
+            : `Suppressed prior to notification creation (${eligibility.deliveryStatus}).`,
+          deliveryStatus: eligibility.deliveryStatus,
+          responsibleUid: actorUid,
+          responsibleName: currentUser?.name || 'SmartCare Clinic System',
+          responsibleRole: currentUser?.role || 'System',
+          consentStatusAtTime: eligibility.consentStatusAtTime,
+          consentPurpose: eligibility.consentPurpose,
+          dedupKey: notif.dedupKey,
+        });
+
+        setCommunicationHistory((prev) => [commRecord, ...prev]);
+        if (firebaseUser && !isDemoMode && !isDemoPatient) {
+          await createCommunicationHistoryInFirestore(commRecord).catch(() => {});
+        }
+
+        if (!eligibility.allowed) {
+          return {
+            ...notif,
+            id: `suppressed-${notif.id}`,
+          };
+        }
+      }
+
+      setNotifications((prev) => [notif, ...prev]);
+      if (params.recipientUid && patientAccount?.uid === params.recipientUid) {
+        setPatientScopedNotifications((prev) => [notif, ...prev]);
+      }
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
         await createNotificationInFirestore(notif).catch(() => {});
       }
       return notif;
     },
-    [currentUser?.id, currentUser?.role, firebaseUser, isDemoMode]
+    [
+      currentUser?.id,
+      currentUser?.name,
+      currentUser?.role,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      notifications,
+      patientScopedNotifications,
+      patientAccounts,
+      patientAccount,
+      patients,
+      myPatientCommPreferences,
+      patientCommPreferencesList,
+      patientConsents,
+    ]
   );
 
   const markNotificationRead = useCallback(
@@ -2617,23 +4453,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const buildBackupDatasets = useCallback((): Partial<Record<BackupCategory, unknown[]>> => {
     const visits = consultations.map(({ prescriptions: _rx, ...visitFields }) => visitFields);
-    const prescriptions = consultations.map((c) => ({
-      id: `rx-${c.id}`,
-      visitId: c.id,
-      patientId: c.patientId,
-      patientName: c.patientName,
-      doctorName: c.doctorName,
-      date: c.date,
-      diagnosis: c.diagnosis,
-      items: c.prescriptions,
-    }));
+    const derivedPrescriptions =
+      prescriptions.length > 0
+        ? prescriptions
+        : consultations.map((c) => buildPrescriptionRecordFromConsultation(c));
+    const currentActorUid = currentUser?.id || 'local-user';
 
     return {
       patients,
       visits,
       appointments,
+      queueRecords: appointmentSlots.map((slot) => ({
+        ...slot,
+        _sourceCollection: 'appointmentSlots',
+      })),
       consultations,
-      prescriptions,
+      prescriptions: derivedPrescriptions,
+      followUps,
+      followUpRecalls,
       medicines,
       medicineBatches:
         medicineBatches.length > 0
@@ -2656,59 +4493,140 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? stockMovements
           : auditLogs
               .filter((l) => l.action === 'MEDICINE_DISPENSED' || l.action === 'STOCK_ADJUSTED')
-              .map((l) => ({ id: l.id, timestamp: l.timestamp, action: l.action, details: l.details })),
+              .map((l) => ({
+                id: l.id,
+                timestamp: l.timestamp,
+                action: l.action,
+                details: l.details,
+              })),
       dispensings,
+      suppliers,
+      purchases,
+      purchaseReceipts,
+      purchaseInvoices,
+      supplierPayments,
+      purchaseReturns,
       invoices,
       payments,
       refunds,
-      suppliers,
-      purchases: [
-        ...purchases,
-        ...purchaseReceipts,
-        ...purchaseInvoices,
-        ...supplierPayments,
-        ...purchaseReturns,
+      expenses,
+      expenseApprovals,
+      salaryPayments,
+      staff: [
+        ...staff.map((s) => ({ ...s, _sourceCollection: 'staff' })),
+        ...staffUsers.map((u) => ({
+          ...u,
+          id: `user-${u.uid}`,
+          _sourceCollection: 'users',
+        })),
+        ...staffInvitations.map((inv) => ({ ...inv, _sourceCollection: 'staffInvitations' })),
+        ...Object.entries(rolePermissions).map(([roleName, perms]) => ({
+          id: `roleperm-${roleName}`,
+          role: roleName,
+          permissions: perms,
+          _sourceCollection: 'rolePermissions',
+        })),
       ],
-      expenses: [...expenses, ...expenseApprovals],
-      staff,
-      auditLogs,
+      dutySchedules,
+      staffAttendance: attendanceRecords,
+      staffLeaves: leaveRequests,
+      notifications,
+      patientCommunicationPreferences: patientCommPreferencesList,
+      patientConsents,
+      patientConsentHistory,
+      communicationHistory,
+      patientDocuments: patientDocumentsRaw,
+      patientDocumentEvents: patientDocumentEventsRaw,
+      auditLogs: [
+        ...auditLogs.map((l) => ({ ...l, _sourceCollection: 'auditLogs' })),
+        ...backupHistory.map((b) => ({ ...b, _sourceCollection: 'backupHistory' })),
+      ],
       settings: [
-        { id: 'clinicSettings-general', ...clinicSettings },
-        { id: 'clinicSettings-clinicalConfig', departments, doctors },
-        { id: 'clinicSettings-preferences', ...clinicDefaultPreferences },
+        {
+          id: 'clinicSettings-general',
+          _sourceCollection: 'clinicSettings',
+          _docId: 'general',
+          ...clinicSettings,
+        },
+        {
+          id: 'clinicSettings-clinicalConfig',
+          _sourceCollection: 'clinicSettings',
+          _docId: 'clinicalConfig',
+          departments,
+          doctors,
+        },
+        {
+          id: 'clinicSettings-preferences',
+          _sourceCollection: 'clinicSettings',
+          _docId: 'preferences',
+          ...clinicDefaultPreferences,
+        },
+        {
+          id: `userPreferences-${currentActorUid}`,
+          _sourceCollection: 'userPreferences',
+          _docId: currentActorUid,
+          ...userPreferences,
+        },
       ],
     };
   }, [
     patients,
     appointments,
+    appointmentSlots,
     consultations,
+    prescriptions,
+    followUps,
+    followUpRecalls,
     medicines,
     medicineBatches,
     stockMovements,
     dispensings,
-    invoices,
-    payments,
-    refunds,
     suppliers,
     purchases,
     purchaseReceipts,
     purchaseInvoices,
     supplierPayments,
     purchaseReturns,
+    invoices,
+    payments,
+    refunds,
     expenses,
     expenseApprovals,
+    salaryPayments,
     staff,
+    staffUsers,
+    staffInvitations,
+    rolePermissions,
+    dutySchedules,
+    attendanceRecords,
+    leaveRequests,
+    notifications,
+    patientCommPreferencesList,
+    patientConsents,
+    patientConsentHistory,
+    communicationHistory,
+    patientDocumentsRaw,
+    patientDocumentEventsRaw,
     auditLogs,
+    backupHistory,
     clinicSettings,
     departments,
     doctors,
     clinicDefaultPreferences,
+    userPreferences,
+    currentUser?.id,
   ]);
 
   const exportClinicBackup = async (
     categories: BackupCategory[],
-    format: BackupFileFormat
-  ): Promise<{ record: BackupRecord; content: string; filename: string }> => {
+    format: BackupFileFormat,
+    onProgress?: (label: string, completed: number, total: number) => void
+  ): Promise<{
+    record: BackupRecord;
+    content: string;
+    filename: string;
+    manifest?: BackupManifest;
+  }> => {
     try {
       assertBackupExportAuthorized(currentUser?.role);
     } catch (err: any) {
@@ -2716,14 +4634,50 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw err;
     }
 
-    const datasets = buildBackupDatasets();
+    const useLiveFirestore = Boolean(firebaseUser && !isDemoMode);
+    let datasets: Partial<Record<BackupCategory, unknown[]>>;
+    let paginationTelemetry: {
+      mode: 'firestore_cursor_paginated' | 'demo_session_memory';
+      pageSize: number;
+      maxPagesPerCollection: number;
+      truncatedCollections: string[];
+    };
+    const exportWarnings: string[] = [];
+
+    if (useLiveFirestore) {
+      const paginated = await exportClinicCollectionsPaginatedFromFirestore({
+        categories,
+        adminUid: currentUser!.id,
+        onProgress,
+      });
+      datasets = paginated.datasets;
+      paginationTelemetry = paginated.pagination;
+      exportWarnings.push(...paginated.warnings);
+    } else {
+      onProgress?.('Demo Session Export', 0, categories.length);
+      datasets = buildBackupDatasets();
+      paginationTelemetry = {
+        mode: 'demo_session_memory',
+        pageSize: 200,
+        maxPagesPerCollection: 20,
+        truncatedCollections: [],
+      };
+      exportWarnings.push(
+        'Demo Session Mode active: exported current browser session state rather than live Cloud Firestore.'
+      );
+      onProgress?.('Complete', categories.length, categories.length);
+    }
+
     const dateStamp = getClinicToday();
+    const backupId = `BKP-${dateStamp.replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
     let content = '';
     let checksumSha256 = '';
     let totalRecords = 0;
+    let manifest: BackupManifest | undefined;
 
     if (format === 'JSON') {
       const built = await buildSanitizedBackupBundle({
+        backupId,
         clinicId: CLINIC_ID,
         timezone: clinicSettings.timezone,
         actorName: currentUser!.name,
@@ -2731,19 +4685,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actorRole: currentUser!.role,
         categories,
         datasets,
+        pagination: paginationTelemetry,
+        extraWarnings: exportWarnings,
       });
       content = built.jsonString;
       checksumSha256 = built.bundle.checksumSha256;
       totalRecords = built.totalRecords;
+      manifest = built.manifest;
     } else {
-      const csv = convertDatasetsToCsv(categories, datasets);
+      const csv = convertDatasetsToCsv(categories, datasets, {
+        backupId,
+        exportedAt: new Date().toISOString(),
+        schemaVersion: BACKUP_SCHEMA_VERSION,
+      });
       content = csv.csvString;
       totalRecords = csv.totalRecords;
       checksumSha256 = await computeSha256Hex(content);
     }
 
     const filename = `smartcare-backup-${dateStamp}-${format.toLowerCase()}.${format.toLowerCase()}`;
+    const combinedWarnings = manifest?.warnings || exportWarnings;
     const record = createBackupHistoryEntry({
+      backupId,
       categories,
       format,
       initiatedByName: currentUser!.name,
@@ -2753,27 +4716,80 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       verificationStatus: 'Verified Checksum',
       checksumSha256,
       totalRecords,
-      notes: `Manual ${format} export (${categories.length} categories, ${totalRecords} records).`,
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      encryptionStatus: 'Unencrypted Plaintext (SHA-256 Tamper Checksum Verified)',
+      knownOmissions: manifest?.knownOmissions || DEFAULT_KNOWN_OMISSIONS,
+      warnings: combinedWarnings,
+      notes: `Manual ${format} export (${categories.length} categories, ${totalRecords} records, mode=${paginationTelemetry.mode}).`,
     });
 
     setBackupHistory((prev) => [record, ...prev]);
 
-    if (firebaseUser && !isDemoMode) {
+    if (useLiveFirestore) {
       await appendBackupHistoryInFirestore(record).catch(() => {});
     }
 
     await logAction(
       'BACKUP_EXPORTED',
       'Settings',
-      `Exported ${format} clinic backup (${record.backupId}) covering ${categories.length} category(ies) and ${totalRecords} record(s).`,
+      `Exported ${format} clinic backup (${record.backupId}) covering ${categories.length} category(ies) and ${totalRecords} record(s) [mode=${paginationTelemetry.mode}].`,
       currentUser?.name,
       {
         targetId: record.backupId,
-        metadata: { format, totalRecords, checksumPrefix: checksumSha256.slice(0, 12) },
+        metadata: {
+          format,
+          totalRecords,
+          checksumPrefix: checksumSha256.slice(0, 12),
+          mode: paginationTelemetry.mode,
+          truncatedCount: paginationTelemetry.truncatedCollections.length,
+        },
       }
     );
 
-    return { record, content, filename };
+    return { record, content, filename, manifest };
+  };
+
+  const buildLocalRestoreIndex = (): RestoreExistingIndex => {
+    const datasets = buildBackupDatasets();
+    const existingIdsByCategory: Partial<Record<BackupCategory, Set<string>>> = {};
+    (Object.keys(datasets) as BackupCategory[]).forEach((cat) => {
+      const list = datasets[cat] || [];
+      const set = new Set<string>();
+      list.forEach((row: any) => {
+        if (row && typeof row.id === 'string' && row.id.trim()) set.add(row.id.trim());
+        else if (row && typeof row.patientUid === 'string' && row.patientUid.trim()) {
+          set.add(row.patientUid.trim());
+        } else if (row && typeof row.uid === 'string' && row.uid.trim()) {
+          set.add(row.uid.trim());
+        }
+      });
+      if (cat === 'prescriptions') {
+        consultations.forEach((c) => {
+          set.add(c.id);
+          set.add(`rx-${c.id}`);
+        });
+      }
+      existingIdsByCategory[cat] = set;
+    });
+
+    return {
+      existingIdsByCategory,
+      existingTimestampsByCategory: {
+        settings: {
+          'clinicSettings-general': clinicSettings.updatedAt || '',
+          'clinicSettings-preferences': clinicDefaultPreferences.updatedAt || '',
+          [`userPreferences-${currentUser?.id || 'local-user'}`]: userPreferences.updatedAt || '',
+        },
+      },
+      existingPatients: patients.map((p) => ({ id: p.id, patientId: p.patientId })),
+      existingMedicineIds: new Set(medicines.map((m) => m.id)),
+      existingInvoiceIds: new Set(invoices.map((inv) => inv.id)),
+      existingSupplierIds: new Set(suppliers.map((sup) => sup.id)),
+      existingPurchaseOrderIds: new Set(purchases.map((po) => po.id)),
+      existingFollowUpIds: new Set(followUps.map((f) => f.id)),
+      existingDocumentIds: new Set(patientDocumentsRaw.map((d) => d.id)),
+      existingStaffIds: new Set(staff.map((s) => s.id)),
+    };
   };
 
   const validateRestoreBundle = async (rawJson: string): Promise<RestoreValidationReport> => {
@@ -2784,33 +4800,63 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw err;
     }
 
-    const existingIds: Partial<Record<BackupCategory, Set<string>>> = {
-      patients: new Set(patients.map((x) => x.id)),
-      visits: new Set(consultations.map((x) => x.id)),
-      appointments: new Set(appointments.map((x) => x.id)),
-      consultations: new Set(consultations.map((x) => x.id)),
-      prescriptions: new Set([
-        ...prescriptions.map((x) => x.id),
-        ...consultations.map((x) => x.id),
-        ...consultations.map((x) => `rx-${x.id}`),
-      ]),
-      medicines: new Set(medicines.map((x) => x.id)),
-      invoices: new Set(invoices.map((x) => x.id)),
-      payments: new Set(payments.map((x) => x.id)),
-      refunds: new Set(refunds.map((x) => x.id)),
-      suppliers: new Set(suppliers.map((x) => x.id)),
-      expenses: new Set(expenses.map((x) => x.id)),
-      staff: new Set(staff.map((x) => x.id)),
-      auditLogs: new Set(auditLogs.map((x) => x.id)),
-    };
+    const index = buildLocalRestoreIndex();
 
-    const report = await validateRestoreBackupJson(
-      rawJson,
-      existingIds,
-      patients.map((p) => ({ id: p.id, patientId: p.patientId }))
-    );
+    // In Live Firestore Mode, augment index with paginated Firestore IDs for the declared categories + anchors
+    if (firebaseUser && !isDemoMode) {
+      try {
+        const preliminary = JSON.parse(rawJson);
+        if (Array.isArray(preliminary?.categories) && preliminary.categories.length > 0) {
+          const validCats = preliminary.categories as BackupCategory[];
+          const catsToQuery = Array.from(
+            new Set<BackupCategory>([
+              ...validCats,
+              'patients',
+              'medicines',
+              'invoices',
+              'followUps',
+              'patientDocuments',
+              'staff',
+              'settings',
+            ])
+          );
+          const liveSnap = await exportClinicCollectionsPaginatedFromFirestore({
+            categories: catsToQuery,
+            adminUid: currentUser!.id,
+            maxPagesPerCollection: 10,
+          });
+          (Object.keys(liveSnap.datasets) as BackupCategory[]).forEach((cat) => {
+            const arr = liveSnap.datasets[cat] || [];
+            const idSet = index.existingIdsByCategory[cat] || new Set<string>();
+            arr.forEach((row: any) => {
+              if (row?.id) idSet.add(String(row.id));
+              if (cat === 'settings' && row?.id && row?.updatedAt) {
+                index.existingTimestampsByCategory = index.existingTimestampsByCategory || {};
+                index.existingTimestampsByCategory.settings =
+                  index.existingTimestampsByCategory.settings || {};
+                index.existingTimestampsByCategory.settings[String(row.id)] = String(row.updatedAt);
+              }
+            });
+            index.existingIdsByCategory[cat] = idSet;
+          });
+          if (Array.isArray(liveSnap.datasets.patients)) {
+            const patMap = new Map<string, { id: string; patientId: string }>();
+            (index.existingPatients || []).forEach((p) => patMap.set(p.id, p));
+            (liveSnap.datasets.patients as any[]).forEach((p) => {
+              if (p?.id && p?.patientId) patMap.set(p.id, { id: p.id, patientId: p.patientId });
+            });
+            index.existingPatients = Array.from(patMap.values());
+          }
+        }
+      } catch {
+        // Invalid JSON or offline fallback is cleanly handled inside validateRestoreBackupJson
+      }
+    }
+
+    const report = await validateRestoreBackupJson(rawJson, index);
 
     const record = createBackupHistoryEntry({
+      backupId: report.backupId,
       categories: report.categoriesFound.length > 0 ? report.categoriesFound : ['settings'],
       format: 'JSON',
       initiatedByName: currentUser!.name,
@@ -2820,9 +4866,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       verificationStatus: report.valid ? 'Verified Checksum' : 'Validation Failed',
       checksumSha256: report.parsedBundle?.checksumSha256 || 'invalid',
       totalRecords: report.totalRecordsInFile,
+      schemaVersion: report.schemaVersion,
+      encryptionStatus: report.encryptionStatus,
+      knownOmissions: report.knownOmissions,
+      warnings: report.warnings,
       notes: report.valid
-        ? `Dry-run validation passed: ${report.newNonDuplicateCount} new, ${report.duplicateIdsCount} existing duplicates skipped.`
-        : `Validation failed: ${report.errors[0] || 'Schema error'}`,
+        ? `Dry-run validation passed: ${report.createCount} create, ${report.updateCount} safe settings update, ${report.skipCount} duplicate/protected skip.`
+        : `Validation failed: ${report.errors[0] || 'Schema/checksum error'}`,
     });
 
     setBackupHistory((prev) => [record, ...prev]);
@@ -2834,7 +4884,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       report.valid ? 'RESTORE_VALIDATED' : 'RESTORE_VALIDATION_FAILED',
       'Settings',
       report.valid
-        ? `Validated backup bundle (${report.newNonDuplicateCount} new, ${report.duplicateIdsCount} duplicate records detected).`
+        ? `Validated backup bundle (${report.createCount} create, ${report.updateCount} safe setting update, ${report.skipCount} protected/duplicate skip).`
         : `Rejected invalid backup bundle: ${report.errors.join('; ')}`,
       currentUser?.name,
       {
@@ -2848,8 +4898,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const applyValidatedRestore = async (
     report: RestoreValidationReport,
-    confirmationText: string
-  ): Promise<{ addedCount: number; skippedDuplicates: number }> => {
+    confirmationText: string,
+    onProgress?: (progress: RestoreExecutionProgress) => void
+  ): Promise<RestoreExecutionSummary> => {
     assertOnlineForLiveWrite('apply backup restore');
     try {
       assertBackupExportAuthorized(currentUser?.role);
@@ -2858,168 +4909,170 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw err;
     }
 
-    if (!report.valid || !report.parsedBundle) {
-      throw new Error('Cannot apply restore: backup validation failed.');
+    if (!report.valid || !report.parsedBundle || !report.plan) {
+      throw new Error('Cannot apply restore: backup integrity validation must pass first.');
     }
     if (confirmationText.trim() !== 'RESTORE') {
       throw new Error('Explicit confirmation required: type RESTORE to proceed.');
     }
 
     const bundle = report.parsedBundle;
-    let addedCount = 0;
+    const plan = report.plan;
+    const backupId =
+      report.backupId || bundle.backupId || bundle.manifest?.backupId || `REST-${Date.now()}`;
 
-    const collectAdditions = <T extends { id: string }>(
-      current: T[],
-      incoming: unknown[] | undefined
+    let executionSummary: RestoreExecutionSummary;
+
+    if (firebaseUser && !isDemoMode) {
+      executionSummary = await executeStagedRestoreBatchesInFirestore({
+        plan,
+        backupId,
+        adminUid: currentUser!.id,
+        resolveDoctorMeta: (doctorName, doctorId) => resolveDoctorMeta(doctorName || '', doctorId),
+        defaultSlotDurationMinutes: clinicSettings.defaultSlotDurationMinutes || 15,
+        onProgress,
+      });
+    } else {
+      onProgress?.({
+        stage: 'preparing',
+        completedBatches: 0,
+        totalBatches: 1,
+        addedCount: 0,
+        updatedCount: 0,
+        skippedCount: report.skipCount,
+        errorCount: 0,
+      });
+      let demoAdded = 0;
+      let demoUpdated = 0;
+      (Object.keys(plan.creationsByCategory) as BackupCategory[]).forEach((cat) => {
+        if (IMMUTABLE_BACKUP_CATEGORIES.has(cat)) return;
+        demoAdded += plan.creationsByCategory[cat]?.length || 0;
+      });
+      (Object.keys(plan.safeUpdatesByCategory) as BackupCategory[]).forEach((cat) => {
+        demoUpdated += plan.safeUpdatesByCategory[cat]?.length || 0;
+      });
+      executionSummary = {
+        status: 'Completed',
+        backupId,
+        addedCount: demoAdded,
+        updatedCount: demoUpdated,
+        skippedDuplicates: report.skipCount,
+        completedBatches: 1,
+        totalBatches: 1,
+        errors: [],
+        notes: `Demo Session staged merge completed (${demoAdded} added, ${demoUpdated} settings updated, ${report.skipCount} preserved untouched).`,
+      };
+      onProgress?.({
+        stage: 'finalizing',
+        completedBatches: 1,
+        totalBatches: 1,
+        addedCount: demoAdded,
+        updatedCount: demoUpdated,
+        skippedCount: report.skipCount,
+        errorCount: 0,
+      });
+    }
+
+    // Merge missing planned records into local React state (auditLogs NEVER altered/deleted)
+    const mergeUniqueById = <T extends { id: string }>(
+      prev: T[],
+      incoming: Record<string, unknown>[] | undefined
     ): T[] => {
-      if (!Array.isArray(incoming)) return [];
-      const existingSet = new Set(current.map((item) => item.id));
-      const additions: T[] = [];
-      for (const raw of incoming) {
-        const candidate = raw as T;
-        if (candidate?.id && !existingSet.has(candidate.id)) {
-          existingSet.add(candidate.id);
-          additions.push(candidate);
-          addedCount += 1;
-        }
-      }
-      return additions;
+      if (!incoming || incoming.length === 0) return prev;
+      const existing = new Set(prev.map((x) => x.id));
+      const toAdd = incoming.filter((r) => typeof r.id === 'string' && !existing.has(r.id)) as unknown as T[];
+      return toAdd.length > 0 ? [...toAdd, ...prev] : prev;
     };
 
-    const addedPatients = collectAdditions(patients, bundle.records.patients);
-    const addedMedicines = collectAdditions(medicines, bundle.records.medicines);
-    const addedAppointments = collectAdditions(appointments, bundle.records.appointments);
-    const addedConsultations = collectAdditions(consultations, bundle.records.consultations);
-    const addedInvoices = collectAdditions(invoices, bundle.records.invoices);
-    const addedPayments = collectAdditions(payments, bundle.records.payments);
-    const addedRefunds = collectAdditions(refunds, bundle.records.refunds);
-    const addedSuppliers = collectAdditions(suppliers, bundle.records.suppliers);
-    const validExpenses = Array.isArray(bundle.records.expenses)
-      ? (bundle.records.expenses as any[]).filter((e) => e && typeof e.amount === 'number' && e.category)
-      : undefined;
-    const addedExpenses = collectAdditions(expenses, validExpenses);
-    const addedStaff = collectAdditions(staff, bundle.records.staff);
-
-    // Note: auditLogs are NEVER overwritten or cleared during restore to preserve compliance trail.
-    if (firebaseUser && !isDemoMode) {
-      const writeCollectionAdditions = async <T extends { id: string }>(
-        colName: string,
-        rows: T[]
-      ) => {
-        for (const row of rows) {
-          const targetRef = doc(db, colName, row.id);
-          const snap = await getDoc(targetRef);
-          if (!snap.exists()) {
-            await setDoc(targetRef, row);
-          }
-        }
-      };
-
-      await writeCollectionAdditions('patients', addedPatients);
-      await writeCollectionAdditions('medicines', addedMedicines);
-      for (const row of addedAppointments) {
-        const aptRef = doc(db, 'appointments', row.id);
-        const aptSnap = await getDoc(aptRef);
-        if (aptSnap.exists()) continue;
-
-        if (row.status === 'Scheduled' && row.time) {
-          const batch = writeBatch(db);
-          const { docSetting, canonicalDoctorName, doctorId } = resolveDoctorMeta(
-            row.doctorName,
-            row.doctorId
-          );
-          const duration = Math.max(
-            5,
-            Number(row.durationMinutes) ||
-              docSetting?.slotDurationMinutes ||
-              clinicSettings.defaultSlotDurationMinutes ||
-              15
-          );
-          const step =
-            docSetting?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15;
-          const normalized = normalizeAppointmentTime(row.time) || row.time;
-          const covered = getAppointmentCoveredSlots(
-            canonicalDoctorName,
-            row.date,
-            normalized,
-            duration,
-            step
-          );
-          covered.forEach((slotObj) => {
-            batch.set(
-              doc(db, 'appointmentSlots', slotObj.slotId),
-              omitUndefined({
-                id: slotObj.slotId,
-                doctorId,
-                doctorName: canonicalDoctorName,
-                date: row.date,
-                time: slotObj.time,
-                status: 'Booked' as const,
-                appointmentId: row.id,
-                updatedAt: new Date().toISOString(),
-              })
-            );
-          });
-          batch.set(
-            aptRef,
-            omitUndefined({
-              ...row,
-              doctorId: doctorId ?? row.doctorId,
-              doctorName: canonicalDoctorName,
-              time: normalized,
-            })
-          );
-          await batch.commit();
-        } else {
-          await setDoc(aptRef, row);
-        }
-      }
-      for (const consRow of addedConsultations) {
-        const consRef = doc(db, 'consultations', consRow.id);
-        const consSnap = await getDoc(consRef);
-        if (consSnap.exists()) continue;
-        const batch = writeBatch(db);
-        batch.set(consRef, consRow);
-        if (consRow.patientId) {
-          batch.set(
-            doc(db, 'patients', consRow.patientId, 'visits', consRow.id),
-            stripConsultationPrescriptionsToVisit(consRow)
-          );
-        }
-        if (consRow.prescriptionStatus === 'Approved') {
-          batch.set(
-            doc(db, 'prescriptions', consRow.id),
-            buildPrescriptionRecordFromConsultation(consRow)
-          );
-        }
-        await batch.commit();
-      }
-      await writeCollectionAdditions('invoices', addedInvoices);
-      await writeCollectionAdditions('payments', addedPayments);
-      await writeCollectionAdditions('refunds', addedRefunds);
-      await writeCollectionAdditions('suppliers', addedSuppliers);
-      await writeCollectionAdditions('expenses', addedExpenses);
-      await writeCollectionAdditions('staff', addedStaff);
+    const creations = plan.creationsByCategory;
+    if (creations.patients?.length) setPatients((prev) => mergeUniqueById(prev, creations.patients));
+    if (creations.medicines?.length) setMedicines((prev) => mergeUniqueById(prev, creations.medicines));
+    if (creations.medicineBatches?.length) {
+      setMedicineBatches((prev) => mergeUniqueById(prev, creations.medicineBatches));
     }
-
-    if (addedPatients.length > 0) setPatients((prev) => [...addedPatients, ...prev]);
-    if (addedMedicines.length > 0) setMedicines((prev) => [...addedMedicines, ...prev]);
-    if (addedAppointments.length > 0) setAppointments((prev) => [...addedAppointments, ...prev]);
-    if (addedConsultations.length > 0) {
-      setConsultations((prev) => [...addedConsultations, ...prev]);
-      const restoredRx = addedConsultations.map((c) =>
-        buildPrescriptionRecordFromConsultation(c)
+    if (creations.stockMovements?.length) {
+      setStockMovements((prev) => mergeUniqueById(prev, creations.stockMovements));
+    }
+    if (creations.dispensings?.length) {
+      setDispensings((prev) => mergeUniqueById(prev, creations.dispensings));
+    }
+    if (creations.appointments?.length) {
+      setAppointments((prev) => mergeUniqueById(prev, creations.appointments));
+    }
+    if (creations.consultations?.length) {
+      const addedCons = creations.consultations as unknown as Consultation[];
+      setConsultations((prev) => mergeUniqueById(prev, creations.consultations));
+      const derivedRx = addedCons.map((c) => buildPrescriptionRecordFromConsultation(c));
+      setPrescriptions((prev) => mergeUniqueById(prev, derivedRx as unknown as Record<string, unknown>[]));
+    } else if (creations.prescriptions?.length) {
+      setPrescriptions((prev) => mergeUniqueById(prev, creations.prescriptions));
+    }
+    if (creations.followUps?.length) setFollowUps((prev) => mergeUniqueById(prev, creations.followUps));
+    if (creations.followUpRecalls?.length) {
+      setFollowUpRecalls((prev) => mergeUniqueById(prev, creations.followUpRecalls));
+    }
+    if (creations.invoices?.length) setInvoices((prev) => mergeUniqueById(prev, creations.invoices));
+    if (creations.payments?.length) setPayments((prev) => mergeUniqueById(prev, creations.payments));
+    if (creations.refunds?.length) setRefunds((prev) => mergeUniqueById(prev, creations.refunds));
+    if (creations.suppliers?.length) setSuppliers((prev) => mergeUniqueById(prev, creations.suppliers));
+    if (creations.purchases?.length) setPurchases((prev) => mergeUniqueById(prev, creations.purchases));
+    if (creations.purchaseReceipts?.length) {
+      setPurchaseReceipts((prev) => mergeUniqueById(prev, creations.purchaseReceipts));
+    }
+    if (creations.purchaseInvoices?.length) {
+      setPurchaseInvoices((prev) => mergeUniqueById(prev, creations.purchaseInvoices));
+    }
+    if (creations.supplierPayments?.length) {
+      setSupplierPayments((prev) => mergeUniqueById(prev, creations.supplierPayments));
+    }
+    if (creations.purchaseReturns?.length) {
+      setPurchaseReturns((prev) => mergeUniqueById(prev, creations.purchaseReturns));
+    }
+    if (creations.expenses?.length) setExpenses((prev) => mergeUniqueById(prev, creations.expenses));
+    if (creations.salaryPayments?.length) {
+      setSalaryPayments((prev) => mergeUniqueById(prev, creations.salaryPayments));
+    }
+    if (creations.staff?.length) {
+      const staffRows = creations.staff.filter(
+        (r) => !r._sourceCollection || r._sourceCollection === 'staff'
       );
-      setPrescriptions((prev) => [...restoredRx, ...prev]);
+      if (staffRows.length > 0) setStaff((prev) => mergeUniqueById(prev, staffRows));
     }
-    if (addedInvoices.length > 0) setInvoices((prev) => [...addedInvoices, ...prev]);
-    if (addedPayments.length > 0) setPayments((prev) => [...addedPayments, ...prev]);
-    if (addedRefunds.length > 0) setRefunds((prev) => [...addedRefunds, ...prev]);
-    if (addedSuppliers.length > 0) setSuppliers((prev) => [...addedSuppliers, ...prev]);
-    if (addedExpenses.length > 0) setExpenses((prev) => [...addedExpenses, ...prev]);
-    if (addedStaff.length > 0) setStaff((prev) => [...addedStaff, ...prev]);
+    if (creations.dutySchedules?.length) {
+      setDutySchedules((prev) => mergeUniqueById(prev, creations.dutySchedules));
+    }
+    if (creations.staffAttendance?.length) {
+      setAttendanceRecords((prev) => mergeUniqueById(prev, creations.staffAttendance));
+    }
+    if (creations.staffLeaves?.length) {
+      setLeaveRequests((prev) => mergeUniqueById(prev, creations.staffLeaves));
+    }
+    if (creations.notifications?.length) {
+      setNotifications((prev) => mergeUniqueById(prev, creations.notifications));
+    }
+    if (creations.patientDocuments?.length) {
+      setPatientDocumentsRaw((prev) => mergeUniqueById(prev, creations.patientDocuments));
+    }
+
+    const settingRows = [
+      ...(creations.settings || []),
+      ...(plan.safeUpdatesByCategory.settings || []),
+    ];
+    for (const sRow of settingRows) {
+      if (sRow.id === 'clinicSettings-general' || sRow._docId === 'general') {
+        const { id: _i, _sourceCollection: _s, _docId: _d, ...rest } = sRow;
+        setClinicSettings((prev) => ({ ...prev, ...(rest as Partial<ClinicSettings>) }));
+      } else if (sRow.id === 'clinicSettings-clinicalConfig' || sRow._docId === 'clinicalConfig') {
+        if (Array.isArray(sRow.departments)) setDepartments(sRow.departments as DepartmentSetting[]);
+        if (Array.isArray(sRow.doctors)) setDoctors(sRow.doctors as DoctorSetting[]);
+      } else if (sRow.id === 'clinicSettings-preferences' || sRow._docId === 'preferences') {
+        const { id: _i, _sourceCollection: _s, _docId: _d, ...rest } = sRow;
+        setClinicDefaultPreferences((prev) => ({ ...prev, ...(rest as Partial<AppPreferences>) }));
+      }
+    }
 
     const record = createBackupHistoryEntry({
+      backupId,
       categories: report.categoriesFound,
       format: 'JSON',
       initiatedByName: currentUser!.name,
@@ -3028,8 +5081,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       fileReference: `restore-${bundle.exportedAt.slice(0, 10)}.json`,
       verificationStatus: 'Verified Checksum',
       checksumSha256: bundle.checksumSha256,
-      totalRecords: addedCount,
-      notes: `Safe non-destructive merge applied: ${addedCount} new record(s) added, ${report.duplicateIdsCount} existing record(s) preserved untouched.`,
+      totalRecords: executionSummary.addedCount + executionSummary.updatedCount,
+      schemaVersion: report.schemaVersion,
+      encryptionStatus: report.encryptionStatus,
+      knownOmissions: report.knownOmissions,
+      warnings: executionSummary.errors.length > 0 ? executionSummary.errors : report.warnings,
+      notes: executionSummary.notes,
     });
 
     setBackupHistory((prev) => [record, ...prev]);
@@ -3040,15 +5097,80 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logAction(
       'RESTORE_APPLIED',
       'Settings',
-      `Applied verified non-destructive restore (${addedCount} new records added, ${report.duplicateIdsCount} duplicates skipped; audit logs preserved).`,
+      `Staged restore (${backupId}) completed [${executionSummary.status}]: ${executionSummary.addedCount} added, ${executionSummary.updatedCount} updated, ${executionSummary.skippedDuplicates} skipped, ${executionSummary.errors.length} batch warning(s).`,
       currentUser?.name,
       {
         targetId: record.backupId,
-        metadata: { addedCount, skippedDuplicates: report.duplicateIdsCount },
+        result: executionSummary.errors.length > 0 ? 'Failure' : 'Success',
+        metadata: {
+          addedCount: executionSummary.addedCount,
+          updatedCount: executionSummary.updatedCount,
+          skippedDuplicates: executionSummary.skippedDuplicates,
+          errorCount: executionSummary.errors.length,
+        },
       }
     );
 
-    return { addedCount, skippedDuplicates: report.duplicateIdsCount };
+    return executionSummary;
+  };
+
+  const runSafeRecoveryVerification = async (): Promise<RecoveryVerificationReport> => {
+    try {
+      assertBackupExportAuthorized(currentUser?.role);
+    } catch (err: any) {
+      await logAccessDenied('settings', 'manage', 'backupRecoveryVerify', err.message);
+      throw err;
+    }
+
+    const verificationReport = await runRecoveryVerificationSuite();
+
+    const record = createBackupHistoryEntry({
+      backupId: verificationReport.runId,
+      categories: [
+        'patients',
+        'consultations',
+        'medicines',
+        'medicineBatches',
+        'invoices',
+        'payments',
+        'patientDocuments',
+        'auditLogs',
+        'settings',
+      ],
+      format: 'JSON',
+      initiatedByName: currentUser!.name,
+      initiatedByUid: currentUser!.id,
+      status: 'Recovery Verified',
+      fileReference: `synthetic-verification-${verificationReport.syntheticBundleId}.json`,
+      verificationStatus: verificationReport.overallPassed ? 'Verified Checksum' : 'Validation Failed',
+      checksumSha256: verificationReport.syntheticChecksumSha256,
+      totalRecords: verificationReport.syntheticRecordCount,
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      encryptionStatus: 'Unencrypted Plaintext (SHA-256 Tamper Checksum Verified)',
+      notes: verificationReport.notes,
+    });
+
+    setBackupHistory((prev) => [record, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await appendBackupHistoryInFirestore(record).catch(() => {});
+    }
+
+    await logAction(
+      'RECOVERY_VERIFICATION_RUN',
+      'Settings',
+      `Executed safe synthetic recovery verification (${verificationReport.runId}): ${verificationReport.checks.filter((c) => c.passed).length}/${verificationReport.checks.length} checks passed (zero production writes).`,
+      currentUser?.name,
+      {
+        targetId: verificationReport.runId,
+        result: verificationReport.overallPassed ? 'Success' : 'Failure',
+        metadata: {
+          syntheticBundleId: verificationReport.syntheticBundleId,
+          checksCount: verificationReport.checks.length,
+        },
+      }
+    );
+
+    return verificationReport;
   };
 
   // =========================================================================
@@ -4390,7 +6512,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 
     const canMirrorConsultation =
-      currentUser?.role === 'Admin' || currentUser?.role === 'Doctor';
+      (currentUser?.role as string) === 'Admin' || (currentUser?.role as string) === 'Doctor';
 
     let finalResult: {
       dispensing: DispensingRecord;
@@ -6802,6 +8924,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       data.doctorName,
       data.doctorId
     );
+
+    const docAvail = isDoctorAvailableForAppointment({
+      doctorId,
+      doctorName: canonicalDoctorName,
+      date: data.date,
+      time: normalizedTime,
+      doctorSchedules: dutySchedules,
+      approvedLeaves: leaveRequests,
+      clinicDoctors: doctors,
+    });
+    if (!docAvail.available) {
+      throw new Error(docAvail.reason || 'Doctor is not available at the requested date/time.');
+    }
+
     const duration = Math.max(
       5,
       Number(data.durationMinutes) ||
@@ -7386,6 +9522,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       requestedDoctorName || targetApt.doctorName,
       isSwitchingByName ? newDoctorId : (newDoctorId ?? targetApt.doctorId)
     );
+
+    const docAvail = isDoctorAvailableForAppointment({
+      doctorId: destDocMeta.doctorId,
+      doctorName: destDocMeta.canonicalDoctorName,
+      date: newDate,
+      time: newTime,
+      doctorSchedules: dutySchedules,
+      approvedLeaves: leaveRequests,
+      clinicDoctors: doctors,
+    });
+    if (!docAvail.available) {
+      throw new Error(docAvail.reason || 'Doctor is not available at the new appointment date/time.');
+    }
 
     const existingMaxTokenOnDestination = appointments
       .filter(
@@ -9180,6 +11329,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setAppointmentSlots(scoped.slotLocks);
           setPatientCorrectionRequests(scoped.correctionRequests);
           setPatientScopedNotifications(scoped.notifications);
+          setPatientScopedFollowUps(
+            getPatientVisibleFollowUps(
+              scoped.followUps,
+              patientAccount.linkedPatientDocId,
+              patientAccount.linkedPatientId,
+              getClinicToday()
+            )
+          );
+          setMyPatientCommPreferences(scoped.communicationPreferences);
+          setPatientConsents(scoped.consents);
+          setPatientConsentHistory(scoped.consentHistory);
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -9355,11 +11515,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
     createNotification({
       recipientUid: req.patientUid,
+      recipientPatientId: targetPatient.id,
       title: safeNotif.title,
       message: safeNotif.message,
       type: 'patient_link_approved',
       category: 'patient_portal',
       relatedRecordId: targetPatient.patientId,
+      isEssentialSecurity: true,
     }).catch(() => {});
   };
 
@@ -9944,6 +12106,357 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return newApt;
   };
 
+  const bookFollowUpFromPatientPortal: DataContextType['bookFollowUpFromPatientPortal'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('book follow-up appointment');
+    if (!isPatientActiveLinked || !patientAccount || !myPatientRecord) {
+      throw new Error('Only verified, staff-linked patient accounts can book follow-up slots.');
+    }
+
+    const targetFu = patientScopedFollowUps.find((f) => f.id === params.followUpId);
+    if (!targetFu || !targetFu.doctorApproved) {
+      throw new Error('Only doctor-approved follow-up recommendations linked to your record can be booked.');
+    }
+    if (targetFu.status === 'Completed' || targetFu.status === 'Cancelled') {
+      throw new Error(`Follow-up is ${targetFu.status} and cannot be booked.`);
+    }
+    if (targetFu.status === 'Scheduled' && targetFu.scheduledAppointmentId) {
+      const existingApt = patientScopedAppointments.find(
+        (a) => a.id === targetFu.scheduledAppointmentId
+      );
+      if (existingApt && params.idempotencyKey && existingApt.idempotencyKey === params.idempotencyKey) {
+        return { appointment: existingApt, followUp: targetFu };
+      }
+      throw new Error('An appointment has already been scheduled for this follow-up.');
+    }
+    if (!isValidClinicDateString(params.date)) {
+      throw new Error('Please choose a valid appointment date.');
+    }
+
+    const { docSetting: doctor, canonicalDoctorName, doctorId, stableDoctorKey } =
+      resolveDoctorMeta(targetFu.doctorName, targetFu.doctorId);
+
+    const { slots, closedReason } = computeDoctorAvailableSlots({
+      doctor,
+      date: params.date,
+      clinicSettings,
+      appointments: isDemoPatient ? appointments : patientScopedAppointments,
+      slotLocks: appointmentSlots,
+    });
+    if (closedReason) {
+      throw new Error(closedReason);
+    }
+    const chosenSlot = slots.find((s) => s.time.toUpperCase() === params.time.trim().toUpperCase());
+    if (!chosenSlot || !chosenSlot.available) {
+      throw new Error('Selected slot is no longer available. Please choose another available time.');
+    }
+
+    const duration = Math.max(
+      5,
+      doctor?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15
+    );
+    const step = doctor?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15;
+    const startMins = parseTimeToMinutes(chosenSlot.time);
+    if (startMins === null) {
+      throw new Error('Invalid appointment slot time.');
+    }
+    const endMins = Math.min(1440, startMins + duration);
+    const coveredSlots = getAppointmentCoveredSlots(
+      canonicalDoctorName,
+      params.date,
+      chosenSlot.time,
+      duration,
+      step
+    );
+
+    const recordId = params.idempotencyKey
+      ? sanitizeFirestoreDocId(params.idempotencyKey, 'apt-pfu-')
+      : sanitizeFirestoreDocId(`pfu_${targetFu.id}_${params.date}_${chosenSlot.time}`, 'apt-pfu-');
+    const nowIso = new Date().toISOString();
+    let assignedToken = Math.max(
+      1,
+      appointments
+        .filter((a) => a.date === params.date && a.doctorName === canonicalDoctorName)
+        .reduce((max, a) => Math.max(max, Number(a.tokenNumber) || 0), 0) + 1
+    );
+    let isRetry = false;
+    let existingAppointment: Appointment | null = null;
+
+    if (firebaseUser && !isDemoPatient) {
+      const fuRef = doc(db, 'followUps', targetFu.id);
+      const aptRef = doc(db, 'appointments', recordId);
+      const slotRefs = coveredSlots.map((s) => doc(db, 'appointmentSlots', s.slotId));
+      const counterId = buildQueueCounterId(stableDoctorKey, params.date);
+      const counterRef = doc(db, 'queueCounters', counterId);
+      const scheduleId = buildDoctorDayScheduleId(stableDoctorKey, params.date);
+      const scheduleRef = doc(db, 'doctorDaySchedules', scheduleId);
+
+      try {
+        await runTransaction(db, async (tx) => {
+          isRetry = false;
+          existingAppointment = null;
+
+          const [fuSnap, aptSnap, scheduleSnap, counterSnap, ...slotSnaps] = await Promise.all([
+            tx.get(fuRef),
+            tx.get(aptRef),
+            tx.get(scheduleRef),
+            tx.get(counterRef),
+            ...slotRefs.map((r) => tx.get(r)),
+          ]);
+
+          if (!fuSnap.exists()) {
+            throw new Error('Follow-up recommendation was not found.');
+          }
+          const liveFu = fuSnap.data() as FollowUpRecommendation;
+          if (
+            !liveFu.doctorApproved ||
+            !isRecordOwnedByPatient(liveFu.patientId, myPatientRecord.id, myPatientRecord.patientId)
+          ) {
+            throw new Error('Access denied: follow-up is not approved for your patient record.');
+          }
+          if (liveFu.status === 'Scheduled' && liveFu.scheduledAppointmentId) {
+            if (aptSnap.exists()) {
+              isRetry = true;
+              existingAppointment = aptSnap.data() as Appointment;
+              assignedToken = existingAppointment.tokenNumber;
+              return;
+            }
+            throw new Error('This follow-up already has a scheduled appointment.');
+          }
+          if (liveFu.status !== 'Pending') {
+            throw new Error(`Follow-up is ${liveFu.status} and cannot be booked.`);
+          }
+
+          if (aptSnap.exists()) {
+            const existing = aptSnap.data() as Appointment;
+            if (params.idempotencyKey && existing.idempotencyKey === params.idempotencyKey) {
+              isRetry = true;
+              existingAppointment = existing;
+              assignedToken = existing.tokenNumber;
+              return;
+            }
+            throw new Error('Duplicate booking request ID detected.');
+          }
+
+          const existingIntervals: DoctorDayScheduleInterval[] = scheduleSnap.exists()
+            ? ((scheduleSnap.data()?.bookedIntervals || []) as DoctorDayScheduleInterval[]).filter(
+                (iv) => iv.status === 'Booked' && iv.appointmentId !== recordId
+              )
+            : [];
+          const overlap = existingIntervals.find(
+            (iv) => Math.max(startMins, iv.startMinutes) < Math.min(endMins, iv.endMinutes)
+          );
+          if (overlap) {
+            throw new Error('This appointment slot was just booked. Please pick another time.');
+          }
+          for (const sSnap of slotSnaps) {
+            if (sSnap.exists() && (sSnap.data() as AppointmentSlotRecord).status === 'Booked') {
+              throw new Error('This appointment slot was just booked. Please pick another time.');
+            }
+          }
+
+          const nextSeq = counterSnap.exists()
+            ? Math.max(1, Number(counterSnap.data()?.nextSequence) || 1)
+            : 1;
+          assignedToken = nextSeq;
+
+          tx.set(
+            counterRef,
+            omitUndefined({
+              id: counterId,
+              doctorId,
+              doctorName: canonicalDoctorName,
+              date: params.date,
+              nextSequence: nextSeq + 1,
+              lastAppointmentId: recordId,
+              updatedAt: nowIso,
+            })
+          );
+
+          tx.set(
+            scheduleRef,
+            omitUndefined({
+              id: scheduleId,
+              doctorId,
+              doctorName: canonicalDoctorName,
+              date: params.date,
+              bookedIntervals: [
+                ...existingIntervals,
+                {
+                  appointmentId: recordId,
+                  startMinutes: startMins,
+                  endMinutes: endMins,
+                  time: chosenSlot.time,
+                  status: 'Booked' as const,
+                },
+              ],
+              lastAppointmentId: recordId,
+              updatedAt: nowIso,
+            })
+          );
+
+          coveredSlots.forEach((slotObj, idx) => {
+            tx.set(
+              slotRefs[idx],
+              omitUndefined({
+                id: slotObj.slotId,
+                doctorName: canonicalDoctorName,
+                date: params.date,
+                time: slotObj.time,
+                status: 'Booked' as const,
+                bookedByUid: patientAccount.uid,
+                appointmentId: recordId,
+                updatedAt: nowIso,
+              })
+            );
+          });
+
+          const aptPayload: Appointment = omitUndefined({
+            id: recordId,
+            tokenNumber: assignedToken,
+            patientId: myPatientRecord.id,
+            patientName: myPatientRecord.name,
+            patientPhone: myPatientRecord.phone,
+            doctorId,
+            doctorName: canonicalDoctorName,
+            department: targetFu.department || doctor?.department || 'General Internal Medicine',
+            date: params.date,
+            time: chosenSlot.time,
+            type: 'Follow-up',
+            status: 'Scheduled',
+            symptoms: `Follow-up appointment booking (Ref ${targetFu.id})`,
+            fee: doctor?.consultationFee ?? clinicSettings.defaultConsultationFee,
+            bookingSource: 'Patient Portal',
+            patientUid: patientAccount.uid,
+            followUpId: targetFu.id,
+            cancellationRequested: false,
+            durationMinutes: duration,
+            idempotencyKey: params.idempotencyKey,
+          });
+          tx.set(aptRef, aptPayload);
+
+          tx.update(fuRef, {
+            status: 'Scheduled',
+            scheduledAppointmentId: recordId,
+            scheduledDate: params.date,
+            scheduledTime: chosenSlot.time,
+            updatedAt: nowIso,
+            updatedByUid: patientAccount.uid,
+            updatedByName: myPatientRecord.name,
+          });
+        });
+
+        reportConnectivitySuccess();
+      } catch (error: any) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Follow-up booking was not saved.');
+        }
+        throw new Error(error?.message || 'Unable to book follow-up appointment.');
+      }
+
+      if (isRetry && existingAppointment) {
+        const retriedApt = existingAppointment as Appointment;
+        const retriedFu: PatientPortalFollowUpView = {
+          ...targetFu,
+          status: 'Scheduled',
+          scheduledAppointmentId: retriedApt.id,
+          scheduledDate: retriedApt.date,
+          scheduledTime: retriedApt.time,
+          updatedAt: nowIso,
+        };
+        setPatientScopedAppointments((prev) =>
+          prev.some((a) => a.id === retriedApt.id) ? prev : [retriedApt, ...prev]
+        );
+        setPatientScopedFollowUps((prev) =>
+          prev.map((f) => (f.id === retriedFu.id ? retriedFu : f))
+        );
+        return { appointment: retriedApt, followUp: retriedFu };
+      }
+    }
+
+    const newApt: Appointment = omitUndefined({
+      id: recordId,
+      tokenNumber: assignedToken,
+      patientId: myPatientRecord.id,
+      patientName: myPatientRecord.name,
+      patientPhone: myPatientRecord.phone,
+      doctorId,
+      doctorName: canonicalDoctorName,
+      department: targetFu.department || doctor?.department || 'General Internal Medicine',
+      date: params.date,
+      time: chosenSlot.time,
+      type: 'Follow-up',
+      status: 'Scheduled',
+      symptoms: `Follow-up appointment booking (Ref ${targetFu.id})`,
+      fee: doctor?.consultationFee ?? clinicSettings.defaultConsultationFee,
+      bookingSource: 'Patient Portal',
+      patientUid: patientAccount.uid,
+      followUpId: targetFu.id,
+      cancellationRequested: false,
+      durationMinutes: duration,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    const updatedFuView: PatientPortalFollowUpView = {
+      ...targetFu,
+      status: 'Scheduled',
+      scheduledAppointmentId: newApt.id,
+      scheduledDate: newApt.date,
+      scheduledTime: newApt.time,
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoPatient) {
+      const safeStaffNotif = createSafeNotification({
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+        title: 'Patient Portal Follow-up Scheduled',
+        message: `Follow-up appointment (Token #${assignedToken}) booked via Patient Portal with ${newApt.doctorName} on ${newApt.date} (${newApt.time}).`,
+        type: 'follow_up_reminder',
+        category: 'appointments',
+        relatedRecordId: targetFu.id,
+        createdByUid: firebaseUser.uid,
+      });
+      await createNotificationInFirestore(safeStaffNotif).catch(() => {});
+    }
+
+    const coveredSet = new Set(coveredSlots.map((s) => s.slotId));
+    const newSlotLocks: AppointmentSlotRecord[] = coveredSlots.map((s) => ({
+      id: s.slotId,
+      doctorName: newApt.doctorName,
+      date: newApt.date,
+      time: s.time,
+      status: 'Booked',
+      bookedByUid: patientAccount.uid,
+      appointmentId: newApt.id,
+      updatedAt: nowIso,
+    }));
+
+    setAppointmentSlots((prev) => [...prev.filter((s) => !coveredSet.has(s.id)), ...newSlotLocks]);
+    setPatientScopedAppointments((prev) =>
+      prev.some((a) => a.id === newApt.id) ? prev : [newApt, ...prev]
+    );
+    setAppointments((prev) =>
+      prev.some((a) => a.id === newApt.id) ? prev : [newApt, ...prev]
+    );
+    setPatientScopedFollowUps((prev) =>
+      prev.map((f) => (f.id === updatedFuView.id ? updatedFuView : f))
+    );
+
+    const patientConfirmNotif = createSafeNotification({
+      recipientUid: patientAccount.uid,
+      title: 'Follow-up Appointment Scheduled',
+      message: `Your follow-up with ${newApt.doctorName} on ${newApt.date} at ${newApt.time} is scheduled (Token #${assignedToken}).`,
+      type: 'follow_up_reminder',
+      category: 'appointments',
+      relatedRecordId: targetFu.id,
+    });
+    setPatientScopedNotifications((prev) => [patientConfirmNotif, ...prev]);
+
+    return { appointment: newApt, followUp: updatedFuView };
+  };
+
   const requestPatientAppointmentCancellation = async (
     appointmentId: string,
     reason: string
@@ -10121,8 +12634,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : n
       )
     );
+    const nowIso = new Date().toISOString();
+    const matchingComms = communicationHistory.filter(
+      (c) => c.notificationId === notifId && c.deliveryStatus === 'In-App Created'
+    );
+    if (matchingComms.length > 0) {
+      setCommunicationHistory((prev) =>
+        prev.map((c) =>
+          c.notificationId === notifId && c.deliveryStatus === 'In-App Created'
+            ? { ...c, deliveryStatus: 'Read by Recipient', updatedAt: nowIso }
+            : c
+        )
+      );
+    }
     if (firebaseUser && !isDemoPatient) {
       await markNotificationReadInFirestore(notifId, uid).catch(() => {});
+      await Promise.all(
+        matchingComms.map((c) =>
+          markCommunicationHistoryStatusInFirestore({
+            commId: c.id,
+            deliveryStatus: 'Read by Recipient',
+            updatedAt: nowIso,
+          }).catch(() => {})
+        )
+      );
     }
   };
 
@@ -10139,11 +12674,1147 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )
     );
 
+    const nowIso = new Date().toISOString();
+    const matchingComms = communicationHistory.filter(
+      (c) =>
+        c.notificationId &&
+        unreadIds.includes(c.notificationId) &&
+        c.deliveryStatus === 'In-App Created'
+    );
+    if (matchingComms.length > 0) {
+      setCommunicationHistory((prev) =>
+        prev.map((c) =>
+          c.notificationId &&
+          unreadIds.includes(c.notificationId) &&
+          c.deliveryStatus === 'In-App Created'
+            ? { ...c, deliveryStatus: 'Read by Recipient', updatedAt: nowIso }
+            : c
+        )
+      );
+    }
+
     if (firebaseUser && !isDemoPatient) {
       await Promise.all(
         unreadIds.map((id) => markNotificationReadInFirestore(id, uid).catch(() => {}))
       );
+      await Promise.all(
+        matchingComms.map((c) =>
+          markCommunicationHistoryStatusInFirestore({
+            commId: c.id,
+            deliveryStatus: 'Read by Recipient',
+            updatedAt: nowIso,
+          }).catch(() => {})
+        )
+      );
     }
+  };
+
+  // Phase 29: Patient Communication Preferences, Explicit Consent & Staff Controls
+  const updatePatientCommunicationPreferences: DataContextType['updatePatientCommunicationPreferences'] =
+    async (updates) => {
+      assertOnlineForLiveWrite('update communication preferences');
+      if (!isPatientSession || !patientAccount) {
+        throw new Error('Verified patient session required to update communication preferences.');
+      }
+      const actorUid =
+        firebaseUser && !isDemoPatient ? firebaseUser.uid : patientAccount.uid;
+      const base = normalizePatientCommunicationPreferences(
+        myPatientCommPreferences,
+        actorUid,
+        myPatientRecord?.id || patientAccount.linkedPatientDocId,
+        myPatientRecord?.patientId || patientAccount.linkedPatientId
+      );
+      const nextPrefs = normalizePatientCommunicationPreferences(
+        {
+          ...base,
+          ...updates,
+          accountSecurity: true,
+          updatedAt: new Date().toISOString(),
+          updatedByUid: actorUid,
+          updatedByRole: 'Patient',
+        },
+        actorUid,
+        myPatientRecord?.id || patientAccount.linkedPatientDocId,
+        myPatientRecord?.patientId || patientAccount.linkedPatientId
+      );
+
+      if (firebaseUser && !isDemoPatient) {
+        const ok = await savePatientCommPreferencesInFirestore(nextPrefs);
+        if (!ok) {
+          throw new Error('Unable to save communication preferences to Firestore.');
+        }
+        await appendAuditLogInFirestore(
+          createAuditLogRecord({
+            action: 'PATIENT_COMM_PREFERENCES_UPDATED',
+            module: 'Patient Portal',
+            details: `Patient updated notification preferences (appointments=${nextPrefs.appointmentReminders}, followUps=${nextPrefs.followUpReminders}, rx=${nextPrefs.prescriptionReady}, billing=${nextPrefs.billingAndPayment}, announcements=${nextPrefs.generalAnnouncements}; accountSecurity locked true).`,
+            userName: patientAccount.name,
+            userRole: 'Receptionist',
+            actorUid,
+            targetId: nextPrefs.patientCode || nextPrefs.patientDocId || actorUid,
+          })
+        ).catch(() => {});
+      } else {
+        setAuditLogs((prev) => [
+          createAuditLogRecord({
+            action: 'PATIENT_COMM_PREFERENCES_UPDATED',
+            module: 'Patient Portal',
+            details: `Patient updated notification preferences (announcements=${nextPrefs.generalAnnouncements}; accountSecurity locked true).`,
+            userName: patientAccount.name,
+            userRole: 'Receptionist',
+            actorUid,
+            targetId: nextPrefs.patientCode || nextPrefs.patientDocId || actorUid,
+          }),
+          ...prev,
+        ]);
+      }
+
+      setMyPatientCommPreferences(nextPrefs);
+      setPatientCommPreferencesList((prev) => {
+        const exists = prev.some((p) => p.patientUid === nextPrefs.patientUid);
+        return exists
+          ? prev.map((p) => (p.patientUid === nextPrefs.patientUid ? nextPrefs : p))
+          : [nextPrefs, ...prev];
+      });
+      return nextPrefs;
+    };
+
+  const recordPatientConsentChange: DataContextType['recordPatientConsentChange'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update communication consent');
+    const isPatientActor = isPatientSession && Boolean(patientAccount);
+    const actorUid = isPatientActor
+      ? firebaseUser && !isDemoPatient
+        ? firebaseUser.uid
+        : patientAccount!.uid
+      : firebaseUser && !isDemoMode
+      ? firebaseUser.uid
+      : currentUser?.id || '';
+    const actorName = isPatientActor
+      ? patientAccount!.name
+      : currentUser?.name || 'Clinic Staff';
+
+    if (!actorUid) {
+      throw new Error('Authenticated user session required to update consent.');
+    }
+
+    const existing = patientConsents.find(
+      (c) => c.patientUid === params.patientUid && c.purpose === params.purpose
+    );
+
+    const { record, historyEntry } = prepareConsentChange({
+      patientUid: params.patientUid,
+      patientDocId: params.patientDocId,
+      patientCode: params.patientCode,
+      patientName: params.patientName,
+      purpose: params.purpose,
+      channel: params.channel,
+      action: params.action,
+      existingRecord: existing,
+      actorUid,
+      actorName,
+      actorType: isPatientActor ? 'Patient' : 'Staff',
+      actorRole: isPatientActor ? undefined : currentUser?.role,
+      notes: params.notes,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await savePatientConsentChangeInFirestore({ record, historyEntry });
+      if (!ok) {
+        throw new Error('Unable to record communication consent change.');
+      }
+      await appendAuditLogInFirestore(
+        createAuditLogRecord({
+          action:
+            params.action === 'Granted'
+              ? 'PATIENT_CONSENT_GRANTED'
+              : 'PATIENT_CONSENT_WITHDRAWN',
+          module: isPatientActor ? 'Patient Portal' : 'Notifications & Consent',
+          details: `${record.responsibleActorType} recorded consent ${params.action} for purpose ${params.purpose} via ${params.channel}.`,
+          userName: actorName,
+          userRole: currentUser?.role || 'Receptionist',
+          actorUid,
+          targetId: record.patientCode || record.patientDocId,
+        })
+      ).catch(() => {});
+    } else {
+      await logAction(
+        params.action === 'Granted'
+          ? 'PATIENT_CONSENT_GRANTED'
+          : 'PATIENT_CONSENT_WITHDRAWN',
+        isPatientActor ? 'Patient Portal' : 'Notifications & Consent',
+        `${record.responsibleActorType} recorded consent ${params.action} for purpose ${params.purpose} via ${params.channel}.`,
+        actorName,
+        { targetId: record.patientCode || record.patientDocId }
+      );
+    }
+
+    setPatientConsents((prev) => {
+      const exists = prev.some((c) => c.id === record.id);
+      return exists ? prev.map((c) => (c.id === record.id ? record : c)) : [record, ...prev];
+    });
+    setPatientConsentHistory((prev) => [historyEntry, ...prev]);
+
+    // Sync announcement toggle automatically if general_clinic_announcements consent is granted or withdrawn by patient
+    if (
+      params.purpose === 'general_clinic_announcements' &&
+      isPatientActor &&
+      myPatientCommPreferences
+    ) {
+      const syncedPrefs = normalizePatientCommunicationPreferences(
+        {
+          ...myPatientCommPreferences,
+          generalAnnouncements: params.action === 'Granted',
+          updatedAt: record.updatedAt,
+          updatedByUid: actorUid,
+          updatedByRole: 'Patient',
+        },
+        params.patientUid,
+        params.patientDocId,
+        params.patientCode
+      );
+      setMyPatientCommPreferences(syncedPrefs);
+      if (firebaseUser && !isDemoPatient) {
+        await savePatientCommPreferencesInFirestore(syncedPrefs).catch(() => {});
+      }
+    }
+
+    return { record, historyEntry };
+  };
+
+  const sendPatientAnnouncement: DataContextType['sendPatientAnnouncement'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('send patient announcement');
+    if (isPatientSession || !currentUser || !canRoleManageAnnouncements(currentUser.role)) {
+      throw new Error(
+        'Access denied: only authorized Clinic Admins or Receptionists can issue clinic announcements.'
+      );
+    }
+
+    const sanitized = validateSanitizedAnnouncement({
+      title: params.title,
+      message: params.message,
+      actorRole: currentUser.role,
+    });
+    const actorUid =
+      firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const activeLinkedPatients = patientAccounts.filter(
+      (a) =>
+        a.status === 'active' &&
+        a.linkedPatientDocId &&
+        (!params.targetPatientUid || a.uid === params.targetPatientUid)
+    );
+
+    // Fallback in demo mode when patientAccounts is empty so demo linked pat-1 is evaluated honestly
+    const targetList =
+      activeLinkedPatients.length > 0
+        ? activeLinkedPatients
+        : isDemoMode && (!params.targetPatientUid || params.targetPatientUid === 'demo-patient-pat-1')
+        ? [
+            {
+              uid: 'demo-patient-pat-1',
+              email: 'aarav.mehta@example.com',
+              name: 'Aarav Mehta',
+              status: 'active' as const,
+              linkedPatientDocId: 'pat-1',
+              linkedPatientId: 'SC-2026-1041',
+              createdAt: '2026-03-01T00:00:00.000Z',
+            },
+          ]
+        : [];
+
+    if (targetList.length === 0) {
+      throw new Error('No active verified patient portal accounts matched the recipient scope.');
+    }
+
+    let sentCount = 0;
+    let suppressedCount = 0;
+    let duplicateSkippedCount = 0;
+
+    for (const acct of targetList) {
+      const patPrefs =
+        patientCommPreferencesList.find((p) => p.patientUid === acct.uid) || null;
+      const patConsents = patientConsents.filter((c) => c.patientUid === acct.uid);
+      const eligibility = evaluatePatientCommunicationEligibility({
+        type: 'patient_announcement',
+        preferences: patPrefs,
+        consents: patConsents,
+        patientUid: acct.uid,
+      });
+
+      const dedupKey = params.dedupKey
+        ? `${params.dedupKey.trim()}_${acct.uid}`.slice(0, 128)
+        : `ann_${acct.uid}_${sanitized.title.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 32)}`;
+
+      const existingDup = shouldSuppressDuplicateNotification(
+        notifications,
+        {
+          type: 'patient_announcement',
+          recipientUid: acct.uid,
+          recipientRoles: [],
+          relatedRecordId: undefined,
+          title: sanitized.title,
+          dedupKey,
+          createdAt: new Date().toISOString(),
+        },
+        60
+      );
+      if (existingDup) {
+        duplicateSkippedCount += 1;
+        continue;
+      }
+
+      const notif = createSafeNotification({
+        recipientUid: acct.uid,
+        recipientPatientId: acct.linkedPatientDocId,
+        title: sanitized.title,
+        message: sanitized.message,
+        type: 'patient_announcement',
+        category: 'patient_portal',
+        createdByUid: actorUid,
+        priority: params.priority || 'normal',
+        dedupKey,
+      });
+
+      const commRecord = buildCommunicationHistoryRecord({
+        category: 'general_announcement',
+        intendedRecipientType: 'Patient',
+        intendedRecipientUid: acct.uid,
+        intendedRecipientPatientId: acct.linkedPatientDocId,
+        intendedRecipientCode: acct.linkedPatientId,
+        intendedRecipientLabel: `${acct.name}${acct.linkedPatientId ? ` (${acct.linkedPatientId})` : ''}`,
+        notificationId: eligibility.allowed ? notif.id : undefined,
+        title: sanitized.title,
+        preview: eligibility.allowed
+          ? sanitized.message
+          : `Suppressed prior to dispatch (${eligibility.deliveryStatus}).`,
+        deliveryStatus: eligibility.deliveryStatus,
+        responsibleUid: actorUid,
+        responsibleName: currentUser.name,
+        responsibleRole: currentUser.role,
+        consentStatusAtTime: eligibility.consentStatusAtTime,
+        consentPurpose: 'general_clinic_announcements',
+        dedupKey,
+      });
+
+      setCommunicationHistory((prev) => [commRecord, ...prev]);
+      if (firebaseUser && !isDemoMode) {
+        await createCommunicationHistoryInFirestore(commRecord).catch(() => {});
+      }
+
+      if (eligibility.allowed) {
+        sentCount += 1;
+        setNotifications((prev) => [notif, ...prev]);
+        if (firebaseUser && !isDemoMode) {
+          await createNotificationInFirestore(notif).catch(() => {});
+        }
+      } else {
+        suppressedCount += 1;
+      }
+    }
+
+    await logAction(
+      'PATIENT_ANNOUNCEMENT_PROCESSED',
+      'Notifications & Consent',
+      `Processed clinic announcement "${sanitized.title}": ${sentCount} in-app created, ${suppressedCount} suppressed due to missing consent/preference, ${duplicateSkippedCount} deduplicated.`,
+      currentUser.name,
+      { targetId: params.targetPatientUid || 'opted_in_patients' }
+    );
+
+    return { sentCount, suppressedCount, duplicateSkippedCount };
+  };
+
+  const correctCommunicationHistoryMetadata: DataContextType['correctCommunicationHistoryMetadata'] =
+    async (params) => {
+      assertOnlineForLiveWrite('correct communication metadata');
+      if (isPatientSession || !currentUser || !canRoleCorrectCommunicationMetadata(currentUser.role)) {
+        throw new Error(
+          'Access denied: only Clinic Admins can correct communication metadata.'
+        );
+      }
+      const existing = communicationHistory.find((c) => c.id === params.commId);
+      if (!existing) {
+        throw new Error('Communication history record not found.');
+      }
+      const actorUid =
+        firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+      const updated = applyCommunicationMetadataCorrection({
+        record: existing,
+        actorUid,
+        actorName: currentUser.name,
+        actorRole: currentUser.role,
+        field: params.field,
+        newValue: params.newValue,
+        reason: params.reason,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const ok = await correctCommunicationMetadataInFirestore(updated);
+        if (!ok) {
+          throw new Error('Unable to save communication metadata correction.');
+        }
+      }
+
+      setCommunicationHistory((prev) =>
+        prev.map((c) => (c.id === updated.id ? updated : c))
+      );
+
+      await logAction(
+        'COMMUNICATION_METADATA_CORRECTED',
+        'Notifications & Consent',
+        `Corrected ${params.field} on communication ${updated.id} (${updated.intendedRecipientLabel}). Reason: ${params.reason.trim()}`,
+        currentUser.name,
+        { targetId: updated.id, reason: params.reason.trim() }
+      );
+
+      return updated;
+    };
+
+  // --- Phase 30: Patient Document Management & Secure Private File Access ---
+
+  const getDocumentStorageAdapter = useCallback(() => {
+    if (isDemoMode || isDemoPatient || !firebaseUser) {
+      return demoDocumentStorageRef.current!;
+    }
+    return new CloudflareR2DocumentStorageAdapter({
+      endpointUrl: getConfiguredR2PresignEndpoint(),
+      getBearerToken: async () => {
+        if (!firebaseUser) return null;
+        return await firebaseUser.getIdToken();
+      },
+    });
+  }, [isDemoMode, isDemoPatient, firebaseUser]);
+
+  const appendDocumentEventSafe = async (event: PatientDocumentAuditEvent) => {
+    setPatientDocumentEventsRaw((prev) => [event, ...prev]);
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await appendDocumentAuditEventInFirestore(event).catch(() => {});
+    }
+  };
+
+  const uploadPatientDocument: DataContextType['uploadPatientDocument'] = async (params) => {
+    assertOnlineForLiveWrite('upload patient document');
+    if (isPatientSession || !currentUser) {
+      throw new Error('Only authenticated clinic staff may upload clinical documents.');
+    }
+
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const targetPatient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    const filename = params.file?.name || params.filename || '';
+    const mimeType = params.file?.type || params.mimeType || '';
+    const bytes = params.bytes
+      ? params.bytes
+      : params.file
+      ? new Uint8Array(await params.file.arrayBuffer())
+      : new Uint8Array(0);
+    const sizeBytes = params.file ? params.file.size : bytes.byteLength;
+
+    const validation = validateDocumentUploadCandidate({
+      filename,
+      mimeType,
+      sizeBytes,
+      category: params.category,
+      accessClassification: params.accessClassification,
+      actorRole: currentUser.role,
+      patient: targetPatient,
+    });
+
+    const nowIso = new Date().toISOString();
+
+    if (!validation.valid || !targetPatient) {
+      const failEvent = buildDocumentAuditEvent({
+        id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        documentId: 'rejected_upload',
+        patientId: targetPatient?.id || params.patientId || 'unknown',
+        patientCode: targetPatient?.patientId,
+        patientName: targetPatient?.name,
+        action: 'upload_failed',
+        actorUid,
+        actorName: currentUser.name,
+        actorRole: currentUser.role,
+        timestamp: nowIso,
+        outcome: validation.error?.startsWith('Access denied') ? 'Denied' : 'Failure',
+        details: validation.error || 'Document upload validation failed.',
+      });
+      await appendDocumentEventSafe(failEvent);
+      await logAction(
+        'PATIENT_DOCUMENT_UPLOAD_FAILED',
+        'Medical Documents',
+        validation.error || 'Document upload validation rejected.',
+        currentUser.name,
+        {
+          targetId: targetPatient?.id || params.patientId,
+          result: validation.error?.startsWith('Access denied') ? 'Denied' : 'Failure',
+        }
+      );
+      throw new Error(validation.error || 'Document validation failed.');
+    }
+
+    const sha256Checksum = await computeBinarySha256Hex(bytes);
+
+    const dupCheck = findDuplicatePatientDocument({
+      existingDocuments: patientDocumentsRaw,
+      patientId: targetPatient.id,
+      sha256Checksum,
+      category: params.category,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (dupCheck.type === 'idempotent_retry' && dupCheck.existing) {
+      return { document: dupCheck.existing, deduplicated: true };
+    }
+    if (dupCheck.type === 'duplicate_content' && dupCheck.existing) {
+      const dupMsg = `Duplicate document blocked: an active ${params.category} with identical SHA-256 checksum already exists (${dupCheck.existing.originalFilename}).`;
+      const failEvent = buildDocumentAuditEvent({
+        id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        documentId: dupCheck.existing.id,
+        patientId: targetPatient.id,
+        patientCode: targetPatient.patientId,
+        patientName: targetPatient.name,
+        action: 'upload_failed',
+        actorUid,
+        actorName: currentUser.name,
+        actorRole: currentUser.role,
+        timestamp: nowIso,
+        outcome: 'Failure',
+        details: dupMsg,
+      });
+      await appendDocumentEventSafe(failEvent);
+      throw new Error(dupMsg);
+    }
+
+    const docId = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const storageObjectKey = buildSafeStorageObjectKey({
+      clinicId: CLINIC_ID,
+      patientId: targetPatient.id,
+      documentId: docId,
+      sanitizedFilename: validation.sanitizedFilename,
+    });
+
+    const normalizedAccess = normalizeAccessClassificationForUpload({
+      role: currentUser.role,
+      requestedClassification: params.accessClassification,
+      requestPatientApproved: Boolean(params.patientApproved),
+    });
+
+    const storageAdapter = getDocumentStorageAdapter();
+
+    try {
+      await storageAdapter.uploadObject({
+        storageObjectKey,
+        bytes,
+        mimeType,
+        sha256Checksum,
+        patientId: targetPatient.id,
+        documentId: docId,
+      });
+    } catch (storageErr: any) {
+      const storageMsg =
+        storageErr?.message ||
+        'Private object storage upload failed. Firestore metadata record was NOT created.';
+      const failEvent = buildDocumentAuditEvent({
+        id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        documentId: docId,
+        patientId: targetPatient.id,
+        patientCode: targetPatient.patientId,
+        patientName: targetPatient.name,
+        action: 'upload_failed',
+        actorUid,
+        actorName: currentUser.name,
+        actorRole: currentUser.role,
+        timestamp: nowIso,
+        outcome: 'Failure',
+        storageObjectKey,
+        details: `Storage upload aborted cleanly: ${storageMsg}`,
+      });
+      await appendDocumentEventSafe(failEvent);
+      await logAction(
+        'PATIENT_DOCUMENT_STORAGE_FAILED',
+        'Medical Documents',
+        storageMsg,
+        currentUser.name,
+        { targetId: docId, result: 'Failure' }
+      );
+      throw new Error(storageMsg);
+    }
+
+    const record: PatientDocumentRecord = {
+      id: docId,
+      patientId: targetPatient.id,
+      patientCode: targetPatient.patientId,
+      patientName: targetPatient.name,
+      ...(params.consultationId ? { consultationId: params.consultationId } : {}),
+      category: params.category,
+      originalFilename: filename.split(/[\\/]/).pop() || validation.sanitizedFilename,
+      sanitizedFilename: validation.sanitizedFilename,
+      mimeType,
+      fileSizeBytes: sizeBytes,
+      uploadedAt: nowIso,
+      uploadedByUid: actorUid,
+      uploadedByName: currentUser.name,
+      uploadedByRole: currentUser.role,
+      storageProvider: storageAdapter.providerId,
+      storageObjectKey,
+      sha256Checksum,
+      accessClassification: normalizedAccess.accessClassification,
+      status: 'Active',
+      patientApproved: normalizedAccess.patientApproved,
+      ...(normalizedAccess.patientApproved
+        ? {
+            patientApprovedAt: nowIso,
+            patientApprovedByUid: actorUid,
+            patientApprovedByName: currentUser.name,
+          }
+        : {}),
+      ...(params.notes?.trim() ? { notes: params.notes.trim().slice(0, 280) } : {}),
+      ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+      updatedByName: currentUser.name,
+    };
+
+    const successEvent = buildDocumentAuditEvent({
+      id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      documentId: record.id,
+      patientId: record.patientId,
+      patientCode: record.patientCode,
+      patientName: record.patientName,
+      action: 'upload_success',
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      timestamp: nowIso,
+      outcome: 'Success',
+      storageObjectKey: record.storageObjectKey,
+      sha256Verified: true,
+      details: `Uploaded ${record.category} (${record.sanitizedFilename}, SHA-256 ${record.sha256Checksum.slice(0, 12)}…).`,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createPatientDocumentWithAuditInFirestore({
+        document: record,
+        auditEvent: successEvent,
+      });
+      if (!ok) {
+        throw new Error('Failed to commit document metadata atomically to Firestore.');
+      }
+    }
+
+    setPatientDocumentsRaw((prev) => [record, ...prev]);
+    setPatientDocumentEventsRaw((prev) => [successEvent, ...prev]);
+
+    await logAction(
+      'PATIENT_DOCUMENT_UPLOADED',
+      'Medical Documents',
+      `Uploaded ${record.category} "${record.sanitizedFilename}" for ${record.patientName} (${record.patientCode || record.patientId}).`,
+      currentUser.name,
+      { targetId: record.id }
+    );
+
+    return { document: record };
+  };
+
+  const downloadPatientDocument: DataContextType['downloadPatientDocument'] = async (
+    documentId
+  ) => {
+    const actorUid = isPatientSession
+      ? patientAccount?.uid || 'patient-unknown'
+      : firebaseUser && !isDemoMode
+      ? firebaseUser.uid
+      : currentUser?.id || 'staff-unknown';
+    const actorName = isPatientSession
+      ? myPatientRecord?.name || patientAccount?.name || 'Patient'
+      : currentUser?.name || 'Clinic Staff';
+    const actorRole: StaffRole | 'Patient' = isPatientSession
+      ? 'Patient'
+      : currentUser?.role || 'Receptionist';
+    const nowIso = new Date().toISOString();
+
+    const pool = isPatientSession ? patientScopedDocumentsRaw : patientDocumentsRaw;
+    const record = pool.find((d) => d.id === documentId);
+
+    if (!record) {
+      await appendDocumentEventSafe(
+        buildDocumentAuditEvent({
+          id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          documentId,
+          patientId: myPatientRecord?.id || 'unknown',
+          action: 'download_denied',
+          actorUid,
+          actorName,
+          actorRole,
+          timestamp: nowIso,
+          outcome: 'Denied',
+          details: 'Download rejected: document record not found or outside authorized scope.',
+        })
+      );
+      throw new Error('Access denied or document not found.');
+    }
+
+    const authorized = isPatientSession
+      ? canPatientViewDocument({
+          patientDocId: myPatientRecord?.id || patientAccount?.linkedPatientDocId,
+          patientCode: myPatientRecord?.patientId || patientAccount?.linkedPatientId,
+          doc: record,
+        })
+      : canRoleDownloadDocument(currentUser?.role, record);
+
+    if (!authorized) {
+      await appendDocumentEventSafe(
+        buildDocumentAuditEvent({
+          id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          documentId: record.id,
+          patientId: record.patientId,
+          patientCode: record.patientCode,
+          patientName: record.patientName,
+          action: 'download_denied',
+          actorUid,
+          actorName,
+          actorRole,
+          timestamp: nowIso,
+          outcome: 'Denied',
+          storageObjectKey: record.storageObjectKey,
+          details: `Unauthorized download blocked for role "${actorRole}" (status: ${record.status}, classification: ${record.accessClassification}).`,
+        })
+      );
+      if (!isPatientSession) {
+        await logAccessDenied(
+          'Medical Documents',
+          `Blocked unauthorized document download (${record.id}) for role ${actorRole}`,
+          record.id
+        );
+      }
+      throw new Error('Access denied: you are not authorized to download this medical document.');
+    }
+
+    assertOnlineForLiveWrite('download private medical document');
+
+    const storageAdapter = getDocumentStorageAdapter();
+    let bytes: Uint8Array;
+    try {
+      bytes = await storageAdapter.downloadObject({
+        storageObjectKey: record.storageObjectKey,
+        documentId: record.id,
+        patientId: record.patientId,
+      });
+    } catch (downloadErr: any) {
+      const msg = downloadErr?.message || 'Private storage download failed.';
+      await appendDocumentEventSafe(
+        buildDocumentAuditEvent({
+          id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          documentId: record.id,
+          patientId: record.patientId,
+          patientCode: record.patientCode,
+          patientName: record.patientName,
+          action: 'download_denied',
+          actorUid,
+          actorName,
+          actorRole,
+          timestamp: nowIso,
+          outcome: 'Failure',
+          storageObjectKey: record.storageObjectKey,
+          details: msg,
+        })
+      );
+      throw new Error(msg);
+    }
+
+    const integrity = await verifyDownloadedBytesIntegrity(bytes, record.sha256Checksum);
+    if (!integrity.valid) {
+      await appendDocumentEventSafe(
+        buildDocumentAuditEvent({
+          id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          documentId: record.id,
+          patientId: record.patientId,
+          patientCode: record.patientCode,
+          patientName: record.patientName,
+          action: 'integrity_mismatch',
+          actorUid,
+          actorName,
+          actorRole,
+          timestamp: nowIso,
+          outcome: 'Failure',
+          storageObjectKey: record.storageObjectKey,
+          sha256Verified: false,
+          details: `SHA-256 checksum mismatch! Expected ${record.sha256Checksum.slice(0, 12)}…, received ${integrity.actualSha256.slice(0, 12)}…. Download aborted.`,
+        })
+      );
+      throw new Error(
+        'Security integrity error: downloaded file SHA-256 checksum does not match stored metadata. Download aborted.'
+      );
+    }
+
+    await appendDocumentEventSafe(
+      buildDocumentAuditEvent({
+        id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        documentId: record.id,
+        patientId: record.patientId,
+        patientCode: record.patientCode,
+        patientName: record.patientName,
+        action: 'download_authorized',
+        actorUid,
+        actorName,
+        actorRole,
+        timestamp: nowIso,
+        outcome: 'Success',
+        storageObjectKey: record.storageObjectKey,
+        sha256Verified: true,
+        details: `Authorized download completed and SHA-256 verified (${record.sanitizedFilename}).`,
+      })
+    );
+
+    if (!isPatientSession && currentUser) {
+      await logAction(
+        'PATIENT_DOCUMENT_DOWNLOADED',
+        'Medical Documents',
+        `Downloaded & SHA-256 verified "${record.sanitizedFilename}" for ${record.patientName}.`,
+        currentUser.name,
+        { targetId: record.id }
+      );
+    }
+
+    return {
+      bytes,
+      filename: record.sanitizedFilename,
+      mimeType: record.mimeType,
+      sha256Verified: true,
+      record,
+    };
+  };
+
+  const setPatientDocumentApproval: DataContextType['setPatientDocumentApproval'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update patient portal document approval');
+    if (isPatientSession || !currentUser || !canRoleApproveDocumentForPatient(currentUser.role)) {
+      await logAccessDenied(
+        'Medical Documents',
+        'Blocked non-Doctor attempt to approve or revoke patient document portal visibility',
+        params.documentId
+      );
+      throw new Error(
+        'Access denied: only an active Doctor can approve or revoke Patient Portal document visibility.'
+      );
+    }
+
+    const existing = patientDocumentsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Document record not found.');
+    if (existing.status !== 'Active') {
+      throw new Error('Only Active documents can be approved for Patient Portal visibility.');
+    }
+
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const nowIso = new Date().toISOString();
+    const updated: PatientDocumentRecord = {
+      ...existing,
+      patientApproved: params.approved,
+      accessClassification: params.approved
+        ? 'Patient Portal Approved'
+        : existing.uploadedByRole === 'Receptionist'
+        ? 'Reception Administrative'
+        : 'Clinical Staff Only',
+      ...(params.approved
+        ? {
+            patientApprovedAt: nowIso,
+            patientApprovedByUid: actorUid,
+            patientApprovedByName: currentUser.name,
+          }
+        : {}),
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+      updatedByName: currentUser.name,
+    };
+
+    const event = buildDocumentAuditEvent({
+      id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      documentId: updated.id,
+      patientId: updated.patientId,
+      patientCode: updated.patientCode,
+      patientName: updated.patientName,
+      action: params.approved ? 'patient_approved' : 'patient_approval_revoked',
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      timestamp: nowIso,
+      outcome: 'Success',
+      details: params.approved
+        ? `Doctor approved Patient Portal visibility for "${updated.sanitizedFilename}".`
+        : `Doctor revoked Patient Portal visibility (${params.reason?.trim() || 'Clinical hold'}).`,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientDocumentWithAuditInFirestore({
+        updatedDoc: updated,
+        auditEvent: event,
+      });
+      if (!ok) throw new Error('Unable to save document approval update.');
+    }
+
+    setPatientDocumentsRaw((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    setPatientDocumentEventsRaw((prev) => [event, ...prev]);
+
+    await logAction(
+      params.approved ? 'PATIENT_DOCUMENT_APPROVED' : 'PATIENT_DOCUMENT_APPROVAL_REVOKED',
+      'Medical Documents',
+      `${params.approved ? 'Approved' : 'Revoked'} patient portal access for "${updated.sanitizedFilename}" (${updated.patientName}).`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const archivePatientDocument: DataContextType['archivePatientDocument'] = async (params) => {
+    assertOnlineForLiveWrite('archive patient document');
+    const existing = patientDocumentsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Document record not found.');
+    if (
+      isPatientSession ||
+      !currentUser ||
+      !canRoleArchiveOrRestoreDocument(currentUser.role, existing)
+    ) {
+      throw new Error('Access denied: only Doctor or Admin can archive patient documents.');
+    }
+    if (existing.status !== 'Active') {
+      throw new Error(`Cannot archive document in status "${existing.status}".`);
+    }
+    const reason = (params.reason || '').trim();
+    if (reason.length < 3) {
+      throw new Error('Please enter an archive reason.');
+    }
+
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const nowIso = new Date().toISOString();
+    const updated: PatientDocumentRecord = {
+      ...existing,
+      status: 'Archived',
+      patientApproved: false,
+      accessClassification:
+        existing.uploadedByRole === 'Receptionist'
+          ? 'Reception Administrative'
+          : 'Clinical Staff Only',
+      archivedAt: nowIso,
+      archivedByUid: actorUid,
+      archivedByName: currentUser.name,
+      archiveReason: reason,
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+      updatedByName: currentUser.name,
+    };
+
+    const event = buildDocumentAuditEvent({
+      id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      documentId: updated.id,
+      patientId: updated.patientId,
+      patientCode: updated.patientCode,
+      patientName: updated.patientName,
+      action: 'archived',
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      timestamp: nowIso,
+      outcome: 'Success',
+      details: `Archived "${updated.sanitizedFilename}". Reason: ${reason}`,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientDocumentWithAuditInFirestore({
+        updatedDoc: updated,
+        auditEvent: event,
+      });
+      if (!ok) throw new Error('Unable to archive document in Firestore.');
+    }
+
+    setPatientDocumentsRaw((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    setPatientDocumentEventsRaw((prev) => [event, ...prev]);
+
+    await logAction(
+      'PATIENT_DOCUMENT_ARCHIVED',
+      'Medical Documents',
+      `Archived "${updated.sanitizedFilename}" for ${updated.patientName}. Reason: ${reason}`,
+      currentUser.name,
+      { targetId: updated.id, reason }
+    );
+    return updated;
+  };
+
+  const restorePatientDocument: DataContextType['restorePatientDocument'] = async (params) => {
+    assertOnlineForLiveWrite('restore archived document');
+    const existing = patientDocumentsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Document record not found.');
+    if (
+      isPatientSession ||
+      !currentUser ||
+      !canRoleArchiveOrRestoreDocument(currentUser.role, existing)
+    ) {
+      throw new Error('Access denied: only Doctor or Admin can restore archived documents.');
+    }
+    if (existing.status !== 'Archived') {
+      throw new Error('Only Archived documents can be restored.');
+    }
+    const reason = (params.reason || '').trim();
+    if (reason.length < 3) {
+      throw new Error('Please provide a restore reason.');
+    }
+
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const nowIso = new Date().toISOString();
+    const updated: PatientDocumentRecord = {
+      ...existing,
+      status: 'Active',
+      patientApproved: false, // Restored archived docs remain internal until Doctor explicitly re-approves
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+      updatedByName: currentUser.name,
+    };
+
+    const event = buildDocumentAuditEvent({
+      id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      documentId: updated.id,
+      patientId: updated.patientId,
+      patientCode: updated.patientCode,
+      patientName: updated.patientName,
+      action: 'restored',
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      timestamp: nowIso,
+      outcome: 'Success',
+      details: `Restored archived document "${updated.sanitizedFilename}". Reason: ${reason}`,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientDocumentWithAuditInFirestore({
+        updatedDoc: updated,
+        auditEvent: event,
+      });
+      if (!ok) throw new Error('Unable to restore document in Firestore.');
+    }
+
+    setPatientDocumentsRaw((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    setPatientDocumentEventsRaw((prev) => [event, ...prev]);
+
+    await logAction(
+      'PATIENT_DOCUMENT_RESTORED',
+      'Medical Documents',
+      `Restored "${updated.sanitizedFilename}" to Active status (${updated.patientName}). Reason: ${reason}`,
+      currentUser.name,
+      { targetId: updated.id, reason }
+    );
+    return updated;
+  };
+
+  const softDeletePatientDocument: DataContextType['softDeletePatientDocument'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('soft-delete patient document');
+    if (isPatientSession || !currentUser || !canRoleSoftDeleteDocument(currentUser.role)) {
+      await logAccessDenied(
+        'Medical Documents',
+        'Blocked non-Admin attempt to mark document as Deleted',
+        params.documentId
+      );
+      throw new Error('Access denied: only Clinic Admins can mark documents as Deleted.');
+    }
+    const existing = patientDocumentsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Document record not found.');
+    if (existing.status === 'Deleted') {
+      throw new Error('Document is already marked as Deleted.');
+    }
+    const reason = (params.reason || '').trim();
+    if (reason.length < 5) {
+      throw new Error('Mandatory audit reason (at least 5 characters) is required to mark a document Deleted.');
+    }
+
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const nowIso = new Date().toISOString();
+    const updated: PatientDocumentRecord = {
+      ...existing,
+      status: 'Deleted',
+      patientApproved: false,
+      accessClassification: 'Doctor & Admin Only',
+      deletedAt: nowIso,
+      deletedByUid: actorUid,
+      deletedByName: currentUser.name,
+      deletionReason: reason,
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+      updatedByName: currentUser.name,
+    };
+
+    const event = buildDocumentAuditEvent({
+      id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      documentId: updated.id,
+      patientId: updated.patientId,
+      patientCode: updated.patientCode,
+      patientName: updated.patientName,
+      action: 'soft_deleted',
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      timestamp: nowIso,
+      outcome: 'Success',
+      details: `Marked "${updated.sanitizedFilename}" as Deleted (audit metadata preserved). Reason: ${reason}`,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientDocumentWithAuditInFirestore({
+        updatedDoc: updated,
+        auditEvent: event,
+      });
+      if (!ok) throw new Error('Unable to mark document Deleted in Firestore.');
+    }
+
+    setPatientDocumentsRaw((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    setPatientDocumentEventsRaw((prev) => [event, ...prev]);
+
+    await logAction(
+      'PATIENT_DOCUMENT_SOFT_DELETED',
+      'Medical Documents',
+      `Soft-deleted "${updated.sanitizedFilename}" (${updated.patientName}). Reason: ${reason}`,
+      currentUser.name,
+      { targetId: updated.id, reason }
+    );
+    return updated;
+  };
+
+  const recordDocumentViewEvent: DataContextType['recordDocumentViewEvent'] = async (
+    documentId
+  ) => {
+    const pool = isPatientSession ? patientScopedDocumentsRaw : patientDocumentsRaw;
+    const record = pool.find((d) => d.id === documentId);
+    if (!record) return;
+    const actorUid = isPatientSession
+      ? patientAccount?.uid || 'patient'
+      : firebaseUser && !isDemoMode
+      ? firebaseUser.uid
+      : currentUser?.id || 'staff';
+    const actorName = isPatientSession
+      ? myPatientRecord?.name || patientAccount?.name || 'Patient'
+      : currentUser?.name || 'Clinic Staff';
+    const actorRole: StaffRole | 'Patient' = isPatientSession
+      ? 'Patient'
+      : currentUser?.role || 'Doctor';
+
+    await appendDocumentEventSafe(
+      buildDocumentAuditEvent({
+        id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        documentId: record.id,
+        patientId: record.patientId,
+        patientCode: record.patientCode,
+        patientName: record.patientName,
+        action: 'metadata_viewed',
+        actorUid,
+        actorName,
+        actorRole,
+        timestamp: new Date().toISOString(),
+        outcome: 'Success',
+        details: `Inspected document metadata (${record.sanitizedFilename}).`,
+      })
+    );
   };
 
   return (
@@ -10241,6 +13912,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         exportClinicBackup,
         validateRestoreBundle,
         applyValidatedRestore,
+        runSafeRecoveryVerification,
         formatDate,
         formatTime,
         formatDateTime,
@@ -10278,6 +13950,45 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         markPatientNotificationRead,
         markAllPatientNotificationsRead,
         refreshPatientWorkspace,
+        dutySchedules,
+        attendanceRecords,
+        leaveRequests,
+        addDutySchedule,
+        cancelDutySchedule,
+        checkInStaffAttendance,
+        checkOutStaffAttendance,
+        correctStaffAttendance,
+        submitStaffLeaveRequest,
+        reviewStaffLeaveRequest,
+        followUps,
+        followUpRecalls,
+        createFollowUpRecommendation,
+        scheduleAppointmentFromFollowUp,
+        updateFollowUpStatus,
+        recordFollowUpRecallAttempt,
+        patientScopedFollowUps,
+        bookFollowUpFromPatientPortal,
+        patientCommPreferencesList,
+        myPatientCommPreferences,
+        patientConsents,
+        patientConsentHistory,
+        communicationHistory,
+        visibleCommunicationHistory,
+        updatePatientCommunicationPreferences,
+        recordPatientConsentChange,
+        sendPatientAnnouncement,
+        correctCommunicationHistoryMetadata,
+        patientDocuments,
+        patientDocumentEvents,
+        patientScopedDocuments,
+        documentStorageStatus,
+        uploadPatientDocument,
+        downloadPatientDocument,
+        setPatientDocumentApproval,
+        archivePatientDocument,
+        restorePatientDocument,
+        softDeletePatientDocument,
+        recordDocumentViewEvent,
       }}
     >
       {children}

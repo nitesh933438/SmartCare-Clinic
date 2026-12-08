@@ -89,9 +89,68 @@ export function getAuthorizedRolesForNotification(
   return Array.from(new Set(filtered));
 }
 
+export function buildNotificationDedupKey(params: {
+  type: NotificationType;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  relatedRecordId?: string;
+  title?: string;
+}): string {
+  const scope = params.recipientUid
+    ? `uid_${params.recipientUid}`
+    : `roles_${(params.recipientRoles || []).slice().sort().join('_')}`;
+  const rec = params.relatedRecordId ? params.relatedRecordId.trim() : 'none';
+  const titleSlug = (params.title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+  return `${params.type}__${scope}__${rec}__${titleSlug}`.slice(0, 128);
+}
+
+export function shouldSuppressDuplicateNotification(
+  existing: AppNotification[],
+  candidate: Pick<AppNotification, 'type' | 'recipientUid' | 'recipientRoles' | 'relatedRecordId' | 'title' | 'dedupKey' | 'createdAt'>,
+  windowMinutes: number = 60
+): AppNotification | null {
+  const candKey =
+    candidate.dedupKey ||
+    buildNotificationDedupKey({
+      type: candidate.type,
+      recipientUid: candidate.recipientUid,
+      recipientRoles: candidate.recipientRoles,
+      relatedRecordId: candidate.relatedRecordId,
+      title: candidate.title,
+    });
+  const candMs = Date.parse(candidate.createdAt || '') || Date.now();
+  const windowMs = Math.max(1, windowMinutes) * 60 * 1000;
+
+  for (const item of existing) {
+    const itemKey =
+      item.dedupKey ||
+      buildNotificationDedupKey({
+        type: item.type,
+        recipientUid: item.recipientUid,
+        recipientRoles: item.recipientRoles,
+        relatedRecordId: item.relatedRecordId,
+        title: item.title,
+      });
+    if (itemKey !== candKey) continue;
+    if (candidate.dedupKey && item.dedupKey === candidate.dedupKey) {
+      return item;
+    }
+    const itemMs = Date.parse(item.createdAt || '') || 0;
+    if (Math.abs(candMs - itemMs) <= windowMs) {
+      return item;
+    }
+  }
+  return null;
+}
+
 export function createSafeNotification(params: {
   id?: string;
   recipientUid?: string;
+  recipientPatientId?: string;
   recipientRoles?: StaffRole[];
   title: string;
   message: string;
@@ -101,15 +160,31 @@ export function createSafeNotification(params: {
   actionModule?: AppNotification['actionModule'];
   createdByUid?: string;
   priority?: 'normal' | 'high';
+  dedupKey?: string;
+  isEssentialSecurity?: boolean;
 }): AppNotification {
+  const safeTitle = sanitizeNotificationText(params.title, 96);
+  const safeMessage = sanitizeNotificationText(params.message, 220);
+  const normalizedRoles = params.recipientUid
+    ? []
+    : getAuthorizedRolesForNotification(params.category, params.recipientRoles);
+  const dedupKey =
+    params.dedupKey?.trim().slice(0, 128) ||
+    buildNotificationDedupKey({
+      type: params.type,
+      recipientUid: params.recipientUid,
+      recipientRoles: normalizedRoles,
+      relatedRecordId: params.relatedRecordId,
+      title: safeTitle,
+    });
+
   return {
     id: params.id || `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     ...(params.recipientUid ? { recipientUid: params.recipientUid } : {}),
-    recipientRoles: params.recipientUid
-      ? []
-      : getAuthorizedRolesForNotification(params.category, params.recipientRoles),
-    title: sanitizeNotificationText(params.title, 96),
-    message: sanitizeNotificationText(params.message, 220),
+    ...(params.recipientPatientId ? { recipientPatientId: params.recipientPatientId } : {}),
+    recipientRoles: normalizedRoles,
+    title: safeTitle,
+    message: safeMessage,
     type: params.type,
     category: params.category,
     ...(params.relatedRecordId ? { relatedRecordId: params.relatedRecordId } : {}),
@@ -118,6 +193,8 @@ export function createSafeNotification(params: {
     ...(params.createdByUid ? { createdByUid: params.createdByUid } : {}),
     readByUids: [],
     priority: params.priority || 'normal',
+    dedupKey,
+    ...(params.isEssentialSecurity ? { isEssentialSecurity: true } : {}),
   };
 }
 

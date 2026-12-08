@@ -757,4 +757,470 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       );
     });
   });
+
+  describe('F. Phase 29: Communication Preferences, Consent & Communication History', () => {
+    it('allows verified patients to update own preferences while keeping accountSecurity locked true and blocking cross-patient access', async () => {
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      await assertSucceeds(
+        setDoc(doc(pat1, 'patientCommunicationPreferences', TEST_USERS.patient1.uid), {
+          patientUid: TEST_USERS.patient1.uid,
+          patientDocId: TEST_USERS.patient1.patientDocId,
+          patientCode: TEST_USERS.patient1.patientCode,
+          appointmentReminders: true,
+          followUpReminders: false,
+          prescriptionReady: true,
+          billingAndPayment: true,
+          generalAnnouncements: false,
+          accountSecurity: true,
+          updatedAt: '2026-03-20T10:00:00Z',
+          updatedByUid: TEST_USERS.patient1.uid,
+          updatedByRole: 'Patient',
+        })
+      );
+
+      // Cannot disable essential accountSecurity
+      await assertFails(
+        updateDoc(doc(pat1, 'patientCommunicationPreferences', TEST_USERS.patient1.uid), {
+          accountSecurity: false,
+        })
+      );
+
+      // Cross-patient read/write denied
+      await assertFails(
+        getDoc(doc(pat2, 'patientCommunicationPreferences', TEST_USERS.patient1.uid))
+      );
+    });
+
+    it('blocks staff from granting consent on behalf of patients and enforces append-only consent history', async () => {
+      const pat1 = patient1Ctx();
+      const recep = staffCtx();
+
+      const consentId = `consent_${TEST_USERS.patient1.uid}_general_clinic_announcements`;
+      const histId = `chist_${consentId}_1`;
+
+      // Staff attempting to silently grant consent fails
+      await assertFails(
+        setDoc(doc(recep, 'patientConsents', consentId), {
+          id: consentId,
+          patientUid: TEST_USERS.patient1.uid,
+          patientDocId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          purpose: 'general_clinic_announcements',
+          channel: 'In-Person Desk',
+          status: 'Granted',
+          grantedAt: '2026-03-20T10:00:00Z',
+          updatedAt: '2026-03-20T10:00:00Z',
+          responsibleUid: TEST_USERS.receptionist.uid,
+          responsibleName: 'Amit Verma',
+          responsibleActorType: 'Staff',
+          responsibleRole: 'Receptionist',
+        })
+      );
+
+      // Verified patient granting own consent succeeds
+      await assertSucceeds(
+        setDoc(doc(pat1, 'patientConsents', consentId), {
+          id: consentId,
+          patientUid: TEST_USERS.patient1.uid,
+          patientDocId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          purpose: 'general_clinic_announcements',
+          channel: 'In-App Portal',
+          status: 'Granted',
+          grantedAt: '2026-03-20T10:00:00Z',
+          updatedAt: '2026-03-20T10:00:00Z',
+          responsibleUid: TEST_USERS.patient1.uid,
+          responsibleName: TEST_USERS.patient1.name,
+          responsibleActorType: 'Patient',
+        })
+      );
+
+      await assertSucceeds(
+        setDoc(doc(pat1, 'patientConsentHistory', histId), {
+          id: histId,
+          consentId,
+          patientUid: TEST_USERS.patient1.uid,
+          patientDocId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          purpose: 'general_clinic_announcements',
+          channel: 'In-App Portal',
+          action: 'Granted',
+          previousStatus: 'Not Recorded',
+          newStatus: 'Granted',
+          timestamp: '2026-03-20T10:00:00Z',
+          responsibleUid: TEST_USERS.patient1.uid,
+          responsibleName: TEST_USERS.patient1.name,
+          responsibleActorType: 'Patient',
+        })
+      );
+
+      // Consent history cannot be modified (append-only)
+      await assertFails(
+        updateDoc(doc(pat1, 'patientConsentHistory', histId), { action: 'Withdrawn' })
+      );
+
+      // Receptionist CAN record patient-requested withdrawal
+      await assertSucceeds(
+        updateDoc(doc(recep, 'patientConsents', consentId), {
+          status: 'Withdrawn',
+          withdrawnAt: '2026-03-21T09:00:00Z',
+          updatedAt: '2026-03-21T09:00:00Z',
+          responsibleUid: TEST_USERS.receptionist.uid,
+          responsibleName: 'Amit Verma',
+          responsibleActorType: 'Staff',
+          responsibleRole: 'Receptionist',
+        })
+      );
+    });
+  });
+
+  describe('G. Phase 30: Patient Documents & Audit Events', () => {
+    const doctorCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+    const adminCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+    const pharmacistCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+    const accountantCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+
+    it('enforces upload role scopes, denies Pharmacist/Accountant, and locks immutable storage fields', async () => {
+      const doctor = doctorCtx();
+      const recep = staffCtx();
+      const pharma = pharmacistCtx();
+      const acct = accountantCtx();
+
+      const labDocId = 'doc-lab-1';
+      const validSha = 'a'.repeat(64);
+      const baseLabDoc = {
+        id: labDocId,
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        category: 'Laboratory Report',
+        originalFilename: 'CBC_Panel.pdf',
+        sanitizedFilename: 'CBC_Panel.pdf',
+        mimeType: 'application/pdf',
+        fileSizeBytes: 4096,
+        uploadedAt: '2026-03-22T10:00:00Z',
+        uploadedByUid: TEST_USERS.doctor.uid,
+        uploadedByName: TEST_USERS.doctor.name,
+        uploadedByRole: 'Doctor',
+        storageProvider: 'cloudflare_r2_presigned',
+        storageObjectKey: 'clinics/smartcare/patients/pat-1/documents/doc-lab-1_CBC_Panel.pdf',
+        sha256Checksum: validSha,
+        accessClassification: 'Clinical Staff Only',
+        status: 'Active',
+        patientApproved: false,
+        updatedAt: '2026-03-22T10:00:00Z',
+      };
+
+      // Doctor creates clinical lab report
+      await assertSucceeds(setDoc(doc(doctor, 'patientDocuments', labDocId), baseLabDoc));
+
+      // Pharmacist & Accountant denied read and create
+      await assertFails(getDoc(doc(pharma, 'patientDocuments', labDocId)));
+      await assertFails(getDoc(doc(acct, 'patientDocuments', labDocId)));
+      await assertFails(
+        setDoc(doc(pharma, 'patientDocuments', 'doc-pharma-bad'), {
+          ...baseLabDoc,
+          id: 'doc-pharma-bad',
+          uploadedByUid: TEST_USERS.pharmacist.uid,
+        })
+      );
+
+      // Receptionist denied reading Clinical Staff Only lab report & denied uploading Laboratory Report
+      await assertFails(getDoc(doc(recep, 'patientDocuments', labDocId)));
+      await assertFails(
+        setDoc(doc(recep, 'patientDocuments', 'doc-recep-bad-lab'), {
+          ...baseLabDoc,
+          id: 'doc-recep-bad-lab',
+          uploadedByUid: TEST_USERS.receptionist.uid,
+          uploadedByRole: 'Receptionist',
+          accessClassification: 'Reception Administrative',
+        })
+      );
+
+      // Receptionist succeeds uploading Reception Administrative Consent Form (unapproved)
+      await assertSucceeds(
+        setDoc(doc(recep, 'patientDocuments', 'doc-consent-1'), {
+          ...baseLabDoc,
+          id: 'doc-consent-1',
+          category: 'Consent Form',
+          originalFilename: 'Consent_Form.pdf',
+          sanitizedFilename: 'Consent_Form.pdf',
+          uploadedByUid: TEST_USERS.receptionist.uid,
+          uploadedByName: 'Anita Desk',
+          uploadedByRole: 'Receptionist',
+          storageObjectKey: 'clinics/smartcare/patients/pat-1/documents/doc-consent-1_Consent_Form.pdf',
+          accessClassification: 'Reception Administrative',
+          patientApproved: false,
+        })
+      );
+      await assertSucceeds(getDoc(doc(recep, 'patientDocuments', 'doc-consent-1')));
+
+      // Immutable storageObjectKey & sha256Checksum cannot be tampered by Doctor
+      await assertFails(
+        updateDoc(doc(doctor, 'patientDocuments', labDocId), {
+          sha256Checksum: 'b'.repeat(64),
+        })
+      );
+    });
+
+    it('isolates Patient Portal visibility behind Doctor approval, revokes on archive, and preserves Admin soft-delete governance', async () => {
+      const doctor = doctorCtx();
+      const admin = adminCtx();
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      const docId = 'doc-portal-flow';
+      await assertSucceeds(
+        setDoc(doc(doctor, 'patientDocuments', docId), {
+          id: docId,
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientCode: TEST_USERS.patient1.patientCode,
+          patientName: TEST_USERS.patient1.name,
+          category: 'Diagnostic Report',
+          originalFilename: 'ECG_Trace.pdf',
+          sanitizedFilename: 'ECG_Trace.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: 8192,
+          uploadedAt: '2026-03-22T11:00:00Z',
+          uploadedByUid: TEST_USERS.doctor.uid,
+          uploadedByName: TEST_USERS.doctor.name,
+          uploadedByRole: 'Doctor',
+          storageProvider: 'cloudflare_r2_presigned',
+          storageObjectKey: 'clinics/smartcare/patients/pat-1/documents/doc-portal-flow_ECG_Trace.pdf',
+          sha256Checksum: 'd'.repeat(64),
+          accessClassification: 'Clinical Staff Only',
+          status: 'Active',
+          patientApproved: false,
+          updatedAt: '2026-03-22T11:00:00Z',
+        })
+      );
+
+      // Patient 1 cannot read unapproved document
+      await assertFails(getDoc(doc(pat1, 'patientDocuments', docId)));
+
+      // Admin cannot forge Patient Portal approval
+      await assertFails(
+        updateDoc(doc(admin, 'patientDocuments', docId), {
+          accessClassification: 'Patient Portal Approved',
+          patientApproved: true,
+        })
+      );
+
+      // Doctor approves document for Patient Portal -> Patient 1 CAN read; Patient 2 STILL denied
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'patientDocuments', docId), {
+          accessClassification: 'Patient Portal Approved',
+          patientApproved: true,
+          patientApprovedAt: '2026-03-22T11:05:00Z',
+          patientApprovedByUid: TEST_USERS.doctor.uid,
+          patientApprovedByName: TEST_USERS.doctor.name,
+          updatedAt: '2026-03-22T11:05:00Z',
+        })
+      );
+      await assertSucceeds(getDoc(doc(pat1, 'patientDocuments', docId)));
+      await assertFails(getDoc(doc(pat2, 'patientDocuments', docId)));
+
+      // Doctor archives document -> Portal access immediately revoked
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'patientDocuments', docId), {
+          status: 'Archived',
+          patientApproved: false,
+          archivedAt: '2026-03-22T11:10:00Z',
+          archivedByUid: TEST_USERS.doctor.uid,
+          archivedByName: TEST_USERS.doctor.name,
+          archiveReason: 'Superseded by updated ECG report',
+          updatedAt: '2026-03-22T11:10:00Z',
+        })
+      );
+      await assertFails(getDoc(doc(pat1, 'patientDocuments', docId)));
+
+      // Admin soft-deletes archived doc with mandatory reason; afterwards immutable
+      await assertSucceeds(
+        updateDoc(doc(admin, 'patientDocuments', docId), {
+          status: 'Deleted',
+          patientApproved: false,
+          deletedAt: '2026-03-22T12:00:00Z',
+          deletedByUid: TEST_USERS.admin.uid,
+          deletedByName: 'Dr. Admin',
+          deletionReason: 'Duplicate upload removed per audit request',
+          updatedAt: '2026-03-22T12:00:00Z',
+        })
+      );
+      await assertFails(getDoc(doc(doctor, 'patientDocuments', docId)));
+      await assertFails(
+        updateDoc(doc(admin, 'patientDocuments', docId), {
+          status: 'Active',
+        })
+      );
+
+      // Document audit events: Doctor/Admin read, Patient can only log own read/download event, update/delete blocked
+      const evId = 'docev-pat1-1';
+      await assertSucceeds(
+        setDoc(doc(pat1, 'patientDocumentEvents', evId), {
+          id: evId,
+          documentId: docId,
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientCode: TEST_USERS.patient1.patientCode,
+          patientName: TEST_USERS.patient1.name,
+          action: 'download_authorized',
+          actorUid: TEST_USERS.patient1.uid,
+          actorName: TEST_USERS.patient1.name,
+          actorRole: 'Patient',
+          timestamp: '2026-03-22T11:06:00Z',
+          outcome: 'Success',
+          sha256Verified: true,
+          details: 'Verified download in Patient Portal',
+        })
+      );
+      await assertSucceeds(getDoc(doc(doctor, 'patientDocumentEvents', evId)));
+      await assertFails(getDoc(doc(staffCtx(), 'patientDocumentEvents', evId)));
+      await assertFails(
+        updateDoc(doc(admin, 'patientDocumentEvents', evId), {
+          outcome: 'Denied',
+        })
+      );
+    });
+  });
+
+  describe('H. Phase 31: Admin-Only Backup History & Recovery Verification Governance', () => {
+    const adminCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+    const doctorCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+    const recepCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.receptionist.uid, {
+          email: TEST_USERS.receptionist.email,
+          email_verified: true,
+        })
+      );
+    const pharmaCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+    const acctCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+    const patient1Ctx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient1.uid, {
+          email: TEST_USERS.patient1.email,
+          email_verified: true,
+        })
+      );
+
+    it('allows Admin to append 37-category backup & Recovery Verified entries while denying all other roles and preventing updates/deletes', async () => {
+      const admin = adminCtx();
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const pharma = pharmaCtx();
+      const acct = acctCtx();
+      const pat1 = patient1Ctx();
+
+      const allCategories = [
+        'patients', 'visits', 'appointments', 'queueRecords', 'consultations',
+        'prescriptions', 'medicines', 'medicineBatches', 'stockMovements',
+        'dispensings', 'invoices', 'payments', 'refunds', 'suppliers',
+        'purchases', 'purchaseReceipts', 'purchaseInvoices', 'supplierPayments',
+        'purchaseReturns', 'expenses', 'expenseApprovals', 'salaryPayments',
+        'staff', 'dutySchedules', 'staffAttendance', 'staffLeaves',
+        'followUps', 'followUpRecalls', 'notifications',
+        'patientCommunicationPreferences', 'patientConsents',
+        'patientConsentHistory', 'communicationHistory', 'patientDocuments',
+        'patientDocumentEvents', 'auditLogs', 'settings',
+      ];
+
+      const validEntry = {
+        id: 'bkp-31-full',
+        backupId: 'BKP-20260322-9001',
+        exportDate: '2026-03-22T12:00:00Z',
+        categories: allCategories,
+        format: 'JSON',
+        initiatedByName: 'Dr. Admin',
+        initiatedByUid: TEST_USERS.admin.uid,
+        status: 'Recovery Verified',
+        fileReference: 'smartcare-backup-2026-03-22-json.json',
+        verificationStatus: 'Verified Checksum',
+        checksumSha256: 'e'.repeat(64),
+        totalRecords: 120,
+      };
+
+      // Admin can create and read backupHistory including 37 categories & Recovery Verified status
+      await assertSucceeds(setDoc(doc(admin, 'backupHistory', 'bkp-31-full'), validEntry));
+      await assertSucceeds(getDoc(doc(admin, 'backupHistory', 'bkp-31-full')));
+
+      // Non-Admin roles are strictly denied reading or creating backupHistory
+      await assertFails(getDoc(doc(doctor, 'backupHistory', 'bkp-31-full')));
+      await assertFails(getDoc(doc(recep, 'backupHistory', 'bkp-31-full')));
+      await assertFails(getDoc(doc(pharma, 'backupHistory', 'bkp-31-full')));
+      await assertFails(getDoc(doc(acct, 'backupHistory', 'bkp-31-full')));
+      await assertFails(getDoc(doc(pat1, 'backupHistory', 'bkp-31-full')));
+
+      await assertFails(
+        setDoc(doc(doctor, 'backupHistory', 'bkp-doc-try'), {
+          ...validEntry,
+          id: 'bkp-doc-try',
+          initiatedByUid: TEST_USERS.doctor.uid,
+        })
+      );
+
+      // Admin cannot forge another UID or mutate existing append-only backupHistory
+      await assertFails(
+        setDoc(doc(admin, 'backupHistory', 'bkp-forged-uid'), {
+          ...validEntry,
+          id: 'bkp-forged-uid',
+          initiatedByUid: TEST_USERS.doctor.uid,
+        })
+      );
+      await assertFails(
+        updateDoc(doc(admin, 'backupHistory', 'bkp-31-full'), {
+          status: 'Completed',
+        })
+      );
+    });
+  });
 });
+

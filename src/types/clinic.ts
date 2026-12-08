@@ -18,6 +18,8 @@ export interface UserProfile {
 
 export interface AuthUser {
   id: string;
+  uid?: string;
+  staffId?: string;
   name: string;
   email: string;
   role: StaffRole;
@@ -86,6 +88,7 @@ export interface Appointment {
   rescheduledAt?: string;
   rescheduleReason?: string;
   rescheduleKey?: string;
+  followUpId?: string;
 }
 
 export type PrescriptionApprovalStatus = 'Draft' | 'Approved';
@@ -165,6 +168,7 @@ export interface PrescriptionRecord {
   id: string;
   rxNumber: string;
   visitId?: string;
+  consultationId?: string;
   patientId: string;
   patientName: string;
   doctorId?: string;
@@ -213,6 +217,7 @@ export interface Medicine {
   reorderLevel: number;
   rackLocation: string;
   prescriptionRequired: boolean;
+  taxPercent?: number;
 }
 
 export interface MedicineBatch {
@@ -254,7 +259,7 @@ export interface InvoiceItem {
   prescribedQty?: number;
   quantity: number;
   unitPrice: number;
-  taxPercent: number;
+  taxPercent?: number;
   total: number;
 }
 
@@ -274,8 +279,8 @@ export interface Invoice {
   serviceFee?: number;
   items: InvoiceItem[];
   subtotal: number;
-  discountAmount: number;
-  taxAmount: number;
+  discountAmount?: number;
+  taxAmount?: number;
   grandTotal: number;
   paidAmount?: number;
   refundedAmount?: number;
@@ -362,9 +367,11 @@ export interface DispensingItemRecord {
   batchId: string;
   batchNumber: string;
   expiryDate: string;
-  quantity: number;
+  quantity?: number;
+  dispensedQty?: number;
   unitPrice: number;
-  taxPercent: number;
+  taxPercent?: number;
+  lineTotal?: number;
   prescriptionItemIndex?: number;
   prescribedQty?: number;
   batchAllocations?: BatchDeductionAllocation[];
@@ -372,9 +379,11 @@ export interface DispensingItemRecord {
 
 export interface DispensingRecord {
   id: string;
-  dispensingNumber: string;
+  dispensingNumber?: string;
+  dispenseNumber?: string;
   dispenseMode: 'prescription' | 'direct_otc' | 'direct_rx_override' | 'combined_billing';
   patientId: string;
+  patientCode?: string;
   patientName: string;
   prescriptionId?: string;
   rxNumber?: string;
@@ -384,15 +393,18 @@ export interface DispensingRecord {
   billingStatus: 'Unbilled' | 'Billed' | 'Reversed';
   status: 'Dispensed' | 'Partially Returned' | 'Reversed';
   items: DispensingItemRecord[];
-  medicineId: string;
-  batchNumber: string;
-  quantity: number;
+  medicineId?: string;
+  batchNumber?: string;
+  quantity?: number;
   overrideReason?: string;
-  dispensedByUid: string;
-  dispensedByName: string;
+  dispensedByUid?: string;
+  dispensedByName?: string;
+  dispensedAt?: string;
+  date?: string;
+  rxDispensingStatusAfter?: RxDispensingStatus;
   idempotencyKey?: string;
   notes?: string;
-  createdAt: string;
+  createdAt?: string;
 }
 
 export type StockMovementType =
@@ -413,23 +425,22 @@ export interface StockMovementRecord {
   medicineName: string;
   batchId?: string;
   batchNumber: string;
-  movementType: StockMovementType;
-  delta: number;
+  expiryDate?: string;
+  movementType?: StockMovementType;
+  type?: StockMovementType;
+  delta?: number;
+  quantityDelta?: number;
   quarantinedQty?: number;
   previousStock?: number;
   newStock?: number;
-  referenceType:
-    | 'medicine'
-    | 'purchase_receipt'
-    | 'dispensing'
-    | 'invoice'
-    | 'refund'
-    | 'manual_adjustment'
-    | 'purchase_return';
+  referenceType: string;
   referenceId: string;
   reason: string;
-  actorUid: string;
-  actorName: string;
+  actorUid?: string;
+  performedByUid?: string;
+  actorName?: string;
+  performedByName?: string;
+  performedByRole?: StaffRole | string;
   createdAt: string;
 }
 
@@ -688,6 +699,7 @@ export interface StaffMember {
   employeeId: string;
   uid?: string;
   name: string;
+  fullName?: string;
   role: StaffRole;
   designation: string;
   department: string;
@@ -824,6 +836,8 @@ export interface DoctorSetting {
   updatedAt: string;
 }
 
+export type Doctor = DoctorSetting;
+
 export interface NotificationPreferences {
   appointments: boolean;
   inventory: boolean;
@@ -890,6 +904,8 @@ export interface AppNotification {
   createdByUid?: string;
   readByUids: string[];
   priority?: 'normal' | 'high';
+  dedupKey?: string;
+  isEssentialSecurity?: boolean;
 }
 
 export type BackupFileFormat = 'JSON' | 'CSV';
@@ -898,7 +914,8 @@ export type BackupStatus =
   | 'Failed'
   | 'Restore Validated'
   | 'Restore Rejected'
-  | 'Restore Applied';
+  | 'Restore Applied'
+  | 'Recovery Verified';
 export type BackupVerificationStatus =
   | 'Verified Checksum'
   | 'Schema Validated'
@@ -908,18 +925,38 @@ export type BackupCategory =
   | 'patients'
   | 'visits'
   | 'appointments'
+  | 'queueRecords'
   | 'consultations'
   | 'prescriptions'
   | 'medicines'
   | 'medicineBatches'
   | 'stockMovements'
+  | 'dispensings'
   | 'invoices'
   | 'payments'
   | 'refunds'
   | 'suppliers'
   | 'purchases'
+  | 'purchaseReceipts'
+  | 'purchaseInvoices'
+  | 'supplierPayments'
+  | 'purchaseReturns'
   | 'expenses'
+  | 'expenseApprovals'
+  | 'salaryPayments'
   | 'staff'
+  | 'dutySchedules'
+  | 'staffAttendance'
+  | 'staffLeaves'
+  | 'followUps'
+  | 'followUpRecalls'
+  | 'notifications'
+  | 'patientCommunicationPreferences'
+  | 'patientConsents'
+  | 'patientConsentHistory'
+  | 'communicationHistory'
+  | 'patientDocuments'
+  | 'patientDocumentEvents'
   | 'auditLogs'
   | 'settings';
 
@@ -936,6 +973,10 @@ export interface BackupRecord {
   verificationStatus: BackupVerificationStatus;
   checksumSha256: string;
   totalRecords: number;
+  schemaVersion?: string;
+  encryptionStatus?: string;
+  knownOmissions?: string[];
+  warnings?: string[];
   notes?: string;
 }
 
@@ -1080,6 +1121,7 @@ export type PatientPortalNavTab =
   | 'appointments'
   | 'consultations'
   | 'prescriptions'
+  | 'documents'
   | 'billing'
   | 'profile'
   | 'notifications';
@@ -1112,3 +1154,378 @@ export interface DoctorDayScheduleRecord {
   updatedAt: string;
 }
 
+export type ShiftType =
+  | 'Morning'
+  | 'Evening'
+  | 'Night'
+  | 'Full Day'
+  | 'Custom'
+  | 'Morning (8 AM - 2 PM)'
+  | 'Evening (2 PM - 8 PM)'
+  | 'Night Shift';
+
+export interface StaffDutySchedule {
+  id: string;
+  staffId: string;
+  staffName: string;
+  staffRole?: StaffRole;
+  role?: StaffRole;
+  date: string; // YYYY-MM-DD
+  shift?: ShiftType;
+  shiftType?: ShiftType;
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  breakTime?: string;
+  breakStartTime?: string;
+  breakEndTime?: string;
+  roomOrStation?: string;
+  status: 'Scheduled' | 'Completed' | 'Cancelled';
+  notes?: string;
+  createdBy?: string;
+  createdByName?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type AttendanceStatus = 'Present' | 'Late' | 'Half Day' | 'Absent' | 'On Leave';
+
+export interface AttendanceCorrection {
+  correctedBy: string;
+  correctedByName: string;
+  correctedAt: string;
+  reason: string;
+  previousCheckIn?: string;
+  previousCheckOut?: string;
+}
+
+export interface StaffAttendanceRecord {
+  id: string;
+  staffId: string;
+  staffName: string;
+  staffRole?: StaffRole;
+  role?: StaffRole;
+  date: string; // YYYY-MM-DD
+  checkInTime?: string; // HH:mm
+  checkOutTime?: string; // HH:mm
+  status: AttendanceStatus;
+  shift?: ShiftType;
+  isLate?: boolean;
+  lateMinutes?: number;
+  isEarlyDeparture?: boolean;
+  earlyDepartureMinutes?: number;
+  manualCorrection?: AttendanceCorrection;
+  corrections?: AttendanceCorrection[];
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type LeaveType = 'Casual' | 'Sick' | 'Earned' | 'Emergency' | 'Unpaid' | 'Maternity/Paternity';
+export type LeaveStatus = 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';
+
+export interface StaffLeaveRequest {
+  id: string;
+  staffId: string;
+  staffName: string;
+  staffRole?: StaffRole;
+  role?: StaffRole;
+  leaveType: LeaveType;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  daysCount?: number;
+  reason: string;
+  status: LeaveStatus;
+  appliedAt: string;
+  reviewedBy?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNotes?: string;
+}
+
+export type FollowUpStatus = 'Pending' | 'Scheduled' | 'Completed' | 'Cancelled' | 'Overdue';
+
+export interface FollowUpRecommendation {
+  id: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone?: string;
+  consultationId: string;
+  appointmentId?: string;
+  doctorId?: string;
+  doctorName: string;
+  department: string;
+  recommendedDate: string; // YYYY-MM-DD (strictly doctor-entered)
+  reason: string; // strictly doctor-entered
+  status: FollowUpStatus;
+  doctorApproved: boolean;
+  scheduledAppointmentId?: string;
+  scheduledDate?: string;
+  scheduledTime?: string;
+  completedAt?: string;
+  completedByUid?: string;
+  completedByName?: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  idempotencyKey?: string;
+}
+
+export type RecallMethod = 'Phone' | 'In-Person' | 'Portal Notice' | 'Other';
+
+export type RecallOutcome =
+  | 'Reached - Confirmed'
+  | 'Reached - Reschedule Requested'
+  | 'No Answer'
+  | 'Callback Requested'
+  | 'Declined Follow-up'
+  | 'Contact Number Issue';
+
+export interface FollowUpRecallAttempt {
+  id: string;
+  followUpId: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  doctorName: string;
+  department: string;
+  attemptDate: string; // YYYY-MM-DD
+  attemptTimestamp: string; // ISO
+  method: RecallMethod;
+  outcome: RecallOutcome;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  internalNotes?: string;
+  createdAt: string;
+  idempotencyKey?: string;
+}
+
+// --- Phase 29: Patient Communication, Consent & Notification Preferences ---
+
+export type PatientNotificationCategoryKey =
+  | 'appointmentReminders'
+  | 'followUpReminders'
+  | 'prescriptionReady'
+  | 'billingAndPayment'
+  | 'generalAnnouncements';
+
+export interface PatientCommunicationPreferences {
+  patientUid: string;
+  patientDocId?: string;
+  patientCode?: string;
+  appointmentReminders: boolean;
+  followUpReminders: boolean;
+  prescriptionReady: boolean;
+  billingAndPayment: boolean;
+  generalAnnouncements: boolean;
+  accountSecurity: true;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByRole: 'Patient' | StaffRole;
+}
+
+export type ConsentPurpose =
+  | 'appointment_followup_reminders'
+  | 'prescription_billing_notices'
+  | 'general_clinic_announcements'
+  | 'recall_outreach_calls';
+
+export type ConsentChannel = 'In-App Portal' | 'Phone Outreach' | 'In-Person Desk';
+
+export type ConsentStatus = 'Granted' | 'Withdrawn';
+
+export interface PatientConsentRecord {
+  id: string;
+  patientUid: string;
+  patientDocId: string;
+  patientCode?: string;
+  patientName: string;
+  purpose: ConsentPurpose;
+  channel: ConsentChannel;
+  status: ConsentStatus;
+  grantedAt?: string;
+  withdrawnAt?: string;
+  updatedAt: string;
+  responsibleUid: string;
+  responsibleName: string;
+  responsibleActorType: 'Patient' | 'Staff';
+  responsibleRole?: StaffRole;
+  notes?: string;
+}
+
+export interface PatientConsentHistoryEntry {
+  id: string;
+  consentId: string;
+  patientUid: string;
+  patientDocId: string;
+  patientCode?: string;
+  patientName: string;
+  purpose: ConsentPurpose;
+  channel: ConsentChannel;
+  action: ConsentStatus;
+  previousStatus: 'Not Recorded' | ConsentStatus;
+  newStatus: ConsentStatus;
+  timestamp: string;
+  responsibleUid: string;
+  responsibleName: string;
+  responsibleActorType: 'Patient' | 'Staff';
+  responsibleRole?: StaffRole;
+  notes?: string;
+}
+
+export type CommunicationHistoryCategory =
+  | 'appointment_reminder'
+  | 'follow_up_reminder'
+  | 'prescription_ready'
+  | 'billing_payment'
+  | 'general_announcement'
+  | 'account_security';
+
+export type CommunicationDeliveryStatus =
+  | 'In-App Created'
+  | 'Read by Recipient'
+  | 'Suppressed (No Consent)'
+  | 'Suppressed (Preference Disabled)'
+  | 'Pending Provider Integration';
+
+export interface CommunicationMetadataCorrection {
+  correctedAt: string;
+  correctedByUid: string;
+  correctedByName: string;
+  correctedByRole: StaffRole;
+  field: 'deliveryStatus' | 'notes';
+  previousValue: string;
+  newValue: string;
+  reason: string;
+}
+
+export interface CommunicationHistoryRecord {
+  id: string;
+  category: CommunicationHistoryCategory;
+  intendedRecipientType: 'Patient' | 'Opted-In Broadcast';
+  intendedRecipientUid?: string;
+  intendedRecipientPatientId?: string;
+  intendedRecipientCode?: string;
+  intendedRecipientLabel: string;
+  channel: 'In-App Portal';
+  notificationId?: string;
+  title: string;
+  preview: string;
+  timestamp: string;
+  deliveryStatus: CommunicationDeliveryStatus;
+  responsibleUid: string;
+  responsibleName: string;
+  responsibleRole: StaffRole | 'System';
+  consentStatusAtTime: ConsentStatus | 'Not Recorded' | 'Essential (Consent Not Required)';
+  consentPurpose?: ConsentPurpose;
+  notes?: string;
+  metadataCorrections?: CommunicationMetadataCorrection[];
+  updatedAt?: string;
+  dedupKey?: string;
+}
+
+// --- Phase 30: Patient Document Management, Attachments & Secure File Access ---
+
+export type DocumentCategory =
+  | 'Laboratory Report'
+  | 'Diagnostic Report'
+  | 'Referral Document'
+  | 'Previous Prescription'
+  | 'Medical History Document'
+  | 'Consent Form'
+  | 'Other Authorized Clinical Document';
+
+export type DocumentAccessClassification =
+  | 'Clinical Staff Only'
+  | 'Doctor & Admin Only'
+  | 'Reception Administrative'
+  | 'Patient Portal Approved';
+
+export type DocumentRecordStatus = 'Active' | 'Archived' | 'Deleted';
+
+export type DocumentStorageProvider = 'cloudflare_r2_presigned' | 'demo_memory_only';
+
+export interface PatientDocumentRecord {
+  id: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  consultationId?: string;
+  category: DocumentCategory;
+  originalFilename: string;
+  sanitizedFilename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  uploadedAt: string;
+  uploadedByUid: string;
+  uploadedByName: string;
+  uploadedByRole: StaffRole;
+  storageProvider: DocumentStorageProvider;
+  storageObjectKey: string;
+  sha256Checksum: string;
+  accessClassification: DocumentAccessClassification;
+  status: DocumentRecordStatus;
+  patientApproved: boolean;
+  patientApprovedAt?: string;
+  patientApprovedByUid?: string;
+  patientApprovedByName?: string;
+  archivedAt?: string;
+  archivedByUid?: string;
+  archivedByName?: string;
+  archiveReason?: string;
+  deletedAt?: string;
+  deletedByUid?: string;
+  deletedByName?: string;
+  deletionReason?: string;
+  notes?: string;
+  idempotencyKey?: string;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export type DocumentAuditAction =
+  | 'upload_success'
+  | 'upload_failed'
+  | 'metadata_viewed'
+  | 'download_authorized'
+  | 'download_denied'
+  | 'patient_approved'
+  | 'patient_approval_revoked'
+  | 'archived'
+  | 'restored'
+  | 'soft_deleted'
+  | 'integrity_mismatch';
+
+export interface PatientDocumentAuditEvent {
+  id: string;
+  documentId: string;
+  patientId: string;
+  patientCode?: string;
+  patientName?: string;
+  action: DocumentAuditAction;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole | 'Patient';
+  timestamp: string;
+  outcome: 'Success' | 'Failure' | 'Denied';
+  storageObjectKey?: string;
+  sha256Verified?: boolean;
+  details: string;
+}
+
+export interface DocumentStorageRuntimeStatus {
+  mode: 'live_r2_presigned' | 'live_unconfigured' | 'demo_memory';
+  configured: boolean;
+  providerLabel: string;
+  endpointConfigured: boolean;
+  integrityMechanism: string;
+  encryptionAtRestClaim: string;
+  notes: string;
+}

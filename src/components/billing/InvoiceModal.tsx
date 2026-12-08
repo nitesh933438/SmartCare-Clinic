@@ -255,15 +255,15 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 <span>Subtotal:</span>
                 <span className="tabular-nums">{formatCurrency(invoice.subtotal)}</span>
               </div>
-              {invoice.discountAmount > 0 && (
+              {(invoice.discountAmount ?? 0) > 0 && (
                 <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
                   <span>Discount:</span>
-                  <span className="tabular-nums">-{formatCurrency(invoice.discountAmount)}</span>
+                  <span className="tabular-nums">-{formatCurrency(invoice.discountAmount ?? 0)}</span>
                 </div>
               )}
               <div className="flex justify-between text-slate-500">
                 <span>GST Tax:</span>
-                <span className="tabular-nums">+{formatCurrency(invoice.taxAmount)}</span>
+                <span className="tabular-nums">+{formatCurrency(invoice.taxAmount ?? 0)}</span>
               </div>
               <div className="border-t border-slate-200 dark:border-slate-800 pt-2 flex justify-between text-sm font-bold text-slate-900 dark:text-white">
                 <span>Grand Total:</span>

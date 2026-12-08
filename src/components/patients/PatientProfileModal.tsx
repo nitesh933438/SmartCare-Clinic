@@ -4,6 +4,8 @@ import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { Patient, Gender, BloodGroup } from '../../types/clinic';
 import { NewVisitModal } from './NewVisitModal';
+import { PatientDocumentsPanel } from './PatientDocumentsPanel';
+import { canRoleOpenPatientDocuments } from '../../lib/patientDocuments';
 import {
   X,
   Phone,
@@ -19,6 +21,7 @@ import {
   Check,
   History,
   Lock,
+  FolderOpen,
 } from 'lucide-react';
 
 interface PatientProfileModalProps {
@@ -54,6 +57,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
   const [expandedRevisions, setExpandedRevisions] = useState<Record<string, boolean>>({});
+  const [profileTab, setProfileTab] = useState<'overview' | 'documents'>('overview');
 
   // Edit form fields (patientId is immutable and never editable)
   const [editName, setEditName] = useState('');
@@ -80,6 +84,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
       setEditAllergies((livePatient.allergies || []).join(', '));
       setEditChronic((livePatient.chronicConditions || []).join(', '));
       setIsEditingProfile(false);
+      setProfileTab('overview');
       setProfileError(null);
       setProfileSuccess(null);
     }
@@ -92,6 +97,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
     currentUser?.role === 'Admin' ||
     currentUser?.role === 'Doctor' ||
     currentUser?.role === 'Receptionist';
+  const canOpenDocs = canRoleOpenPatientDocuments(currentUser?.role);
 
   // Filter clinical history for this patient (preserved even when archived)
   const patientAppointments = appointments.filter(
@@ -250,8 +256,42 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
           </div>
         </div>
 
+        {/* Profile Section Sub-Tabs */}
+        {canOpenDocs && (
+          <div className="px-6 pt-3 pb-0 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 bg-slate-50/40 dark:bg-slate-900/60">
+            <button
+              type="button"
+              onClick={() => setProfileTab('overview')}
+              className={`px-3 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                profileTab === 'overview'
+                  ? 'border-teal-600 text-teal-700 dark:text-teal-300'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+            >
+              <Heart className="w-3.5 h-3.5" />
+              <span>Clinical Overview &amp; Visits</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfileTab('documents')}
+              className={`px-3 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                profileTab === 'documents'
+                  ? 'border-teal-600 text-teal-700 dark:text-teal-300'
+                  : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Medical Documents &amp; Attachments</span>
+            </button>
+          </div>
+        )}
+
         {/* Content Body */}
         <div className="p-6 max-h-[75vh] overflow-y-auto space-y-6">
+          {profileTab === 'documents' && canOpenDocs ? (
+            <PatientDocumentsPanel patient={livePatient} compact />
+          ) : (
+            <>
           {profileError && (
             <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
               {profileError}
@@ -613,6 +653,8 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
               <p className="text-xs text-slate-400 italic">No billing transactions recorded yet.</p>
             )}
           </div>
+            </>
+          )}
         </div>
 
         {/* Modal Footer */}

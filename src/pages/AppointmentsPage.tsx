@@ -1,8 +1,11 @@
 import React, { useState, useRef } from 'react';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { Appointment, AppointmentType, AppointmentStatus, Patient } from '../types/clinic';
 import { AddPatientModal } from '../components/patients/AddPatientModal';
+import { FollowUpCareTab } from '../components/appointments/FollowUpCareTab';
+import { canRoleAccessFollowUpModule } from '../lib/followUpCare';
 import {
   Calendar,
   Plus,
@@ -18,6 +21,8 @@ import {
   Loader2,
   CalendarClock,
   XCircle,
+  CalendarCheck2,
+  PhoneCall,
 } from 'lucide-react';
 
 interface AppointmentsPageProps {
@@ -28,6 +33,8 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   onStartConsultation,
 }) => {
   const { t } = useLanguage();
+  const { currentUser } = useAuth();
+  const canAccessFollowUps = canRoleAccessFollowUpModule(currentUser?.role);
   const {
     appointments,
     patients,
@@ -45,7 +52,9 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const activeDoctors = doctors.filter((d) => d.active);
   const defaultDoc = activeDoctors[0] || doctors[0];
 
-  const [activeTab, setActiveTab] = useState<'queue' | 'calendar' | 'availability'>('queue');
+  const [activeTab, setActiveTab] = useState<
+    'queue' | 'calendar' | 'availability' | 'followups' | 'recalls'
+  >('queue');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDoctor, setSelectedDoctor] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
@@ -264,10 +273,10 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/70 rounded-xl max-w-md">
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/70 rounded-xl max-w-3xl">
         <button
           onClick={() => setActiveTab('queue')}
-          className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`flex-1 min-w-[140px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'queue'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -278,7 +287,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         </button>
         <button
           onClick={() => setActiveTab('calendar')}
-          className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`flex-1 min-w-[140px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'calendar'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -289,7 +298,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         </button>
         <button
           onClick={() => setActiveTab('availability')}
-          className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`flex-1 min-w-[125px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             activeTab === 'availability'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -298,10 +307,38 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
           <Stethoscope className="w-3.5 h-3.5" />
           <span>Doctor Rosters</span>
         </button>
+        {canAccessFollowUps && (
+          <>
+            <button
+              onClick={() => setActiveTab('followups')}
+              className={`flex-1 min-w-[120px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                activeTab === 'followups'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              <CalendarCheck2 className="w-3.5 h-3.5" />
+              <span>Follow-ups</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('recalls')}
+              className={`flex-1 min-w-[120px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                activeTab === 'recalls'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              <PhoneCall className="w-3.5 h-3.5" />
+              <span>Patient Recall</span>
+            </button>
+          </>
+        )}
       </div>
 
-      {/* Tab Content: Queue / Calendar / Availability */}
-      {activeTab === 'availability' ? (
+      {/* Tab Content: Follow-ups / Recalls / Availability / Calendar / Queue */}
+      {activeTab === 'followups' || activeTab === 'recalls' ? (
+        <FollowUpCareTab mode={activeTab} />
+      ) : activeTab === 'availability' ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
             Specialist Doctor Availability &amp; Shift Rosters ({clinicSettings.timezone})

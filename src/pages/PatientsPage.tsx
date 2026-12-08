@@ -6,6 +6,8 @@ import { Patient } from '../types/clinic';
 import { findMatchingPatientCandidates } from '../lib/patientPortal';
 import { AddPatientModal } from '../components/patients/AddPatientModal';
 import { PatientProfileModal } from '../components/patients/PatientProfileModal';
+import { PatientDocumentsPanel } from '../components/patients/PatientDocumentsPanel';
+import { canRoleOpenPatientDocuments } from '../lib/patientDocuments';
 import {
   Search,
   UserPlus,
@@ -20,6 +22,7 @@ import {
   Ban,
   RefreshCw,
   FileEdit,
+  FolderOpen,
 } from 'lucide-react';
 
 interface PatientsPageProps {
@@ -46,7 +49,7 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
     formatDateTime,
   } = useData();
 
-  const [activeTab, setActiveTab] = useState<'directory' | 'portalLinks' | 'corrections'>('directory');
+  const [activeTab, setActiveTab] = useState<'directory' | 'documents' | 'portalLinks' | 'corrections'>('directory');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGender, setSelectedGender] = useState<string>('all');
   const [selectedBloodGroup, setSelectedBloodGroup] = useState<string>('all');
@@ -64,6 +67,7 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
     currentUser?.role === 'Admin' ||
     currentUser?.role === 'Receptionist' ||
     canPerform('patients', 'edit');
+  const canOpenDocuments = canRoleOpenPatientDocuments(currentUser?.role);
 
   const pendingLinkCount = useMemo(
     () => patientLinkRequests.filter((r) => r.status === 'Pending').length,
@@ -116,8 +120,8 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
         </button>
       </div>
 
-      {/* Directory vs Portal Governance Tabs */}
-      {canManagePortalLinking && (
+      {/* Directory, Documents vs Portal Governance Tabs */}
+      {(canManagePortalLinking || canOpenDocuments) && (
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
           <button
             type="button"
@@ -132,41 +136,60 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
             <span>Patient Directory ({patients.length})</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('portalLinks')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              activeTab === 'portalLinks'
-                ? 'bg-slate-900 dark:bg-teal-600 text-white'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>Portal Link Requests & Access</span>
-            {pendingLinkCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-mono">
-                {pendingLinkCount}
-              </span>
-            )}
-          </button>
+          {canOpenDocuments && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('documents')}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                activeTab === 'documents'
+                  ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Medical Documents</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('corrections')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              activeTab === 'corrections'
-                ? 'bg-slate-900 dark:bg-teal-600 text-white'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            <FileEdit className="w-3.5 h-3.5" />
-            <span>Correction Requests</span>
-            {pendingCorrectionCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-mono">
-                {pendingCorrectionCount}
-              </span>
-            )}
-          </button>
+          {canManagePortalLinking && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('portalLinks')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  activeTab === 'portalLinks'
+                    ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Portal Link Requests & Access</span>
+                {pendingLinkCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-mono">
+                    {pendingLinkCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('corrections')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  activeTab === 'corrections'
+                    ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <FileEdit className="w-3.5 h-3.5" />
+                <span>Correction Requests</span>
+                {pendingCorrectionCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-mono">
+                    {pendingCorrectionCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -762,6 +785,11 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {/* Medical Documents Tab */}
+      {activeTab === 'documents' && canOpenDocuments && (
+        <PatientDocumentsPanel />
       )}
 
       {/* Add Patient Modal */}

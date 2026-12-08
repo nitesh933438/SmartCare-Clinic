@@ -594,6 +594,7 @@
       "properties": {
         "id": { "type": "string" },
         "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientPatientId": { "type": "string", "maxLength": 128 },
         "recipientRoles": { "type": "array" },
         "title": { "type": "string", "maxLength": 128 },
         "message": { "type": "string", "maxLength": 256 },
@@ -604,7 +605,9 @@
         "createdAt": { "type": "string", "maxLength": 64 },
         "createdByUid": { "type": "string", "maxLength": 128 },
         "readByUids": { "type": "array" },
-        "priority": { "type": "string", "enum": ["normal", "high"] }
+        "priority": { "type": "string", "enum": ["normal", "high"] },
+        "dedupKey": { "type": "string", "maxLength": 128 },
+        "isEssentialSecurity": { "type": "boolean" }
       },
       "required": ["title", "message", "type", "category", "recipientRoles", "readByUids", "createdAt"]
     },
@@ -620,11 +623,15 @@
         "format": { "type": "string", "enum": ["JSON", "CSV"] },
         "initiatedByName": { "type": "string", "maxLength": 128 },
         "initiatedByUid": { "type": "string", "maxLength": 128 },
-        "status": { "type": "string", "enum": ["Completed", "Failed", "Restore Validated", "Restore Rejected", "Restore Applied"] },
+        "status": { "type": "string", "enum": ["Completed", "Failed", "Restore Validated", "Restore Rejected", "Restore Applied", "Recovery Verified"] },
         "fileReference": { "type": "string", "maxLength": 256 },
         "verificationStatus": { "type": "string", "enum": ["Verified Checksum", "Schema Validated", "Validation Failed"] },
         "checksumSha256": { "type": "string", "maxLength": 128 },
         "totalRecords": { "type": "number" },
+        "schemaVersion": { "type": "string", "maxLength": 64 },
+        "encryptionStatus": { "type": "string", "maxLength": 160 },
+        "knownOmissions": { "type": "array" },
+        "warnings": { "type": "array" },
         "notes": { "type": "string", "maxLength": 512 }
       },
       "required": ["backupId", "exportDate", "categories", "format", "initiatedByUid", "status", "verificationStatus"]
@@ -829,6 +836,296 @@
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["medicineId", "quantity", "createdAt"]
+    },
+    "StaffDutySchedule": {
+      "title": "StaffDutySchedule",
+      "description": "Duty roster and shift assignments for clinic doctors, nurses, pharmacists, and staff",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "staffId": { "type": "string", "maxLength": 64 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 16 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "shiftType": { "type": "string", "enum": ["Morning", "Evening", "Night", "Full Day", "Custom"] },
+        "breakStartTime": { "type": "string", "maxLength": 16 },
+        "breakEndTime": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Scheduled", "Completed", "Cancelled"] },
+        "notes": { "type": "string", "maxLength": 512 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["staffId", "staffName", "date", "startTime", "endTime", "shiftType", "status"]
+    },
+    "StaffAttendanceRecord": {
+      "title": "StaffAttendanceRecord",
+      "description": "Daily staff attendance record with check-in, check-out, and audit corrections",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "staffId": { "type": "string", "maxLength": 64 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 16 },
+        "checkInTime": { "type": "string", "maxLength": 32 },
+        "checkOutTime": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Present", "Late", "Half Day", "Absent", "On Leave"] },
+        "isLate": { "type": "boolean" },
+        "lateMinutes": { "type": "number" },
+        "isEarlyDeparture": { "type": "boolean" },
+        "earlyDepartureMinutes": { "type": "number" },
+        "corrections": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 512 }
+      },
+      "required": ["staffId", "staffName", "date", "status"]
+    },
+    "StaffLeaveRequest": {
+      "title": "StaffLeaveRequest",
+      "description": "Staff leave applications, approvals, and conflict checks",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "staffId": { "type": "string", "maxLength": 64 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "maxLength": 64 },
+        "leaveType": { "type": "string", "enum": ["Casual", "Sick", "Earned", "Emergency", "Unpaid"] },
+        "startDate": { "type": "string", "maxLength": 16 },
+        "endDate": { "type": "string", "maxLength": 16 },
+        "reason": { "type": "string", "maxLength": 512 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected", "Cancelled"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "reviewNotes": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["staffId", "staffName", "leaveType", "startDate", "endDate", "status"]
+    },
+    "FollowUpRecommendation": {
+      "title": "FollowUpRecommendation",
+      "description": "Doctor-entered patient follow-up recommendations linked to consultations and appointments",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "patientPhone": { "type": "string", "maxLength": 32 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "appointmentId": { "type": "string", "maxLength": 128 },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 128 },
+        "recommendedDate": { "type": "string", "maxLength": 16 },
+        "reason": { "type": "string", "maxLength": 280 },
+        "status": { "type": "string", "enum": ["Pending", "Scheduled", "Completed", "Cancelled", "Overdue"] },
+        "doctorApproved": { "type": "boolean" },
+        "scheduledAppointmentId": { "type": "string", "maxLength": 128 },
+        "scheduledDate": { "type": "string", "maxLength": 16 },
+        "scheduledTime": { "type": "string", "maxLength": 32 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "completedByUid": { "type": "string", "maxLength": 128 },
+        "completedByName": { "type": "string", "maxLength": 128 },
+        "cancelledAt": { "type": "string", "maxLength": 64 },
+        "cancellationReason": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "patientId", "patientName", "consultationId", "doctorName", "department", "recommendedDate", "reason", "status", "doctorApproved", "createdAt", "createdByUid", "createdByName", "updatedAt"]
+    },
+    "FollowUpRecallAttempt": {
+      "title": "FollowUpRecallAttempt",
+      "description": "Staff outreach and recall attempt log for overdue or unbooked patient follow-ups (strictly staff-only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "followUpId": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 128 },
+        "attemptDate": { "type": "string", "maxLength": 16 },
+        "attemptTimestamp": { "type": "string", "maxLength": 64 },
+        "method": { "type": "string", "enum": ["Phone", "In-Person", "Portal Notice", "Other"] },
+        "outcome": { "type": "string", "enum": ["Reached - Confirmed", "Reached - Reschedule Requested", "No Answer", "Callback Requested", "Declined Follow-up", "Contact Number Issue"] },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "staffRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist"] },
+        "internalNotes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "followUpId", "patientId", "patientName", "doctorName", "department", "attemptDate", "attemptTimestamp", "method", "outcome", "staffUid", "staffName", "staffRole", "createdAt"]
+    },
+    "PatientCommunicationPreferences": {
+      "title": "PatientCommunicationPreferences",
+      "description": "Patient-controlled category preferences with mandatory essential account-security flag",
+      "type": "object",
+      "properties": {
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientDocId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "appointmentReminders": { "type": "boolean" },
+        "followUpReminders": { "type": "boolean" },
+        "prescriptionReady": { "type": "boolean" },
+        "billingAndPayment": { "type": "boolean" },
+        "generalAnnouncements": { "type": "boolean" },
+        "accountSecurity": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByRole": { "type": "string", "enum": ["Patient"] }
+      },
+      "required": ["patientUid", "appointmentReminders", "followUpReminders", "prescriptionReady", "billingAndPayment", "generalAnnouncements", "accountSecurity", "updatedAt", "updatedByUid", "updatedByRole"]
+    },
+    "PatientConsentRecord": {
+      "title": "PatientConsentRecord",
+      "description": "Per-purpose explicit communication consent status (unbundled, zero preselection)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientDocId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "purpose": { "type": "string", "enum": ["appointment_followup_reminders", "prescription_billing_notices", "general_clinic_announcements", "recall_outreach_calls"] },
+        "channel": { "type": "string", "enum": ["In-App Portal", "Phone Outreach", "In-Person Desk"] },
+        "status": { "type": "string", "enum": ["Granted", "Withdrawn"] },
+        "grantedAt": { "type": "string", "maxLength": 64 },
+        "withdrawnAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "responsibleUid": { "type": "string", "maxLength": 128 },
+        "responsibleName": { "type": "string", "maxLength": 128 },
+        "responsibleActorType": { "type": "string", "enum": ["Patient", "Staff"] },
+        "responsibleRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "notes": { "type": "string", "maxLength": 256 }
+      },
+      "required": ["id", "patientUid", "patientDocId", "patientName", "purpose", "channel", "status", "updatedAt", "responsibleUid", "responsibleName", "responsibleActorType"]
+    },
+    "PatientConsentHistoryEntry": {
+      "title": "PatientConsentHistoryEntry",
+      "description": "Append-only historical log of consent grants and withdrawals",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "consentId": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientDocId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "purpose": { "type": "string", "enum": ["appointment_followup_reminders", "prescription_billing_notices", "general_clinic_announcements", "recall_outreach_calls"] },
+        "channel": { "type": "string", "enum": ["In-App Portal", "Phone Outreach", "In-Person Desk"] },
+        "action": { "type": "string", "enum": ["Granted", "Withdrawn"] },
+        "previousStatus": { "type": "string", "enum": ["Not Recorded", "Granted", "Withdrawn"] },
+        "newStatus": { "type": "string", "enum": ["Granted", "Withdrawn"] },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "responsibleUid": { "type": "string", "maxLength": 128 },
+        "responsibleName": { "type": "string", "maxLength": 128 },
+        "responsibleActorType": { "type": "string", "enum": ["Patient", "Staff"] },
+        "responsibleRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "notes": { "type": "string", "maxLength": 256 }
+      },
+      "required": ["id", "consentId", "patientUid", "patientDocId", "patientName", "purpose", "channel", "action", "previousStatus", "newStatus", "timestamp", "responsibleUid", "responsibleName", "responsibleActorType"]
+    },
+    "CommunicationHistoryRecord": {
+      "title": "CommunicationHistoryRecord",
+      "description": "Role-scoped audit log of patient in-app communication creation, suppression, read receipt, and Admin metadata corrections",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["appointment_reminder", "follow_up_reminder", "prescription_ready", "billing_payment", "general_announcement", "account_security"] },
+        "intendedRecipientType": { "type": "string", "enum": ["Patient", "Opted-In Broadcast"] },
+        "intendedRecipientUid": { "type": "string", "maxLength": 128 },
+        "intendedRecipientPatientId": { "type": "string", "maxLength": 128 },
+        "intendedRecipientCode": { "type": "string", "maxLength": 64 },
+        "intendedRecipientLabel": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["In-App Portal"] },
+        "notificationId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 128 },
+        "preview": { "type": "string", "maxLength": 256 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "deliveryStatus": { "type": "string", "enum": ["In-App Created", "Read by Recipient", "Suppressed (No Consent)", "Suppressed (Preference Disabled)", "Pending Provider Integration"] },
+        "responsibleUid": { "type": "string", "maxLength": 128 },
+        "responsibleName": { "type": "string", "maxLength": 128 },
+        "responsibleRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant", "System"] },
+        "consentStatusAtTime": { "type": "string", "enum": ["Not Recorded", "Granted", "Withdrawn", "Essential (Consent Not Required)"] },
+        "consentPurpose": { "type": "string", "enum": ["appointment_followup_reminders", "prescription_billing_notices", "general_clinic_announcements", "recall_outreach_calls"] },
+        "notes": { "type": "string", "maxLength": 256 },
+        "dedupKey": { "type": "string", "maxLength": 128 },
+        "metadataCorrections": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "category", "intendedRecipientType", "intendedRecipientLabel", "channel", "title", "preview", "timestamp", "deliveryStatus", "responsibleUid", "responsibleName", "responsibleRole", "consentStatusAtTime"]
+    },
+    "PatientDocumentRecord": {
+      "title": "PatientDocumentRecord",
+      "description": "Metadata and private storage reference for clinical/administrative patient documents (binary payload stored strictly outside Firestore)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["Laboratory Report", "Diagnostic Report", "Referral Document", "Previous Prescription", "Medical History Document", "Consent Form", "Other Authorized Clinical Document"] },
+        "originalFilename": { "type": "string", "maxLength": 200 },
+        "sanitizedFilename": { "type": "string", "maxLength": 160 },
+        "mimeType": { "type": "string", "enum": ["application/pdf", "image/png", "image/jpeg", "image/webp"] },
+        "fileSizeBytes": { "type": "number" },
+        "uploadedAt": { "type": "string", "maxLength": 64 },
+        "uploadedByUid": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 128 },
+        "uploadedByRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist"] },
+        "storageProvider": { "type": "string", "enum": ["cloudflare_r2_presigned", "demo_memory_only"] },
+        "storageObjectKey": { "type": "string", "maxLength": 320 },
+        "sha256Checksum": { "type": "string", "maxLength": 64 },
+        "accessClassification": { "type": "string", "enum": ["Clinical Staff Only", "Doctor & Admin Only", "Reception Administrative", "Patient Portal Approved"] },
+        "status": { "type": "string", "enum": ["Active", "Archived", "Deleted"] },
+        "patientApproved": { "type": "boolean" },
+        "patientApprovedAt": { "type": "string", "maxLength": 64 },
+        "patientApprovedByUid": { "type": "string", "maxLength": 128 },
+        "patientApprovedByName": { "type": "string", "maxLength": 128 },
+        "archivedAt": { "type": "string", "maxLength": 64 },
+        "archivedByUid": { "type": "string", "maxLength": 128 },
+        "archivedByName": { "type": "string", "maxLength": 128 },
+        "archiveReason": { "type": "string", "maxLength": 256 },
+        "deletedAt": { "type": "string", "maxLength": 64 },
+        "deletedByUid": { "type": "string", "maxLength": 128 },
+        "deletedByName": { "type": "string", "maxLength": 128 },
+        "deletionReason": { "type": "string", "maxLength": 256 },
+        "notes": { "type": "string", "maxLength": 280 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "patientId", "patientName", "category", "originalFilename", "sanitizedFilename", "mimeType", "fileSizeBytes", "uploadedAt", "uploadedByUid", "uploadedByName", "uploadedByRole", "storageProvider", "storageObjectKey", "sha256Checksum", "accessClassification", "status", "patientApproved", "updatedAt"]
+    },
+    "PatientDocumentAuditEvent": {
+      "title": "PatientDocumentAuditEvent",
+      "description": "Immutable append-only audit trail for document upload, access, download, integrity verification, approval, archival, and soft-deletion",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["upload_success", "upload_failed", "metadata_viewed", "download_authorized", "download_denied", "patient_approved", "patient_approval_revoked", "archived", "restored", "soft_deleted", "integrity_mismatch"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant", "Patient"] },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "outcome": { "type": "string", "enum": ["Success", "Failure", "Denied"] },
+        "storageObjectKey": { "type": "string", "maxLength": 320 },
+        "sha256Verified": { "type": "boolean" },
+        "details": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["id", "documentId", "patientId", "action", "actorUid", "actorName", "actorRole", "timestamp", "outcome", "details"]
     }
   },
   "firestore": {
@@ -987,6 +1284,50 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Legacy/alias immutable audit log collection matching auditLogs rules"
+    },
+    "/dutySchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/StaffDutySchedule" },
+      "description": "Duty roster and shift assignments for clinic staff (Admin managed, Staff read)"
+    },
+    "/staffAttendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/StaffAttendanceRecord" },
+      "description": "Daily staff attendance records with check-in, check-out, and audit corrections"
+    },
+    "/staffLeaves/{leaveId}": {
+      "schema": { "$ref": "#/entities/StaffLeaveRequest" },
+      "description": "Staff leave applications, approvals, and conflict management"
+    },
+    "/followUps/{followUpId}": {
+      "schema": { "$ref": "#/entities/FollowUpRecommendation" },
+      "description": "Doctor-entered patient follow-up recommendations and scheduling status"
+    },
+    "/followUpRecalls/{recallId}": {
+      "schema": { "$ref": "#/entities/FollowUpRecallAttempt" },
+      "description": "Staff-only recall attempts for unbooked or overdue follow-up recommendations"
+    },
+    "/patientCommunicationPreferences/{uid}": {
+      "schema": { "$ref": "#/entities/PatientCommunicationPreferences" },
+      "description": "Patient-controlled notification preferences keyed by patient auth UID"
+    },
+    "/patientConsents/{consentId}": {
+      "schema": { "$ref": "#/entities/PatientConsentRecord" },
+      "description": "Explicit per-purpose patient communication consent records"
+    },
+    "/patientConsentHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/PatientConsentHistoryEntry" },
+      "description": "Immutable append-only patient consent grant and withdrawal history"
+    },
+    "/communicationHistory/{commId}": {
+      "schema": { "$ref": "#/entities/CommunicationHistoryRecord" },
+      "description": "Role-scoped communication creation, suppression, read-status, and correction log"
+    },
+    "/patientDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/PatientDocumentRecord" },
+      "description": "Patient document metadata & private storage object keys (never stores file binary contents)"
+    },
+    "/patientDocumentEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/PatientDocumentAuditEvent" },
+      "description": "Immutable append-only audit events for patient document uploads, downloads, approvals, and lifecycle actions"
     }
   }
 }

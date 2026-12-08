@@ -13,6 +13,12 @@ import {
   getDocs,
   limit,
   orderBy,
+  runTransaction,
+  documentId,
+  startAfter,
+  writeBatch,
+  arrayUnion,
+  where,
 } from 'firebase/firestore';
 import { User as FirebaseUser } from 'firebase/auth';
 import { db } from './firebase';
@@ -30,6 +36,7 @@ import {
   DoctorSetting,
   AppPreferences,
   AppNotification,
+  BackupCategory,
   BackupRecord,
   ReportExportAuditRecord,
   Appointment,
@@ -46,10 +53,35 @@ import {
   PatientLinkLock,
   PatientCorrectionRequest,
   AppointmentSlotRecord,
+  FollowUpRecommendation,
+  PatientCommunicationPreferences,
+  PatientConsentRecord,
+  PatientConsentHistoryEntry,
+  CommunicationHistoryRecord,
+  CommunicationDeliveryStatus,
+  PatientDocumentRecord,
+  PatientDocumentAuditEvent,
 } from '../types/clinic';
 import { handleFirestoreError, OperationType } from './errorHandling';
 import { STAFF_ROLES, normalizeRolePermissions } from './permissions';
-import { arrayUnion, where } from 'firebase/firestore';
+import { normalizePatientCommunicationPreferences } from './communicationConsent';
+import { RECEPTIONIST_ALLOWED_DOC_CATEGORIES } from './patientDocuments';
+import {
+  BackupPaginationTelemetry,
+  IMMUTABLE_BACKUP_CATEGORIES,
+  RestoreExecutionPlan,
+  RestoreExecutionProgress,
+  RestoreExecutionSummary,
+  sanitizeBackupValue,
+} from './backupManager';
+import {
+  buildPrescriptionRecordFromConsultation,
+  stripConsultationPrescriptionsToVisit,
+} from './medicalRecords';
+import {
+  getAppointmentCoveredSlots,
+  normalizeAppointmentTime,
+} from './patientPortal';
 
 export const PRIMARY_ADMIN_EMAIL = 'nitesh933438@gmail.com';
 export const CLINIC_ID = 'smartcare-clinic-eabc0';
@@ -499,8 +531,13 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   slotLocks: AppointmentSlotRecord[];
   correctionRequests: PatientCorrectionRequest[];
   notifications: AppNotification[];
+  followUps: FollowUpRecommendation[];
+  communicationPreferences: PatientCommunicationPreferences;
+  consents: PatientConsentRecord[];
+  consentHistory: PatientConsentHistoryEntry[];
+  documents: PatientDocumentRecord[];
 }> {
-  const { uid, linkedPatientDocId } = params;
+  const { uid, linkedPatientDocId, linkedPatientCode } = params;
 
   const [
     patSnap,
@@ -512,6 +549,11 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     slotsSnap,
     corrSnap,
     notifSnap,
+    followUpsSnap,
+    commPrefsSnap,
+    patConsentsSnap,
+    patConsentHistSnap,
+    patDocsSnap,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch((err) => {
       handleFirestoreError(err, OperationType.GET, `patients/${linkedPatientDocId}`);
@@ -578,6 +620,42 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       handleFirestoreError(err, OperationType.LIST, 'notifications');
       return null;
     }),
+    getDocs(
+      query(
+        collection(db, 'followUps'),
+        where('patientId', '==', linkedPatientDocId),
+        where('doctorApproved', '==', true),
+        limit(100)
+      )
+    ).catch((err) => {
+      handleFirestoreError(err, OperationType.LIST, 'followUps');
+      return null;
+    }),
+    getDoc(doc(db, 'patientCommunicationPreferences', uid)).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'patientConsents'),
+        where('patientUid', '==', uid),
+        limit(25)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'patientConsentHistory'),
+        where('patientUid', '==', uid),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'patientDocuments'),
+        where('patientId', '==', linkedPatientDocId),
+        where('patientApproved', '==', true),
+        where('accessClassification', '==', 'Patient Portal Approved'),
+        where('status', '==', 'Active'),
+        limit(100)
+      )
+    ).catch(() => null),
   ]);
 
   return {
@@ -617,6 +695,32 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       ? notifSnap.docs
           .map((d) => d.data() as AppNotification)
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      : [],
+    followUps: followUpsSnap
+      ? followUpsSnap.docs
+          .map((d) => d.data() as FollowUpRecommendation)
+          .sort((a, b) => a.recommendedDate.localeCompare(b.recommendedDate))
+      : [],
+    communicationPreferences: normalizePatientCommunicationPreferences(
+      commPrefsSnap && commPrefsSnap.exists()
+        ? (commPrefsSnap.data() as Partial<PatientCommunicationPreferences>)
+        : null,
+      uid,
+      linkedPatientDocId,
+      linkedPatientCode
+    ),
+    consents: patConsentsSnap
+      ? patConsentsSnap.docs.map((d) => d.data() as PatientConsentRecord)
+      : [],
+    consentHistory: patConsentHistSnap
+      ? patConsentHistSnap.docs
+          .map((d) => d.data() as PatientConsentHistoryEntry)
+          .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      : [],
+    documents: patDocsSnap
+      ? patDocsSnap.docs
+          .map((d) => d.data() as PatientDocumentRecord)
+          .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
       : [],
   };
 }
@@ -1182,3 +1286,1106 @@ export async function listReportExportAuditsFromFirestore(
     return [];
   }
 }
+
+// ============================================================================
+// PHASE 29: PATIENT COMMUNICATION PREFERENCES, CONSENT & HISTORY
+// ============================================================================
+
+export async function savePatientCommPreferencesInFirestore(
+  prefs: PatientCommunicationPreferences
+): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, 'patientCommunicationPreferences', prefs.patientUid),
+      stripUndefinedFields({ ...prefs, accountSecurity: true }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `patientCommunicationPreferences/${prefs.patientUid}`
+    );
+    return false;
+  }
+}
+
+export async function listPatientCommPreferencesForStaffFromFirestore(
+  maxResults: number = 150
+): Promise<PatientCommunicationPreferences[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'patientCommunicationPreferences'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as PatientCommunicationPreferences);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientCommunicationPreferences');
+    return [];
+  }
+}
+
+export async function savePatientConsentChangeInFirestore(params: {
+  record: PatientConsentRecord;
+  historyEntry: PatientConsentHistoryEntry;
+}): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const consentRef = doc(db, 'patientConsents', params.record.id);
+      const historyRef = doc(db, 'patientConsentHistory', params.historyEntry.id);
+      await tx.get(consentRef);
+      tx.set(consentRef, stripUndefinedFields(params.record));
+      tx.set(historyRef, stripUndefinedFields(params.historyEntry));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `patientConsents/${params.record.id}`
+    );
+    return false;
+  }
+}
+
+export async function listPatientConsentsForStaffFromFirestore(
+  maxResults: number = 150
+): Promise<PatientConsentRecord[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'patientConsents'), limit(maxResults)));
+    return snap.docs.map((d) => d.data() as PatientConsentRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientConsents');
+    return [];
+  }
+}
+
+export async function listPatientConsentHistoryForStaffFromFirestore(
+  maxResults: number = 200
+): Promise<PatientConsentHistoryEntry[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'patientConsentHistory'),
+        orderBy('timestamp', 'desc'),
+        limit(maxResults)
+      )
+    );
+    return snap.docs.map((d) => d.data() as PatientConsentHistoryEntry);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientConsentHistory');
+    return [];
+  }
+}
+
+export async function createCommunicationHistoryInFirestore(
+  record: CommunicationHistoryRecord
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'communicationHistory', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `communicationHistory/${record.id}`);
+    return false;
+  }
+}
+
+export async function listCommunicationHistoryFromFirestore(
+  maxResults: number = 200
+): Promise<CommunicationHistoryRecord[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'communicationHistory'),
+        orderBy('timestamp', 'desc'),
+        limit(maxResults)
+      )
+    );
+    return snap.docs.map((d) => d.data() as CommunicationHistoryRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'communicationHistory');
+    return [];
+  }
+}
+
+export async function markCommunicationHistoryStatusInFirestore(params: {
+  commId: string;
+  deliveryStatus: CommunicationDeliveryStatus;
+  updatedAt: string;
+}): Promise<boolean> {
+  try {
+    await updateDoc(doc(db, 'communicationHistory', params.commId), {
+      deliveryStatus: params.deliveryStatus,
+      updatedAt: params.updatedAt,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `communicationHistory/${params.commId}`);
+    return false;
+  }
+}
+
+export async function correctCommunicationMetadataInFirestore(
+  updatedRecord: CommunicationHistoryRecord
+): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'communicationHistory', updatedRecord.id);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        throw new Error('Communication history record not found.');
+      }
+      tx.update(ref, {
+        deliveryStatus: updatedRecord.deliveryStatus,
+        ...(updatedRecord.notes !== undefined ? { notes: updatedRecord.notes } : {}),
+        metadataCorrections: updatedRecord.metadataCorrections || [],
+        updatedAt: updatedRecord.updatedAt || new Date().toISOString(),
+      });
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `communicationHistory/${updatedRecord.id}`
+    );
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 30: PATIENT DOCUMENTS & AUDIT EVENTS
+// ============================================================================
+
+export async function listPatientDocumentsForStaffFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 150
+): Promise<PatientDocumentRecord[]> {
+  if (!role || role === 'Pharmacist' || role === 'Accountant') {
+    return [];
+  }
+  try {
+    let q;
+    if (role === 'Admin') {
+      q = query(collection(db, 'patientDocuments'), limit(maxResults));
+    } else if (role === 'Doctor') {
+      q = query(
+        collection(db, 'patientDocuments'),
+        where('status', 'in', ['Active', 'Archived']),
+        limit(maxResults)
+      );
+    } else {
+      // Receptionist: strictly scoped to active Reception Administrative permitted categories
+      q = query(
+        collection(db, 'patientDocuments'),
+        where('accessClassification', '==', 'Reception Administrative'),
+        where('status', '==', 'Active'),
+        where('category', 'in', RECEPTIONIST_ALLOWED_DOC_CATEGORIES),
+        limit(maxResults)
+      );
+    }
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as PatientDocumentRecord)
+      .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientDocuments');
+    return [];
+  }
+}
+
+export async function createPatientDocumentWithAuditInFirestore(params: {
+  document: PatientDocumentRecord;
+  auditEvent: PatientDocumentAuditEvent;
+}): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const docRef = doc(db, 'patientDocuments', params.document.id);
+      const patRef = doc(db, 'patients', params.document.patientId);
+      const evtRef = doc(db, 'patientDocumentEvents', params.auditEvent.id);
+
+      const [existingDocSnap, patSnap] = await Promise.all([
+        tx.get(docRef),
+        tx.get(patRef),
+      ]);
+
+      if (existingDocSnap.exists()) {
+        throw new Error('Duplicate document ID detected during atomic write.');
+      }
+      if (!patSnap.exists()) {
+        throw new Error('Selected patient record does not exist in Firestore.');
+      }
+      const patData = patSnap.data() as Patient;
+      if (patData.status === 'Archived') {
+        throw new Error('Cannot attach new documents to an archived patient.');
+      }
+
+      tx.set(docRef, stripUndefinedFields(params.document));
+      tx.set(evtRef, stripUndefinedFields(params.auditEvent));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.CREATE,
+      `patientDocuments/${params.document.id}`
+    );
+    return false;
+  }
+}
+
+export async function updatePatientDocumentWithAuditInFirestore(params: {
+  updatedDoc: PatientDocumentRecord;
+  auditEvent: PatientDocumentAuditEvent;
+}): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const docRef = doc(db, 'patientDocuments', params.updatedDoc.id);
+      const evtRef = doc(db, 'patientDocumentEvents', params.auditEvent.id);
+      const existingSnap = await tx.get(docRef);
+      if (!existingSnap.exists()) {
+        throw new Error('Patient document record no longer exists.');
+      }
+      const existingData = existingSnap.data() as PatientDocumentRecord;
+      if (existingData.status === 'Deleted') {
+        throw new Error('Deleted document records are locked and cannot be modified.');
+      }
+
+      tx.set(docRef, stripUndefinedFields(params.updatedDoc));
+      tx.set(evtRef, stripUndefinedFields(params.auditEvent));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `patientDocuments/${params.updatedDoc.id}`
+    );
+    return false;
+  }
+}
+
+export async function appendDocumentAuditEventInFirestore(
+  event: PatientDocumentAuditEvent
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'patientDocumentEvents', event.id), stripUndefinedFields(event));
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.CREATE,
+      `patientDocumentEvents/${event.id}`
+    );
+    return false;
+  }
+}
+
+export async function listDocumentAuditEventsForStaffFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 200
+): Promise<PatientDocumentAuditEvent[]> {
+  if (!role || (role !== 'Admin' && role !== 'Doctor')) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'patientDocumentEvents'),
+        orderBy('timestamp', 'desc'),
+        limit(maxResults)
+      )
+    );
+    return snap.docs.map((d) => d.data() as PatientDocumentAuditEvent);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientDocumentEvents');
+    return [];
+  }
+}
+
+// ============================================================================
+// PHASE 31: PAGINATED BACKUP EXPORT & STAGED NON-DESTRUCTIVE BATCHED RESTORE
+// ============================================================================
+
+export interface PaginatedFetchResult<T = Record<string, unknown>> {
+  rows: T[];
+  pagesFetched: number;
+  truncated: boolean;
+  error?: string;
+}
+
+export async function fetchCollectionPaginatedFromFirestore<T = Record<string, unknown>>(params: {
+  collectionName: string;
+  pageSize?: number;
+  maxPages?: number;
+}): Promise<PaginatedFetchResult<T>> {
+  const pageSize = Math.max(10, Math.min(500, params.pageSize ?? 200));
+  const maxPages = Math.max(1, Math.min(50, params.maxPages ?? 20));
+  const rows: T[] = [];
+  let pagesFetched = 0;
+  let lastVisible: any = null;
+  let truncated = false;
+
+  try {
+    while (pagesFetched < maxPages) {
+      const constraints: any[] = [orderBy(documentId()), limit(pageSize)];
+      if (lastVisible) {
+        constraints.splice(1, 0, startAfter(lastVisible));
+      }
+      const q = query(collection(db, params.collectionName), ...constraints);
+      const snap = await getDocs(q);
+      pagesFetched += 1;
+
+      if (snap.empty) {
+        break;
+      }
+
+      for (const docSnap of snap.docs) {
+        const rawData = docSnap.data() as Record<string, unknown>;
+        const sanitized = sanitizeBackupValue({
+          id: typeof rawData.id === 'string' && rawData.id.trim() ? rawData.id : docSnap.id,
+          ...rawData,
+        }) as T;
+        rows.push(sanitized);
+      }
+
+      if (snap.docs.length < pageSize) {
+        break;
+      }
+      lastVisible = snap.docs[snap.docs.length - 1];
+      if (pagesFetched === maxPages) {
+        truncated = true;
+      }
+    }
+
+    return { rows, pagesFetched, truncated };
+  } catch (err: any) {
+    return {
+      rows,
+      pagesFetched,
+      truncated,
+      error: err?.message || `Failed paginated read on '${params.collectionName}'.`,
+    };
+  }
+}
+
+const SINGLE_COLLECTION_CATEGORY_MAP: Partial<Record<BackupCategory, string>> = {
+  patients: 'patients',
+  appointments: 'appointments',
+  consultations: 'consultations',
+  prescriptions: 'prescriptions',
+  followUps: 'followUps',
+  followUpRecalls: 'followUpRecalls',
+  medicines: 'medicines',
+  medicineBatches: 'medicineBatches',
+  stockMovements: 'stockMovements',
+  dispensings: 'dispensings',
+  invoices: 'invoices',
+  payments: 'payments',
+  refunds: 'refunds',
+  suppliers: 'suppliers',
+  purchases: 'purchases',
+  purchaseReceipts: 'purchaseReceipts',
+  purchaseInvoices: 'purchaseInvoices',
+  supplierPayments: 'supplierPayments',
+  purchaseReturns: 'purchaseReturns',
+  expenses: 'expenses',
+  expenseApprovals: 'expenseApprovals',
+  salaryPayments: 'salaryPayments',
+  dutySchedules: 'dutySchedules',
+  staffAttendance: 'staffAttendance',
+  staffLeaves: 'staffLeaves',
+  notifications: 'notifications',
+  patientCommunicationPreferences: 'patientCommunicationPreferences',
+  patientConsents: 'patientConsents',
+  patientConsentHistory: 'patientConsentHistory',
+  communicationHistory: 'communicationHistory',
+  patientDocuments: 'patientDocuments',
+  patientDocumentEvents: 'patientDocumentEvents',
+};
+
+export async function exportClinicCollectionsPaginatedFromFirestore(params: {
+  categories: BackupCategory[];
+  adminUid: string;
+  pageSize?: number;
+  maxPagesPerCollection?: number;
+  onProgress?: (label: string, completedCount: number, totalCount: number) => void;
+}): Promise<{
+  datasets: Partial<Record<BackupCategory, unknown[]>>;
+  pagination: BackupPaginationTelemetry;
+  warnings: string[];
+}> {
+  const pageSize = params.pageSize ?? 200;
+  const maxPagesPerCollection = params.maxPagesPerCollection ?? 20;
+  const datasets: Partial<Record<BackupCategory, unknown[]>> = {};
+  const truncatedCollections = new Set<string>();
+  const warnings: string[] = [];
+  let cachedPatientIds: string[] | null = null;
+
+  const ensurePatientIds = async (): Promise<string[]> => {
+    if (cachedPatientIds) return cachedPatientIds;
+    const patRes = await fetchCollectionPaginatedFromFirestore<{ id: string }>({
+      collectionName: 'patients',
+      pageSize,
+      maxPages: maxPagesPerCollection,
+    });
+    if (patRes.truncated) truncatedCollections.add('patients');
+    if (patRes.error) {
+      warnings.push(`patients read warning: ${patRes.error}`);
+    }
+    cachedPatientIds = patRes.rows.map((p) => p.id).filter(Boolean);
+    if (params.categories.includes('patients') && !datasets.patients) {
+      datasets.patients = patRes.rows;
+    }
+    return cachedPatientIds;
+  };
+
+  for (let i = 0; i < params.categories.length; i += 1) {
+    const cat = params.categories[i];
+    params.onProgress?.(cat, i, params.categories.length);
+
+    if (cat === 'patients' && datasets.patients) {
+      continue;
+    }
+
+    if (cat === 'visits') {
+      const visitMap = new Map<string, Record<string, unknown>>();
+      const rootVisits = await fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+        collectionName: 'visits',
+        pageSize,
+        maxPages: maxPagesPerCollection,
+      });
+      if (rootVisits.truncated) truncatedCollections.add('visits');
+      if (rootVisits.error) warnings.push(`visits read warning: ${rootVisits.error}`);
+      rootVisits.rows.forEach((v) => {
+        if (typeof v.id === 'string' && v.id) visitMap.set(v.id, v);
+      });
+
+      const patientIds = await ensurePatientIds();
+      const maxPatientsForSubcollectionScan = Math.min(patientIds.length, 300);
+      if (patientIds.length > maxPatientsForSubcollectionScan) {
+        truncatedCollections.add('patients/{patientId}/visits');
+        warnings.push(
+          `Patient subcollection visit scan capped at ${maxPatientsForSubcollectionScan} patients; root /visits collection exported up to pagination cap.`
+        );
+      }
+
+      const chunkSize = 15;
+      for (let idx = 0; idx < maxPatientsForSubcollectionScan; idx += chunkSize) {
+        const chunk = patientIds.slice(idx, idx + chunkSize);
+        const snaps = await Promise.all(
+          chunk.map((pid) =>
+            getDocs(
+              query(
+                collection(db, 'patients', pid, 'visits'),
+                orderBy(documentId()),
+                limit(200)
+              )
+            ).catch(() => null)
+          )
+        );
+        snaps.forEach((snap, offset) => {
+          if (!snap) return;
+          const pid = chunk[offset];
+          snap.forEach((d) => {
+            const safe = sanitizeBackupValue({
+              id: d.id,
+              patientId: pid,
+              _subcollection: `patients/${pid}/visits`,
+              ...(d.data() as Record<string, unknown>),
+            }) as Record<string, unknown>;
+            const vid = String(safe.id || d.id);
+            if (!visitMap.has(vid)) {
+              visitMap.set(vid, safe);
+            }
+          });
+        });
+      }
+
+      datasets.visits = Array.from(visitMap.values());
+      continue;
+    }
+
+    if (cat === 'queueRecords') {
+      const [slotsRes, countersRes, schedulesRes] = await Promise.all([
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'appointmentSlots',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'queueCounters',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'doctorDaySchedules',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+      ]);
+      if (slotsRes.truncated) truncatedCollections.add('appointmentSlots');
+      if (countersRes.truncated) truncatedCollections.add('queueCounters');
+      if (schedulesRes.truncated) truncatedCollections.add('doctorDaySchedules');
+      [slotsRes, countersRes, schedulesRes].forEach((r, idx) => {
+        if (r.error) {
+          const names = ['appointmentSlots', 'queueCounters', 'doctorDaySchedules'];
+          warnings.push(`${names[idx]} read warning: ${r.error}`);
+        }
+      });
+      datasets.queueRecords = [
+        ...slotsRes.rows.map((r) => ({ ...r, _sourceCollection: 'appointmentSlots' })),
+        ...countersRes.rows.map((r) => ({ ...r, _sourceCollection: 'queueCounters' })),
+        ...schedulesRes.rows.map((r) => ({ ...r, _sourceCollection: 'doctorDaySchedules' })),
+      ];
+      continue;
+    }
+
+    if (cat === 'staff') {
+      const [staffRes, usersRes, invitesRes, permsRes] = await Promise.all([
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'staff',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'users',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'staffInvitations',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'rolePermissions',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+      ]);
+      if (staffRes.truncated) truncatedCollections.add('staff');
+      if (usersRes.truncated) truncatedCollections.add('users');
+      if (invitesRes.truncated) truncatedCollections.add('staffInvitations');
+      if (permsRes.truncated) truncatedCollections.add('rolePermissions');
+
+      datasets.staff = [
+        ...staffRes.rows.map((r) => ({ ...r, _sourceCollection: 'staff' })),
+        ...usersRes.rows.map((r) => ({
+          ...r,
+          id: `user-${r.uid || r.id}`,
+          _sourceCollection: 'users',
+        })),
+        ...invitesRes.rows.map((r) => ({ ...r, _sourceCollection: 'staffInvitations' })),
+        ...permsRes.rows.map((r) => ({
+          ...r,
+          id: `roleperm-${r.role || r.id}`,
+          _sourceCollection: 'rolePermissions',
+        })),
+      ];
+      continue;
+    }
+
+    if (cat === 'auditLogs') {
+      const [audRes, repRes, bkpRes] = await Promise.all([
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'auditLogs',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'reportExports',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+          collectionName: 'backupHistory',
+          pageSize,
+          maxPages: maxPagesPerCollection,
+        }),
+      ]);
+      if (audRes.truncated) truncatedCollections.add('auditLogs');
+      if (repRes.truncated) truncatedCollections.add('reportExports');
+      if (bkpRes.truncated) truncatedCollections.add('backupHistory');
+      datasets.auditLogs = [
+        ...audRes.rows.map((r) => ({ ...r, _sourceCollection: 'auditLogs' })),
+        ...repRes.rows.map((r) => ({ ...r, _sourceCollection: 'reportExports' })),
+        ...bkpRes.rows.map((r) => ({ ...r, _sourceCollection: 'backupHistory' })),
+      ];
+      continue;
+    }
+
+    if (cat === 'settings') {
+      const settingsOut: Record<string, unknown>[] = [];
+      const [genSnap, clinSnap, prefSnap, adminPrefSnap] = await Promise.all([
+        getDoc(doc(db, 'clinicSettings', 'general')).catch(() => null),
+        getDoc(doc(db, 'clinicSettings', 'clinicalConfig')).catch(() => null),
+        getDoc(doc(db, 'clinicSettings', 'preferences')).catch(() => null),
+        params.adminUid
+          ? getDoc(doc(db, 'userPreferences', params.adminUid)).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (genSnap?.exists()) {
+        settingsOut.push(
+          sanitizeBackupValue({
+            id: 'clinicSettings-general',
+            _sourceCollection: 'clinicSettings',
+            _docId: 'general',
+            ...(genSnap.data() as Record<string, unknown>),
+          }) as Record<string, unknown>
+        );
+      }
+      if (clinSnap?.exists()) {
+        settingsOut.push(
+          sanitizeBackupValue({
+            id: 'clinicSettings-clinicalConfig',
+            _sourceCollection: 'clinicSettings',
+            _docId: 'clinicalConfig',
+            ...(clinSnap.data() as Record<string, unknown>),
+          }) as Record<string, unknown>
+        );
+      }
+      if (prefSnap?.exists()) {
+        settingsOut.push(
+          sanitizeBackupValue({
+            id: 'clinicSettings-preferences',
+            _sourceCollection: 'clinicSettings',
+            _docId: 'preferences',
+            ...(prefSnap.data() as Record<string, unknown>),
+          }) as Record<string, unknown>
+        );
+      }
+      if (adminPrefSnap?.exists()) {
+        settingsOut.push(
+          sanitizeBackupValue({
+            id: `userPreferences-${params.adminUid}`,
+            _sourceCollection: 'userPreferences',
+            _docId: params.adminUid,
+            ...(adminPrefSnap.data() as Record<string, unknown>),
+          }) as Record<string, unknown>
+        );
+      }
+      datasets.settings = settingsOut;
+      continue;
+    }
+
+    const colName = SINGLE_COLLECTION_CATEGORY_MAP[cat];
+    if (!colName) {
+      datasets[cat] = [];
+      continue;
+    }
+
+    const res = await fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
+      collectionName: colName,
+      pageSize,
+      maxPages: maxPagesPerCollection,
+    });
+    if (res.truncated) truncatedCollections.add(colName);
+    if (res.error) warnings.push(`${colName} read warning: ${res.error}`);
+    datasets[cat] = res.rows;
+    if (cat === 'patients') {
+      cachedPatientIds = res.rows
+        .map((r) => (typeof r.id === 'string' ? r.id : ''))
+        .filter(Boolean);
+    }
+  }
+
+  params.onProgress?.('Complete', params.categories.length, params.categories.length);
+
+  return {
+    datasets,
+    pagination: {
+      mode: 'firestore_cursor_paginated',
+      pageSize,
+      maxPagesPerCollection,
+      truncatedCollections: Array.from(truncatedCollections),
+    },
+    warnings,
+  };
+}
+
+export async function executeStagedRestoreBatchesInFirestore(params: {
+  plan: RestoreExecutionPlan;
+  backupId: string;
+  adminUid: string;
+  resolveDoctorMeta: (doctorName?: string, doctorId?: string) => {
+    docSetting?: DoctorSetting;
+    canonicalDoctorName: string;
+    doctorId?: string;
+  };
+  defaultSlotDurationMinutes: number;
+  onProgress?: (progress: RestoreExecutionProgress) => void;
+}): Promise<RestoreExecutionSummary> {
+  const orderedCategories: BackupCategory[] = [
+    'patients',
+    'staff',
+    'dutySchedules',
+    'staffAttendance',
+    'staffLeaves',
+    'medicines',
+    'medicineBatches',
+    'suppliers',
+    'purchases',
+    'purchaseReceipts',
+    'purchaseInvoices',
+    'supplierPayments',
+    'purchaseReturns',
+    'stockMovements',
+    'dispensings',
+    'appointments',
+    'queueRecords',
+    'consultations',
+    'visits',
+    'prescriptions',
+    'followUps',
+    'followUpRecalls',
+    'invoices',
+    'payments',
+    'refunds',
+    'expenses',
+    'salaryPayments',
+    'notifications',
+    'patientDocuments',
+    'settings',
+  ];
+
+  interface PlannedWriteOp {
+    category: BackupCategory;
+    colPath: string;
+    docId: string;
+    data: Record<string, unknown>;
+    mode: 'create_if_missing' | 'safe_merge';
+  }
+
+  const ops: PlannedWriteOp[] = [];
+  let preSkipped = 0;
+
+  for (const cat of Object.keys(params.plan.skippedCountByCategory) as BackupCategory[]) {
+    preSkipped += params.plan.skippedCountByCategory[cat] || 0;
+  }
+
+  for (const cat of orderedCategories) {
+    if (IMMUTABLE_BACKUP_CATEGORIES.has(cat)) {
+      const skippedImmutable = params.plan.creationsByCategory[cat]?.length || 0;
+      preSkipped += skippedImmutable;
+      continue;
+    }
+
+    const creations = params.plan.creationsByCategory[cat] || [];
+    for (const rawRow of creations) {
+      const clean = sanitizeBackupValue(rawRow) as Record<string, unknown>;
+      const id = String(clean.id || '').trim();
+      if (!id) continue;
+
+      if (cat === 'staff') {
+        const src = String(clean._sourceCollection || 'staff');
+        if (src !== 'staff') {
+          preSkipped += 1;
+          continue;
+        }
+        const { _sourceCollection: _ignored, ...payload } = clean;
+        ops.push({
+          category: cat,
+          colPath: 'staff',
+          docId: id,
+          data: stripUndefinedFields(payload),
+          mode: 'create_if_missing',
+        });
+        continue;
+      }
+
+      if (cat === 'queueRecords') {
+        const src = String(clean._sourceCollection || '');
+        if (!['appointmentSlots', 'queueCounters', 'doctorDaySchedules'].includes(src)) {
+          preSkipped += 1;
+          continue;
+        }
+        const { _sourceCollection: _ignored, ...payload } = clean;
+        ops.push({
+          category: cat,
+          colPath: src,
+          docId: id,
+          data: stripUndefinedFields(payload),
+          mode: 'create_if_missing',
+        });
+        continue;
+      }
+
+      if (cat === 'settings') {
+        const docId =
+          clean._docId && typeof clean._docId === 'string'
+            ? clean._docId
+            : id.replace(/^clinicSettings-/, '');
+        const colPath =
+          clean._sourceCollection === 'userPreferences' ? 'userPreferences' : 'clinicSettings';
+        if (colPath === 'userPreferences' && docId !== params.adminUid) {
+          preSkipped += 1;
+          continue;
+        }
+        const {
+          _sourceCollection: _sc,
+          _docId: _di,
+          id: _id,
+          ...payload
+        } = clean;
+        ops.push({
+          category: cat,
+          colPath,
+          docId,
+          data: stripUndefinedFields(payload),
+          mode: 'safe_merge',
+        });
+        continue;
+      }
+
+      if (cat === 'appointments') {
+        const apt = clean as unknown as Appointment;
+        ops.push({
+          category: cat,
+          colPath: 'appointments',
+          docId: id,
+          data: stripUndefinedFields(clean),
+          mode: 'create_if_missing',
+        });
+        if (apt.status === 'Scheduled' && apt.time && apt.date) {
+          const { docSetting, canonicalDoctorName, doctorId } = params.resolveDoctorMeta(
+            apt.doctorName,
+            apt.doctorId
+          );
+          const duration = Math.max(
+            5,
+            Number(apt.durationMinutes) ||
+              docSetting?.slotDurationMinutes ||
+              params.defaultSlotDurationMinutes ||
+              15
+          );
+          const step =
+            docSetting?.slotDurationMinutes || params.defaultSlotDurationMinutes || 15;
+          const normalized = normalizeAppointmentTime(apt.time) || apt.time;
+          const covered = getAppointmentCoveredSlots(
+            canonicalDoctorName,
+            apt.date,
+            normalized,
+            duration,
+            step
+          );
+          covered.forEach((slotObj) => {
+            ops.push({
+              category: 'queueRecords',
+              colPath: 'appointmentSlots',
+              docId: slotObj.slotId,
+              data: stripUndefinedFields({
+                id: slotObj.slotId,
+                doctorId,
+                doctorName: canonicalDoctorName,
+                date: apt.date,
+                time: slotObj.time,
+                status: 'Booked',
+                appointmentId: apt.id,
+                updatedAt: new Date().toISOString(),
+              }),
+              mode: 'create_if_missing',
+            });
+          });
+        }
+        continue;
+      }
+
+      if (cat === 'consultations') {
+        const cons = clean as unknown as Consultation;
+        ops.push({
+          category: 'consultations',
+          colPath: 'consultations',
+          docId: id,
+          data: stripUndefinedFields(clean),
+          mode: 'create_if_missing',
+        });
+        if (cons.patientId) {
+          ops.push({
+            category: 'visits',
+            colPath: `patients/${cons.patientId}/visits`,
+            docId: id,
+            data: stripUndefinedFields(stripConsultationPrescriptionsToVisit(cons)),
+            mode: 'create_if_missing',
+          });
+        }
+        if (cons.prescriptionStatus === 'Approved') {
+          ops.push({
+            category: 'prescriptions',
+            colPath: 'prescriptions',
+            docId: id,
+            data: stripUndefinedFields(buildPrescriptionRecordFromConsultation(cons)),
+            mode: 'create_if_missing',
+          });
+        }
+        continue;
+      }
+
+      if (cat === 'visits') {
+        const { _subcollection: _sc, ...visitPayload } = clean;
+        const pid = typeof clean.patientId === 'string' ? clean.patientId : '';
+        ops.push({
+          category: 'visits',
+          colPath: 'visits',
+          docId: id,
+          data: stripUndefinedFields(visitPayload),
+          mode: 'create_if_missing',
+        });
+        if (pid) {
+          ops.push({
+            category: 'visits',
+            colPath: `patients/${pid}/visits`,
+            docId: id,
+            data: stripUndefinedFields(visitPayload),
+            mode: 'create_if_missing',
+          });
+        }
+        continue;
+      }
+
+      const targetCol = SINGLE_COLLECTION_CATEGORY_MAP[cat];
+      if (targetCol) {
+        ops.push({
+          category: cat,
+          colPath: targetCol,
+          docId: id,
+          data: stripUndefinedFields(clean),
+          mode: 'create_if_missing',
+        });
+      }
+    }
+
+    // Newer safe metadata updates (settings only)
+    const safeUpdates = params.plan.safeUpdatesByCategory[cat] || [];
+    for (const rawRow of safeUpdates) {
+      if (cat !== 'settings') continue;
+      const clean = sanitizeBackupValue(rawRow) as Record<string, unknown>;
+      const id = String(clean.id || '').trim();
+      const docId =
+        clean._docId && typeof clean._docId === 'string'
+          ? clean._docId
+          : id.replace(/^clinicSettings-/, '');
+      const colPath =
+        clean._sourceCollection === 'userPreferences' ? 'userPreferences' : 'clinicSettings';
+      if (colPath === 'userPreferences' && docId !== params.adminUid) {
+        preSkipped += 1;
+        continue;
+      }
+      const {
+        _sourceCollection: _sc,
+        _docId: _di,
+        id: _id,
+        ...payload
+      } = clean;
+      ops.push({
+        category: 'settings',
+        colPath,
+        docId,
+        data: stripUndefinedFields(payload),
+        mode: 'safe_merge',
+      });
+    }
+  }
+
+  const CHUNK_SIZE = 100;
+  const totalBatches = Math.max(1, Math.ceil(ops.length / CHUNK_SIZE));
+  let addedCount = 0;
+  let updatedCount = 0;
+  let skippedDuplicates = preSkipped;
+  let completedBatches = 0;
+  const errors: string[] = [];
+
+  params.onProgress?.({
+    stage: 'preparing',
+    completedBatches: 0,
+    totalBatches,
+    addedCount: 0,
+    updatedCount: 0,
+    skippedCount: skippedDuplicates,
+    errorCount: 0,
+  });
+
+  for (let start = 0; start < ops.length; start += CHUNK_SIZE) {
+    const chunk = ops.slice(start, start + CHUNK_SIZE);
+    try {
+      const batch = writeBatch(db);
+      let chunkAdded = 0;
+      let chunkUpdated = 0;
+      let batchOps = 0;
+
+      // Re-verify target docs do not already exist before committing creates
+      const snaps = await Promise.all(
+        chunk.map((op) => getDoc(doc(db, op.colPath, op.docId)).catch(() => null))
+      );
+
+      chunk.forEach((op, idx) => {
+        const snap = snaps[idx];
+        const targetRef = doc(db, op.colPath, op.docId);
+        if (op.mode === 'create_if_missing') {
+          if (snap && snap.exists()) {
+            skippedDuplicates += 1;
+            return;
+          }
+          batch.set(targetRef, op.data);
+          chunkAdded += 1;
+          batchOps += 1;
+        } else {
+          batch.set(targetRef, op.data, { merge: true });
+          if (snap && snap.exists()) {
+            chunkUpdated += 1;
+          } else {
+            chunkAdded += 1;
+          }
+          batchOps += 1;
+        }
+      });
+
+      if (batchOps > 0) {
+        await batch.commit();
+        addedCount += chunkAdded;
+        updatedCount += chunkUpdated;
+      }
+    } catch (err: any) {
+      errors.push(
+        `Batch ${completedBatches + 1} (${chunk[0]?.colPath || 'unknown'}): ${err?.message || 'Firestore write rejected (rules or network).'}`
+      );
+    }
+
+    completedBatches += 1;
+    params.onProgress?.({
+      stage: 'writing_batches',
+      completedBatches,
+      totalBatches,
+      addedCount,
+      updatedCount,
+      skippedCount: skippedDuplicates,
+      errorCount: errors.length,
+    });
+  }
+
+  params.onProgress?.({
+    stage: 'finalizing',
+    completedBatches: totalBatches,
+    totalBatches,
+    addedCount,
+    updatedCount,
+    skippedCount: skippedDuplicates,
+    errorCount: errors.length,
+  });
+
+  return {
+    status: errors.length > 0 ? 'Completed With Partial Errors' : 'Completed',
+    backupId: params.backupId,
+    addedCount,
+    updatedCount,
+    skippedDuplicates,
+    completedBatches,
+    totalBatches,
+    errors,
+    notes:
+      errors.length > 0
+        ? `Partial restore completed with ${errors.length} batch warning(s). Existing records and immutable audit logs remained intact.`
+        : `Non-destructive batched restore applied across ${completedBatches} batch(es). Existing records and audit logs remained intact.`,
+  };
+}
+

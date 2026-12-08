@@ -177,7 +177,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const subtotalPaise = consultPaise + servicePaise + medsSubtotalPaise;
   const taxPaise = showMedicineFields
     ? items.reduce(
-        (sum, item) => sum + Math.round((toPaise(item.total) * item.taxPercent) / 100),
+        (sum, item) => sum + Math.round((toPaise(item.total) * (item.taxPercent ?? 0)) / 100),
         0
       )
     : 0;

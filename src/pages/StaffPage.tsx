@@ -8,6 +8,9 @@ import { StaffFormModal } from '../components/staff/StaffFormModal';
 import { StaffDetailModal } from '../components/staff/StaffDetailModal';
 import { StaffInviteModal } from '../components/staff/StaffInviteModal';
 import { PermissionMatrixTab } from '../components/staff/PermissionMatrixTab';
+import { AttendanceTab } from '../components/staff/AttendanceTab';
+import { DutySchedulingTab } from '../components/staff/DutySchedulingTab';
+import { LeaveManagementTab } from '../components/staff/LeaveManagementTab';
 import {
   Users,
   UserPlus,
@@ -26,9 +29,11 @@ import {
   Copy,
   AlertCircle,
   Activity,
+  Calendar,
+  Coffee,
 } from 'lucide-react';
 
-type StaffTab = 'overview' | 'directory' | 'invitations' | 'permissions';
+type StaffTab = 'overview' | 'attendance' | 'schedules' | 'leaves' | 'directory' | 'invitations' | 'permissions';
 
 export const StaffPage: React.FC = () => {
   const { t } = useLanguage();
@@ -37,6 +42,7 @@ export const StaffPage: React.FC = () => {
     staff,
     staffUsers,
     staffInvitations,
+    leaveRequests,
     rolePermissions,
     auditLogs,
     canPerform,
@@ -94,6 +100,11 @@ export const StaffPage: React.FC = () => {
         (i) => i.status === 'Invited (Awaiting Sign-Up)' || i.status === 'Pending Approval'
       ).length,
     [staffInvitations]
+  );
+
+  const pendingLeavesCount = useMemo(
+    () => leaveRequests.filter((l) => l.status === 'Pending').length,
+    [leaveRequests]
   );
 
   const roleBreakdown = useMemo(() => {
@@ -251,6 +262,50 @@ export const StaffPage: React.FC = () => {
           }`}
         >
           Staff Overview
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('attendance')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'attendance'
+              ? 'bg-slate-900 dark:bg-teal-600 text-white'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" />
+          <span>Daily Attendance</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('schedules')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'schedules'
+              ? 'bg-slate-900 dark:bg-teal-600 text-white'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Calendar className="w-3.5 h-3.5" />
+          <span>Duty Schedules</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('leaves')}
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'leaves'
+              ? 'bg-slate-900 dark:bg-teal-600 text-white'
+              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Coffee className="w-3.5 h-3.5" />
+          <span>Leave Management</span>
+          {pendingLeavesCount > 0 && (
+            <span className="px-1.5 py-0.2 text-[10px] rounded bg-rose-500 text-white font-bold">
+              {pendingLeavesCount}
+            </span>
+          )}
         </button>
 
         <button
@@ -789,6 +844,15 @@ export const StaffPage: React.FC = () => {
           onSaveRolePermissions={updateRolePermissions}
         />
       )}
+
+      {/* TAB 5: STAFF ATTENDANCE */}
+      {activeTab === 'attendance' && <AttendanceTab />}
+
+      {/* TAB 6: STAFF DUTY SCHEDULING */}
+      {activeTab === 'schedules' && <DutySchedulingTab />}
+
+      {/* TAB 7: STAFF LEAVE MANAGEMENT */}
+      {activeTab === 'leaves' && <LeaveManagementTab />}
 
       {/* MODALS */}
       <StaffFormModal

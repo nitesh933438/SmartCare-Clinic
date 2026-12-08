@@ -5,9 +5,13 @@ import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   Appointment,
+  ConsentChannel,
+  ConsentPurpose,
+  ConsentStatus,
   Consultation,
   CorrectionField,
   Invoice,
+  PatientCommunicationPreferences,
   PatientPortalNavTab,
 } from '../../types/clinic';
 import {
@@ -15,12 +19,22 @@ import {
   detectUrlCrossPatientSpoof,
   evaluateAppointmentCancellation,
 } from '../../lib/patientPortal';
+import {
+  CONSENT_PURPOSE_CATALOG,
+  doesPatientPreferenceAllowNotification,
+  getPatientConsentStatus,
+  normalizePatientCommunicationPreferences,
+} from '../../lib/communicationConsent';
+import { PatientPortalFollowUpView } from '../../lib/followUpCare';
 import { PrescriptionPrintModal } from '../consultations/PrescriptionPrintModal';
 import { InvoiceModal } from '../billing/InvoiceModal';
 import { useNetwork } from '../../context/NetworkContext';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { NetworkStatusBanner, NetworkStatusPill } from '../pwa/NetworkStatusIndicator';
 import { OfflineScreen } from '../pwa/OfflineScreen';
+import {
+  formatBytesCompact,
+} from '../../lib/patientDocuments';
 import {
   Activity,
   LayoutDashboard,
@@ -48,6 +62,13 @@ import {
   Send,
   Loader2,
   Menu,
+  ShieldCheck,
+  Lock,
+  History,
+  SlidersHorizontal,
+  FolderOpen,
+  Download,
+  FileCheck2,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -55,6 +76,7 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'appointments', label: 'Appointments', icon: Calendar },
   { id: 'consultations', label: 'Consultations', icon: Stethoscope },
   { id: 'prescriptions', label: 'Prescriptions', icon: FileText },
+  { id: 'documents', label: 'Documents', icon: FolderOpen },
   { id: 'billing', label: 'Invoices & Payments', icon: Receipt },
   { id: 'profile', label: 'Profile & Corrections', icon: User },
   { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -78,16 +100,27 @@ export const PatientPortalShell: React.FC = () => {
     patientScopedInvoices,
     patientScopedPayments,
     patientScopedRefunds,
+    patientScopedFollowUps,
     patientScopedNotifications,
     patientCorrectionRequests,
     patientLoading,
     refreshPatientWorkspace,
     bookPatientPortalAppointment,
+    bookFollowUpFromPatientPortal,
     requestPatientAppointmentCancellation,
     updateOwnPatientContact,
     submitPatientCorrectionRequest,
     markPatientNotificationRead,
     markAllPatientNotificationsRead,
+    myPatientCommPreferences,
+    patientConsents,
+    patientConsentHistory,
+    patientScopedDocuments,
+    documentStorageStatus,
+    downloadPatientDocument,
+    recordDocumentViewEvent,
+    updatePatientCommunicationPreferences,
+    recordPatientConsentChange,
     formatDate,
     formatDateTime,
     formatCurrency,
@@ -119,6 +152,17 @@ export const PatientPortalShell: React.FC = () => {
   );
   const [bookingNotice, setBookingNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Follow-up slot booking state (Patient Portal)
+  const [portalFollowUpTarget, setPortalFollowUpTarget] =
+    useState<PatientPortalFollowUpView | null>(null);
+  const [portalFuDate, setPortalFuDate] = useState('');
+  const [portalFuTime, setPortalFuTime] = useState('');
+  const [portalFuBusy, setPortalFuBusy] = useState(false);
+  const [portalFuError, setPortalFuError] = useState<string | null>(null);
+  const portalFuIdemRef = useRef<string>(
+    `portal_fu_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+  );
+
   // Cancellation request state
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -139,6 +183,24 @@ export const PatientPortalShell: React.FC = () => {
   const [corrReason, setCorrReason] = useState('');
   const [corrBusy, setCorrBusy] = useState(false);
   const [corrNotice, setCorrNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Phase 29: Patient notification preferences & unbundled consent state
+  const [notifSubTab, setNotifSubTab] = useState<'alerts' | 'preferences' | 'history'>('alerts');
+  const [notifReadFilter, setNotifReadFilter] = useState<'all' | 'unread'>('all');
+  const [prefBusyKey, setPrefBusyKey] = useState<string | null>(null);
+  const [prefNotice, setPrefNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [consentBusyPurpose, setConsentBusyPurpose] = useState<ConsentPurpose | null>(null);
+  const [consentNotice, setConsentNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [consentChannels, setConsentChannels] = useState<Record<ConsentPurpose, ConsentChannel>>({
+    appointment_followup_reminders: 'In-App Portal',
+    prescription_billing_notices: 'In-App Portal',
+    general_clinic_announcements: 'In-App Portal',
+    recall_outreach_calls: 'Phone Outreach',
+  });
+
+  // Phase 30: Patient Portal documents download state
+  const [docDownloadBusyId, setDocDownloadBusyId] = useState<string | null>(null);
+  const [docDownloadNotice, setDocDownloadNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Sync contact inputs when patient record loads
   useEffect(() => {
@@ -189,11 +251,88 @@ export const PatientPortalShell: React.FC = () => {
     appointmentSlots,
   ]);
 
+  const portalFollowUpDocObj = useMemo(() => {
+    if (!portalFollowUpTarget) return undefined;
+    return (
+      activeDoctors.find((d) => d.name === portalFollowUpTarget.doctorName) ||
+      doctors.find((d) => d.name === portalFollowUpTarget.doctorName) ||
+      activeDoctors[0]
+    );
+  }, [portalFollowUpTarget, activeDoctors, doctors]);
+
+  const portalFollowUpSlots = useMemo(() => {
+    if (!portalFollowUpTarget || !portalFuDate) {
+      return { slots: [], closedReason: undefined };
+    }
+    return computeDoctorAvailableSlots({
+      doctor: portalFollowUpDocObj,
+      date: portalFuDate,
+      clinicSettings,
+      appointments: isDemoPatient ? appointments : patientScopedAppointments,
+      slotLocks: appointmentSlots,
+    });
+  }, [
+    portalFollowUpTarget,
+    portalFollowUpDocObj,
+    portalFuDate,
+    clinicSettings,
+    isDemoPatient,
+    appointments,
+    patientScopedAppointments,
+    appointmentSlots,
+  ]);
+
+  const ownPatientUid = patientAccount?.uid || '';
+
+  const effectiveCommPrefs = useMemo(
+    () =>
+      normalizePatientCommunicationPreferences(
+        myPatientCommPreferences,
+        ownPatientUid,
+        myPatientRecord?.id || patientAccount?.linkedPatientDocId,
+        myPatientRecord?.patientId || patientAccount?.linkedPatientId
+      ),
+    [
+      myPatientCommPreferences,
+      ownPatientUid,
+      myPatientRecord?.id,
+      myPatientRecord?.patientId,
+      patientAccount?.linkedPatientDocId,
+      patientAccount?.linkedPatientId,
+    ]
+  );
+
+  const ownConsents = useMemo(
+    () => patientConsents.filter((c) => c.patientUid === ownPatientUid),
+    [patientConsents, ownPatientUid]
+  );
+
+  const ownConsentHistory = useMemo(
+    () =>
+      patientConsentHistory
+        .filter((h) => h.patientUid === ownPatientUid)
+        .sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
+    [patientConsentHistory, ownPatientUid]
+  );
+
+  const visiblePatientNotifs = useMemo(() => {
+    return patientScopedNotifications.filter((n) =>
+      doesPatientPreferenceAllowNotification(n, effectiveCommPrefs, ownConsents)
+    );
+  }, [patientScopedNotifications, effectiveCommPrefs, ownConsents]);
+
+  const filteredPatientNotifs = useMemo(() => {
+    if (!ownPatientUid) return visiblePatientNotifs;
+    if (notifReadFilter === 'unread') {
+      return visiblePatientNotifs.filter((n) => !n.readByUids.includes(ownPatientUid));
+    }
+    return visiblePatientNotifs;
+  }, [visiblePatientNotifs, notifReadFilter, ownPatientUid]);
+
   const unreadNotifsCount = useMemo(() => {
-    const uid = patientAccount?.uid;
-    if (!uid) return 0;
-    return patientScopedNotifications.filter((n) => !n.readByUids.includes(uid)).length;
-  }, [patientScopedNotifications, patientAccount?.uid]);
+    if (!ownPatientUid) return 0;
+    return visiblePatientNotifs.filter((n) => !n.readByUids.includes(ownPatientUid)).length;
+  }, [visiblePatientNotifs, ownPatientUid]);
 
   const clinicToday = getClinicToday();
   const upcomingAppointments = useMemo(
@@ -722,6 +861,92 @@ export const PatientPortalShell: React.FC = () => {
                   )}
                 </div>
               </div>
+
+              {/* Doctor-Approved Follow-up Recommendations */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Doctor-Recommended Follow-ups ({patientScopedFollowUps.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Only follow-up care plans signed by your doctor appear here.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('appointments')}
+                    className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                  >
+                    Manage in Appointments
+                  </button>
+                </div>
+
+                {patientScopedFollowUps.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {patientScopedFollowUps.map((fu) => (
+                      <div
+                        key={fu.id}
+                        className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-2.5 text-xs"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {fu.doctorName} · {fu.department}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                fu.status === 'Overdue'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : fu.status === 'Scheduled'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : fu.status === 'Completed'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {fu.status}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-mono text-teal-700 dark:text-teal-400">
+                            Recommended Date: {formatDate(fu.recommendedDate)}
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-300">{fu.reason}</p>
+                        </div>
+
+                        {fu.status === 'Scheduled' && fu.scheduledDate ? (
+                          <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                            Booked for {formatDate(fu.scheduledDate)} at {fu.scheduledTime}
+                          </div>
+                        ) : (
+                          (fu.status === 'Pending' || fu.status === 'Overdue') && (
+                            <button
+                              type="button"
+                              disabled={isLiveOffline}
+                              onClick={() => {
+                                setPortalFuError(null);
+                                setPortalFollowUpTarget(fu);
+                                setPortalFuDate(
+                                  fu.recommendedDate >= clinicToday ? fu.recommendedDate : clinicToday
+                                );
+                                setPortalFuTime('');
+                                portalFuIdemRef.current = `portal_fu_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+                              }}
+                              className="self-start px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Book Follow-up Slot
+                            </button>
+                          )
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500 py-3 text-center">
+                    No active doctor-recommended follow-ups on file.
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
@@ -850,13 +1075,65 @@ export const PatientPortalShell: React.FC = () => {
                 </form>
               </div>
 
-              {/* My Appointments List */}
-              <div className="lg:col-span-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  My Appointments ({patientScopedAppointments.length})
-                </h2>
+              {/* My Appointments & Approved Follow-ups */}
+              <div className="lg:col-span-3 space-y-5">
+                {patientScopedFollowUps.length > 0 && (
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Doctor-Recommended Follow-ups ({patientScopedFollowUps.length})
+                    </h2>
+                    <div className="space-y-2.5">
+                      {patientScopedFollowUps.map((fu) => (
+                        <div
+                          key={fu.id}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="space-y-0.5 min-w-0 flex-1">
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {fu.doctorName} · {fu.department}
+                            </div>
+                            <div className="text-[11px] font-mono text-teal-700 dark:text-teal-400">
+                              Recommended: {formatDate(fu.recommendedDate)} · Status: {fu.status}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                              {fu.reason}
+                            </div>
+                            {fu.scheduledDate && (
+                              <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                                Scheduled: {formatDate(fu.scheduledDate)} {fu.scheduledTime || ''}
+                              </div>
+                            )}
+                          </div>
+                          {(fu.status === 'Pending' || fu.status === 'Overdue') && (
+                            <button
+                              type="button"
+                              disabled={isLiveOffline}
+                              onClick={() => {
+                                setPortalFuError(null);
+                                setPortalFollowUpTarget(fu);
+                                setPortalFuDate(
+                                  fu.recommendedDate >= clinicToday ? fu.recommendedDate : clinicToday
+                                );
+                                setPortalFuTime('');
+                                portalFuIdemRef.current = `portal_fu_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Book Follow-up Slot
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-                <div className="space-y-3">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    My Appointments ({patientScopedAppointments.length})
+                  </h2>
+
+                  <div className="space-y-3">
                   {patientScopedAppointments.map((apt) => {
                     const policy = evaluateAppointmentCancellation(apt, clinicToday);
                     return (
@@ -952,6 +1229,7 @@ export const PatientPortalShell: React.FC = () => {
                       No appointments found for your patient record yet.
                     </div>
                   )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1113,6 +1391,145 @@ export const PatientPortalShell: React.FC = () => {
               {patientScopedConsultations.length === 0 && (
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
                   No doctor-approved prescriptions found yet.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* DOCUMENTS TAB */}
+          {activeTab === 'documents' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <FolderOpen className="w-4 h-4 text-teal-600" />
+                      <span>Doctor-Approved Medical Documents ({patientScopedDocuments.length})</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Only active documents explicitly approved by your physician appear here. File integrity is verified with SHA-256 checksums upon download.
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+                    <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
+                    {documentStorageStatus.providerLabel}
+                  </span>
+                </div>
+
+                {!documentStorageStatus.configured && (
+                  <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200">
+                    {documentStorageStatus.notes}
+                  </div>
+                )}
+
+                {docDownloadNotice && (
+                  <div
+                    className={`p-3 rounded-lg text-xs border flex items-center justify-between ${
+                      docDownloadNotice.type === 'ok'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                    }`}
+                  >
+                    <span>{docDownloadNotice.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => setDocDownloadNotice(null)}
+                      className="text-current opacity-70 hover:opacity-100 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {patientScopedDocuments.map((docItem) => (
+                  <div
+                    key={docItem.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs flex flex-col justify-between"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="inline-block px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 text-[10px] font-semibold">
+                            {docItem.category}
+                          </span>
+                          <h3 className="font-bold text-sm text-slate-900 dark:text-white mt-1.5 break-all">
+                            {docItem.originalFilename}
+                          </h3>
+                          <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                            Uploaded: {formatDateTime(docItem.uploadedAt)} · {formatBytesCompact(docItem.fileSizeBytes)}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0">
+                          Approved
+                        </span>
+                      </div>
+
+                      {docItem.notes && (
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-lg">
+                          {docItem.notes}
+                        </p>
+                      )}
+
+                      <div className="text-[11px] text-slate-500 space-y-0.5 font-mono">
+                        <div>Approved by: {docItem.patientApprovedByName || docItem.uploadedByName}</div>
+                        <div className="flex items-center gap-1">
+                          <FileCheck2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                          <span>SHA-256: {docItem.sha256Checksum.slice(0, 16)}…</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={docDownloadBusyId === docItem.id}
+                      onClick={async () => {
+                        setDocDownloadNotice(null);
+                        setDocDownloadBusyId(docItem.id);
+                        try {
+                          await recordDocumentViewEvent(docItem.id);
+                          const result = await downloadPatientDocument(docItem.id);
+                          const copyBytes = new Uint8Array(result.bytes.byteLength);
+                          copyBytes.set(result.bytes);
+                          const blob = new Blob([copyBytes], { type: result.mimeType });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = result.filename;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          URL.revokeObjectURL(url);
+                          setDocDownloadNotice({
+                            type: 'ok',
+                            text: `Verified SHA-256 integrity & downloaded "${result.filename}".`,
+                          });
+                        } catch (err: any) {
+                          setDocDownloadNotice({
+                            type: 'err',
+                            text: err?.message || 'Unable to verify or download document.',
+                          });
+                        } finally {
+                          setDocDownloadBusyId(null);
+                        }
+                      }}
+                      className="w-full py-2 px-3 rounded-lg bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {docDownloadBusyId === docItem.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>Verify Checksum &amp; Download</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {patientScopedDocuments.length === 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
+                  No doctor-approved medical documents have been shared to your portal yet.
                 </div>
               )}
             </div>
@@ -1513,69 +1930,694 @@ export const PatientPortalShell: React.FC = () => {
             </div>
           )}
 
-          {/* NOTIFICATIONS TAB */}
+          {/* NOTIFICATIONS, PREFERENCES & CONSENT TAB */}
           {activeTab === 'notifications' && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Portal Notifications ({patientScopedNotifications.length})
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Privacy-safe appointment, prescription-readiness, and billing updates.
-                  </p>
-                </div>
-                {unreadNotifsCount > 0 && (
+            <div className="space-y-4">
+              {/* Sub-tab header bar */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => markAllPatientNotificationsRead()}
-                    className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                    onClick={() => setNotifSubTab('alerts')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      notifSubTab === 'alerts'
+                        ? 'bg-slate-900 text-white dark:bg-teal-600'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
                   >
-                    Mark all read ({unreadNotifsCount})
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>Notifications ({visiblePatientNotifs.length})</span>
+                    {unreadNotifsCount > 0 && (
+                      <span className="ml-0.5 px-1.5 py-0.5 rounded bg-teal-500 text-white text-[10px] font-mono tabular-nums">
+                        {unreadNotifsCount}
+                      </span>
+                    )}
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setNotifSubTab('preferences')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      notifSubTab === 'preferences'
+                        ? 'bg-slate-900 text-white dark:bg-teal-600'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Preferences &amp; Consent</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNotifSubTab('history')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      notifSubTab === 'history'
+                        ? 'bg-slate-900 text-white dark:bg-teal-600'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>Consent History ({ownConsentHistory.length})</span>
+                  </button>
+                </div>
+
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 px-2 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span>Essential account-security alerts always enabled</span>
+                </div>
               </div>
 
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {patientScopedNotifications.map((notif) => {
-                  const isRead = patientAccount?.uid
-                    ? notif.readByUids.includes(patientAccount.uid)
-                    : true;
-                  return (
-                    <div
-                      key={notif.id}
-                      onClick={() => markPatientNotificationRead(notif.id)}
-                      className={`py-3 px-2 rounded-lg cursor-pointer transition-colors ${
-                        isRead ? 'opacity-75' : 'bg-teal-50/40 dark:bg-teal-950/20'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          {!isRead && <span className="w-2 h-2 rounded-full bg-teal-500" />}
-                          {notif.title}
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {formatDateTime(notif.createdAt)}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                        {notif.message}
+              {/* SUB-TAB 1: IN-APP NOTIFICATIONS */}
+              {notifSubTab === 'alerts' && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Portal Notifications ({filteredPatientNotifs.length})
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Filtered by your communication preferences and consent choices. Clinical details are never exposed in previews.
                       </p>
                     </div>
-                  );
-                })}
-                {patientScopedNotifications.length === 0 && (
-                  <div className="py-10 text-center text-xs text-slate-500">
-                    <CheckCircle2 className="w-6 h-6 text-teal-500 mx-auto mb-1" />
-                    No portal notifications yet.
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setNotifReadFilter('all')}
+                          className={`px-2.5 py-1 font-medium cursor-pointer ${
+                            notifReadFilter === 'all'
+                              ? 'bg-slate-900 text-white dark:bg-teal-600'
+                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNotifReadFilter('unread')}
+                          className={`px-2.5 py-1 font-medium cursor-pointer ${
+                            notifReadFilter === 'unread'
+                              ? 'bg-slate-900 text-white dark:bg-teal-600'
+                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          Unread ({unreadNotifsCount})
+                        </button>
+                      </div>
+                      {unreadNotifsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => markAllPatientNotificationsRead()}
+                          className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
+
+                  {!effectiveCommPrefs.generalAnnouncements && (
+                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Optional general clinic announcements are currently off (not preselected).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setNotifSubTab('preferences')}
+                        className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer"
+                      >
+                        Manage Preferences &amp; Consent
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredPatientNotifs.map((notif) => {
+                      const isRead = ownPatientUid
+                        ? notif.readByUids.includes(ownPatientUid)
+                        : true;
+                      const isEssential = Boolean(
+                        notif.isEssentialSecurity || notif.type === 'patient_link_approved'
+                      );
+                      return (
+                        <div
+                          key={notif.id}
+                          onClick={() => !isRead && markPatientNotificationRead(notif.id)}
+                          className={`py-3.5 px-3 rounded-lg transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
+                            isRead
+                              ? 'opacity-80'
+                              : 'bg-teal-50/40 dark:bg-teal-950/20 cursor-pointer'
+                          }`}
+                        >
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              {!isRead && (
+                                <span className="w-2 h-2 rounded-full bg-teal-500 shrink-0" />
+                              )}
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                {notif.title}
+                              </span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                · {notif.type.replace(/_/g, ' ')}
+                                {isEssential ? ' · Essential Security' : ''}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              {notif.message}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span className="text-[11px] font-mono tabular-nums text-slate-400 flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {formatDateTime(notif.createdAt)}
+                            </span>
+                            {!isRead && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  markPatientNotificationRead(notif.id);
+                                }}
+                                className="px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-teal-600 hover:text-white text-[11px] font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Mark Read
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {filteredPatientNotifs.length === 0 && (
+                      <div className="py-10 text-center text-xs text-slate-500">
+                        <CheckCircle2 className="w-6 h-6 text-teal-500 mx-auto mb-1" />
+                        No notifications match this view.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 2: PATIENT NOTIFICATION PREFERENCES & UNBUNDLED CONSENTS */}
+              {notifSubTab === 'preferences' && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Category Notification Preferences */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        In-App Notification Preferences
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Enable or disable optional in-app portal notification categories. Changes take effect immediately.
+                      </p>
+                    </div>
+
+                    {prefNotice && (
+                      <div
+                        className={`p-2.5 rounded-lg border text-xs ${
+                          prefNotice.type === 'ok'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {prefNotice.text}
+                      </div>
+                    )}
+
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {(
+                        [
+                          {
+                            key: 'appointmentReminders',
+                            label: 'Appointment Reminders',
+                            desc: 'Upcoming appointment times, schedule changes, and token alerts.',
+                          },
+                          {
+                            key: 'followUpReminders',
+                            label: 'Follow-up Reminders',
+                            desc: 'Doctor-recommended follow-up dates and portal scheduling reminders.',
+                          },
+                          {
+                            key: 'prescriptionReady',
+                            label: 'Prescription-Ready Notifications',
+                            desc: 'Alerts when an approved consultation prescription is ready.',
+                          },
+                          {
+                            key: 'billingAndPayment',
+                            label: 'Billing & Payment Notifications',
+                            desc: 'New clinic invoices, receipt confirmations, and refund updates.',
+                          },
+                          {
+                            key: 'generalAnnouncements',
+                            label: 'General Clinic Announcements',
+                            desc: 'Optional clinic holiday hours & wellness announcements (requires explicit consent).',
+                          },
+                        ] as Array<{
+                          key: keyof Pick<
+                            PatientCommunicationPreferences,
+                            | 'appointmentReminders'
+                            | 'followUpReminders'
+                            | 'prescriptionReady'
+                            | 'billingAndPayment'
+                            | 'generalAnnouncements'
+                          >;
+                          label: string;
+                          desc: string;
+                        }>
+                      ).map((item) => {
+                        const enabled = effectiveCommPrefs[item.key];
+                        const isBusy = prefBusyKey === item.key;
+                        return (
+                          <div
+                            key={item.key}
+                            className="py-3 flex items-center justify-between gap-4"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                                {item.label}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                {item.desc}
+                              </div>
+                              {item.key === 'generalAnnouncements' &&
+                                enabled &&
+                                getPatientConsentStatus(
+                                  ownConsents,
+                                  ownPatientUid,
+                                  'general_clinic_announcements'
+                                ) !== 'Granted' && (
+                                  <div className="text-[11px] text-amber-700 dark:text-amber-300 mt-1">
+                                    Also grant &ldquo;General Clinic Announcements&rdquo; consent on the right to receive announcements.
+                                  </div>
+                                )}
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={enabled}
+                              disabled={isLiveOffline || isBusy}
+                              onClick={async () => {
+                                setPrefBusyKey(item.key);
+                                setPrefNotice(null);
+                                try {
+                                  await updatePatientCommunicationPreferences({
+                                    [item.key]: !enabled,
+                                  });
+                                  setPrefNotice({
+                                    type: 'ok',
+                                    text: `${item.label} ${!enabled ? 'enabled' : 'disabled'}.`,
+                                  });
+                                } catch (err: any) {
+                                  setPrefNotice({
+                                    type: 'err',
+                                    text: err?.message || 'Unable to update preference.',
+                                  });
+                                } finally {
+                                  setPrefBusyKey(null);
+                                }
+                              }}
+                              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                                enabled
+                                  ? 'bg-teal-600 text-white border-teal-600'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {isBusy ? 'Saving...' : enabled ? 'Enabled' : 'Disabled'}
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      {/* Essential Account Security - Locked Enabled */}
+                      <div className="py-3 flex items-center justify-between gap-4 bg-slate-50/70 dark:bg-slate-800/40 px-2.5 rounded-lg mt-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <Lock className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                            <span>Account &amp; Verification Security</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            Portal linking, verification, and account access alerts cannot be disabled.
+                          </div>
+                        </div>
+                        <span className="shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          <span>Always Enabled</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Unbundled Explicit Optional Consents */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-teal-600" />
+                        <span>Explicit Communication Consents</span>
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Each consent purpose is independent and never preselected. Booking an appointment never grants promotional or announcement consent.
+                      </p>
+                    </div>
+
+                    {consentNotice && (
+                      <div
+                        className={`p-2.5 rounded-lg border text-xs ${
+                          consentNotice.type === 'ok'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {consentNotice.text}
+                      </div>
+                    )}
+
+                    <div className="space-y-3">
+                      {CONSENT_PURPOSE_CATALOG.map((item) => {
+                        const existing = ownConsents.find((c) => c.purpose === item.purpose);
+                        const status: ConsentStatus | 'Not Recorded' = existing
+                          ? existing.status
+                          : 'Not Recorded';
+                        const selectedChannel =
+                          consentChannels[item.purpose] || existing?.channel || item.defaultChannel;
+                        const busy = consentBusyPurpose === item.purpose;
+
+                        const handleConsentAction = async (nextAction: ConsentStatus) => {
+                          if (!patientAccount || !myPatientRecord) {
+                            setConsentNotice({
+                              type: 'err',
+                              text: 'Verified linked patient record required to change consent.',
+                            });
+                            return;
+                          }
+                          setConsentBusyPurpose(item.purpose);
+                          setConsentNotice(null);
+                          try {
+                            await recordPatientConsentChange({
+                              patientUid: ownPatientUid,
+                              patientDocId: myPatientRecord.id,
+                              patientCode: myPatientRecord.patientId,
+                              patientName: myPatientRecord.name,
+                              purpose: item.purpose,
+                              channel: selectedChannel,
+                              action: nextAction,
+                            });
+                            setConsentNotice({
+                              type: 'ok',
+                              text: `${item.title}: consent ${nextAction.toLowerCase()} via ${selectedChannel}.`,
+                            });
+                          } catch (err: any) {
+                            setConsentNotice({
+                              type: 'err',
+                              text: err?.message || 'Unable to update consent.',
+                            });
+                          } finally {
+                            setConsentBusyPurpose(null);
+                          }
+                        };
+
+                        return (
+                          <div
+                            key={item.purpose}
+                            className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="font-semibold text-slate-900 dark:text-white">
+                                  {item.title}
+                                </div>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  {item.description}
+                                </p>
+                              </div>
+                              <span
+                                className={`text-[11px] font-semibold px-2 py-0.5 rounded border shrink-0 ${
+                                  status === 'Granted'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                    : status === 'Withdrawn'
+                                    ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {status}
+                              </span>
+                            </div>
+
+                            {existing && (
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                Channel: {existing.channel}
+                                {existing.grantedAt ? ` · Granted: ${formatDateTime(existing.grantedAt)}` : ''}
+                                {existing.withdrawnAt ? ` · Withdrawn: ${formatDateTime(existing.withdrawnAt)}` : ''}
+                                {` · By: ${existing.responsibleActorType} (${existing.responsibleName})`}
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                              <div className="flex items-center gap-1.5">
+                                <label className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  Channel:
+                                </label>
+                                <select
+                                  value={selectedChannel}
+                                  disabled={busy || isLiveOffline}
+                                  onChange={(e) =>
+                                    setConsentChannels((prev) => ({
+                                      ...prev,
+                                      [item.purpose]: e.target.value as ConsentChannel,
+                                    }))
+                                  }
+                                  className="px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-[11px]"
+                                >
+                                  <option value="In-App Portal">In-App Portal</option>
+                                  <option value="Phone Outreach">Phone Outreach</option>
+                                  <option value="In-Person Desk">In-Person Desk</option>
+                                </select>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={busy || isLiveOffline || status === 'Granted'}
+                                  onClick={() => handleConsentAction('Granted')}
+                                  className="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-45"
+                                >
+                                  {busy ? 'Saving...' : 'Grant Consent'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy || isLiveOffline || status === 'Withdrawn'}
+                                  onClick={() => handleConsentAction('Withdrawn')}
+                                  className="px-2.5 py-1 rounded border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[11px] font-semibold cursor-pointer disabled:opacity-45"
+                                >
+                                  Withdraw Consent
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 3: PATIENT CONSENT AUDIT HISTORY */}
+              {notifSubTab === 'history' && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Your Consent Change History ({ownConsentHistory.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Permanent append-only record of your consent grants and withdrawals.
+                    </p>
+                  </div>
+
+                  {ownConsentHistory.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-slate-500">
+                      No consent changes recorded yet.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {ownConsentHistory.map((entry) => {
+                        const catalogItem = CONSENT_PURPOSE_CATALOG.find(
+                          (c) => c.purpose === entry.purpose
+                        );
+                        return (
+                          <div
+                            key={entry.id}
+                            className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="space-y-0.5">
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {catalogItem?.title || entry.purpose}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {entry.previousStatus} &rarr;{' '}
+                                <span
+                                  className={
+                                    entry.action === 'Granted'
+                                      ? 'font-semibold text-emerald-700 dark:text-emerald-300'
+                                      : 'font-semibold text-rose-700 dark:text-rose-300'
+                                  }
+                                >
+                                  {entry.action}
+                                </span>{' '}
+                                · {entry.channel} · By {entry.responsibleActorType} ({entry.responsibleName})
+                              </div>
+                              {entry.notes && (
+                                <div className="text-[11px] text-slate-500 italic">
+                                  Note: {entry.notes}
+                                </div>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
+                              {formatDateTime(entry.timestamp)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </main>
       </div>
+
+      {/* Patient Follow-up Slot Booking Modal */}
+      {portalFollowUpTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden text-xs">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Book Follow-up Slot
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {portalFollowUpTarget.doctorName} · {portalFollowUpTarget.department}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !portalFuBusy && setPortalFollowUpTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (portalFuBusy || !portalFuTime) return;
+                setPortalFuBusy(true);
+                setPortalFuError(null);
+                try {
+                  const res = await bookFollowUpFromPatientPortal({
+                    followUpId: portalFollowUpTarget.id,
+                    date: portalFuDate,
+                    time: portalFuTime,
+                    idempotencyKey: portalFuIdemRef.current,
+                  });
+                  setPortalFollowUpTarget(null);
+                  setBookingNotice({
+                    type: 'ok',
+                    text: `Follow-up booked with ${res.appointment.doctorName} on ${formatDate(res.appointment.date)} at ${res.appointment.time} (Token #${res.appointment.tokenNumber}).`,
+                  });
+                  setActiveTab('appointments');
+                } catch (err: any) {
+                  setPortalFuError(err?.message || 'Unable to book follow-up slot.');
+                } finally {
+                  setPortalFuBusy(false);
+                }
+              }}
+              className="p-5 space-y-3.5"
+            >
+              {portalFuError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+                  {portalFuError}
+                </div>
+              )}
+
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1">
+                <div className="font-semibold text-slate-900 dark:text-white">
+                  Doctor&apos;s Note (Read-Only)
+                </div>
+                <div className="text-slate-600 dark:text-slate-300">
+                  {portalFollowUpTarget.reason}
+                </div>
+                <div className="text-[11px] font-mono text-teal-700 dark:text-teal-400">
+                  Recommended: {formatDate(portalFollowUpTarget.recommendedDate)}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Select Date *</label>
+                <input
+                  type="date"
+                  min={clinicToday}
+                  value={portalFuDate}
+                  onChange={(e) => {
+                    setPortalFuDate(e.target.value);
+                    setPortalFuTime('');
+                  }}
+                  required
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1.5">Available Time Slots *</label>
+                {portalFollowUpSlots.closedReason ? (
+                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-[11px]">
+                    {portalFollowUpSlots.closedReason}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-1.5 max-h-40 overflow-y-auto p-1">
+                    {portalFollowUpSlots.slots.map((slot) => (
+                      <button
+                        key={slot.slotId}
+                        type="button"
+                        disabled={!slot.available}
+                        onClick={() => setPortalFuTime(slot.time)}
+                        className={`py-1.5 px-2 rounded-md border font-mono text-[11px] ${
+                          !slot.available
+                            ? 'bg-slate-100 dark:bg-slate-800/40 text-slate-400 line-through cursor-not-allowed'
+                            : portalFuTime === slot.time
+                            ? 'bg-teal-600 border-teal-600 text-white font-bold cursor-pointer'
+                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-teal-500 cursor-pointer'
+                        }`}
+                      >
+                        {slot.time}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setPortalFollowUpTarget(null)}
+                  className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isLiveOffline ||
+                    portalFuBusy ||
+                    !portalFuTime ||
+                    Boolean(portalFollowUpSlots.closedReason)
+                  }
+                  className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white font-semibold rounded-lg cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {portalFuBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Confirm Follow-up Slot</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Read-only Printable A4 Prescription Modal */}
       <PrescriptionPrintModal

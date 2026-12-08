@@ -233,6 +233,124 @@ service cloud.firestore {
         data.paymentStatus in ['Paid', 'Pending', 'On Hold'];
     }
 
+    function isValidDutySchedule(data) {
+      return data.keys().hasAll(['staffId', 'staffName', 'role', 'date', 'startTime', 'endTime', 'shiftType', 'status']) &&
+        data.staffId is string && data.staffId.size() <= 64 &&
+        data.staffName is string && data.staffName.size() <= 128 &&
+        data.date is string && data.date.size() <= 16 &&
+        data.startTime is string && data.startTime.size() <= 16 &&
+        data.endTime is string && data.endTime.size() <= 16 &&
+        data.shiftType in ['Morning', 'Evening', 'Night', 'Full Day', 'Custom', 'Morning (8 AM - 2 PM)', 'Evening (2 PM - 8 PM)', 'Night Shift'] &&
+        data.status in ['Scheduled', 'Completed', 'Cancelled'];
+    }
+
+    function isValidStaffAttendance(data) {
+      return data.keys().hasAll(['staffId', 'staffName', 'role', 'date', 'status']) &&
+        data.staffId is string && data.staffId.size() <= 64 &&
+        data.staffName is string && data.staffName.size() <= 128 &&
+        data.date is string && data.date.size() <= 16 &&
+        data.status in ['Present', 'Late', 'Half Day', 'Absent', 'On Leave'];
+    }
+
+    function isValidStaffLeave(data) {
+      return data.keys().hasAll(['staffId', 'staffName', 'role', 'leaveType', 'startDate', 'endDate', 'status']) &&
+        data.staffId is string && data.staffId.size() <= 64 &&
+        data.staffName is string && data.staffName.size() <= 128 &&
+        data.leaveType in ['Casual', 'Sick', 'Earned', 'Emergency', 'Unpaid', 'Maternity/Paternity'] &&
+        data.startDate is string && data.startDate.size() <= 16 &&
+        data.endDate is string && data.endDate.size() <= 16 &&
+        data.status in ['Pending', 'Approved', 'Rejected', 'Cancelled'];
+    }
+
+    function isFollowUpStaffUser() {
+      return isAdmin() || isDoctorRoleOnly() || hasRole('Receptionist');
+    }
+
+    function isValidFollowUp(data) {
+      return data.keys().hasAll([
+          'id', 'patientId', 'patientName', 'consultationId', 'doctorName',
+          'department', 'recommendedDate', 'reason', 'status', 'doctorApproved',
+          'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'patientId', 'patientCode', 'patientName', 'patientPhone',
+          'consultationId', 'appointmentId', 'doctorId', 'doctorName', 'department',
+          'recommendedDate', 'reason', 'status', 'doctorApproved',
+          'scheduledAppointmentId', 'scheduledDate', 'scheduledTime',
+          'completedAt', 'completedByUid', 'completedByName',
+          'cancelledAt', 'cancellationReason',
+          'createdAt', 'createdByUid', 'createdByName',
+          'updatedAt', 'updatedByUid', 'updatedByName', 'idempotencyKey'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        (!('patientPhone' in data) || (data.patientPhone is string && data.patientPhone.size() <= 32)) &&
+        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
+        (!('appointmentId' in data) || (data.appointmentId is string && data.appointmentId.size() <= 128)) &&
+        (!('doctorId' in data) || (data.doctorId is string && data.doctorId.size() <= 128)) &&
+        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
+        data.recommendedDate is string && data.recommendedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 280 &&
+        data.status in ['Pending', 'Scheduled', 'Completed', 'Cancelled'] &&
+        data.doctorApproved is bool &&
+        (!('scheduledAppointmentId' in data) || (data.scheduledAppointmentId is string && data.scheduledAppointmentId.size() <= 128)) &&
+        (!('scheduledDate' in data) || (data.scheduledDate is string && data.scheduledDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+        (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 32)) &&
+        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64)) &&
+        (!('completedByUid' in data) || (data.completedByUid is string && data.completedByUid.size() <= 128)) &&
+        (!('completedByName' in data) || (data.completedByName is string && data.completedByName.size() <= 128)) &&
+        (!('cancelledAt' in data) || (data.cancelledAt is string && data.cancelledAt.size() <= 64)) &&
+        (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 256)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128)) &&
+        (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128)) &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128));
+    }
+
+    function isValidFollowUpRecall(data) {
+      return data.keys().hasAll([
+          'id', 'followUpId', 'patientId', 'patientName', 'doctorName', 'department',
+          'attemptDate', 'attemptTimestamp', 'method', 'outcome',
+          'staffUid', 'staffName', 'staffRole', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'followUpId', 'patientId', 'patientCode', 'patientName',
+          'doctorName', 'department', 'attemptDate', 'attemptTimestamp',
+          'method', 'outcome', 'staffUid', 'staffName', 'staffRole',
+          'internalNotes', 'createdAt', 'idempotencyKey'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.followUpId is string && data.followUpId.size() > 0 && data.followUpId.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
+        data.attemptDate is string && data.attemptDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.attemptTimestamp is string && data.attemptTimestamp.size() <= 64 &&
+        data.method in ['Phone', 'In-Person', 'Portal Notice', 'Other'] &&
+        data.outcome in [
+          'Reached - Confirmed',
+          'Reached - Reschedule Requested',
+          'No Answer',
+          'Callback Requested',
+          'Declined Follow-up',
+          'Contact Number Issue'
+        ] &&
+        data.staffUid is string && data.staffUid.size() > 0 && data.staffUid.size() <= 128 &&
+        data.staffName is string && data.staffName.size() > 0 && data.staffName.size() <= 128 &&
+        data.staffRole in ['Admin', 'Doctor', 'Receptionist'] &&
+        (!('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 400)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128));
+    }
+
     function truncate120(s) {
       return s.size() > 120 ? s[0:120] : s;
     }
@@ -502,17 +620,151 @@ service cloud.firestore {
         data.category in ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal'] &&
         data.recipientRoles is list && data.recipientRoles.size() <= 5 &&
         data.readByUids is list && data.readByUids.size() <= 200 &&
-        data.createdAt is string && data.createdAt.size() <= 64;
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!('recipientUid' in data) || (data.recipientUid is string && data.recipientUid.size() <= 128)) &&
+        (!('recipientPatientId' in data) || (data.recipientPatientId is string && data.recipientPatientId.size() <= 128)) &&
+        (!('relatedRecordId' in data) || (data.relatedRecordId is string && data.relatedRecordId.size() <= 128)) &&
+        (!('actionModule' in data) || (data.actionModule is string && data.actionModule.size() <= 64)) &&
+        (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
+        (!('priority' in data) || data.priority in ['normal', 'high']) &&
+        (!('dedupKey' in data) || (data.dedupKey is string && data.dedupKey.size() <= 128)) &&
+        (!('isEssentialSecurity' in data) || data.isEssentialSecurity is bool);
+    }
+
+    function canViewConsentStaff() {
+      return isAdmin() || isDoctorRoleOnly() || hasRole('Receptionist');
+    }
+
+    function isValidPatientCommPreferences(data) {
+      return data.keys().hasAll([
+          'patientUid', 'appointmentReminders', 'followUpReminders',
+          'prescriptionReady', 'billingAndPayment', 'generalAnnouncements',
+          'accountSecurity', 'updatedAt', 'updatedByUid', 'updatedByRole'
+        ]) &&
+        data.keys().hasOnly([
+          'patientUid', 'patientDocId', 'patientCode',
+          'appointmentReminders', 'followUpReminders', 'prescriptionReady',
+          'billingAndPayment', 'generalAnnouncements', 'accountSecurity',
+          'updatedAt', 'updatedByUid', 'updatedByRole'
+        ]) &&
+        data.patientUid is string && data.patientUid.size() > 0 && data.patientUid.size() <= 128 &&
+        (!('patientDocId' in data) || (data.patientDocId is string && data.patientDocId.size() <= 128)) &&
+        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
+        data.appointmentReminders is bool &&
+        data.followUpReminders is bool &&
+        data.prescriptionReady is bool &&
+        data.billingAndPayment is bool &&
+        data.generalAnnouncements is bool &&
+        data.accountSecurity == true &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedByUid is string && data.updatedByUid.size() <= 128 &&
+        data.updatedByRole == 'Patient';
+    }
+
+    function isValidPatientConsent(data) {
+      return data.keys().hasAll([
+          'id', 'patientUid', 'patientDocId', 'patientName',
+          'purpose', 'channel', 'status', 'updatedAt',
+          'responsibleUid', 'responsibleName', 'responsibleActorType'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'patientUid', 'patientDocId', 'patientCode', 'patientName',
+          'purpose', 'channel', 'status', 'grantedAt', 'withdrawnAt', 'updatedAt',
+          'responsibleUid', 'responsibleName', 'responsibleActorType', 'responsibleRole', 'notes'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.patientUid is string && data.patientUid.size() > 0 && data.patientUid.size() <= 128 &&
+        data.patientDocId is string && data.patientDocId.size() > 0 && data.patientDocId.size() <= 128 &&
+        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.purpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls'] &&
+        data.channel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk'] &&
+        data.status in ['Granted', 'Withdrawn'] &&
+        (!('grantedAt' in data) || (data.grantedAt is string && data.grantedAt.size() <= 64)) &&
+        (!('withdrawnAt' in data) || (data.withdrawnAt is string && data.withdrawnAt.size() <= 64)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.responsibleUid is string && data.responsibleUid.size() > 0 && data.responsibleUid.size() <= 128 &&
+        data.responsibleName is string && data.responsibleName.size() > 0 && data.responsibleName.size() <= 128 &&
+        data.responsibleActorType in ['Patient', 'Staff'] &&
+        (!('responsibleRole' in data) || data.responsibleRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant']) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 256));
+    }
+
+    function isValidPatientConsentHistoryEntry(data) {
+      return data.keys().hasAll([
+          'id', 'consentId', 'patientUid', 'patientDocId', 'patientName',
+          'purpose', 'channel', 'action', 'previousStatus', 'newStatus',
+          'timestamp', 'responsibleUid', 'responsibleName', 'responsibleActorType'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'consentId', 'patientUid', 'patientDocId', 'patientCode', 'patientName',
+          'purpose', 'channel', 'action', 'previousStatus', 'newStatus',
+          'timestamp', 'responsibleUid', 'responsibleName', 'responsibleActorType', 'responsibleRole', 'notes'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.consentId is string && data.consentId.size() > 0 && data.consentId.size() <= 128 &&
+        data.patientUid is string && data.patientUid.size() > 0 && data.patientUid.size() <= 128 &&
+        data.patientDocId is string && data.patientDocId.size() > 0 && data.patientDocId.size() <= 128 &&
+        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.purpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls'] &&
+        data.channel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk'] &&
+        data.action in ['Granted', 'Withdrawn'] &&
+        data.previousStatus in ['Not Recorded', 'Granted', 'Withdrawn'] &&
+        data.newStatus in ['Granted', 'Withdrawn'] &&
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.responsibleUid is string && data.responsibleUid.size() > 0 && data.responsibleUid.size() <= 128 &&
+        data.responsibleName is string && data.responsibleName.size() > 0 && data.responsibleName.size() <= 128 &&
+        data.responsibleActorType in ['Patient', 'Staff'] &&
+        (!('responsibleRole' in data) || data.responsibleRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant']) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 256));
+    }
+
+    function isValidCommunicationHistory(data) {
+      return data.keys().hasAll([
+          'id', 'category', 'intendedRecipientType', 'intendedRecipientLabel',
+          'channel', 'title', 'preview', 'timestamp', 'deliveryStatus',
+          'responsibleUid', 'responsibleName', 'responsibleRole', 'consentStatusAtTime'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'category', 'intendedRecipientType', 'intendedRecipientUid',
+          'intendedRecipientPatientId', 'intendedRecipientCode', 'intendedRecipientLabel',
+          'channel', 'notificationId', 'title', 'preview', 'timestamp', 'deliveryStatus',
+          'responsibleUid', 'responsibleName', 'responsibleRole', 'consentStatusAtTime',
+          'consentPurpose', 'notes', 'dedupKey', 'metadataCorrections', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.category in ['appointment_reminder', 'follow_up_reminder', 'prescription_ready', 'billing_payment', 'general_announcement', 'account_security'] &&
+        data.intendedRecipientType in ['Patient', 'Opted-In Broadcast'] &&
+        (!('intendedRecipientUid' in data) || (data.intendedRecipientUid is string && data.intendedRecipientUid.size() <= 128)) &&
+        (!('intendedRecipientPatientId' in data) || (data.intendedRecipientPatientId is string && data.intendedRecipientPatientId.size() <= 128)) &&
+        (!('intendedRecipientCode' in data) || (data.intendedRecipientCode is string && data.intendedRecipientCode.size() <= 64)) &&
+        data.intendedRecipientLabel is string && data.intendedRecipientLabel.size() > 0 && data.intendedRecipientLabel.size() <= 128 &&
+        data.channel == 'In-App Portal' &&
+        (!('notificationId' in data) || (data.notificationId is string && data.notificationId.size() <= 128)) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 128 &&
+        data.preview is string && data.preview.size() > 0 && data.preview.size() <= 256 &&
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.deliveryStatus in ['In-App Created', 'Read by Recipient', 'Suppressed (No Consent)', 'Suppressed (Preference Disabled)', 'Pending Provider Integration'] &&
+        data.responsibleUid is string && data.responsibleUid.size() > 0 && data.responsibleUid.size() <= 128 &&
+        data.responsibleName is string && data.responsibleName.size() > 0 && data.responsibleName.size() <= 128 &&
+        data.responsibleRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant', 'System'] &&
+        data.consentStatusAtTime in ['Not Recorded', 'Granted', 'Withdrawn', 'Essential (Consent Not Required)'] &&
+        (!('consentPurpose' in data) || data.consentPurpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls']) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 256)) &&
+        (!('dedupKey' in data) || (data.dedupKey is string && data.dedupKey.size() <= 128)) &&
+        (!('metadataCorrections' in data) || data.metadataCorrections is list) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
     function isValidBackupRecord(data) {
       return data.keys().hasAll(['backupId', 'exportDate', 'categories', 'format', 'initiatedByUid', 'status', 'verificationStatus']) &&
         data.backupId is string && data.backupId.size() <= 64 &&
         data.exportDate is string && data.exportDate.size() <= 64 &&
-        data.categories is list && data.categories.size() > 0 && data.categories.size() <= 25 &&
+        data.categories is list && data.categories.size() > 0 && data.categories.size() <= 45 &&
         data.format in ['JSON', 'CSV'] &&
         data.initiatedByUid is string && data.initiatedByUid.size() <= 128 &&
-        data.status in ['Completed', 'Failed', 'Restore Validated', 'Restore Rejected', 'Restore Applied'] &&
+        data.status in ['Completed', 'Failed', 'Restore Validated', 'Restore Rejected', 'Restore Applied', 'Recovery Verified'] &&
         data.verificationStatus in ['Verified Checksum', 'Schema Validated', 'Validation Failed'];
     }
 
@@ -532,6 +784,103 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/rolePermissions/$(userRole())) &&
         get(/databases/$(database)/documents/rolePermissions/$(userRole())).data.modules.reports.export == true
       );
+    }
+
+    function isValidPatientDocument(data) {
+      return data.keys().hasAll([
+          'id', 'patientId', 'patientName', 'category', 'originalFilename',
+          'sanitizedFilename', 'mimeType', 'fileSizeBytes', 'uploadedAt',
+          'uploadedByUid', 'uploadedByName', 'uploadedByRole',
+          'storageProvider', 'storageObjectKey', 'sha256Checksum',
+          'accessClassification', 'status', 'patientApproved', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'patientId', 'patientCode', 'patientName', 'consultationId',
+          'category', 'originalFilename', 'sanitizedFilename', 'mimeType',
+          'fileSizeBytes', 'uploadedAt', 'uploadedByUid', 'uploadedByName',
+          'uploadedByRole', 'storageProvider', 'storageObjectKey',
+          'sha256Checksum', 'accessClassification', 'status', 'patientApproved',
+          'patientApprovedAt', 'patientApprovedByUid', 'patientApprovedByName',
+          'archivedAt', 'archivedByUid', 'archivedByName', 'archiveReason',
+          'deletedAt', 'deletedByUid', 'deletedByName', 'deletionReason',
+          'notes', 'idempotencyKey', 'updatedAt', 'updatedByUid', 'updatedByName'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        (!('consultationId' in data) || (data.consultationId is string && data.consultationId.size() <= 128)) &&
+        data.category in [
+          'Laboratory Report',
+          'Diagnostic Report',
+          'Referral Document',
+          'Previous Prescription',
+          'Medical History Document',
+          'Consent Form',
+          'Other Authorized Clinical Document'
+        ] &&
+        data.originalFilename is string && data.originalFilename.size() > 0 && data.originalFilename.size() <= 200 &&
+        data.sanitizedFilename is string && data.sanitizedFilename.size() > 0 && data.sanitizedFilename.size() <= 160 &&
+        data.mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'] &&
+        data.fileSizeBytes is number && data.fileSizeBytes > 0 && data.fileSizeBytes <= 10485760 &&
+        data.uploadedAt is string && data.uploadedAt.size() <= 64 &&
+        data.uploadedByUid is string && data.uploadedByUid.size() > 0 && data.uploadedByUid.size() <= 128 &&
+        data.uploadedByName is string && data.uploadedByName.size() > 0 && data.uploadedByName.size() <= 128 &&
+        data.uploadedByRole in ['Admin', 'Doctor', 'Receptionist'] &&
+        data.storageProvider in ['cloudflare_r2_presigned', 'demo_memory_only'] &&
+        data.storageObjectKey is string &&
+        data.storageObjectKey.size() > 10 &&
+        data.storageObjectKey.size() <= 320 &&
+        !data.storageObjectKey.matches('^https?://.*') &&
+        !data.storageObjectKey.matches('.*\\.\\..*') &&
+        data.sha256Checksum is string && data.sha256Checksum.matches('^[a-fA-F0-9]{64}$') &&
+        data.accessClassification in [
+          'Clinical Staff Only',
+          'Doctor & Admin Only',
+          'Reception Administrative',
+          'Patient Portal Approved'
+        ] &&
+        data.status in ['Active', 'Archived', 'Deleted'] &&
+        data.patientApproved is bool &&
+        (!('archiveReason' in data) || (data.archiveReason is string && data.archiveReason.size() <= 256)) &&
+        (!('deletionReason' in data) || (data.deletionReason is string && data.deletionReason.size() <= 256)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 280)) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPatientDocumentEvent(data) {
+      return data.keys().hasAll([
+          'id', 'documentId', 'patientId', 'action', 'actorUid',
+          'actorName', 'actorRole', 'timestamp', 'outcome', 'details'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'documentId', 'patientId', 'patientCode', 'patientName',
+          'action', 'actorUid', 'actorName', 'actorRole', 'timestamp',
+          'outcome', 'storageObjectKey', 'sha256Verified', 'details'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.documentId is string && data.documentId.size() > 0 && data.documentId.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.action in [
+          'upload_success',
+          'upload_failed',
+          'metadata_viewed',
+          'download_authorized',
+          'download_denied',
+          'patient_approved',
+          'patient_approval_revoked',
+          'archived',
+          'restored',
+          'soft_deleted',
+          'integrity_mismatch'
+        ] &&
+        data.actorUid is string && data.actorUid.size() > 0 && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() > 0 && data.actorName.size() <= 128 &&
+        data.actorRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant', 'Patient'] &&
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.outcome in ['Success', 'Failure', 'Denied'] &&
+        (!('sha256Verified' in data) || data.sha256Verified is bool) &&
+        data.details is string && data.details.size() > 0 && data.details.size() <= 400;
     }
 
     // --- Collection Rules ---
@@ -701,6 +1050,29 @@ service cloud.firestore {
       allow create, update: if isAdmin() &&
         roleId in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
         isValidRolePermissions(incoming());
+      allow delete: if false;
+    }
+
+    // 1e. Staff Duty Schedules (Admin Managed, Staff Read)
+    match /dutySchedules/{scheduleId} {
+      allow read: if isStaffUser();
+      allow create, update: if isAdmin() && isValidId(scheduleId) && isValidDutySchedule(incoming());
+      allow delete: if false;
+    }
+
+    // 1f. Staff Attendance Records (Staff Self Check-in/out, Admin Corrections, Staff Read)
+    match /staffAttendance/{attendanceId} {
+      allow read: if isStaffUser();
+      allow create: if isStaffUser() && isValidId(attendanceId) && isValidStaffAttendance(incoming());
+      allow update: if (isAdmin() || isStaffUser()) && isValidId(attendanceId) && isValidStaffAttendance(incoming());
+      allow delete: if false;
+    }
+
+    // 1g. Staff Leave Requests (Staff Submit, Admin Review)
+    match /staffLeaves/{leaveId} {
+      allow read: if isStaffUser();
+      allow create: if isStaffUser() && isValidId(leaveId) && isValidStaffLeave(incoming());
+      allow update: if (isAdmin() || isStaffUser()) && isValidId(leaveId) && isValidStaffLeave(incoming());
       allow delete: if false;
     }
 
@@ -1246,7 +1618,8 @@ service cloud.firestore {
       allow create: if (
         isStaffUser() && isValidId(notificationId) && isValidNotification(incoming()) &&
         (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid) &&
-        (incoming().type != 'admin_alert' || isAdmin())
+        (incoming().type != 'admin_alert' || isAdmin()) &&
+        (incoming().type != 'patient_announcement' || isAdmin() || hasRole('Receptionist'))
       ) || (
         isVerifiedActivePatient() && isValidId(notificationId) && isValidNotification(incoming()) &&
         incoming().createdByUid == request.auth.uid &&
@@ -1276,5 +1649,296 @@ service cloud.firestore {
       allow create: if canExportReportsInFirestore() && isValidId(exportId) && isValidReportExport(incoming());
       allow update, delete: if false;
     }
+
+    // 17. Patient Follow-up Recommendations & Recall Outreach (Accountant/Pharmacist Denied; Patient Read Own Approved Only)
+    match /followUps/{followUpId} {
+      allow read: if isFollowUpStaffUser() ||
+        (matchesOwnPatient(resource.data) && resource.data.doctorApproved == true);
+      allow create: if (isDoctorRoleOnly() || isAdmin()) &&
+        isValidId(followUpId) &&
+        isValidFollowUp(incoming()) &&
+        incoming().id == followUpId &&
+        incoming().status == 'Pending' &&
+        incoming().createdByUid == request.auth.uid &&
+        patientIsActiveInDb(incoming().patientId) &&
+        exists(/databases/$(database)/documents/consultations/$(incoming().consultationId));
+      allow update: if isValidId(followUpId) &&
+        isValidFollowUp(incoming()) &&
+        existing().status != 'Completed' &&
+        !(existing().status == 'Cancelled' && incoming().status != 'Cancelled') &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().consultationId == existing().consultationId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid && (
+          (
+            (isDoctorRoleOnly() || isAdmin()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'recommendedDate', 'reason', 'department', 'doctorApproved',
+              'status', 'scheduledAppointmentId', 'scheduledDate', 'scheduledTime',
+              'completedAt', 'completedByUid', 'completedByName',
+              'cancelledAt', 'cancellationReason',
+              'updatedAt', 'updatedByUid', 'updatedByName'
+            ])
+          ) || (
+            hasRole('Receptionist') &&
+            incoming().status in ['Scheduled', 'Cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'scheduledAppointmentId', 'scheduledDate', 'scheduledTime',
+              'cancelledAt', 'cancellationReason',
+              'updatedAt', 'updatedByUid', 'updatedByName'
+            ])
+          ) || (
+            isVerifiedActivePatient() &&
+            matchesOwnPatient(existing()) &&
+            existing().doctorApproved == true &&
+            existing().status == 'Pending' &&
+            incoming().status == 'Scheduled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'scheduledAppointmentId', 'scheduledDate', 'scheduledTime',
+              'updatedAt', 'updatedByUid', 'updatedByName'
+            ]) &&
+            incoming().updatedByUid == request.auth.uid &&
+            ('scheduledAppointmentId' in incoming()) &&
+            incoming().scheduledAppointmentId.size() > 0 &&
+            existsAfter(/databases/$(database)/documents/appointments/$(incoming().scheduledAppointmentId)) &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().scheduledAppointmentId)).data.patientId == existing().patientId
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /followUpRecalls/{recallId} {
+      allow read: if isFollowUpStaffUser();
+      allow create: if isFollowUpStaffUser() &&
+        isValidId(recallId) &&
+        isValidFollowUpRecall(incoming()) &&
+        incoming().id == recallId &&
+        incoming().staffUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/followUps/$(incoming().followUpId));
+      allow update, delete: if false;
+    }
+
+    // 18. Phase 29: Patient Communication Preferences, Explicit Unbundled Consents & History
+    match /patientCommunicationPreferences/{uid} {
+      allow get: if canViewConsentStaff() || (isVerifiedActivePatient() && request.auth.uid == uid);
+      allow list: if canViewConsentStaff();
+      allow create, update: if isVerifiedActivePatient() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidPatientCommPreferences(incoming()) &&
+        incoming().patientUid == uid &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedByRole == 'Patient';
+      allow delete: if false;
+    }
+
+    match /patientConsents/{consentId} {
+      allow read: if canViewConsentStaff() ||
+        (isVerifiedActivePatient() && resource.data.patientUid == request.auth.uid);
+      allow create: if isValidId(consentId) &&
+        isValidPatientConsent(incoming()) &&
+        incoming().id == consentId &&
+        incoming().responsibleUid == request.auth.uid && (
+          (
+            isVerifiedActivePatient() &&
+            incoming().patientUid == request.auth.uid &&
+            incoming().patientDocId == ownPatientDocId() &&
+            incoming().responsibleActorType == 'Patient'
+          ) || (
+            canViewConsentStaff() &&
+            incoming().status == 'Withdrawn' &&
+            incoming().responsibleActorType == 'Staff'
+          )
+        );
+      allow update: if isValidId(consentId) &&
+        isValidPatientConsent(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().patientDocId == existing().patientDocId &&
+        incoming().purpose == existing().purpose &&
+        incoming().responsibleUid == request.auth.uid && (
+          (
+            isVerifiedActivePatient() &&
+            existing().patientUid == request.auth.uid &&
+            incoming().responsibleActorType == 'Patient'
+          ) || (
+            canViewConsentStaff() &&
+            incoming().status == 'Withdrawn' &&
+            incoming().responsibleActorType == 'Staff'
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /patientConsentHistory/{historyId} {
+      allow read: if canViewConsentStaff() ||
+        (isVerifiedActivePatient() && resource.data.patientUid == request.auth.uid);
+      allow create: if isValidId(historyId) &&
+        isValidPatientConsentHistoryEntry(incoming()) &&
+        incoming().id == historyId &&
+        incoming().responsibleUid == request.auth.uid && (
+          (
+            isVerifiedActivePatient() &&
+            incoming().patientUid == request.auth.uid &&
+            incoming().patientDocId == ownPatientDocId() &&
+            incoming().responsibleActorType == 'Patient'
+          ) || (
+            canViewConsentStaff() &&
+            incoming().action == 'Withdrawn' &&
+            incoming().newStatus == 'Withdrawn' &&
+            incoming().responsibleActorType == 'Staff'
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    match /communicationHistory/{commId} {
+      allow read: if isAdmin() || (
+        isDoctorRoleOnly() &&
+        resource.data.category in ['appointment_reminder', 'follow_up_reminder', 'prescription_ready', 'general_announcement']
+      ) || (
+        hasRole('Receptionist') &&
+        resource.data.category in ['appointment_reminder', 'follow_up_reminder', 'billing_payment', 'general_announcement', 'account_security']
+      ) || (
+        hasRole('Accountant') &&
+        resource.data.category == 'billing_payment'
+      );
+      allow create: if (isStaffUser() || isVerifiedActivePatient()) &&
+        isValidId(commId) &&
+        isValidCommunicationHistory(incoming()) &&
+        incoming().id == commId &&
+        incoming().responsibleUid == request.auth.uid;
+      allow update: if isValidId(commId) &&
+        isValidCommunicationHistory(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().category == existing().category &&
+        incoming().timestamp == existing().timestamp &&
+        incoming().responsibleUid == existing().responsibleUid && (
+          (
+            isVerifiedActivePatient() &&
+            existing().intendedRecipientUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'updatedAt']) &&
+            incoming().deliveryStatus == 'Read by Recipient'
+          ) || (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'notes', 'metadataCorrections', 'updatedAt']) &&
+            ('metadataCorrections' in incoming()) &&
+            incoming().metadataCorrections is list &&
+            incoming().metadataCorrections.size() > (
+              ('metadataCorrections' in existing() && existing().metadataCorrections is list)
+                ? existing().metadataCorrections.size()
+                : 0
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 19. Phase 30: Patient Documents & Immutable Document Access/Lifecycle Audit Events
+    match /patientDocuments/{docId} {
+      allow read: if isAdmin() || (
+        isDoctorRoleOnly() &&
+        resource.data.status in ['Active', 'Archived']
+      ) || (
+        hasRole('Receptionist') &&
+        resource.data.status == 'Active' &&
+        resource.data.accessClassification == 'Reception Administrative' &&
+        resource.data.category in [
+          'Consent Form',
+          'Referral Document',
+          'Previous Prescription',
+          'Other Authorized Clinical Document'
+        ]
+      ) || (
+        isVerifiedActivePatient() &&
+        matchesOwnPatient(resource.data) &&
+        resource.data.status == 'Active' &&
+        resource.data.patientApproved == true &&
+        resource.data.accessClassification == 'Patient Portal Approved'
+      );
+
+      allow create: if isValidId(docId) &&
+        isValidPatientDocument(incoming()) &&
+        incoming().id == docId &&
+        incoming().uploadedByUid == request.auth.uid &&
+        incoming().status == 'Active' &&
+        patientIsActiveInDb(incoming().patientId) && (
+          (
+            isDoctorRoleOnly() &&
+            (!incoming().patientApproved || incoming().accessClassification == 'Patient Portal Approved')
+          ) || (
+            isAdmin() &&
+            incoming().patientApproved == false &&
+            incoming().accessClassification in ['Clinical Staff Only', 'Doctor & Admin Only', 'Reception Administrative']
+          ) || (
+            hasRole('Receptionist') &&
+            !isAdmin() &&
+            incoming().category in [
+              'Consent Form',
+              'Referral Document',
+              'Previous Prescription',
+              'Other Authorized Clinical Document'
+            ] &&
+            incoming().accessClassification == 'Reception Administrative' &&
+            incoming().patientApproved == false
+          )
+        );
+
+      allow update: if isValidId(docId) &&
+        isValidPatientDocument(incoming()) &&
+        existing().status != 'Deleted' &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().uploadedAt == existing().uploadedAt &&
+        incoming().uploadedByUid == existing().uploadedByUid &&
+        incoming().uploadedByRole == existing().uploadedByRole &&
+        incoming().storageObjectKey == existing().storageObjectKey &&
+        incoming().storageProvider == existing().storageProvider &&
+        incoming().sha256Checksum == existing().sha256Checksum &&
+        incoming().mimeType == existing().mimeType &&
+        incoming().fileSizeBytes == existing().fileSizeBytes && (
+          (
+            isDoctorRoleOnly() &&
+            incoming().status in ['Active', 'Archived'] &&
+            (incoming().status != 'Archived' || incoming().patientApproved == false) &&
+            (!incoming().patientApproved || incoming().accessClassification == 'Patient Portal Approved')
+          ) || (
+            isAdmin() &&
+            incoming().patientApproved == (existing().patientApproved && incoming().status == 'Active') && (
+              (
+                incoming().status in ['Active', 'Archived'] &&
+                incoming().accessClassification != 'Patient Portal Approved'
+              ) || (
+                incoming().status == 'Deleted' &&
+                incoming().patientApproved == false &&
+                ('deletionReason' in incoming()) &&
+                incoming().deletionReason.size() >= 5
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /patientDocumentEvents/{eventId} {
+      allow read: if isAdmin() || isDoctorRoleOnly();
+      allow create: if isValidId(eventId) &&
+        isValidPatientDocumentEvent(incoming()) &&
+        incoming().id == eventId &&
+        incoming().actorUid == request.auth.uid && (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          hasRole('Receptionist') ||
+          (
+            isVerifiedActivePatient() &&
+            incoming().actorRole == 'Patient' &&
+            incoming().action in ['metadata_viewed', 'download_authorized', 'download_denied', 'integrity_mismatch']
+          )
+        );
+      allow update, delete: if false;
+    }
   }
 }
+

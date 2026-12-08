@@ -19,7 +19,15 @@ import {
   History,
   ChevronDown,
   ChevronUp,
+  CalendarCheck2,
+  FolderOpen,
 } from 'lucide-react';
+import {
+  canRoleCreateOrApproveFollowUp,
+  getEffectiveFollowUpStatus,
+} from '../lib/followUpCare';
+import { PatientDocumentsPanel } from '../components/patients/PatientDocumentsPanel';
+import { canRoleOpenPatientDocuments } from '../lib/patientDocuments';
 
 interface ConsultationsPageProps {
   onPrescribe?: (consultation: Consultation) => void;
@@ -30,13 +38,19 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   const {
     consultations,
     patients,
+    doctors,
+    departments,
+    followUps,
     addConsultation,
     updateConsultationRecord,
     setConsultationApprovalStatus,
+    createFollowUpRecommendation,
+    getClinicToday,
   } = useData();
   const { currentUser } = useAuth();
   const isDoctor =
     currentUser?.role === 'Doctor' && currentUser?.status === 'active';
+  const canManageFollowUp = canRoleCreateOrApproveFollowUp(currentUser?.role);
 
   const activePatients = useMemo(
     () => patients.filter((p) => p.status !== 'Archived'),
@@ -61,8 +75,20 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   const isSubmittingRef = useRef(false);
   const idempotencyKeyRef = useRef<string>(`idem_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
 
-  // Revision History toggle
+  // Revision History & Documents toggles
   const [showRevisionHistory, setShowRevisionHistory] = useState(false);
+  const [showConsultationDocs, setShowConsultationDocs] = useState(false);
+  const canOpenDocuments = canRoleOpenPatientDocuments(currentUser?.role);
+  const activeConsultationPatient = useMemo(() => {
+    if (!activeConsultation) return null;
+    return (
+      patients.find(
+        (p) =>
+          p.id === activeConsultation.patientId ||
+          p.patientId === activeConsultation.patientId
+      ) || null
+    );
+  }, [activeConsultation, patients]);
 
   // Amend Consultation Modal state (Doctor only)
   const [isAmendModalOpen, setIsAmendModalOpen] = useState(false);
@@ -81,6 +107,19 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   const [amendFollowUpDays, setAmendFollowUpDays] = useState(7);
   const [amendRxRows, setAmendRxRows] = useState<PrescriptionItem[]>([]);
   const [amendRxStatus, setAmendRxStatus] = useState<PrescriptionApprovalStatus>('Draft');
+
+  // Create Follow-up Modal state
+  const [isFollowUpModalOpen, setIsFollowUpModalOpen] = useState(false);
+  const [fuDate, setFuDate] = useState('');
+  const [fuDepartment, setFuDepartment] = useState('');
+  const [fuReason, setFuReason] = useState('');
+  const [fuDoctorApproved, setFuDoctorApproved] = useState(true);
+  const [fuError, setFuError] = useState<string | null>(null);
+  const [fuSaving, setFuSaving] = useState(false);
+  const [fuSuccessMsg, setFuSuccessMsg] = useState<string | null>(null);
+  const fuIdemRef = useRef<string>(
+    `con_fu_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  );
 
   // Form state for new consultation & prescription builder
   const [patientId, setPatientId] = useState(activePatients[0]?.id || '');
@@ -306,6 +345,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   onClick={() => {
                     setActionError(null);
                     setShowRevisionHistory(false);
+                    setShowConsultationDocs(false);
                     setSelectedConsultation(c);
                   }}
                   className={`p-3 rounded-lg border text-xs cursor-pointer transition-all ${
@@ -456,6 +496,34 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                     <Printer className="w-3.5 h-3.5" />
                     <span>Print Prescription (A4)</span>
                   </button>
+                  {canManageFollowUp && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFuError(null);
+                        setFuSuccessMsg(null);
+                        const matchingDoc = doctors.find(
+                          (d) => d.name === activeConsultation.doctorName
+                        );
+                        setFuDepartment(
+                          matchingDoc?.department ||
+                            departments[0]?.name ||
+                            'General Internal Medicine'
+                        );
+                        setFuDate('');
+                        setFuReason('');
+                        setFuDoctorApproved(
+                          activeConsultation.prescriptionStatus === 'Approved'
+                        );
+                        fuIdemRef.current = `con_fu_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                        setIsFollowUpModalOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-teal-300 dark:border-teal-700 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CalendarCheck2 className="w-3.5 h-3.5" />
+                      <span>Record Follow-up</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -545,6 +613,80 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   ))}
                 </div>
               </div>
+
+              {/* Linked Follow-up Recommendations */}
+              {(() => {
+                const linkedFollowUps = followUps.filter(
+                  (fu) => fu.consultationId === activeConsultation.id
+                );
+                const todayIso = getClinicToday();
+                if (linkedFollowUps.length === 0 && !fuSuccessMsg) return null;
+                return (
+                  <div className="pt-2 space-y-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
+                      Linked Follow-up Care Plan
+                    </span>
+                    {fuSuccessMsg && (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300">
+                        {fuSuccessMsg}
+                      </div>
+                    )}
+                    {linkedFollowUps.map((fu) => {
+                      const eff = getEffectiveFollowUpStatus(fu, todayIso);
+                      return (
+                        <div
+                          key={fu.id}
+                          className="p-3 rounded-lg border border-teal-200 dark:border-teal-900/50 bg-teal-50/40 dark:bg-teal-950/20 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              Recommended Date: <span className="font-mono">{fu.recommendedDate}</span> ·{' '}
+                              {fu.department}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                              {fu.reason}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold">
+                            {eff}
+                            {fu.scheduledDate ? ` (${fu.scheduledDate} ${fu.scheduledTime || ''})` : ''}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* Consultation Medical Attachments & Documents */}
+              {canOpenDocuments && activeConsultationPatient && (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setShowConsultationDocs((prev) => !prev)}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <FolderOpen className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Clinical Attachments &amp; Patient Documents
+                    </span>
+                    {showConsultationDocs ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </button>
+                  {showConsultationDocs && (
+                    <div className="mt-3">
+                      <PatientDocumentsPanel
+                        patient={activeConsultationPatient}
+                        consultationId={activeConsultation.id}
+                        compact
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Revision Audit History */}
               {(activeConsultation.revisionHistory?.length || 0) > 0 && (
@@ -1182,6 +1324,140 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                     <ShieldCheck className="w-4 h-4" />
                   )}
                   <span>{isAmending ? 'Saving Amendment...' : 'Save Revision'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create Follow-up Recommendation Modal */}
+      {isFollowUpModalOpen && activeConsultation && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden text-xs">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Record Follow-up Recommendation
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {activeConsultation.patientName} · {activeConsultation.doctorName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !fuSaving && setIsFollowUpModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (fuSaving) return;
+                setFuError(null);
+                setFuSaving(true);
+                try {
+                  const saved = await createFollowUpRecommendation({
+                    patientId: activeConsultation.patientId,
+                    consultationId: activeConsultation.id,
+                    department: fuDepartment,
+                    recommendedDate: fuDate,
+                    reason: fuReason,
+                    doctorApproved: fuDoctorApproved,
+                    idempotencyKey: fuIdemRef.current,
+                  });
+                  setIsFollowUpModalOpen(false);
+                  setFuSuccessMsg(
+                    `Follow-up saved for ${saved.recommendedDate} (${saved.status}).`
+                  );
+                } catch (err: any) {
+                  setFuError(err?.message || 'Unable to save follow-up recommendation.');
+                } finally {
+                  setFuSaving(false);
+                }
+              }}
+              className="p-5 space-y-3.5"
+            >
+              {fuError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center gap-2 text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{fuError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Department *</label>
+                  <select
+                    value={fuDepartment}
+                    onChange={(e) => setFuDepartment(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    {departments.map((dep) => (
+                      <option key={dep.id} value={dep.name}>
+                        {dep.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">
+                    Doctor-Entered Follow-up Date *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    min={activeConsultation.date}
+                    value={fuDate}
+                    onChange={(e) => setFuDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">
+                  Doctor-Entered Follow-up Reason *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={3}
+                  maxLength={280}
+                  value={fuReason}
+                  onChange={(e) => setFuReason(e.target.value)}
+                  placeholder="Enter exact clinical follow-up objective"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={fuDoctorApproved}
+                  onChange={(e) => setFuDoctorApproved(e.target.checked)}
+                />
+                <span>Approve &amp; display in Patient Portal</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsFollowUpModalOpen(false)}
+                  className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={fuSaving}
+                  className="px-4 py-2 bg-slate-900 dark:bg-teal-600 text-white font-semibold rounded-lg cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {fuSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Save Follow-up</span>
                 </button>
               </div>
             </form>
