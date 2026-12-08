@@ -25,6 +25,7 @@ import {
   Scan,
   Video,
   Share2,
+  Scissors,
 } from 'lucide-react';
 
 export type NavModule =
@@ -37,6 +38,8 @@ export type NavModule =
   | 'radiology'
   | 'telemedicine'
   | 'referrals'
+  | 'carePlans'
+  | 'procedures'
   | 'pharmacy'
   | 'medicineInventory'
   | 'salesBilling'
@@ -81,6 +84,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'radiology', label: t.nav.radiology, icon: Scan },
     { id: 'telemedicine', label: t.nav.telemedicine, icon: Video },
     { id: 'referrals', label: t.nav.referrals, icon: Share2 },
+    { id: 'carePlans', label: t.nav.carePlans, icon: Activity },
+    { id: 'procedures', label: t.nav.procedures, icon: Scissors },
     { id: 'pharmacy', label: t.nav.pharmacy, icon: Pill, badge: totalPharmacyAlerts },
     { id: 'medicineInventory', label: t.nav.medicineInventory, icon: Package },
     { id: 'salesBilling', label: t.nav.salesBilling, icon: Receipt },

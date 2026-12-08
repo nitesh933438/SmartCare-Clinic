@@ -133,9 +133,13 @@ import {
   ClinicalReferralRecord,
   ReferralPriority,
   ReferralStatus,
-  ReferralDocumentAttachment,
-  ReferralWorkflowEvent,
-  ReferralOutcomeRecord,
+  ClinicalCarePlanRecord,
+  CarePlanStatus,
+  CarePlanProgressRecord,
+  CarePlanObjectiveStatus,
+  ClinicalProcedureRecord,
+  ProcedureCatalogueItem,
+  ProcedureStatus,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -181,6 +185,9 @@ import {
   INITIAL_IMAGING_REPORTS,
   INITIAL_SPECIALIST_DIRECTORY,
   INITIAL_CLINICAL_REFERRALS,
+  INITIAL_CLINICAL_CARE_PLANS,
+  INITIAL_PROCEDURE_CATALOGUE,
+  INITIAL_CLINICAL_PROCEDURES,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -294,21 +301,42 @@ import {
   listClinicalReferralsFromFirestore,
   createClinicalReferralInFirestore,
   updateClinicalReferralInFirestore,
+  listClinicalCarePlansFromFirestore,
+  createClinicalCarePlanInFirestore,
+  updateClinicalCarePlanInFirestore,
+  listClinicalProceduresFromFirestore,
+  createClinicalProcedureInFirestore,
+  updateClinicalProcedureInFirestore,
+  listProcedureCatalogueFromFirestore,
+  saveProcedureCatalogueItemInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
-  validateReferralCreation,
-  validateSpecialistDirectoryEntry,
-  buildReferralRecord,
+  ReferralActor,
+  validateSpecialistDirectoryInput,
+  buildClinicalReferralRecord,
   transitionReferralStatus,
-  recordReferralOutcomeInDomain,
+  recordReferralOutcome as recordReferralOutcomeInDomain,
   attachDocumentToReferral,
   linkAppointmentToReferral,
-  unlinkAppointmentFromReferral,
   redactReferralForRole,
   filterReferralsForPatient,
-  filterApprovedAttachmentsForPatient,
 } from '../lib/referrals';
+import {
+  CarePlanActor,
+  buildClinicalCarePlanRecord,
+  transitionCarePlanStatus,
+  addCarePlanProgressUpdate,
+  amendCarePlanRecord,
+  filterCarePlansForPatient,
+  redactCarePlanForRole,
+} from '../lib/carePlans';
+import {
+  ProcedureActor,
+  buildClinicalProcedureRecord,
+  validateProcedureCatalogueItem,
+  filterProceduresForPatient,
+} from '../lib/procedures';
 import {
   buildDemoSamplePdfBytes,
   buildDocumentAuditEvent,
@@ -1475,16 +1503,17 @@ interface DataContextType {
   referrals: ClinicalReferralRecord[];
   patientScopedReferrals: ClinicalReferralRecord[];
   saveSpecialistDirectoryEntry: (
-    entry: Omit<SpecialistDirectoryEntry, 'createdAt' | 'updatedAt' | 'createdByUid' | 'createdByName'> & {
+    entry: Omit<SpecialistDirectoryEntry, 'id' | 'createdAt' | 'updatedAt'> & {
       id?: string;
     }
   ) => Promise<SpecialistDirectoryEntry>;
   createReferral: (params: {
     patientId: string;
     consultationId?: string;
+    destinationType?: 'Internal Specialist' | 'External Specialist' | 'Department' | 'External Facility';
     specialistId?: string;
     destinationDepartment: string;
-    destinationFacility: string;
+    destinationFacilityName?: string;
     destinationBranchId?: string;
     clinicalReason: string;
     priority: ReferralPriority;
@@ -1492,11 +1521,13 @@ interface DataContextType {
     followUpInstructions?: string;
     idempotencyKey?: string;
     autoApprove?: boolean;
+    allowDuplicateRepeatReferral?: boolean;
   }) => Promise<ClinicalReferralRecord>;
   updateReferralStatus: (params: {
     referralId: string;
     nextStatus: ReferralStatus;
     reason?: string;
+    notes?: string;
   }) => Promise<ClinicalReferralRecord>;
   attachReferralDocument: (params: {
     referralId: string;
@@ -1506,16 +1537,95 @@ interface DataContextType {
   linkReferralAppointment: (params: {
     referralId: string;
     appointmentId: string;
-    scheduledDate: string;
-    scheduledTime: string;
+    scheduledDate?: string;
+    scheduledTime?: string;
   }) => Promise<ClinicalReferralRecord>;
   recordReferralOutcome: (params: {
     referralId: string;
+    specialistResponse?: string;
     summary: string;
     recommendations: string;
-    followUpPlan?: string;
-    attendingSpecialistName?: string;
+    followUpPlan: string;
+    completionNotes?: string;
   }) => Promise<ClinicalReferralRecord>;
+  // Phase 39: Clinical Care Plans
+  carePlans: ClinicalCarePlanRecord[];
+  patientScopedCarePlans: ClinicalCarePlanRecord[];
+  saveCarePlan: (params: {
+    patientId: string;
+    consultationId: string;
+    creationDate: string;
+    plannedReviewDate: string;
+    objectives: Array<{ title: string; description: string; targetDate?: string; status?: CarePlanObjectiveStatus }>;
+    careInstructions: string;
+    lifestyleGuidance: string;
+    plannedProcedures?: string[];
+    reviewMilestones?: string[];
+    linkedPrescriptionIds?: string[];
+    linkedAppointmentIds?: string[];
+    initialStatus?: CarePlanStatus;
+    idempotencyKey?: string;
+    allowDuplicatePlan?: boolean;
+  }) => Promise<ClinicalCarePlanRecord>;
+  updateCarePlanStatus: (params: {
+    carePlanId: string;
+    nextStatus: CarePlanStatus;
+    reason?: string;
+    notes?: string;
+  }) => Promise<ClinicalCarePlanRecord>;
+  addCarePlanProgress: (params: {
+    carePlanId: string;
+    goalProgressSummary: string;
+    completionStatus: CarePlanProgressRecord['completionStatus'];
+    reviewNotes: string;
+  }) => Promise<ClinicalCarePlanRecord>;
+  amendCarePlan: (params: {
+    carePlanId: string;
+    updates: Partial<Pick<ClinicalCarePlanRecord, 'careInstructions' | 'lifestyleGuidance' | 'objectives' | 'plannedProcedures' | 'reviewMilestones' | 'plannedReviewDate'>>;
+    changeReason: string;
+  }) => Promise<ClinicalCarePlanRecord>;
+  // Phase 40: Clinical Procedures & Minor Surgery
+  procedures: ClinicalProcedureRecord[];
+  patientScopedProcedures: ClinicalProcedureRecord[];
+  procedureCatalogue: ProcedureCatalogueItem[];
+  saveProcedureCatalogueItem: (item: ProcedureCatalogueItem) => Promise<void>;
+  scheduleClinicalProcedure: (params: {
+    procedureNumber: string;
+    patientId: string;
+    catalogueItemId: string;
+    scheduledDateTime: string;
+    department: string;
+    consultationId?: string;
+    branchId?: string;
+  }) => Promise<ClinicalProcedureRecord>;
+  approveClinicalProcedure: (procedureId: string) => Promise<ClinicalProcedureRecord>;
+  updateProcedureChecklist: (params: {
+    procedureId: string;
+    checklistId: string;
+    completed: boolean;
+  }) => Promise<ClinicalProcedureRecord>;
+  updateProcedureConsent: (params: {
+    procedureId: string;
+    consentObtained: boolean;
+  }) => Promise<ClinicalProcedureRecord>;
+  documentProcedure: (params: {
+    procedureId: string;
+    clinicalNotes: string;
+    outcome: string;
+    complications?: string;
+    postProcedureInstructions: string;
+    followUpRecommendations?: string;
+  }) => Promise<ClinicalProcedureRecord>;
+  updateProcedureStatus: (params: {
+    procedureId: string;
+    newStatus: ProcedureStatus;
+    reason?: string;
+  }) => Promise<ClinicalProcedureRecord>;
+  rescheduleClinicalProcedure: (params: {
+    procedureId: string;
+    newDateTime: string;
+    reason: string;
+  }) => Promise<ClinicalProcedureRecord>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -1824,9 +1934,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const patientScopedReferrals = useMemo(() => {
     if (!isPatientSession) return [];
-    const pid = patientAccount?.patientId || '';
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
     return filterReferralsForPatient(referrals, pid);
-  }, [isPatientSession, patientAccount?.patientId, referrals]);
+  }, [isPatientSession, myPatientRecord?.id, patientAccount?.linkedPatientDocId, referrals]);
+
+  const [carePlans, setCarePlans] = useState<ClinicalCarePlanRecord[]>([]);
+
+  const patientScopedCarePlans = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    return filterCarePlansForPatient(carePlans, pid);
+  }, [isPatientSession, myPatientRecord?.id, patientAccount?.linkedPatientDocId, carePlans]);
+
+  const [procedures, setProcedures] = useState<ClinicalProcedureRecord[]>(INITIAL_CLINICAL_PROCEDURES);
+  const [procedureCatalogue, setProcedureCatalogue] = useState<ProcedureCatalogueItem[]>(INITIAL_PROCEDURE_CATALOGUE);
+
+  const patientScopedProcedures = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    return filterProceduresForPatient(procedures, pid);
+  }, [isPatientSession, myPatientRecord?.id, patientAccount?.linkedPatientDocId, procedures]);
 
   const [patientLoading, setPatientLoading] = useState<boolean>(false);
 
@@ -2337,8 +2464,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientScopedImagingReports([]);
       setSpecialists(INITIAL_SPECIALIST_DIRECTORY);
       setReferrals(
-        INITIAL_CLINICAL_REFERRALS.map((r) => redactReferralForRole(r, currentUser?.role)).filter(
+        INITIAL_CLINICAL_REFERRALS.map((r) => redactReferralForRole(r, demoRadiologyActor)).filter(
           (r): r is ClinicalReferralRecord => Boolean(r)
+        )
+      );
+      setCarePlans(
+        INITIAL_CLINICAL_CARE_PLANS.map((cp) => redactCarePlanForRole(cp, demoRadiologyActor)).filter(
+          (cp): cp is ClinicalCarePlanRecord => Boolean(cp)
         )
       );
       return;
@@ -2595,6 +2727,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteImagingReports,
           remoteSpecialists,
           remoteReferrals,
+          remoteCarePlans,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -2624,6 +2757,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }).catch(() => []),
           listSpecialistDirectoryFromFirestore(100).catch(() => []),
           listClinicalReferralsFromFirestore(role, 150).catch(() => []),
+          listClinicalCarePlansFromFirestore(role, 150).catch(() => []),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -2692,8 +2826,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setSpecialists(remoteSpecialists);
           setReferrals(
             remoteReferrals
-              .map((r) => redactReferralForRole(r, role))
+              .map((r) => redactReferralForRole(r, liveRadiologyActor))
               .filter((r): r is ClinicalReferralRecord => Boolean(r))
+          );
+          setCarePlans(
+            remoteCarePlans
+              .map((cp) => redactCarePlanForRole(cp, liveRadiologyActor))
+              .filter((cp): cp is ClinicalCarePlanRecord => Boolean(cp))
           );
         }
 
@@ -3101,6 +3240,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteImagingReports,
         remoteSpecialists,
         remoteReferrals,
+        remoteCarePlans,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -3126,6 +3266,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }).catch(() => []),
         listSpecialistDirectoryFromFirestore(100).catch(() => []),
         listClinicalReferralsFromFirestore(role, 150).catch(() => []),
+        listClinicalCarePlansFromFirestore(role, 150).catch(() => []),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -3193,8 +3334,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSpecialists(remoteSpecialists);
       setReferrals(
         remoteReferrals
-          .map((r) => redactReferralForRole(r, role))
+          .map((r) => redactReferralForRole(r, refreshRadiologyActor))
           .filter((r): r is ClinicalReferralRecord => Boolean(r))
+      );
+      setCarePlans(
+        remoteCarePlans
+          .map((cp) => redactCarePlanForRole(cp, refreshRadiologyActor))
+          .filter((cp): cp is ClinicalCarePlanRecord => Boolean(cp))
       );
 
       if (canAccessPayroll) {
@@ -17690,8 +17836,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Phase 38: Clinical Referrals & Specialist Directory Methods
   // ==========================================
 
+  const buildReferralActor = (): ReferralActor => ({
+    uid: currentUser?.uid || currentUser?.id || 'user',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role || 'Receptionist',
+    status: currentUser?.status || 'active',
+    branchId: currentUser?.branchId,
+    branchIds: currentUser?.branchIds,
+  });
+
   const saveSpecialistDirectoryEntry = async (
-    entryInput: Omit<SpecialistDirectoryEntry, 'createdAt' | 'updatedAt' | 'createdByUid' | 'createdByName'> & {
+    entryInput: Omit<SpecialistDirectoryEntry, 'id' | 'createdAt' | 'updatedAt'> & {
       id?: string;
     }
   ): Promise<SpecialistDirectoryEntry> => {
@@ -17700,25 +17855,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Unauthorized: Only administrators can create or update specialist directory entries.');
     }
 
-    const validation = validateSpecialistDirectoryEntry(entryInput);
-    if (!validation.isValid) {
-      throw new Error(`Invalid specialist directory entry: ${validation.errors.join(', ')}`);
-    }
-
-    const now = new Date().toISOString();
-    const entryId = entryInput.id || `spec-${Date.now()}`;
-    const entryRecord: SpecialistDirectoryEntry = {
-      ...entryInput,
-      id: entryId,
-      status: entryInput.status || 'Active',
-      acceptanceAvailability: entryInput.acceptanceAvailability ?? true,
-      availableDays: entryInput.availableDays || [],
-      availableTimeSlots: entryInput.availableTimeSlots || [],
-      createdAt: (entryInput as unknown as { createdAt?: string }).createdAt || now,
-      updatedAt: now,
-      createdByUid: currentUser?.uid || currentUser?.id || 'admin',
-      createdByName: currentUser?.name || 'Administrator',
-    };
+    const actor = buildReferralActor();
+    const entryRecord = validateSpecialistDirectoryInput({
+      actor,
+      input: entryInput,
+      existingSpecialists: specialists,
+      editingId: entryInput.id,
+    });
 
     if (firebaseUser && !isDemoMode) {
       const ok = await upsertSpecialistDirectoryEntryInFirestore(entryRecord);
@@ -17733,7 +17876,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logAction(
       'SPECIALIST_DIRECTORY_SAVED',
       'Clinical Referrals',
-      `Saved specialist directory entry: ${entryRecord.name} (${entryRecord.department} - ${entryRecord.facilityName})`,
+      `Saved specialist directory entry: ${entryRecord.name} (${entryRecord.department})`,
       currentUser?.name || 'Administrator',
       { targetId: entryRecord.id }
     );
@@ -17744,9 +17887,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const createReferral = async (params: {
     patientId: string;
     consultationId?: string;
+    destinationType?: 'Internal Specialist' | 'External Specialist' | 'Department' | 'External Facility';
     specialistId?: string;
     destinationDepartment: string;
-    destinationFacility: string;
+    destinationFacilityName?: string;
     destinationBranchId?: string;
     clinicalReason: string;
     priority: ReferralPriority;
@@ -17754,9 +17898,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     followUpInstructions?: string;
     idempotencyKey?: string;
     autoApprove?: boolean;
+    allowDuplicateRepeatReferral?: boolean;
   }): Promise<ClinicalReferralRecord> => {
-    if (currentUser?.role !== 'Doctor' && currentUser?.role !== 'Admin') {
-      await logAccessDenied('Clinical Referrals', 'Only doctors or administrators can create clinical referrals');
+    if (currentUser?.role !== 'Doctor') {
+      await logAccessDenied('Clinical Referrals', 'Only doctors can create clinical referrals');
       throw new Error('Unauthorized: Only authorized doctors can create clinical referrals.');
     }
 
@@ -17765,79 +17910,45 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(`Referral patient not found: ${params.patientId}`);
     }
 
-    const referringBranch = branches.find((b) => b.id === (currentUser?.branchId || activeBranchId)) || branches[0];
-    const destinationBranch = params.destinationBranchId ? branches.find((b) => b.id === params.destinationBranchId) : undefined;
+    const consultation = params.consultationId
+      ? consultations.find((c) => c.id === params.consultationId)
+      : consultations.find((c) => c.patientId === patient.id);
+    if (!consultation) {
+      throw new Error('A valid consultation record is required to create a clinical referral.');
+    }
+
     const specialist = params.specialistId ? specialists.find((s) => s.id === params.specialistId) : undefined;
-
-    const validation = validateReferralCreation({
-      patientId: params.patientId,
-      clinicalReason: params.clinicalReason,
-      requestedService: params.requestedService,
-      priority: params.priority,
-      destinationDepartment: params.destinationDepartment,
-      destinationFacility: params.destinationFacility,
-      referringDoctorId: currentUser?.uid || currentUser?.id || '',
-    });
-    if (!validation.isValid) {
-      throw new Error(`Invalid referral creation parameters: ${validation.errors.join(', ')}`);
-    }
-
-    // Guard duplicate submissions
-    if (params.idempotencyKey) {
-      const existing = referrals.find((r) => r.idempotencyKey === params.idempotencyKey);
-      if (existing) {
-        return existing;
-      }
-    }
-
+    const destinationType =
+      params.destinationType ||
+      (specialist ? 'Internal Specialist' : params.destinationFacilityName ? 'External Facility' : 'Department');
     const referralNumber = `REF-2026-${String(referrals.length + 1).padStart(4, '0')}`;
-    const referralId = `ref-${Date.now()}`;
     const todayStr = getClinicToday();
+    const actor = buildReferralActor();
 
-    let record = buildReferralRecord({
-      id: referralId,
+    const { referral: record, wasIdempotentHit } = buildClinicalReferralRecord({
+      actor,
       referralNumber,
-      patientId: patient.id,
-      patientCode: patient.patientCode,
-      patientName: patient.name,
-      patientAge: patient.age,
-      patientGender: patient.gender,
-      patientPhone: patient.phone,
-      consultationId: params.consultationId,
-      referringDoctorId: currentUser?.uid || currentUser?.id || 'doc-1',
-      referringDoctorName: currentUser?.name || 'Dr. Sneha Kulkarni',
-      referringBranchId: referringBranch?.id || 'branch-main',
-      referringBranchName: referringBranch?.name || 'SmartCare Main Campus',
-      specialistId: specialist?.id,
-      specialistName: specialist?.name,
+      patient,
+      consultation,
+      destinationType,
+      destinationSpecialistId: specialist?.id,
+      destinationSpecialistName: specialist?.name,
       destinationDepartment: params.destinationDepartment,
-      destinationFacility: params.destinationFacility,
-      destinationBranchId: destinationBranch?.id,
-      destinationBranchName: destinationBranch?.name,
+      destinationBranchId: params.destinationBranchId,
+      destinationFacilityName: params.destinationFacilityName,
       referralDate: todayStr,
-      clinicalReason: params.clinicalReason,
       priority: params.priority,
+      clinicalReason: params.clinicalReason,
       requestedService: params.requestedService,
       followUpInstructions: params.followUpInstructions,
-      actor: {
-        uid: currentUser?.uid || currentUser?.id || 'user',
-        name: currentUser?.name || 'Doctor',
-        role: currentUser?.role || 'Doctor',
-      },
+      initialStatus: params.autoApprove === false ? 'Draft' : 'Approved',
+      existingReferrals: referrals,
       idempotencyKey: params.idempotencyKey,
+      allowDuplicateRepeatReferral: params.allowDuplicateRepeatReferral,
     });
 
-    if (params.autoApprove) {
-      record = transitionReferralStatus({
-        referral: record,
-        nextStatus: 'Approved',
-        actor: {
-          uid: currentUser?.uid || currentUser?.id || 'user',
-          name: currentUser?.name || 'Doctor',
-          role: currentUser?.role || 'Doctor',
-        },
-        notes: 'Referral clinically approved upon creation.',
-      });
+    if (wasIdempotentHit) {
+      return record;
     }
 
     if (firebaseUser && !isDemoMode) {
@@ -17851,18 +17962,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       'REFERRAL_CREATED',
       'Clinical Referrals',
       `Created clinical referral ${record.referralNumber} for ${record.patientName} (${record.priority} to ${record.destinationDepartment})`,
-      currentUser?.name || 'Doctor',
+      actor.name,
       { targetId: record.id }
     );
 
     createNotification({
-      recipientRole: 'Receptionist',
+      recipientRoles: ['Receptionist', 'Admin'],
       title: `New Referral: ${record.referralNumber}`,
       message: `Referral created for ${record.patientName} (${record.destinationDepartment} - ${record.priority}).`,
       type: 'referral_created',
-      category: 'Clinical',
-      linkUrl: '/referrals',
-      priority: record.priority === 'Emergency' ? 'Critical' : record.priority === 'Urgent' ? 'High' : 'Normal',
+      category: 'referrals',
+      relatedRecordId: record.id,
+      actionModule: 'referrals',
+      priority: record.priority === 'Emergency' || record.priority === 'Urgent' ? 'high' : 'normal',
     });
 
     return record;
@@ -17872,32 +17984,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     referralId: string;
     nextStatus: ReferralStatus;
     reason?: string;
+    notes?: string;
   }): Promise<ClinicalReferralRecord> => {
     const existing = referrals.find((r) => r.id === params.referralId);
     if (!existing) {
       throw new Error(`Referral not found: ${params.referralId}`);
     }
 
-    const actor = {
-      uid: currentUser?.uid || currentUser?.id || 'user',
-      name: currentUser?.name || 'Staff Member',
-      role: currentUser?.role || 'Receptionist',
-    };
+    const actor = buildReferralActor();
 
     const updated = transitionReferralStatus({
       referral: existing,
       nextStatus: params.nextStatus,
       actor,
       reason: params.reason,
+      notes: params.notes,
     });
 
     if (firebaseUser && !isDemoMode) {
       const ok = await updateClinicalReferralInFirestore(updated.id, {
         status: updated.status,
-        statusReason: updated.statusReason,
+        cancellationReason: updated.cancellationReason,
+        declineReason: updated.declineReason,
         releasedToPatient: updated.releasedToPatient,
         releasedAt: updated.releasedAt,
         releasedByUid: updated.releasedByUid,
+        releasedByName: updated.releasedByName,
         workflowHistory: updated.workflowHistory,
         updatedAt: updated.updatedAt,
       });
@@ -17914,7 +18026,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: updated.id }
     );
 
-    // Notification emission
     const notifType: NotificationType =
       params.nextStatus === 'Approved'
         ? 'referral_approved'
@@ -17929,9 +18040,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       title: `Referral ${updated.referralNumber} Updated`,
       message: `Referral for ${updated.patientName} transitioned to ${updated.status}.`,
       type: notifType,
-      category: 'Clinical',
-      linkUrl: '/referrals',
-      priority: updated.priority === 'Emergency' ? 'Critical' : 'Normal',
+      category: 'referrals',
+      relatedRecordId: updated.id,
+      actionModule: 'referrals',
+      priority: updated.priority === 'Emergency' ? 'high' : 'normal',
     });
 
     return updated;
@@ -17952,28 +18064,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(`Patient document not found: ${params.documentId}`);
     }
 
-    const actor = {
-      uid: currentUser?.uid || currentUser?.id || 'user',
-      name: currentUser?.name || 'Doctor',
-      role: currentUser?.role || 'Doctor',
-    };
-
-    const attachment: ReferralDocumentAttachment = {
-      documentId: docRecord.id,
-      title: docRecord.title,
-      fileType: docRecord.mimeType,
-      fileUrl: docRecord.storageObjectKey,
-      category: docRecord.category,
-      attachedAt: new Date().toISOString(),
-      attachedByUid: actor.uid,
-      attachedByName: actor.name,
-      isApprovedForSharing: params.isApprovedForSharing,
-    };
+    const actor = buildReferralActor();
 
     const updated = attachDocumentToReferral({
       referral: existing,
       actor,
-      attachment,
+      document: {
+        id: docRecord.id,
+        patientId: docRecord.patientId,
+        originalFilename: docRecord.originalFilename,
+        category: docRecord.category,
+        mimeType: docRecord.mimeType,
+        fileSizeBytes: docRecord.fileSizeBytes,
+        patientApproved: params.isApprovedForSharing,
+      },
     });
 
     if (firebaseUser && !isDemoMode) {
@@ -17989,7 +18093,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logAction(
       'REFERRAL_DOCUMENT_ATTACHED',
       'Clinical Referrals',
-      `Attached document "${docRecord.title}" to referral ${updated.referralNumber}`,
+      `Attached document "${docRecord.originalFilename}" to referral ${updated.referralNumber}`,
       actor.name,
       { targetId: updated.id }
     );
@@ -18000,33 +18104,33 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const linkReferralAppointment = async (params: {
     referralId: string;
     appointmentId: string;
-    scheduledDate: string;
-    scheduledTime: string;
+    scheduledDate?: string;
+    scheduledTime?: string;
   }): Promise<ClinicalReferralRecord> => {
     const existing = referrals.find((r) => r.id === params.referralId);
     if (!existing) {
       throw new Error(`Referral not found: ${params.referralId}`);
     }
 
-    const actor = {
-      uid: currentUser?.uid || currentUser?.id || 'user',
-      name: currentUser?.name || 'Staff Member',
-      role: currentUser?.role || 'Receptionist',
-    };
+    const appointment = appointments.find((a) => a.id === params.appointmentId);
+    if (!appointment) {
+      throw new Error(`Appointment not found: ${params.appointmentId}`);
+    }
+
+    const actor = buildReferralActor();
 
     const updated = linkAppointmentToReferral({
       referral: existing,
       actor,
-      appointmentId: params.appointmentId,
-      appointmentDate: params.scheduledDate,
-      appointmentTime: params.scheduledTime,
+      appointment,
     });
 
     if (firebaseUser && !isDemoMode) {
       const ok = await updateClinicalReferralInFirestore(updated.id, {
-        linkedAppointmentId: updated.linkedAppointmentId,
-        linkedAppointmentDate: updated.linkedAppointmentDate,
-        linkedAppointmentTime: updated.linkedAppointmentTime,
+        appointmentId: updated.appointmentId,
+        appointmentNumber: updated.appointmentNumber,
+        appointmentDate: updated.appointmentDate,
+        appointmentTime: updated.appointmentTime,
         status: updated.status,
         workflowHistory: updated.workflowHistory,
         updatedAt: updated.updatedAt,
@@ -18039,7 +18143,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logAction(
       'REFERRAL_APPOINTMENT_LINKED',
       'Clinical Referrals',
-      `Linked appointment ${params.appointmentId} on ${params.scheduledDate} ${params.scheduledTime} to referral ${updated.referralNumber}`,
+      `Linked appointment ${appointment.id} on ${appointment.date} ${appointment.time} to referral ${updated.referralNumber}`,
       actor.name,
       { targetId: updated.id }
     );
@@ -18047,10 +18151,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     createNotification({
       recipientUid: updated.referringDoctorId,
       title: `Appointment Scheduled: ${updated.referralNumber}`,
-      message: `Appointment scheduled for ${updated.patientName} on ${params.scheduledDate} at ${params.scheduledTime}.`,
+      message: `Appointment scheduled for ${updated.patientName} on ${appointment.date} at ${appointment.time}.`,
       type: 'referral_appointment_scheduled',
-      category: 'Clinical',
-      linkUrl: '/referrals',
+      category: 'referrals',
+      relatedRecordId: updated.id,
+      actionModule: 'referrals',
     });
 
     return updated;
@@ -18058,29 +18163,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const recordReferralOutcome = async (params: {
     referralId: string;
+    specialistResponse?: string;
     summary: string;
     recommendations: string;
-    followUpPlan?: string;
-    attendingSpecialistName?: string;
+    followUpPlan: string;
+    completionNotes?: string;
   }): Promise<ClinicalReferralRecord> => {
     const existing = referrals.find((r) => r.id === params.referralId);
     if (!existing) {
       throw new Error(`Referral not found: ${params.referralId}`);
     }
 
-    const actor = {
-      uid: currentUser?.uid || currentUser?.id || 'user',
-      name: currentUser?.name || 'Doctor',
-      role: currentUser?.role || 'Doctor',
-    };
+    const actor = buildReferralActor();
 
     const updated = recordReferralOutcomeInDomain({
       referral: existing,
       actor,
-      summary: params.summary,
-      recommendations: params.recommendations,
-      followUpPlan: params.followUpPlan,
-      attendingSpecialistName: params.attendingSpecialistName,
+      outcome: {
+        specialistResponse: params.specialistResponse || params.summary,
+        assessmentSummary: params.summary,
+        recommendations: params.recommendations,
+        followUpPlan: params.followUpPlan,
+        completionNotes: params.completionNotes,
+      },
     });
 
     if (firebaseUser && !isDemoMode) {
@@ -18108,10 +18213,677 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       title: `Referral Outcome Recorded: ${updated.referralNumber}`,
       message: `Specialist feedback recorded for ${updated.patientName}. Status is now Completed.`,
       type: 'referral_outcome_recorded',
-      category: 'Clinical',
-      linkUrl: '/referrals',
+      category: 'referrals',
+      relatedRecordId: updated.id,
+      actionModule: 'referrals',
     });
 
+    return updated;
+  };
+
+  // ==========================================
+  // Phase 39: Clinical Care Plans Methods
+  // ==========================================
+
+  const buildCarePlanActor = (): CarePlanActor => ({
+    uid: currentUser?.uid || currentUser?.id || 'user',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role || 'Receptionist',
+    status: currentUser?.status || 'active',
+    branchId: currentUser?.branchId,
+    branchIds: currentUser?.branchIds,
+  });
+
+  const saveCarePlan = async (params: {
+    patientId: string;
+    consultationId: string;
+    creationDate: string;
+    plannedReviewDate: string;
+    objectives: Array<{ title: string; description: string; targetDate?: string; status?: CarePlanObjectiveStatus }>;
+    careInstructions: string;
+    lifestyleGuidance: string;
+    plannedProcedures?: string[];
+    reviewMilestones?: string[];
+    linkedPrescriptionIds?: string[];
+    linkedAppointmentIds?: string[];
+    initialStatus?: CarePlanStatus;
+    idempotencyKey?: string;
+    allowDuplicatePlan?: boolean;
+  }): Promise<ClinicalCarePlanRecord> => {
+    if (currentUser?.role !== 'Doctor') {
+      await logAccessDenied('Clinical Care Plans', 'Only doctors can create clinical care plans');
+      throw new Error('Unauthorized: Only authorized doctors can create clinical care plans.');
+    }
+
+    const patient = patients.find((p) => p.id === params.patientId);
+    if (!patient) {
+      throw new Error(`Care plan patient not found: ${params.patientId}`);
+    }
+
+    const consultation = consultations.find((c) => c.id === params.consultationId);
+    if (!consultation) {
+      throw new Error(`Consultation not found: ${params.consultationId}`);
+    }
+
+    const carePlanNumber = `CP-2026-${String(carePlans.length + 1).padStart(4, '0')}`;
+    const actor = buildCarePlanActor();
+
+    const { carePlan: record, wasIdempotentHit } = buildClinicalCarePlanRecord({
+      actor,
+      carePlanNumber,
+      patient,
+      consultation,
+      creationDate: params.creationDate,
+      plannedReviewDate: params.plannedReviewDate,
+      objectives: params.objectives,
+      careInstructions: params.careInstructions,
+      lifestyleGuidance: params.lifestyleGuidance,
+      plannedProcedures: params.plannedProcedures,
+      reviewMilestones: params.reviewMilestones,
+      linkedPrescriptionIds: params.linkedPrescriptionIds,
+      linkedAppointmentIds: params.linkedAppointmentIds,
+      initialStatus: params.initialStatus || 'Active',
+      existingCarePlans: carePlans,
+      idempotencyKey: params.idempotencyKey,
+      allowDuplicatePlan: params.allowDuplicatePlan,
+    });
+
+    if (wasIdempotentHit) {
+      return record;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createClinicalCarePlanInFirestore(record);
+      if (!ok) throw new Error('Failed to create clinical care plan in Firestore.');
+    }
+
+    setCarePlans((prev) => [record, ...prev]);
+
+    await logAction(
+      'CARE_PLAN_CREATED',
+      'Clinical Care Plans',
+      `Created clinical care plan ${record.carePlanNumber} for ${record.patientName} (${record.department})`,
+      actor.name,
+      { targetId: record.id }
+    );
+
+    createNotification({
+      recipientRoles: ['Receptionist', 'Admin', 'Doctor'],
+      title: `New Care Plan: ${record.carePlanNumber}`,
+      message: `Clinical care plan created for ${record.patientName} (${record.department}).`,
+      type: 'care_plan_created',
+      category: 'care_plans',
+      relatedRecordId: record.id,
+      actionModule: 'carePlans',
+      priority: 'normal',
+    });
+
+    return record;
+  };
+
+  const updateCarePlanStatus = async (params: {
+    carePlanId: string;
+    nextStatus: CarePlanStatus;
+    reason?: string;
+    notes?: string;
+  }): Promise<ClinicalCarePlanRecord> => {
+    const existing = carePlans.find((cp) => cp.id === params.carePlanId);
+    if (!existing) {
+      throw new Error(`Care plan not found: ${params.carePlanId}`);
+    }
+
+    const actor = buildCarePlanActor();
+    const updated = transitionCarePlanStatus({
+      actor,
+      carePlan: existing,
+      nextStatus: params.nextStatus,
+      reason: params.reason,
+      notes: params.notes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalCarePlanInFirestore(updated.id, {
+        status: updated.status,
+        cancellationReason: updated.cancellationReason,
+        versionHistory: updated.versionHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update clinical care plan in Firestore.');
+    }
+
+    setCarePlans((prev) => prev.map((cp) => (cp.id === updated.id ? updated : cp)));
+
+    await logAction(
+      'CARE_PLAN_STATUS_UPDATED',
+      'Clinical Care Plans',
+      `Care plan ${updated.carePlanNumber} transitioned to ${updated.status}${params.reason ? ` (Reason: ${params.reason})` : ''}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientUid: updated.doctorId,
+      title: `Care Plan ${updated.carePlanNumber} Updated`,
+      message: `Care plan for ${updated.patientName} transitioned to ${updated.status}.`,
+      type: 'care_plan_updated',
+      category: 'care_plans',
+      relatedRecordId: updated.id,
+      actionModule: 'carePlans',
+      priority: 'normal',
+    });
+
+    return updated;
+  };
+
+  const addCarePlanProgress = async (params: {
+    carePlanId: string;
+    goalProgressSummary: string;
+    completionStatus: CarePlanProgressRecord['completionStatus'];
+    reviewNotes: string;
+  }): Promise<ClinicalCarePlanRecord> => {
+    const existing = carePlans.find((cp) => cp.id === params.carePlanId);
+    if (!existing) {
+      throw new Error(`Care plan not found: ${params.carePlanId}`);
+    }
+
+    const actor = buildCarePlanActor();
+    const updated = addCarePlanProgressUpdate({
+      actor,
+      carePlan: existing,
+      goalProgressSummary: params.goalProgressSummary,
+      completionStatus: params.completionStatus,
+      reviewNotes: params.reviewNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalCarePlanInFirestore(updated.id, {
+        progressUpdates: updated.progressUpdates,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to add care plan progress update in Firestore.');
+    }
+
+    setCarePlans((prev) => prev.map((cp) => (cp.id === updated.id ? updated : cp)));
+
+    await logAction(
+      'CARE_PLAN_PROGRESS_ADDED',
+      'Clinical Care Plans',
+      `Added progress update to care plan ${updated.carePlanNumber} (${params.completionStatus})`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientUid: updated.doctorId,
+      title: `Care Plan Progress: ${updated.carePlanNumber}`,
+      message: `Progress update recorded for ${updated.patientName} (${params.completionStatus}).`,
+      type: 'care_plan_progress_added',
+      category: 'care_plans',
+      relatedRecordId: updated.id,
+      actionModule: 'carePlans',
+      priority: 'normal',
+    });
+
+    return updated;
+  };
+
+  const amendCarePlan = async (params: {
+    carePlanId: string;
+    updates: Partial<Pick<ClinicalCarePlanRecord, 'careInstructions' | 'lifestyleGuidance' | 'objectives' | 'plannedProcedures' | 'reviewMilestones' | 'plannedReviewDate'>>;
+    changeReason: string;
+  }): Promise<ClinicalCarePlanRecord> => {
+    const existing = carePlans.find((cp) => cp.id === params.carePlanId);
+    if (!existing) {
+      throw new Error(`Care plan not found: ${params.carePlanId}`);
+    }
+
+    const actor = buildCarePlanActor();
+    const updated = amendCarePlanRecord({
+      actor,
+      carePlan: existing,
+      updates: params.updates,
+      changeReason: params.changeReason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalCarePlanInFirestore(updated.id, {
+        ...params.updates,
+        versionHistory: updated.versionHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to amend clinical care plan in Firestore.');
+    }
+
+    setCarePlans((prev) => prev.map((cp) => (cp.id === updated.id ? updated : cp)));
+
+    await logAction(
+      'CARE_PLAN_AMENDED',
+      'Clinical Care Plans',
+      `Amended care plan ${updated.carePlanNumber}: ${params.changeReason}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientUid: updated.doctorId,
+      title: `Care Plan Amended: ${updated.carePlanNumber}`,
+      message: `Care plan for ${updated.patientName} was amended: ${params.changeReason}`,
+      type: 'care_plan_updated',
+      category: 'care_plans',
+      relatedRecordId: updated.id,
+      actionModule: 'carePlans',
+      priority: 'normal',
+    });
+
+    return updated;
+  };
+
+  // ==========================================
+  // Phase 40: Clinical Procedures Methods
+  // ==========================================
+
+  const buildProcedureActor = (): ProcedureActor => ({
+    uid: currentUser?.uid || currentUser?.id || 'user',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role || 'Receptionist',
+    status: currentUser?.status || 'active',
+    branchId: currentUser?.branchId,
+    branchIds: currentUser?.branchIds,
+  });
+
+  const saveProcedureCatalogueItem = async (item: ProcedureCatalogueItem): Promise<void> => {
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Doctor') {
+      await logAccessDenied('Clinical Procedures', 'Only admin or doctor can manage catalogue');
+      throw new Error('Unauthorized: Only administrators or doctors can manage procedure catalogue.');
+    }
+    const validated = validateProcedureCatalogueItem(item);
+    const itemToSave: ProcedureCatalogueItem = {
+      ...item,
+      ...validated,
+    };
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveProcedureCatalogueItemInFirestore(itemToSave);
+      if (!ok) throw new Error('Failed to save procedure catalogue item in Firestore.');
+    }
+    setProcedureCatalogue((prev) => {
+      const idx = prev.findIndex((p) => p.id === itemToSave.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = itemToSave;
+        return copy;
+      }
+      return [itemToSave, ...prev];
+    });
+    await logAction(
+      'PROCEDURE_CATALOGUE_SAVED',
+      'Clinical Procedures',
+      `Saved procedure catalogue item "${itemToSave.name}" (₹${(itemToSave.billingAmountPaise / 100).toFixed(2)})`,
+      currentUser?.name || 'Staff'
+    );
+  };
+
+  const scheduleClinicalProcedure = async (params: {
+    procedureNumber: string;
+    patientId: string;
+    catalogueItemId: string;
+    scheduledDateTime: string;
+    department: string;
+    consultationId?: string;
+    branchId?: string;
+  }): Promise<ClinicalProcedureRecord> => {
+    const actor = buildProcedureActor();
+    const patient = patients.find((p) => p.id === params.patientId);
+    if (!patient) throw new Error(`Patient not found: ${params.patientId}`);
+    const catalogueItem = procedureCatalogue.find((c) => c.id === params.catalogueItemId);
+    if (!catalogueItem) throw new Error(`Catalogue item not found: ${params.catalogueItemId}`);
+
+    const { procedure: record } = buildClinicalProcedureRecord({
+      actor,
+      procedureNumber: params.procedureNumber,
+      patient,
+      catalogueItem,
+      scheduledDateTime: params.scheduledDateTime,
+      department: params.department,
+      consultationId: params.consultationId,
+      branchId: params.branchId,
+      existingProcedures: procedures,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createClinicalProcedureInFirestore(record);
+      if (!ok) throw new Error('Failed to create clinical procedure in Firestore.');
+    }
+
+    setProcedures((prev) => [record, ...prev]);
+
+    await logAction(
+      'PROCEDURE_SCHEDULED',
+      'Clinical Procedures',
+      `Scheduled procedure ${record.procedureNumber} (${record.procedureName}) for ${record.patientName}`,
+      actor.name,
+      { targetId: record.id }
+    );
+
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: `Procedure Scheduled: ${record.procedureNumber}`,
+      message: `Procedure ${record.procedureName} scheduled for ${record.patientName}.`,
+      type: 'procedure_scheduled',
+      category: 'procedures',
+      relatedRecordId: record.id,
+      actionModule: 'procedures',
+      priority: 'normal',
+    });
+
+    return record;
+  };
+
+  const approveClinicalProcedure = async (procedureId: string): Promise<ClinicalProcedureRecord> => {
+    if (currentUser?.role !== 'Doctor' && currentUser?.role !== 'Admin') {
+      await logAccessDenied('Clinical Procedures', 'Only doctors can approve clinical procedures');
+      throw new Error('Unauthorized: Only authorized doctors can approve clinical procedures.');
+    }
+    const existing = procedures.find((p) => p.id === procedureId);
+    if (!existing) throw new Error(`Procedure not found: ${procedureId}`);
+
+    const nowIso = new Date().toISOString();
+    const actor = buildProcedureActor();
+    const newVersion = {
+      versionNumber: (existing.versionHistory?.length || 1) + 1,
+      modifiedAt: nowIso,
+      modifiedByUid: actor.uid,
+      modifiedByName: actor.name,
+      modifiedByRole: actor.role,
+      changeReason: 'Doctor clinical approval',
+      snapshotSummary: `Approved procedure ${existing.procedureNumber}.`,
+    };
+
+    const updated: ClinicalProcedureRecord = {
+      ...existing,
+      status: 'Approved',
+      versionHistory: [...(existing.versionHistory || []), newVersion],
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalProcedureInFirestore(updated.id, {
+        status: updated.status,
+        versionHistory: updated.versionHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update clinical procedure in Firestore.');
+    }
+
+    setProcedures((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+    await logAction(
+      'PROCEDURE_APPROVED',
+      'Clinical Procedures',
+      `Doctor approved procedure ${updated.procedureNumber}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: `Procedure Approved: ${updated.procedureNumber}`,
+      message: `Procedure ${updated.procedureName} for ${updated.patientName} was approved.`,
+      type: 'procedure_approved',
+      category: 'procedures',
+      relatedRecordId: updated.id,
+      actionModule: 'procedures',
+      priority: 'normal',
+    });
+
+    return updated;
+  };
+
+  const updateProcedureChecklist = async (params: {
+    procedureId: string;
+    checklistId: string;
+    completed: boolean;
+  }): Promise<ClinicalProcedureRecord> => {
+    const existing = procedures.find((p) => p.id === params.procedureId);
+    if (!existing) throw new Error(`Procedure not found: ${params.procedureId}`);
+
+    const actor = buildProcedureActor();
+    const nowIso = new Date().toISOString();
+    const updatedChecklist = existing.checklist.map((c) => {
+      if (c.id === params.checklistId) {
+        return {
+          ...c,
+          completed: params.completed,
+          completedByUid: params.completed ? actor.uid : undefined,
+          completedByName: params.completed ? actor.name : undefined,
+          completedAt: params.completed ? nowIso : undefined,
+        };
+      }
+      return c;
+    });
+
+    const allCompleted = updatedChecklist.every((c) => c.completed);
+    const nextStatus = allCompleted && existing.status === 'Approved' ? 'Ready for Procedure' : existing.status;
+
+    const updated: ClinicalProcedureRecord = {
+      ...existing,
+      checklist: updatedChecklist,
+      status: nextStatus,
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalProcedureInFirestore(updated.id, {
+        checklist: updated.checklist,
+        status: updated.status,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update procedure checklist in Firestore.');
+    }
+
+    setProcedures((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    return updated;
+  };
+
+  const updateProcedureConsent = async (params: {
+    procedureId: string;
+    consentObtained: boolean;
+  }): Promise<ClinicalProcedureRecord> => {
+    const existing = procedures.find((p) => p.id === params.procedureId);
+    if (!existing) throw new Error(`Procedure not found: ${params.procedureId}`);
+
+    const nowIso = new Date().toISOString();
+    const updated: ClinicalProcedureRecord = {
+      ...existing,
+      consentObtained: params.consentObtained,
+      consentObtainedAt: params.consentObtained ? nowIso : undefined,
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalProcedureInFirestore(updated.id, {
+        consentObtained: updated.consentObtained,
+        consentObtainedAt: updated.consentObtainedAt,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update procedure consent in Firestore.');
+    }
+
+    setProcedures((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    return updated;
+  };
+
+  const documentProcedure = async (params: {
+    procedureId: string;
+    clinicalNotes: string;
+    outcome: string;
+    complications?: string;
+    postProcedureInstructions: string;
+    followUpRecommendations?: string;
+  }): Promise<ClinicalProcedureRecord> => {
+    if (currentUser?.role !== 'Doctor' && currentUser?.role !== 'Admin') {
+      await logAccessDenied('Clinical Procedures', 'Only doctor can finalize procedure documentation');
+      throw new Error('Unauthorized: Only authorized doctors can finalize clinical procedure documentation.');
+    }
+    const existing = procedures.find((p) => p.id === params.procedureId);
+    if (!existing) throw new Error(`Procedure not found: ${params.procedureId}`);
+
+    const actor = buildProcedureActor();
+    const nowIso = new Date().toISOString();
+    const docRecord = {
+      performedAt: nowIso,
+      performedByUid: actor.uid,
+      performedByName: actor.name,
+      clinicalNotes: params.clinicalNotes,
+      outcome: params.outcome,
+      complications: params.complications,
+      postProcedureInstructions: params.postProcedureInstructions,
+      followUpRecommendations: params.followUpRecommendations,
+      approvedByDoctorUid: actor.uid,
+      approvedByDoctorName: actor.name,
+      approvedAt: nowIso,
+    };
+
+    const newVersion = {
+      versionNumber: (existing.versionHistory?.length || 1) + 1,
+      modifiedAt: nowIso,
+      modifiedByUid: actor.uid,
+      modifiedByName: actor.name,
+      modifiedByRole: actor.role,
+      changeReason: 'Finalized clinical procedure documentation',
+      snapshotSummary: `Procedure completed with outcome: ${params.outcome}`,
+    };
+
+    const updated: ClinicalProcedureRecord = {
+      ...existing,
+      status: 'Completed',
+      documentation: docRecord,
+      versionHistory: [...(existing.versionHistory || []), newVersion],
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalProcedureInFirestore(updated.id, {
+        status: updated.status,
+        documentation: updated.documentation,
+        versionHistory: updated.versionHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to save procedure documentation in Firestore.');
+    }
+
+    setProcedures((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+    await logAction(
+      'PROCEDURE_DOCUMENTED',
+      'Clinical Procedures',
+      `Completed and documented procedure ${updated.procedureNumber}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: `Procedure Completed: ${updated.procedureNumber}`,
+      message: `Documentation recorded for ${updated.procedureName} (${updated.patientName}).`,
+      type: 'procedure_documented',
+      category: 'procedures',
+      relatedRecordId: updated.id,
+      actionModule: 'procedures',
+      priority: 'normal',
+    });
+
+    return updated;
+  };
+
+  const updateProcedureStatus = async (params: {
+    procedureId: string;
+    newStatus: ProcedureStatus;
+    reason?: string;
+  }): Promise<ClinicalProcedureRecord> => {
+    const existing = procedures.find((p) => p.id === params.procedureId);
+    if (!existing) throw new Error(`Procedure not found: ${params.procedureId}`);
+
+    const actor = buildProcedureActor();
+    const nowIso = new Date().toISOString();
+    const newVersion = {
+      versionNumber: (existing.versionHistory?.length || 1) + 1,
+      modifiedAt: nowIso,
+      modifiedByUid: actor.uid,
+      modifiedByName: actor.name,
+      modifiedByRole: actor.role,
+      changeReason: params.reason || `Status changed to ${params.newStatus}`,
+      snapshotSummary: `Transitioned procedure to ${params.newStatus}`,
+    };
+
+    const updated: ClinicalProcedureRecord = {
+      ...existing,
+      status: params.newStatus,
+      cancellationReason: params.newStatus === 'Cancelled' ? params.reason : existing.cancellationReason,
+      versionHistory: [...(existing.versionHistory || []), newVersion],
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalProcedureInFirestore(updated.id, {
+        status: updated.status,
+        cancellationReason: updated.cancellationReason,
+        versionHistory: updated.versionHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update procedure status in Firestore.');
+    }
+
+    setProcedures((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    return updated;
+  };
+
+  const rescheduleClinicalProcedure = async (params: {
+    procedureId: string;
+    newDateTime: string;
+    reason: string;
+  }): Promise<ClinicalProcedureRecord> => {
+    const existing = procedures.find((p) => p.id === params.procedureId);
+    if (!existing) throw new Error(`Procedure not found: ${params.procedureId}`);
+
+    const actor = buildProcedureActor();
+    const nowIso = new Date().toISOString();
+    const reschedEntry = {
+      rescheduledAt: nowIso,
+      previousDateTime: existing.scheduledDateTime,
+      newDateTime: params.newDateTime,
+      reason: params.reason,
+      rescheduledBy: actor.name,
+    };
+
+    const newVersion = {
+      versionNumber: (existing.versionHistory?.length || 1) + 1,
+      modifiedAt: nowIso,
+      modifiedByUid: actor.uid,
+      modifiedByName: actor.name,
+      modifiedByRole: actor.role,
+      changeReason: `Rescheduled to ${params.newDateTime}: ${params.reason}`,
+      snapshotSummary: `Rescheduled procedure from ${existing.scheduledDateTime} to ${params.newDateTime}.`,
+    };
+
+    const updated: ClinicalProcedureRecord = {
+      ...existing,
+      scheduledDateTime: params.newDateTime,
+      reschedulingHistory: [...(existing.reschedulingHistory || []), reschedEntry],
+      versionHistory: [...(existing.versionHistory || []), newVersion],
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalProcedureInFirestore(updated.id, {
+        scheduledDateTime: updated.scheduledDateTime,
+        reschedulingHistory: updated.reschedulingHistory,
+        versionHistory: updated.versionHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to reschedule procedure in Firestore.');
+    }
+
+    setProcedures((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
     return updated;
   };
 
@@ -18356,6 +19128,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         attachReferralDocument,
         linkReferralAppointment,
         recordReferralOutcome,
+        carePlans,
+        patientScopedCarePlans,
+        saveCarePlan,
+        updateCarePlanStatus,
+        addCarePlanProgress,
+        amendCarePlan,
+        procedures,
+        patientScopedProcedures,
+        procedureCatalogue,
+        saveProcedureCatalogueItem,
+        scheduleClinicalProcedure,
+        approveClinicalProcedure,
+        updateProcedureChecklist,
+        updateProcedureConsent,
+        documentProcedure,
+        updateProcedureStatus,
+        rescheduleClinicalProcedure,
       }}
     >
       {children}

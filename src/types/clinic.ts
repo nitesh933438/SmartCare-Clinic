@@ -255,6 +255,7 @@ export type BillingType =
   | 'diagnostic_only'
   | 'imaging_only'
   | 'consultation_plus_imaging'
+  | 'vaccination_service'
   | 'other_income';
 export type PaymentMode = 'Cash' | 'UPI' | 'Card' | 'Bank Transfer' | 'Pending';
 export type PaymentStatus = 'Paid' | 'Pending' | 'Partial' | 'Cancelled';
@@ -816,7 +817,10 @@ export type ClinicModuleId =
   | 'reports'
   | 'staffRoles'
   | 'auditLogs'
-  | 'settings';
+  | 'settings'
+  | 'carePlans'
+  | 'procedures'
+  | 'vaccinations';
 
 export type PermissionAction =
   | 'view'
@@ -995,7 +999,21 @@ export type NotificationType =
   | 'referral_declined'
   | 'referral_appointment_scheduled'
   | 'referral_outcome_recorded'
-  | 'referral_follow_up_due';
+  | 'referral_follow_up_due'
+  | 'care_plan_created'
+  | 'care_plan_approved'
+  | 'care_plan_updated'
+  | 'care_plan_review_due'
+  | 'care_plan_progress_added'
+  | 'procedure_scheduled'
+  | 'procedure_approved'
+  | 'procedure_checklist_completed'
+  | 'procedure_documented'
+  | 'procedure_cancelled'
+  | 'vaccination_scheduled'
+  | 'vaccination_administered'
+  | 'vaccination_cancelled'
+  | 'vaccination_next_dose_recommended';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1007,7 +1025,10 @@ export type NotificationCategory =
   | 'laboratory'
   | 'radiology'
   | 'telemedicine'
-  | 'referrals';
+  | 'referrals'
+  | 'care_plans'
+  | 'procedures'
+  | 'vaccinations';
 
 export interface AppNotification {
   id: string;
@@ -1243,6 +1264,9 @@ export type PatientPortalNavTab =
   | 'prescriptions'
   | 'lab_reports'
   | 'radiology'
+  | 'procedures'
+  | 'care_plans'
+  | 'vaccinations'
   | 'referrals'
   | 'documents'
   | 'billing'
@@ -1893,6 +1917,85 @@ export interface ClinicalReferralRecord {
   updatedAt: string;
 }
 
+// --- Phase 39: Clinical Care Plans & Treatment Plan Management ---
+
+export type CarePlanStatus =
+  | 'Draft'
+  | 'Pending Approval'
+  | 'Active'
+  | 'On Hold'
+  | 'Completed'
+  | 'Cancelled';
+
+export type CarePlanObjectiveStatus = 'Pending' | 'In Progress' | 'Achieved' | 'Deferred';
+
+export interface CarePlanObjective {
+  id: string;
+  title: string;
+  description: string;
+  targetDate?: string;
+  status: CarePlanObjectiveStatus;
+}
+
+export interface CarePlanProgressRecord {
+  id: string;
+  carePlanId: string;
+  goalProgressSummary: string;
+  completionStatus: 'In Progress' | 'Satisfactory' | 'Needs Attention' | 'Goal Achieved';
+  reviewNotes: string;
+  recordedAt: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedByRole: StaffRole;
+  doctorApproved: boolean;
+  doctorApprovedAt?: string;
+  doctorApprovedByUid?: string;
+  doctorApprovedByName?: string;
+}
+
+export interface CarePlanVersionRecord {
+  versionNumber: number;
+  modifiedAt: string;
+  modifiedByUid: string;
+  modifiedByName: string;
+  modifiedByRole: StaffRole;
+  changeReason: string;
+  snapshotSummary: string;
+}
+
+export interface ClinicalCarePlanRecord {
+  id: string;
+  carePlanNumber: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone: string;
+  consultationId: string;
+  doctorId: string;
+  doctorName: string;
+  branchId: string;
+  branchName?: string;
+  department: string;
+  creationDate: string;
+  plannedReviewDate: string;
+  status: CarePlanStatus;
+  objectives: CarePlanObjective[];
+  careInstructions: string;
+  lifestyleGuidance: string;
+  plannedProcedures?: string[];
+  reviewMilestones?: string[];
+  linkedPrescriptionIds?: string[];
+  linkedAppointmentIds?: string[];
+  progressUpdates: CarePlanProgressRecord[];
+  versionHistory: CarePlanVersionRecord[];
+  cancellationReason?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
 
 export interface SampleTrackingEvent {
   timestamp: string;
@@ -2459,5 +2562,236 @@ export interface TelemedicineSessionRecord {
   createdByName: string;
   updatedAt: string;
 }
+
+// --- Phase 40: Clinical Procedure & Minor Surgery Management ---
+
+export type ProcedureStatus =
+  | 'Draft'
+  | 'Scheduled'
+  | 'Approved'
+  | 'Checklist Pending'
+  | 'Ready for Procedure'
+  | 'In Progress'
+  | 'Completed'
+  | 'Cancelled'
+  | 'Rescheduled';
+
+export interface ProcedureCatalogueItem {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  active: boolean;
+  estimatedDurationMinutes: number;
+  preparationInstructions: string;
+  consentTemplateId?: string;
+  billingAmountPaise: number;
+}
+
+export interface PreProcedureChecklistItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  completedByUid?: string;
+  completedByName?: string;
+  completedAt?: string;
+  requiredDoctorReview: boolean;
+}
+
+export interface ProcedureDocumentationRecord {
+  performedAt: string;
+  performedByUid: string;
+  performedByName: string;
+  assistantPersonnelNames?: string[];
+  clinicalNotes: string;
+  outcome: string;
+  complications?: string;
+  postProcedureInstructions: string;
+  followUpRecommendations?: string;
+  approvedByDoctorUid?: string;
+  approvedByDoctorName?: string;
+  approvedAt?: string;
+}
+
+export interface ClinicalProcedureRecord {
+  id: string;
+  procedureNumber: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone: string;
+  consultationId?: string;
+  doctorId: string;
+  doctorName: string;
+  branchId: string;
+  branchName?: string;
+  department: string;
+  catalogueItemId: string;
+  procedureName: string;
+  category: string;
+  scheduledDateTime: string;
+  estimatedDurationMinutes: number;
+  status: ProcedureStatus;
+  consentRequired: boolean;
+  consentObtained: boolean;
+  consentObtainedAt?: string;
+  consentId?: string;
+  checklist: PreProcedureChecklistItem[];
+  documentation?: ProcedureDocumentationRecord;
+  billingAmountPaise: number;
+  billingStatus: 'Unbilled' | 'Billed' | 'Cancelled' | 'Refunded';
+  billedInvoiceId?: string;
+  billedInvoiceNumber?: string;
+  cancellationReason?: string;
+  reschedulingHistory?: Array<{
+    rescheduledAt: string;
+    previousDateTime: string;
+    newDateTime: string;
+    reason: string;
+    rescheduledBy: string;
+  }>;
+  versionHistory: Array<{
+    versionNumber: number;
+    modifiedAt: string;
+    modifiedByUid: string;
+    modifiedByName: string;
+    modifiedByRole: StaffRole;
+    changeReason: string;
+    snapshotSummary: string;
+  }>;
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 41: Vaccination & Immunization Management
+// ---------------------------------------------------------------------------
+
+export type VaccineAdministrationRoute =
+  | 'Intramuscular'
+  | 'Subcutaneous'
+  | 'Oral'
+  | 'Intradermal'
+  | 'Nasal';
+
+export interface VaccineCatalogueItem {
+  id: string;
+  name: string;
+  description: string;
+  manufacturer: string;
+  targetDisease: string;
+  totalDosesInSeries: number;
+  recommendedIntervalDays?: number;
+  minAgeDays?: number;
+  maxAgeDays?: number;
+  eligibilityNotes?: string;
+  storageTemperatureGuidance?: string;
+  routeOfAdministration: VaccineAdministrationRoute;
+  standardSite: string;
+  active: boolean;
+  reviewedByDoctorUid?: string;
+  reviewedByDoctorName?: string;
+  reviewedAt?: string;
+  billingAmountPaise: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VaccinationDoseStatus =
+  | 'Scheduled'
+  | 'Confirmed'
+  | 'Administered'
+  | 'Missed'
+  | 'Cancelled';
+
+export interface PreVaccinationChecklistItem {
+  id: string;
+  label: string;
+  verified: boolean;
+  notes?: string;
+}
+
+export interface VaccinationRecord {
+  id: string;
+  vaccinationNumber: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone: string;
+  patientBirthDate?: string;
+  catalogueItemId: string;
+  vaccineName: string;
+  targetDisease: string;
+  doseNumber: number;
+  totalDosesInSeries: number;
+  scheduledDateTime: string;
+  status: VaccinationDoseStatus;
+
+  // Batch & Inventory Linkage
+  batchId?: string;
+  batchNumber?: string;
+  batchExpiryDate?: string;
+  manufacturer?: string;
+  branchId: string;
+
+  // Administration Details
+  administeredAt?: string;
+  administeredByUid?: string;
+  administeredByName?: string;
+  administeredByRole?: StaffRole;
+  administrationSite?: string;
+  route?: VaccineAdministrationRoute;
+  doseVolumeMl?: string;
+
+  // Doctor Authorization
+  authorizedByDoctorUid?: string;
+  authorizedByDoctorName?: string;
+  authorizedAt?: string;
+
+  // Consent
+  consentRequired: boolean;
+  consentObtained: boolean;
+  consentObtainedAt?: string;
+  consentId?: string;
+  consentNotes?: string;
+
+  // Checklist & Safety Screening
+  safetyChecklist: PreVaccinationChecklistItem[];
+  screeningObservations?: string;
+  clinicalNotes?: string;
+
+  // Next-Dose Recommendation (Doctor-approved)
+  nextDoseRecommended?: boolean;
+  nextDoseNumber?: number;
+  nextDoseRecommendedDate?: string;
+  nextDoseDoctorNotes?: string;
+
+  // Billing Linkage
+  billingAmountPaise: number;
+  billingStatus: 'Unbilled' | 'Billed' | 'Waived' | 'Cancelled';
+  billedInvoiceId?: string;
+  billedInvoiceNumber?: string;
+
+  // Audit & Amendments
+  cancellationReason?: string;
+  amendmentHistory?: Array<{
+    amendedAt: string;
+    amendedByUid: string;
+    amendedByName: string;
+    amendedByRole: StaffRole;
+    reason: string;
+    previousStatus: VaccinationDoseStatus;
+  }>;
+  idempotencyKey?: string;
+  releasedToPatient: boolean;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
 
 

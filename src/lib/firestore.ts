@@ -77,6 +77,10 @@ import {
   ImagingReportRecord,
   SpecialistDirectoryEntry,
   ClinicalReferralRecord,
+  ClinicalProcedureRecord,
+  ProcedureCatalogueItem,
+  VaccineCatalogueItem,
+  VaccinationRecord,
 } from '../types/clinic';
 import { sanitizeDiagnosticResultForPatient } from './laboratory';
 import {
@@ -3078,3 +3082,114 @@ export async function updateClinicalReferralInFirestore(
     return false;
   }
 }
+
+// ==========================================
+// Phase 39: Clinical Care Plans & Treatment Plan Management
+// ==========================================
+
+export async function listClinicalCarePlansFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 150
+): Promise<ClinicalCarePlanRecord[]> {
+  if (!role || role === 'Accountant') return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'clinicalCarePlans'), orderBy('createdAt', 'desc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as ClinicalCarePlanRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalCarePlans');
+    return [];
+  }
+}
+
+export async function createClinicalCarePlanInFirestore(
+  carePlan: ClinicalCarePlanRecord
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'clinicalCarePlans', carePlan.id), stripUndefinedFields(carePlan));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `clinicalCarePlans/${carePlan.id}`);
+    return false;
+  }
+}
+
+export async function updateClinicalCarePlanInFirestore(
+  carePlanId: string,
+  updates: Partial<ClinicalCarePlanRecord>
+): Promise<boolean> {
+  try {
+    await updateDoc(doc(db, 'clinicalCarePlans', carePlanId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `clinicalCarePlans/${carePlanId}`);
+    return false;
+  }
+}
+
+// Phase 40: Clinical Procedures & Catalogue
+export async function listClinicalProceduresFromFirestore(
+  role?: string,
+  maxResults = 150
+): Promise<ClinicalProcedureRecord[]> {
+  try {
+    if (role === 'Accountant') {
+      return [];
+    }
+    const q = query(collection(db, 'clinicalProcedures'), orderBy('createdAt', 'desc'), limit(maxResults));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ClinicalProcedureRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalProcedures');
+    return [];
+  }
+}
+
+export async function createClinicalProcedureInFirestore(
+  procedure: ClinicalProcedureRecord
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'clinicalProcedures', procedure.id), stripUndefinedFields(procedure));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `clinicalProcedures/${procedure.id}`);
+    return false;
+  }
+}
+
+export async function updateClinicalProcedureInFirestore(
+  procedureId: string,
+  updates: Partial<ClinicalProcedureRecord>
+): Promise<boolean> {
+  try {
+    await updateDoc(doc(db, 'clinicalProcedures', procedureId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `clinicalProcedures/${procedureId}`);
+    return false;
+  }
+}
+
+export async function listProcedureCatalogueFromFirestore(): Promise<ProcedureCatalogueItem[]> {
+  try {
+    const snap = await getDocs(collection(db, 'procedureCatalogue'));
+    return snap.docs.map((d) => d.data() as ProcedureCatalogueItem);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'procedureCatalogue');
+    return [];
+  }
+}
+
+export async function saveProcedureCatalogueItemInFirestore(
+  item: ProcedureCatalogueItem
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'procedureCatalogue', item.id), stripUndefinedFields(item));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `procedureCatalogue/${item.id}`);
+    return false;
+  }
+}
+

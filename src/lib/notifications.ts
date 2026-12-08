@@ -56,13 +56,27 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'referral_appointment_scheduled', label: 'Referral Appointment Scheduled', category: 'referrals' },
   { type: 'referral_outcome_recorded', label: 'Specialist Referral Outcome Recorded', category: 'referrals' },
   { type: 'referral_follow_up_due', label: 'Referral Follow-up Due', category: 'referrals' },
+  { type: 'care_plan_created', label: 'New Clinical Care Plan', category: 'care_plans' },
+  { type: 'care_plan_approved', label: 'Clinical Care Plan Approved', category: 'care_plans' },
+  { type: 'care_plan_updated', label: 'Clinical Care Plan Updated', category: 'care_plans' },
+  { type: 'care_plan_review_due', label: 'Care Plan Review Due', category: 'care_plans' },
+  { type: 'care_plan_progress_added', label: 'Care Plan Progress Added', category: 'care_plans' },
+  { type: 'procedure_scheduled', label: 'Procedure Scheduled', category: 'procedures' },
+  { type: 'procedure_approved', label: 'Procedure Approved', category: 'procedures' },
+  { type: 'procedure_checklist_completed', label: 'Procedure Checklist Completed', category: 'procedures' },
+  { type: 'procedure_documented', label: 'Procedure Documented', category: 'procedures' },
+  { type: 'procedure_cancelled', label: 'Procedure Cancelled', category: 'procedures' },
+  { type: 'vaccination_scheduled', label: 'Vaccination Scheduled', category: 'vaccinations' },
+  { type: 'vaccination_administered', label: 'Vaccination Administered', category: 'vaccinations' },
+  { type: 'vaccination_cancelled', label: 'Vaccination Cancelled', category: 'vaccinations' },
+  { type: 'vaccination_next_dose_recommended', label: 'Next Vaccination Dose Due', category: 'vaccinations' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations'],
   Accountant: ['finance', 'approvals', 'admin'],
 };
 
@@ -107,6 +121,9 @@ export function getAuthorizedRolesForNotification(
     radiology: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
     telemedicine: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
     referrals: ['Admin', 'Doctor', 'Receptionist'],
+    care_plans: ['Admin', 'Doctor', 'Receptionist'],
+    procedures: ['Admin', 'Doctor', 'Receptionist'],
+    vaccinations: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {

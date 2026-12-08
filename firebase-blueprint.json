@@ -1656,6 +1656,102 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "referralNumber", "patientId", "patientName", "consultationId", "referringDoctorId", "referringDoctorName", "referringBranchId", "destinationType", "destinationDepartment", "referralDate", "priority", "clinicalReason", "requestedService", "status", "workflowHistory", "attachments", "releasedToPatient", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ProcedureCatalogueItem": {
+      "title": "ProcedureCatalogueItem",
+      "description": "Clinic-approved procedure catalogue with duration, prep instructions, consent template, and integer paise pricing",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 1024 },
+        "category": { "type": "string", "maxLength": 64 },
+        "active": { "type": "boolean" },
+        "estimatedDurationMinutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
+        "preparationInstructions": { "type": "string", "maxLength": 2048 },
+        "consentTemplateId": { "type": "string", "maxLength": 128 },
+        "billingAmountPaise": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "name", "description", "category", "active", "estimatedDurationMinutes", "preparationInstructions", "billingAmountPaise"]
+    },
+    "ClinicalProcedure": {
+      "title": "ClinicalProcedure",
+      "description": "Clinical procedure record with doctor authorization, pre-op checklist, informed consent, and documentation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "procedureNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "patientPhone": { "type": "string", "maxLength": 32 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 128 },
+        "catalogueItemId": { "type": "string", "maxLength": 128 },
+        "procedureName": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 64 },
+        "scheduledDateTime": { "type": "string", "maxLength": 64 },
+        "estimatedDurationMinutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
+        "status": { "type": "string", "enum": ["Draft", "Scheduled", "Approved", "In Progress", "Completed", "Cancelled"] },
+        "consentRequired": { "type": "boolean" },
+        "consentObtained": { "type": "boolean" },
+        "consentObtainedAt": { "type": "string", "maxLength": 64 },
+        "consentId": { "type": "string", "maxLength": 128 },
+        "checklist": { "type": "array" },
+        "documentation": { "type": "object" },
+        "billingAmountPaise": { "type": "integer", "minimum": 0 },
+        "billingStatus": { "type": "string", "enum": ["Unbilled", "Billed", "Cancelled", "Refunded"] },
+        "billedInvoiceId": { "type": "string", "maxLength": 128 },
+        "billedInvoiceNumber": { "type": "string", "maxLength": 64 },
+        "cancellationReason": { "type": "string", "maxLength": 512 },
+        "reschedulingHistory": { "type": "array" },
+        "versionHistory": { "type": "array" },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "procedureNumber", "patientId", "patientName", "doctorId", "doctorName", "branchId", "department", "catalogueItemId", "procedureName", "category", "scheduledDateTime", "estimatedDurationMinutes", "status", "consentRequired", "consentObtained", "checklist", "billingAmountPaise", "billingStatus", "versionHistory", "createdAt", "createdByUid", "createdByName", "updatedAt"]
+    },
+    "ClinicalCarePlan": {
+      "title": "ClinicalCarePlan",
+      "description": "Doctor-authorized longitudinal care plan with treatment objectives, instructions, lifestyle guidance, and progress tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "carePlanNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "patientPhone": { "type": "string", "maxLength": 32 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 128 },
+        "creationDate": { "type": "string", "maxLength": 32 },
+        "plannedReviewDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Draft", "Pending Approval", "Active", "On Hold", "Completed", "Cancelled"] },
+        "objectives": { "type": "array" },
+        "careInstructions": { "type": "string", "maxLength": 2048 },
+        "lifestyleGuidance": { "type": "string", "maxLength": 2048 },
+        "plannedProcedures": { "type": "array" },
+        "reviewMilestones": { "type": "array" },
+        "linkedPrescriptionIds": { "type": "array" },
+        "linkedAppointmentIds": { "type": "array" },
+        "progressUpdates": { "type": "array" },
+        "versionHistory": { "type": "array" },
+        "cancellationReason": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "carePlanNumber", "patientId", "patientName", "consultationId", "doctorId", "doctorName", "branchId", "department", "creationDate", "plannedReviewDate", "status", "objectives", "careInstructions", "lifestyleGuidance", "progressUpdates", "versionHistory", "createdAt", "createdByUid", "createdByName", "updatedAt"]
     }
   },
   "firestore": {
@@ -1918,6 +2014,18 @@
     "/clinicalReferrals/{referralId}": {
       "schema": { "$ref": "#/entities/ClinicalReferral" },
       "description": "Doctor-authorized clinical specialist referrals, lifecycle status, appointment links, and outcome records"
+    },
+    "/procedureCatalogue/{itemId}": {
+      "schema": { "$ref": "#/entities/ProcedureCatalogueItem" },
+      "description": "Clinic-approved surgical and procedural catalogue entries with durations, prep instructions, and billing prices"
+    },
+    "/clinicalProcedures/{procedureId}": {
+      "schema": { "$ref": "#/entities/ClinicalProcedure" },
+      "description": "Clinical procedure scheduling, doctor authorization, pre-procedure checklists, informed consent, and outcomes"
+    },
+    "/clinicalCarePlans/{planId}": {
+      "schema": { "$ref": "#/entities/ClinicalCarePlan" },
+      "description": "Doctor-authorized longitudinal care plans with treatment objectives, self-care guidance, and progress tracking"
     }
   }
 }

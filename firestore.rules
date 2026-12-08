@@ -1332,6 +1332,87 @@ service cloud.firestore {
         data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
+    function isValidProcedureCatalogueItem(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'category', 'active',
+          'estimatedDurationMinutes', 'preparationInstructions', 'billingAmountPaise'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 128 &&
+        data.description is string && data.description.size() <= 1024 &&
+        data.category is string && data.category.size() <= 64 &&
+        data.active is bool &&
+        data.estimatedDurationMinutes is number && data.estimatedDurationMinutes > 0 && data.estimatedDurationMinutes <= 1440 &&
+        data.preparationInstructions is string && data.preparationInstructions.size() <= 2048 &&
+        data.billingAmountPaise is number && data.billingAmountPaise >= 0;
+    }
+
+    function isValidClinicalProcedure(data) {
+      return data.keys().hasAll([
+          'id', 'procedureNumber', 'patientId', 'patientName', 'patientPhone',
+          'doctorId', 'doctorName', 'branchId', 'department', 'catalogueItemId',
+          'procedureName', 'category', 'scheduledDateTime', 'estimatedDurationMinutes',
+          'status', 'consentRequired', 'consentObtained', 'checklist',
+          'billingAmountPaise', 'billingStatus', 'versionHistory',
+          'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.procedureNumber is string && data.procedureNumber.size() > 0 && data.procedureNumber.size() <= 64 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.doctorId is string && data.doctorId.size() > 0 && data.doctorId.size() <= 128 &&
+        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
+        data.catalogueItemId is string && data.catalogueItemId.size() > 0 && data.catalogueItemId.size() <= 128 &&
+        data.procedureName is string && data.procedureName.size() >= 2 && data.procedureName.size() <= 128 &&
+        data.category is string && data.category.size() <= 64 &&
+        data.scheduledDateTime is string && data.scheduledDateTime.size() <= 64 &&
+        data.estimatedDurationMinutes is number && data.estimatedDurationMinutes > 0 && data.estimatedDurationMinutes <= 1440 &&
+        data.status in ['Draft', 'Scheduled', 'Approved', 'In Progress', 'Completed', 'Cancelled'] &&
+        data.consentRequired is bool &&
+        data.consentObtained is bool &&
+        data.checklist is list && data.checklist.size() <= 50 &&
+        data.billingAmountPaise is number && data.billingAmountPaise >= 0 &&
+        data.billingStatus in ['Unbilled', 'Billed', 'Cancelled', 'Refunded'] &&
+        data.versionHistory is list && data.versionHistory.size() <= 100 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidClinicalCarePlan(data) {
+      return data.keys().hasAll([
+          'id', 'carePlanNumber', 'patientId', 'patientName', 'patientPhone',
+          'consultationId', 'doctorId', 'doctorName', 'branchId', 'department',
+          'creationDate', 'plannedReviewDate', 'status', 'objectives',
+          'careInstructions', 'lifestyleGuidance', 'progressUpdates',
+          'versionHistory', 'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.carePlanNumber is string && data.carePlanNumber.size() > 0 && data.carePlanNumber.size() <= 64 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
+        data.doctorId is string && data.doctorId.size() > 0 && data.doctorId.size() <= 128 &&
+        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
+        data.creationDate is string && data.creationDate.size() <= 32 &&
+        data.plannedReviewDate is string && data.plannedReviewDate.size() <= 32 &&
+        data.status in ['Draft', 'Pending Approval', 'Active', 'On Hold', 'Completed', 'Cancelled'] &&
+        data.objectives is list && data.objectives.size() <= 50 &&
+        data.careInstructions is string && data.careInstructions.size() <= 2048 &&
+        data.lifestyleGuidance is string && data.lifestyleGuidance.size() <= 2048 &&
+        data.progressUpdates is list && data.progressUpdates.size() <= 100 &&
+        data.versionHistory is list && data.versionHistory.size() <= 100 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     // --- Collection Rules ---
 
     // Connection testing (authenticated server-ping document only)
@@ -2798,6 +2879,52 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().patientId == existing().patientId &&
         incoming().consultationId == existing().consultationId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    match /procedureCatalogue/{itemId} {
+      allow read: if isSignedIn();
+      allow create, update: if (isAdmin() || isDoctorRoleOnly()) &&
+        isValidId(itemId) &&
+        isValidProcedureCatalogueItem(incoming()) &&
+        incoming().id == itemId;
+      allow delete: if false;
+    }
+
+    match /clinicalProcedures/{procedureId} {
+      allow read: if isNonAccountantStaff() ||
+        (isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data) &&
+          resource.data.status != 'Draft');
+      allow create: if (isDoctorRoleOnly() || isAdmin() || isReceptionistRole()) &&
+        isValidId(procedureId) &&
+        isValidClinicalProcedure(incoming()) &&
+        incoming().id == procedureId;
+      allow update: if isNonAccountantStaff() &&
+        isValidId(procedureId) &&
+        isValidClinicalProcedure(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    match /clinicalCarePlans/{planId} {
+      allow read: if isNonAccountantStaff() ||
+        (isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data) &&
+          resource.data.status != 'Draft');
+      allow create: if isDoctorRoleOnly() &&
+        isValidId(planId) &&
+        isValidClinicalCarePlan(incoming()) &&
+        incoming().id == planId &&
+        incoming().doctorId == request.auth.uid;
+      allow update: if isNonAccountantStaff() &&
+        isValidId(planId) &&
+        isValidClinicalCarePlan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
         incoming().createdAt == existing().createdAt;
       allow delete: if false;
     }

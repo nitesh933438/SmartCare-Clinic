@@ -75,6 +75,10 @@ import {
   FileCheck2,
   FlaskConical,
   Scan,
+  Scissors,
+  Share2,
+  Target,
+  Check,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -84,6 +88,9 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'prescriptions', label: 'Prescriptions', icon: FileText },
   { id: 'lab_reports', label: 'Lab Reports', icon: FlaskConical },
   { id: 'radiology', label: 'Radiology & Imaging', icon: Scan },
+  { id: 'procedures', label: 'Procedures & Surgery', icon: Scissors },
+  { id: 'care_plans', label: 'Care Plans', icon: HeartPulse },
+  { id: 'referrals', label: 'Specialist Referrals', icon: Share2 },
   { id: 'documents', label: 'Documents', icon: FolderOpen },
   { id: 'billing', label: 'Invoices & Payments', icon: Receipt },
   { id: 'profile', label: 'Profile & Corrections', icon: User },
@@ -128,6 +135,10 @@ export const PatientPortalShell: React.FC = () => {
     patientScopedLabResults,
     patientScopedImagingAppointments,
     patientScopedImagingReports,
+    patientScopedReferrals,
+    patientScopedCarePlans,
+    patientScopedProcedures,
+    procedureCatalogue,
     documentStorageStatus,
     downloadPatientDocument,
     recordDocumentViewEvent,
@@ -1699,6 +1710,381 @@ export const PatientPortalShell: React.FC = () => {
                   </p>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* PROCEDURES & SURGERY TAB (Phase 40) */}
+          {activeTab === 'procedures' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Scissors className="w-4 h-4 text-teal-600" />
+                      <span>Procedures &amp; Minor Surgeries ({patientScopedProcedures.length})</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Doctor-authorized clinical procedures, pre-operative preparation guidelines, informed consent status, and post-procedure recovery instructions.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {patientScopedProcedures.map((proc) => {
+                  const catItem = procedureCatalogue.find((c) => c.id === proc.catalogueItemId);
+                  const prepInstructions = catItem?.preparationInstructions || 'Please follow standard fasting and medication guidance as discussed with your attending doctor.';
+                  const completedChecks = proc.checklist.filter((item) => item.completed).length;
+
+                  return (
+                    <div
+                      key={proc.id}
+                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 text-xs flex flex-col justify-between"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="font-mono text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                              {proc.procedureNumber} · {proc.category}
+                            </span>
+                            <h3 className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">
+                              {proc.procedureName}
+                            </h3>
+                            <div className="text-[11px] text-slate-500">
+                              Dr. {proc.doctorName} · {proc.department}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                              proc.status === 'Completed'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                : proc.status === 'In Progress'
+                                ? 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                                : proc.status === 'Approved'
+                                ? 'bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300'
+                                : proc.status === 'Cancelled'
+                                ? 'bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                                : 'bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300'
+                            }`}
+                          >
+                            {proc.status}
+                          </span>
+                        </div>
+
+                        {/* Scheduled Timing & Duration */}
+                        <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2">
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <div>
+                              <div className="font-medium text-slate-800 dark:text-slate-200">
+                                {formatDateTime(proc.scheduledDateTime)}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Estimated Duration: {proc.estimatedDurationMinutes} minutes
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Pre-Procedure Preparation Guidelines */}
+                        <div className="space-y-1.5 p-3 rounded-lg bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40">
+                          <div className="font-semibold text-amber-900 dark:text-amber-200 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                            <span>Preparation Instructions</span>
+                          </div>
+                          <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-[11px]">
+                            {prepInstructions}
+                          </p>
+                        </div>
+
+                        {/* Informed Consent Status */}
+                        <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                          <span className="text-slate-600 dark:text-slate-400 font-medium">Informed Consent Status:</span>
+                          {proc.consentObtained ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Obtained {proc.consentObtainedAt ? `(${formatDate(proc.consentObtainedAt)})` : ''}
+                            </span>
+                          ) : proc.consentRequired ? (
+                            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              Pending Acknowledgement at Desk
+                            </span>
+                          ) : (
+                            <span className="text-slate-500 font-medium">Standard Consent on File</span>
+                          )}
+                        </div>
+
+                        {/* Safety Checklist Status */}
+                        <div className="text-[11px] text-slate-500 flex items-center justify-between px-1">
+                          <span>Clinical Safety Checklist:</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-300">
+                            {completedChecks} of {proc.checklist.length} items verified
+                          </span>
+                        </div>
+
+                        {/* Post-Procedure Care & Follow-Up (Released only when procedure is completed) */}
+                        {proc.documentation && (
+                          <div className="p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/40 space-y-1.5">
+                            <div className="font-semibold text-emerald-900 dark:text-emerald-200 text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                              <span>Post-Procedure Care Guidance</span>
+                            </div>
+                            <p className="text-slate-700 dark:text-slate-300 text-[11px] leading-relaxed">
+                              {proc.documentation.postProcedureInstructions}
+                            </p>
+                            {proc.documentation.followUpRecommendations && (
+                              <div className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium pt-1 border-t border-emerald-100 dark:border-emerald-900/40">
+                                <strong>Follow-up:</strong> {proc.documentation.followUpRecommendations}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {patientScopedProcedures.length === 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
+                  No scheduled clinical procedures or minor surgeries recorded for your profile.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* CARE PLANS TAB (Phase 39) */}
+          {activeTab === 'care_plans' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <HeartPulse className="w-4 h-4 text-teal-600" />
+                      <span>Clinical Care &amp; Treatment Plans ({patientScopedCarePlans.length})</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Doctor-approved longitudinal treatment plans, therapeutic objectives, lifestyle guidance, and scheduled review milestones.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                {patientScopedCarePlans.map((plan) => (
+                  <div
+                    key={plan.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 text-xs"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                      <div>
+                        <div className="font-mono text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                          {plan.carePlanNumber} · {plan.department}
+                        </div>
+                        <h3 className="font-bold text-base text-slate-900 dark:text-white mt-0.5">
+                          Care Plan Managed by Dr. {plan.doctorName}
+                        </h3>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Initiated: {formatDate(plan.creationDate)} · Next Scheduled Review: <span className="font-semibold text-slate-700 dark:text-slate-300">{formatDate(plan.plannedReviewDate)}</span>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-semibold self-start sm:self-center ${
+                          plan.status === 'Active'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                            : plan.status === 'Completed'
+                            ? 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {plan.status}
+                      </span>
+                    </div>
+
+                    {/* Treatment Objectives */}
+                    <div className="space-y-2">
+                      <h4 className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 text-xs">
+                        <Target className="w-3.5 h-3.5 text-teal-600" />
+                        <span>Treatment Objectives ({plan.objectives.length})</span>
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {plan.objectives.map((obj) => (
+                          <div
+                            key={obj.id}
+                            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-medium text-slate-900 dark:text-white text-xs">
+                                {obj.title}
+                              </span>
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                                obj.status === 'Achieved'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                  : obj.status === 'Pending'
+                                  ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                                  : 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300'
+                              }`}>
+                                {obj.status}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Target Date: {obj.targetDate ? formatDate(obj.targetDate) : 'Ongoing'}
+                            </div>
+                            {obj.description && (
+                              <p className="text-[11px] text-slate-600 dark:text-slate-400 italic">
+                                {obj.description}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Care Instructions & Lifestyle Guidance */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="p-3.5 rounded-lg bg-teal-50/50 dark:bg-teal-950/20 border border-teal-100 dark:border-teal-900/50 space-y-1">
+                        <div className="font-semibold text-teal-900 dark:text-teal-200 text-[11px] uppercase tracking-wider">
+                          Doctor-Approved Care Instructions
+                        </div>
+                        <p className="text-slate-700 dark:text-slate-300 text-[11px] leading-relaxed">
+                          {plan.careInstructions}
+                        </p>
+                      </div>
+
+                      <div className="p-3.5 rounded-lg bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/50 space-y-1">
+                        <div className="font-semibold text-indigo-900 dark:text-indigo-200 text-[11px] uppercase tracking-wider">
+                          Lifestyle &amp; Self-Care Guidance
+                        </div>
+                        <p className="text-slate-700 dark:text-slate-300 text-[11px] leading-relaxed">
+                          {plan.lifestyleGuidance}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Doctor-Approved Progress History */}
+                    {plan.progressUpdates.length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <h4 className="font-semibold text-slate-900 dark:text-white text-xs">
+                          Care Plan Progress Notes ({plan.progressUpdates.length})
+                        </h4>
+                        <div className="space-y-2">
+                          {plan.progressUpdates.map((upd) => (
+                            <div
+                              key={upd.id}
+                              className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            >
+                              <div>
+                                <span className="font-medium text-slate-800 dark:text-slate-200">
+                                  {upd.goalProgressSummary || upd.reviewNotes}
+                                </span>
+                                <div className="text-[10px] text-slate-500">
+                                  Recorded on {formatDate(upd.recordedAt)} by {upd.recordedByName}
+                                </div>
+                              </div>
+                              <span className="font-bold text-teal-600 dark:text-teal-400 text-xs shrink-0 font-mono">
+                                {upd.completionStatus}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {patientScopedCarePlans.length === 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
+                  No active clinical care plans have been prescribed for your profile.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SPECIALIST REFERRALS TAB (Phase 38) */}
+          {activeTab === 'referrals' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Share2 className="w-4 h-4 text-teal-600" />
+                      <span>Specialist &amp; Clinical Referrals ({patientScopedReferrals.length})</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Doctor-authorized clinical specialist referrals, destination coordinates, requested services, and specialist assessment outcomes.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {patientScopedReferrals.map((ref) => (
+                  <div
+                    key={ref.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs flex flex-col justify-between"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-mono text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                            {ref.referralNumber} · {ref.priority} Priority
+                          </span>
+                          <h3 className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">
+                            {ref.destinationDepartment}
+                            {ref.destinationSpecialistName ? ` (${ref.destinationSpecialistName})` : ''}
+                          </h3>
+                          <div className="text-[11px] text-slate-500">
+                            Referred by Dr. {ref.referringDoctorName} on {formatDate(ref.referralDate)}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 text-[10px] font-semibold shrink-0">
+                          {ref.status}
+                        </span>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-1">
+                        <div className="text-[10px] uppercase font-semibold text-slate-500">Requested Service</div>
+                        <div className="font-medium text-slate-800 dark:text-slate-200">
+                          {ref.requestedService}
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-1">
+                          <strong>Clinical Reason:</strong> {ref.clinicalReason}
+                        </div>
+                      </div>
+
+                      {ref.followUpInstructions && (
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 p-2.5 rounded bg-blue-50/50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/40">
+                          <strong>Doctor's Instructions:</strong> {ref.followUpInstructions}
+                        </div>
+                      )}
+
+                      {ref.outcome && (
+                        <div className="p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/40 space-y-1">
+                          <div className="font-semibold text-emerald-900 dark:text-emerald-200 text-[11px] uppercase tracking-wider">
+                            Specialist Outcome &amp; Recommendations
+                          </div>
+                          <p className="text-slate-700 dark:text-slate-300 text-[11px]">
+                            {ref.outcome.assessmentSummary}
+                          </p>
+                          {ref.outcome.recommendations && (
+                            <p className="text-emerald-800 dark:text-emerald-300 text-[11px] font-medium pt-1">
+                              <strong>Recommendations:</strong> {ref.outcome.recommendations}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {patientScopedReferrals.length === 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
+                  No clinical specialist referrals recorded for your profile.
+                </div>
+              )}
             </div>
           )}
 
