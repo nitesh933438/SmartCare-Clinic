@@ -129,6 +129,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <img
                 src={currentUser.avatarUrl}
                 alt={currentUser.name}
+                loading="lazy"
+                decoding="async"
                 className="w-16 h-16 rounded-full object-cover border-2 border-teal-500 shadow-sm"
               />
             ) : (

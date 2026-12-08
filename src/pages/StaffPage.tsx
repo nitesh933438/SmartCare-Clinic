@@ -498,6 +498,8 @@ export const StaffPage: React.FC = () => {
                         <img
                           src={member.photoURL}
                           alt={member.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-10 h-10 rounded-xl object-cover shrink-0"
                         />
                       ) : (

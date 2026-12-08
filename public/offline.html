@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offline — SmartCare Clinic</title>
+    <meta name="theme-color" content="#0f172a" />
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #0f172a;
+        color: #f8fafc;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: #1e293b;
+        border: 1px solid rgba(20, 184, 166, 0.25);
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(245, 158, 11, 0.16);
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        color: #fcd34d;
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 16px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+        line-height: 1.3;
+        color: #ffffff;
+      }
+      p {
+        margin: 0 0 14px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: #cbd5e1;
+      }
+      .notice {
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.65);
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        font-size: 12px;
+        color: #94a3b8;
+        margin-bottom: 18px;
+      }
+      button {
+        width: 100%;
+        padding: 11px 16px;
+        border: none;
+        border-radius: 10px;
+        background: #0d9488;
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover { background: #14b8a6; }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="main">
+      <div class="badge">Network Offline · Healthcare Safety Mode</div>
+      <h1>SmartCare Clinic is offline</h1>
+      <p>
+        Live patient records, prescriptions, consultations, and billing require a secure internet connection to Firebase.
+      </p>
+      <div class="notice">
+        For patient data security and shared-device protection, sensitive medical and financial records are never cached locally offline.
+      </div>
+      <button type="button" onclick="window.location.reload()">Retry Connection</button>
+    </main>
+  </body>
+</html>

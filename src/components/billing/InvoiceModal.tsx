@@ -91,6 +91,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                   <img
                     src={clinicSettings.logoUrl}
                     alt={clinicSettings.clinicName}
+                    decoding="async"
                     className="w-8 h-8 rounded-lg object-contain border border-slate-200 dark:border-slate-700 bg-white"
                   />
                 ) : (

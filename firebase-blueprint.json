@@ -37,7 +37,12 @@
         "address": { "type": "string", "maxLength": 256 },
         "chronicConditions": { "type": "array" },
         "emergencyContact": { "type": "object" },
-        "portalUid": { "type": "string", "maxLength": 128 }
+        "portalUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Active", "Archived"] },
+        "archivedAt": { "type": "string", "maxLength": 64 },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
       },
       "required": ["patientId", "name", "phone", "age", "gender"]
     },
@@ -59,7 +64,18 @@
         "clinicalNotes": { "type": "string", "maxLength": 1024 },
         "followUpDays": { "type": "number" },
         "prescriptionStatus": { "type": "string", "enum": ["Draft", "Approved"] },
-        "approvedAt": { "type": "string", "maxLength": 64 }
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 },
+        "revisionNumber": { "type": "number" },
+        "revisionHistory": { "type": "array" },
+        "idempotencyKey": { "type": "string", "maxLength": 128 }
       },
       "required": ["patientId", "doctorName", "date", "diagnosis"]
     },
@@ -73,13 +89,23 @@
         "visitId": { "type": "string", "maxLength": 64 },
         "patientId": { "type": "string", "maxLength": 64 },
         "patientName": { "type": "string", "maxLength": 128 },
+        "doctorId": { "type": "string", "maxLength": 128 },
         "doctorName": { "type": "string", "maxLength": 128 },
         "date": { "type": "string", "maxLength": 32 },
         "diagnosis": { "type": "string", "maxLength": 256 },
         "items": { "type": "array" },
         "instructions": { "type": "string", "maxLength": 512 },
         "followUpDays": { "type": "number" },
-        "prescriptionStatus": { "type": "string", "enum": ["Draft", "Approved"] }
+        "prescriptionStatus": { "type": "string", "enum": ["Draft", "Approved"] },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 128 },
+        "revisionNumber": { "type": "number" },
+        "dispensedQtyByItem": { "type": "object" },
+        "dispensingStatus": { "type": "string", "enum": ["Pending", "Partially Dispensed", "Fully Dispensed"] },
+        "lastDispensedAt": { "type": "string", "maxLength": 64 },
+        "lastDispensedByUid": { "type": "string", "maxLength": 128 },
+        "lastDispensedByName": { "type": "string", "maxLength": 128 }
       },
       "required": ["rxNumber", "patientName", "doctorName", "items"]
     },
@@ -155,7 +181,12 @@
         "paymentStatus": { "type": "string", "enum": ["Paid", "Pending", "Partial", "Cancelled"] },
         "status": { "type": "string", "enum": ["Active", "Cancelled"] },
         "notes": { "type": "string", "maxLength": 512 },
-        "billedBy": { "type": "string", "maxLength": 128 }
+        "billedBy": { "type": "string", "maxLength": 128 },
+        "prescriptionId": { "type": "string", "maxLength": 128 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "dispensingId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "returnedQtyByItem": { "type": "object" }
       },
       "required": ["invoiceNumber", "patientName", "grandTotal", "paymentStatus"]
     },
@@ -204,7 +235,11 @@
         "createdBy": { "type": "string", "maxLength": 128 },
         "approvedBy": { "type": "string", "maxLength": 128 },
         "verificationStatus": { "type": "string", "enum": ["Recorded", "Verified", "Disputed"] },
-        "notes": { "type": "string", "maxLength": 512 }
+        "notes": { "type": "string", "maxLength": 512 },
+        "dispensingId": { "type": "string", "maxLength": 128 },
+        "returnItems": { "type": "array" },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "restockProcessed": { "type": "boolean" }
       },
       "required": ["refundNumber", "invoiceId", "amount", "refundMode", "status"]
     },
@@ -218,6 +253,7 @@
         "patientId": { "type": "string", "maxLength": 64 },
         "patientName": { "type": "string", "maxLength": 128 },
         "patientPhone": { "type": "string", "maxLength": 32 },
+        "doctorId": { "type": "string", "maxLength": 128 },
         "doctorName": { "type": "string", "maxLength": 128 },
         "department": { "type": "string", "maxLength": 128 },
         "date": { "type": "string", "maxLength": 32 },
@@ -230,9 +266,14 @@
         "patientUid": { "type": "string", "maxLength": 128 },
         "cancellationRequested": { "type": "boolean" },
         "cancellationReason": { "type": "string", "maxLength": 256 },
-        "cancellationRequestedAt": { "type": "string", "maxLength": 64 }
+        "cancellationRequestedAt": { "type": "string", "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "durationMinutes": { "type": "number" },
+        "rescheduledAt": { "type": "string", "maxLength": 64 },
+        "rescheduleReason": { "type": "string", "maxLength": 256 },
+        "rescheduleKey": { "type": "string", "maxLength": 128 }
       },
-      "required": ["tokenNumber", "patientName", "doctorName", "date", "status"]
+      "required": ["tokenNumber", "patientName", "doctorName", "date", "time", "status"]
     },
     "Supplier": {
       "title": "Supplier",
@@ -691,18 +732,103 @@
     },
     "AppointmentSlotStatus": {
       "title": "AppointmentSlotStatus",
-      "description": "Zero-PII doctor appointment slot availability lock for conflict-free patient portal booking",
+      "description": "Zero-PII doctor appointment slot availability lock for conflict-free appointment booking",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128 },
+        "doctorId": { "type": "string", "maxLength": 128 },
         "doctorName": { "type": "string", "maxLength": 128 },
         "date": { "type": "string", "maxLength": 32 },
         "time": { "type": "string", "maxLength": 32 },
         "status": { "type": "string", "enum": ["Booked", "Cancelled"] },
         "bookedByUid": { "type": "string", "maxLength": 128 },
+        "appointmentId": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["doctorName", "date", "time", "status"]
+    },
+    "QueueCounter": {
+      "title": "QueueCounter",
+      "description": "Monotonic per-doctor per-day daily queue token counter",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "nextSequence": { "type": "number" },
+        "lastAppointmentId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["doctorName", "date", "nextSequence"]
+    },
+    "DoctorDaySchedule": {
+      "title": "DoctorDaySchedule",
+      "description": "Zero-PII daily doctor schedule intervals preventing arbitrary duration time overlaps",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "bookedIntervals": { "type": "array" },
+        "lastAppointmentId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "doctorName", "date", "bookedIntervals", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Pharmacy inventory stock adjustment, GRN inward, return restock/quarantine, and dispense movement trail",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "medicineId": { "type": "string", "maxLength": 128 },
+        "medicineName": { "type": "string", "maxLength": 128 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "batchNumber": { "type": "string", "maxLength": 64 },
+        "movementType": { "type": "string", "maxLength": 64 },
+        "delta": { "type": "number" },
+        "quarantinedQty": { "type": "number" },
+        "previousStock": { "type": "number" },
+        "newStock": { "type": "number" },
+        "referenceType": { "type": "string", "maxLength": 64 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 256 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["medicineId", "delta", "createdAt"]
+    },
+    "Dispensing": {
+      "title": "Dispensing",
+      "description": "Pharmacy medication dispensing records tied to approved prescriptions or retail invoices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dispensingNumber": { "type": "string", "maxLength": 64 },
+        "dispenseMode": { "type": "string", "enum": ["prescription", "direct_otc", "direct_rx_override", "combined_billing"] },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "prescriptionId": { "type": "string", "maxLength": 128 },
+        "rxNumber": { "type": "string", "maxLength": 64 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "billingStatus": { "type": "string", "enum": ["Unbilled", "Billed", "Reversed"] },
+        "status": { "type": "string", "enum": ["Dispensed", "Partially Returned", "Reversed"] },
+        "items": { "type": "array" },
+        "medicineId": { "type": "string", "maxLength": 128 },
+        "batchNumber": { "type": "string", "maxLength": 64 },
+        "quantity": { "type": "number" },
+        "overrideReason": { "type": "string", "maxLength": 256 },
+        "dispensedByUid": { "type": "string", "maxLength": 128 },
+        "dispensedByName": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["medicineId", "quantity", "createdAt"]
     }
   },
   "firestore": {
@@ -840,7 +966,27 @@
     },
     "/appointmentSlots/{slotId}": {
       "schema": { "$ref": "#/entities/AppointmentSlotStatus" },
-      "description": "Zero-PII doctor slot availability mirror preventing patient double booking"
+      "description": "Zero-PII doctor slot availability mirror preventing double booking"
+    },
+    "/queueCounters/{counterId}": {
+      "schema": { "$ref": "#/entities/QueueCounter" },
+      "description": "Monotonic per-doctor per-day token sequence counters"
+    },
+    "/doctorDaySchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/DoctorDaySchedule" },
+      "description": "Zero-PII per-doctor daily interval schedules for overlap detection"
+    },
+    "/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Pharmacy inventory stock movement ledger (Pharmacist and Admin)"
+    },
+    "/dispensings/{dispensingId}": {
+      "schema": { "$ref": "#/entities/Dispensing" },
+      "description": "Medication dispensing records (Pharmacist and Admin)"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Legacy/alias immutable audit log collection matching auditLogs rules"
     }
   }
 }

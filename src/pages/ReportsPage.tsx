@@ -1,12 +1,34 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
-import { FinancialDashboardSection } from '../components/finance/FinancialDashboardSection';
-import { IncomeLedgerSection } from '../components/finance/IncomeLedgerSection';
-import { ReconciliationSection } from '../components/finance/ReconciliationSection';
-import { FinancialReportsSection } from '../components/finance/FinancialReportsSection';
-import { DetailedReportsHub } from '../components/analytics/DetailedReportsHub';
+import { ModuleLoadingSkeleton } from '../components/pwa/ModuleLoadingSkeleton';
+
+const FinancialDashboardSection = lazy(() =>
+  import('../components/finance/FinancialDashboardSection').then((m) => ({
+    default: m.FinancialDashboardSection,
+  }))
+);
+const IncomeLedgerSection = lazy(() =>
+  import('../components/finance/IncomeLedgerSection').then((m) => ({
+    default: m.IncomeLedgerSection,
+  }))
+);
+const ReconciliationSection = lazy(() =>
+  import('../components/finance/ReconciliationSection').then((m) => ({
+    default: m.ReconciliationSection,
+  }))
+);
+const FinancialReportsSection = lazy(() =>
+  import('../components/finance/FinancialReportsSection').then((m) => ({
+    default: m.FinancialReportsSection,
+  }))
+);
+const DetailedReportsHub = lazy(() =>
+  import('../components/analytics/DetailedReportsHub').then((m) => ({
+    default: m.DetailedReportsHub,
+  }))
+);
 import { maskPhoneNumber } from '../lib/analyticsEngine';
 import { isCancelledInvoice, getInvoicePaidPaise, fromPaise, toPaise } from '../lib/financeMath';
 import { buildReportCsvContent, triggerCsvDownload } from '../lib/reportExporter';
@@ -197,11 +219,13 @@ export const ReportsPage: React.FC = () => {
         ))}
       </div>
 
-      {activeTab === 'bi' && <DetailedReportsHub />}
-      {canViewFinanceTabs && activeTab === 'dashboard' && <FinancialDashboardSection />}
-      {canViewFinanceTabs && activeTab === 'income' && <IncomeLedgerSection />}
-      {canViewFinanceTabs && activeTab === 'reconciliation' && <ReconciliationSection />}
-      {canViewFinanceTabs && activeTab === 'reports' && <FinancialReportsSection />}
+      <Suspense fallback={<ModuleLoadingSkeleton label="Loading analytics & financial reports..." />}>
+        {activeTab === 'bi' && <DetailedReportsHub />}
+        {canViewFinanceTabs && activeTab === 'dashboard' && <FinancialDashboardSection />}
+        {canViewFinanceTabs && activeTab === 'income' && <IncomeLedgerSection />}
+        {canViewFinanceTabs && activeTab === 'reconciliation' && <ReconciliationSection />}
+        {canViewFinanceTabs && activeTab === 'reports' && <FinancialReportsSection />}
+      </Suspense>
     </div>
   );
 };

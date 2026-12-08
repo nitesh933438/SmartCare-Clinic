@@ -30,6 +30,8 @@ export interface AuthUser {
 export type Gender = 'Male' | 'Female' | 'Other';
 export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-' | 'Unknown';
 
+export type PatientRecordStatus = 'Active' | 'Archived';
+
 export interface Patient {
   id: string;
   patientId: string; // e.g. SC-2026-1042
@@ -49,6 +51,11 @@ export interface Patient {
   };
   chronicConditions?: string[];
   portalUid?: string;
+  status?: PatientRecordStatus;
+  archivedAt?: string;
+  archivedBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export type AppointmentStatus = 'Scheduled' | 'In Consultation' | 'Completed' | 'Cancelled';
@@ -60,6 +67,7 @@ export interface Appointment {
   patientId: string;
   patientName: string;
   patientPhone: string;
+  doctorId?: string;
   doctorName: string;
   department: string;
   date: string;
@@ -73,9 +81,42 @@ export interface Appointment {
   cancellationRequested?: boolean;
   cancellationReason?: string;
   cancellationRequestedAt?: string;
+  idempotencyKey?: string;
+  durationMinutes?: number;
+  rescheduledAt?: string;
+  rescheduleReason?: string;
+  rescheduleKey?: string;
 }
 
 export type PrescriptionApprovalStatus = 'Draft' | 'Approved';
+export type RxDispensingStatus = 'Pending' | 'Partially Dispensed' | 'Fully Dispensed';
+
+export interface PrescriptionItem {
+  medicineId?: string;
+  medicineName: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  quantity?: number;
+  instructions: string;
+}
+
+export interface ClinicalRevisionSnapshot {
+  revisionNumber: number;
+  editedAt: string;
+  editedByUid: string;
+  editedByName: string;
+  editedByRole: StaffRole;
+  editReason: string;
+  previousDiagnosis: string;
+  previousChiefComplaints: string;
+  previousClinicalNotes: string;
+  previousVitals: PatientVisit['vitals'];
+  previousPrescriptions: PrescriptionItem[];
+  previousPrescriptionStatus?: PrescriptionApprovalStatus;
+  previousApprovedByName?: string;
+  previousApprovedAt?: string;
+}
 
 export interface PatientVisit {
   id: string;
@@ -98,25 +139,27 @@ export interface PatientVisit {
   followUpDays: number;
   prescriptionStatus?: PrescriptionApprovalStatus;
   approvedAt?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  createdAt?: string;
+  createdByUid?: string;
+  createdByName?: string;
+  updatedAt?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  revisionNumber?: number;
+  revisionHistory?: ClinicalRevisionSnapshot[];
+  idempotencyKey?: string;
+  dispensedQtyByItem?: Record<string, number>;
+  dispensingStatus?: RxDispensingStatus;
+  lastDispensedAt?: string;
+  lastDispensedByUid?: string;
+  lastDispensedByName?: string;
 }
 
 export type Consultation = PatientVisit & {
-  prescriptions: {
-    medicineName: string;
-    dosage: string;
-    frequency: string;
-    duration: string;
-    instructions: string;
-  }[];
+  prescriptions: PrescriptionItem[];
 };
-
-export interface PrescriptionItem {
-  medicineName: string;
-  dosage: string;
-  frequency: string;
-  duration: string;
-  instructions: string;
-}
 
 export interface PrescriptionRecord {
   id: string;
@@ -124,6 +167,7 @@ export interface PrescriptionRecord {
   visitId?: string;
   patientId: string;
   patientName: string;
+  doctorId?: string;
   doctorName: string;
   date: string;
   diagnosis: string;
@@ -131,6 +175,15 @@ export interface PrescriptionRecord {
   instructions?: string;
   followUpDays?: number;
   prescriptionStatus?: PrescriptionApprovalStatus;
+  approvedAt?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  revisionNumber?: number;
+  dispensedQtyByItem?: Record<string, number>;
+  dispensingStatus?: RxDispensingStatus;
+  lastDispensedAt?: string;
+  lastDispensedByUid?: string;
+  lastDispensedByName?: string;
 }
 
 export type MedicineCategory = 
@@ -183,10 +236,22 @@ export type PaymentStatus = 'Paid' | 'Pending' | 'Partial' | 'Cancelled';
 export type ServiceIncomeCategory = 'Procedures' | 'Diagnostic/Service Charges' | 'Other Clinic Income';
 export type VerificationStatus = 'Recorded' | 'Verified' | 'Disputed';
 
+export interface BatchDeductionAllocation {
+  batchId: string;
+  batchNumber: string;
+  expiryDate: string;
+  quantity: number;
+}
+
 export interface InvoiceItem {
   medicineId: string;
   medicineName: string;
   batch: string;
+  batchId?: string;
+  expiryDate?: string;
+  batchAllocations?: BatchDeductionAllocation[];
+  prescriptionItemIndex?: number;
+  prescribedQty?: number;
   quantity: number;
   unitPrice: number;
   taxPercent: number;
@@ -219,6 +284,11 @@ export interface Invoice {
   status?: 'Active' | 'Cancelled';
   notes?: string;
   billedBy: string;
+  prescriptionId?: string;
+  consultationId?: string;
+  dispensingId?: string;
+  idempotencyKey?: string;
+  returnedQtyByItem?: Record<string, number>;
 }
 
 export interface PaymentRecord {
@@ -241,6 +311,27 @@ export interface PaymentRecord {
   verifiedAt?: string;
   bankStatementRef?: string;
   notes?: string;
+  idempotencyKey?: string;
+}
+
+export type MedicineReturnCondition =
+  | 'Unopened / Resaleable'
+  | 'Opened / Used'
+  | 'Expired'
+  | 'Damaged';
+
+export interface MedicineReturnItem {
+  invoiceItemIndex: number;
+  medicineId: string;
+  medicineName: string;
+  batchId: string;
+  batchNumber: string;
+  expiryDate?: string;
+  quantity: number;
+  condition: MedicineReturnCondition;
+  restockEligible: boolean;
+  unitRefundAmount: number;
+  totalRefundAmount: number;
 }
 
 export interface BillingRefund {
@@ -259,6 +350,87 @@ export interface BillingRefund {
   approvedBy?: string;
   verificationStatus?: VerificationStatus;
   notes?: string;
+  dispensingId?: string;
+  returnItems?: MedicineReturnItem[];
+  idempotencyKey?: string;
+  restockProcessed?: boolean;
+}
+
+export interface DispensingItemRecord {
+  medicineId: string;
+  medicineName: string;
+  batchId: string;
+  batchNumber: string;
+  expiryDate: string;
+  quantity: number;
+  unitPrice: number;
+  taxPercent: number;
+  prescriptionItemIndex?: number;
+  prescribedQty?: number;
+  batchAllocations?: BatchDeductionAllocation[];
+}
+
+export interface DispensingRecord {
+  id: string;
+  dispensingNumber: string;
+  dispenseMode: 'prescription' | 'direct_otc' | 'direct_rx_override' | 'combined_billing';
+  patientId: string;
+  patientName: string;
+  prescriptionId?: string;
+  rxNumber?: string;
+  consultationId?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  billingStatus: 'Unbilled' | 'Billed' | 'Reversed';
+  status: 'Dispensed' | 'Partially Returned' | 'Reversed';
+  items: DispensingItemRecord[];
+  medicineId: string;
+  batchNumber: string;
+  quantity: number;
+  overrideReason?: string;
+  dispensedByUid: string;
+  dispensedByName: string;
+  idempotencyKey?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export type StockMovementType =
+  | 'INWARD_INITIAL'
+  | 'INWARD_GRN'
+  | 'DISPENSE_RX'
+  | 'DISPENSE_DIRECT'
+  | 'MANUAL_ADJUSTMENT'
+  | 'CANCELLATION_RESTOCK'
+  | 'CANCELLATION_QUARANTINE'
+  | 'RETURN_RESTOCK'
+  | 'RETURN_QUARANTINE'
+  | 'PURCHASE_RETURN';
+
+export interface StockMovementRecord {
+  id: string;
+  medicineId: string;
+  medicineName: string;
+  batchId?: string;
+  batchNumber: string;
+  movementType: StockMovementType;
+  delta: number;
+  quarantinedQty?: number;
+  previousStock?: number;
+  newStock?: number;
+  referenceType:
+    | 'medicine'
+    | 'purchase_receipt'
+    | 'dispensing'
+    | 'invoice'
+    | 'refund'
+    | 'manual_adjustment'
+    | 'purchase_return';
+  referenceId: string;
+  reason: string;
+  actorUid: string;
+  actorName: string;
+  createdAt: string;
 }
 
 export interface Supplier {
@@ -616,6 +788,8 @@ export interface ClinicSettings {
   prescriptionFooter: string;
   defaultSlotDurationMinutes: number;
   defaultConsultationFee: number;
+  rxRequiredDirectSalePolicy?: 'require_approved_rx' | 'allow_pharmacist_override';
+  allowMedicineReturnRestock?: boolean;
   updatedBy?: string;
   updatedAt?: string;
 }
@@ -891,19 +1065,50 @@ export interface PatientCorrectionRequest {
 
 export interface AppointmentSlotRecord {
   id: string;
+  doctorId?: string;
   doctorName: string;
   date: string;
   time: string;
   status: 'Booked' | 'Cancelled';
   bookedByUid?: string;
   updatedAt: string;
+  appointmentId?: string;
 }
 
 export type PatientPortalNavTab =
   | 'dashboard'
   | 'appointments'
+  | 'consultations'
   | 'prescriptions'
   | 'billing'
   | 'profile'
   | 'notifications';
+
+export interface QueueCounterRecord {
+  id: string;
+  doctorId?: string;
+  doctorName: string;
+  date: string;
+  nextSequence: number;
+  lastAppointmentId?: string;
+  updatedAt?: string;
+}
+
+export interface DoctorDayScheduleInterval {
+  appointmentId: string;
+  startMinutes: number;
+  endMinutes: number;
+  time: string;
+  status: 'Booked' | 'Cancelled';
+}
+
+export interface DoctorDayScheduleRecord {
+  id: string;
+  doctorId?: string;
+  doctorName: string;
+  date: string;
+  bookedIntervals: DoctorDayScheduleInterval[];
+  lastAppointmentId?: string;
+  updatedAt: string;
+}
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { Medicine, MedicineCategory } from '../types/clinic';
+import { daysBetweenIso } from '../lib/analyticsEngine';
 import { AddMedicineModal } from '../components/pharmacy/AddMedicineModal';
 import {
   Search,
@@ -23,12 +24,14 @@ interface PharmacyPageProps {
 
 export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
   const { t } = useLanguage();
-  const { medicines, adjustMedicineStock } = useData();
+  const { medicines, adjustMedicineStock, getClinicToday } = useData();
+  const todayStr = getClinicToday();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'expiring'>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [stockError, setStockError] = useState<string | null>(null);
 
   // Filter logic
   const filteredMedicines = medicines.filter((med) => {
@@ -46,9 +49,7 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
     if (stockFilter === 'low_stock') {
       matchesStock = med.stock <= med.reorderLevel;
     } else if (stockFilter === 'expiring') {
-      const exp = new Date(med.expiryDate).getTime();
-      const cutoff = new Date('2026-06-30').getTime();
-      matchesStock = exp <= cutoff;
+      matchesStock = daysBetweenIso(todayStr, med.expiryDate) <= 90;
     } else if (stockFilter === 'in_stock') {
       matchesStock = med.stock > med.reorderLevel;
     }
@@ -211,6 +212,15 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
         </div>
       </div>
 
+      {stockError && (
+        <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
+          <span>{stockError}</span>
+          <button type="button" onClick={() => setStockError(null)} className="text-rose-500">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Medicine Catalogue Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
@@ -230,8 +240,9 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredMedicines.map((med) => {
                 const isLowStock = med.stock <= med.reorderLevel;
-                const expDate = new Date(med.expiryDate).getTime();
-                const isExpiring = expDate <= new Date('2026-06-30').getTime();
+                const daysToExpiry = daysBetweenIso(todayStr, med.expiryDate);
+                const isExpired = daysToExpiry < 0;
+                const isExpiring = !isExpired && daysToExpiry <= 90;
 
                 return (
                   <tr
@@ -278,13 +289,20 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
                     <td className="py-3 px-4 font-mono whitespace-nowrap">
                       <span
                         className={
-                          isExpiring
-                            ? 'text-amber-600 dark:text-amber-400 font-semibold'
-                            : 'text-slate-600 dark:text-slate-400'
+                          isExpired
+                            ? 'text-rose-600 dark:text-rose-400 font-bold'
+                            : isExpiring
+                              ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                              : 'text-slate-600 dark:text-slate-400'
                         }
                       >
                         {med.expiryDate}
                       </span>
+                      {isExpired && (
+                        <span className="ml-1.5 text-[10px] px-1 rounded bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800">
+                          Expired
+                        </span>
+                      )}
                     </td>
 
                     {/* Pricing */}
@@ -324,7 +342,16 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
                         <button
-                          onClick={() => adjustMedicineStock(med.id, -1)}
+                          onClick={async () => {
+                            setStockError(null);
+                            try {
+                              await adjustMedicineStock(med.id, -1);
+                            } catch (err: unknown) {
+                              setStockError(
+                                err instanceof Error ? err.message : 'Stock adjustment failed'
+                              );
+                            }
+                          }}
                           disabled={med.stock <= 0}
                           title="Dispense 1 unit"
                           className="p-1 text-slate-600 dark:text-slate-400 hover:text-slate-900 hover:bg-white dark:hover:bg-slate-700 rounded disabled:opacity-40"
@@ -335,7 +362,16 @@ export const PharmacyPage: React.FC<PharmacyPageProps> = ({ onNewBill }) => {
                           {med.stock}
                         </span>
                         <button
-                          onClick={() => adjustMedicineStock(med.id, 10)}
+                          onClick={async () => {
+                            setStockError(null);
+                            try {
+                              await adjustMedicineStock(med.id, 10);
+                            } catch (err: unknown) {
+                              setStockError(
+                                err instanceof Error ? err.message : 'Stock adjustment failed'
+                              );
+                            }
+                          }}
                           title="Restock +10 units"
                           className="p-1 text-slate-600 dark:text-slate-400 hover:text-teal-600 hover:bg-white dark:hover:bg-slate-700 rounded"
                         >

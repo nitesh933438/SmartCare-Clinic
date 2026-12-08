@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { Patient, Consultation } from '../../types/clinic';
-import { X, Heart, Plus, Check, AlertCircle, Stethoscope } from 'lucide-react';
+import { X, Heart, Check, AlertCircle, Stethoscope } from 'lucide-react';
 
 interface NewVisitModalProps {
   patient: Patient | null;
@@ -11,6 +12,9 @@ interface NewVisitModalProps {
   onVisitCreated?: (visit: Consultation) => void;
 }
 
+const createVisitIdemKey = () =>
+  `visit_idem_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
 export const NewVisitModal: React.FC<NewVisitModalProps> = ({
   patient,
   isOpen,
@@ -18,9 +22,12 @@ export const NewVisitModal: React.FC<NewVisitModalProps> = ({
   onVisitCreated,
 }) => {
   const { t } = useLanguage();
-  const { addPatientVisit, staff } = useData();
+  const { currentUser } = useAuth();
+  const { addPatientVisit, doctors } = useData();
+  const activeDoctors = doctors.filter((d) => d.active);
+  const rosterDoctors = activeDoctors.length > 0 ? activeDoctors : doctors;
 
-  const [doctorName, setDoctorName] = useState('Dr. Rajesh Sharma');
+  const [doctorName, setDoctorName] = useState(rosterDoctors[0]?.name || '');
   const [chiefComplaints, setChiefComplaints] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [clinicalNotes, setClinicalNotes] = useState('');
@@ -35,16 +42,36 @@ export const NewVisitModal: React.FC<NewVisitModalProps> = ({
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string>(createVisitIdemKey());
+
+  useEffect(() => {
+    if (isOpen) {
+      idempotencyKeyRef.current = createVisitIdemKey();
+      setError(null);
+      setLoading(false);
+      isSubmittingRef.current = false;
+    }
+  }, [isOpen, patient?.id]);
 
   if (!isOpen || !patient) return null;
 
+  const isArchived = patient.status === 'Archived';
+  const matchedDoc = rosterDoctors.find((d) => d.name === doctorName);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || loading) return;
+    if (isArchived) {
+      setError('Cannot record a new visit for an Archived patient. Reactivate the patient profile first.');
+      return;
+    }
     if (!diagnosis.trim() || !chiefComplaints.trim()) {
       setError('Please provide chief complaints and preliminary diagnosis.');
       return;
     }
 
+    isSubmittingRef.current = true;
     setLoading(true);
     setError(null);
 
@@ -52,6 +79,7 @@ export const NewVisitModal: React.FC<NewVisitModalProps> = ({
       const newVisit = await addPatientVisit({
         patientId: patient.id,
         patientName: patient.name,
+        doctorId: matchedDoc?.id,
         doctorName: doctorName,
         vitals: {
           bloodPressure: bp.trim() || '120/80',
@@ -65,13 +93,18 @@ export const NewVisitModal: React.FC<NewVisitModalProps> = ({
         clinicalNotes: clinicalNotes.trim() || 'No additional notes provided.',
         followUpDays: Number(followUpDays) || 7,
         prescriptions: [],
+        prescriptionStatus: currentUser?.role === 'Doctor' ? 'Approved' : 'Draft',
+        idempotencyKey: idempotencyKeyRef.current,
       });
 
+      idempotencyKeyRef.current = createVisitIdemKey();
       setLoading(false);
+      isSubmittingRef.current = false;
       if (onVisitCreated) onVisitCreated(newVisit);
       onClose();
     } catch (err: any) {
       setLoading(false);
+      isSubmittingRef.current = false;
       setError(err?.message || 'Failed to record repeat visit.');
     }
   };
@@ -121,9 +154,11 @@ export const NewVisitModal: React.FC<NewVisitModalProps> = ({
               onChange={(e) => setDoctorName(e.target.value)}
               className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
             >
-              <option value="Dr. Rajesh Sharma">Dr. Rajesh Sharma (Chief Internal Medicine)</option>
-              <option value="Dr. Sneha Kulkarni">Dr. Sneha Kulkarni (Pediatrics & General OPD)</option>
-              <option value="Dr. Amit Deshmukh">Dr. Amit Deshmukh (Orthopedics & Trauma)</option>
+              {rosterDoctors.map((doc) => (
+                <option key={doc.id} value={doc.name}>
+                  {doc.name} ({doc.specialization || doc.department})
+                </option>
+              ))}
             </select>
           </div>
 

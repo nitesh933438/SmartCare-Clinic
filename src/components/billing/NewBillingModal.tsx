@@ -3,6 +3,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { toPaise, fromPaise } from '../../lib/financeMath';
+import { daysBetweenIso } from '../../lib/analyticsEngine';
 import {
   BillingType,
   PaymentMode,
@@ -36,22 +37,23 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   onInvoiceCreated,
 }) => {
   const { t } = useLanguage();
-  const { patients, medicines, doctors, clinicSettings, addInvoice } = useData();
+  const { patients, medicines, doctors, clinicSettings, addInvoice, getClinicToday } = useData();
   const { currentUser } = useAuth();
 
+  const todayStr = getClinicToday();
   const activeDoctors = doctors.filter((d) => d.active);
   const initialDoctor = activeDoctors[0] || doctors[0];
 
   const [billingType, setBillingType] = useState<BillingType>('both');
   const [selectedPatientId, setSelectedPatientId] = useState<string>(
-    preselectedPatient ? preselectedPatient.id : 'pat-1'
+    preselectedPatient ? preselectedPatient.id : patients[0]?.id || ''
   );
   const [isWalkIn, setIsWalkIn] = useState(false);
   const [walkInName, setWalkInName] = useState('Walk-in Customer');
   const [walkInPhone, setWalkInPhone] = useState('+91 ');
 
   // Doctor & consultation
-  const [doctorName, setDoctorName] = useState(initialDoctor?.name || 'Dr. Rajesh Sharma');
+  const [doctorName, setDoctorName] = useState(initialDoctor?.name || '');
   const [consultationFee, setConsultationFee] = useState<number>(
     initialDoctor?.consultationFee ?? clinicSettings.defaultConsultationFee
   );
@@ -62,17 +64,23 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const [serviceFee, setServiceFee] = useState<number>(850);
 
   // Medicine items
-  const [items, setItems] = useState<InvoiceItem[]>([
-    {
-      medicineId: 'med-1',
-      medicineName: 'Augmentin 625 Duo (Strip of 10)',
-      batch: 'AUG-8821',
-      quantity: 1,
-      unitPrice: 195.0,
-      taxPercent: 5,
-      total: 195.0,
-    },
-  ]);
+  const [items, setItems] = useState<InvoiceItem[]>(() => {
+    const firstValidMed = medicines.find(
+      (m) => m.stock > 0 && daysBetweenIso(todayStr, m.expiryDate) >= 0
+    );
+    if (!firstValidMed) return [];
+    return [
+      {
+        medicineId: firstValidMed.id,
+        medicineName: `${firstValidMed.name} (${firstValidMed.unit})`,
+        batch: firstValidMed.batchNumber,
+        quantity: 1,
+        unitPrice: firstValidMed.sellingPrice,
+        taxPercent: 5,
+        total: firstValidMed.sellingPrice,
+      },
+    ];
+  });
 
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
@@ -80,6 +88,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const [partialPaidInput, setPartialPaidInput] = useState<number>(500);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
@@ -89,16 +98,33 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const showMedicineFields = billingType === 'both' || billingType === 'medicine_only';
 
   const handleAddItem = (medicineId: string) => {
+    setError(null);
     const med = medicines.find((m) => m.id === medicineId);
     if (!med) return;
 
+    if (daysBetweenIso(todayStr, med.expiryDate) < 0) {
+      setError(`Cannot dispense expired medicine: ${med.name} (expired ${med.expiryDate}).`);
+      return;
+    }
+    if (med.stock <= 0) {
+      setError(`${med.name} is currently out of stock.`);
+      return;
+    }
+
     const existingIdx = items.findIndex((i) => i.medicineId === medicineId);
     if (existingIdx >= 0) {
+      if (items[existingIdx].quantity + 1 > med.stock) {
+        setError(`Only ${med.stock} units of ${med.name} are available in stock.`);
+        return;
+      }
       const updated = [...items];
-      updated[existingIdx].quantity += 1;
-      updated[existingIdx].total = fromPaise(
-        updated[existingIdx].quantity * toPaise(updated[existingIdx].unitPrice)
-      );
+      updated[existingIdx] = {
+        ...updated[existingIdx],
+        quantity: updated[existingIdx].quantity + 1,
+        total: fromPaise(
+          (updated[existingIdx].quantity + 1) * toPaise(updated[existingIdx].unitPrice)
+        ),
+      };
       setItems(updated);
     } else {
       setItems([
@@ -121,9 +147,19 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
       handleRemoveItem(index);
       return;
     }
+    const targetItem = items[index];
+    const med = medicines.find((m) => m.id === targetItem?.medicineId);
+    if (med && qty > med.stock) {
+      setError(`Cannot exceed available stock (${med.stock}) for ${med.name}.`);
+      return;
+    }
+    setError(null);
     const updated = [...items];
-    updated[index].quantity = qty;
-    updated[index].total = fromPaise(qty * toPaise(updated[index].unitPrice));
+    updated[index] = {
+      ...updated[index],
+      quantity: qty,
+      total: fromPaise(qty * toPaise(updated[index].unitPrice)),
+    };
     setItems(updated);
   };
 
@@ -152,6 +188,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
 
     if (!isWalkIn && !currentPatient) {
@@ -162,6 +199,24 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
     if (showMedicineFields && items.length === 0) {
       setError('Please add at least one medicine item to the invoice.');
       return;
+    }
+
+    if (showMedicineFields) {
+      for (const item of items) {
+        const med = medicines.find((m) => m.id === item.medicineId);
+        if (!med) {
+          setError(`Medicine "${item.medicineName}" is no longer in inventory.`);
+          return;
+        }
+        if (daysBetweenIso(todayStr, med.expiryDate) < 0) {
+          setError(`Cannot bill expired medicine "${med.name}" (expired ${med.expiryDate}).`);
+          return;
+        }
+        if (item.quantity > med.stock) {
+          setError(`Insufficient stock for "${med.name}" (${med.stock} available).`);
+          return;
+        }
+      }
     }
 
     if (isServiceFlow && (!serviceDescription.trim() || servicePaise <= 0)) {
@@ -189,7 +244,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
 
     const patientName = isWalkIn ? walkInName.trim() || 'Walk-in' : currentPatient?.name || 'Walk-in';
     const patientPhone = isWalkIn ? walkInPhone : currentPatient?.phone || '+91 00000 00000';
-    const patientId = isWalkIn ? 'walk-in' : currentPatient?.id || 'pat-1';
+    const patientId = isWalkIn ? 'walk-in' : currentPatient?.id || '';
 
     const resolvedType: BillingType =
       isServiceFlow && serviceCategory === 'Other Clinic Income'
@@ -198,6 +253,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
         ? 'procedure_service'
         : billingType;
 
+    setSubmitting(true);
     try {
       const newInvoice = await addInvoice({
         type: resolvedType,
@@ -225,6 +281,8 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
       onClose();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error generating invoice');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -496,11 +554,20 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                   <option value="" disabled>
                     + Add Medicine From Stock...
                   </option>
-                  {medicines.map((m) => (
-                    <option key={m.id} value={m.id} disabled={m.stock <= 0}>
-                      {m.name} ({m.stock} in stock) — ₹{m.sellingPrice}
-                    </option>
-                  ))}
+                  {medicines.map((m) => {
+                    const isExpired = daysBetweenIso(todayStr, m.expiryDate) < 0;
+                    const suffix = isExpired
+                      ? ' [EXPIRED]'
+                      : m.stock <= 0
+                        ? ' [OUT OF STOCK]'
+                        : '';
+                    return (
+                      <option key={m.id} value={m.id} disabled={m.stock <= 0 || isExpired}>
+                        {m.name} ({m.stock} in stock) — ₹{m.sellingPrice}
+                        {suffix}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -517,7 +584,9 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {items.map((item, index) => (
+                    {items.map((item, index) => {
+                      const med = medicines.find((m) => m.id === item.medicineId);
+                      return (
                       <tr key={index}>
                         <td className="py-2 px-3 font-medium text-slate-900 dark:text-white">
                           {item.medicineName}
@@ -527,7 +596,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                           <input
                             type="number"
                             min="1"
-                            max="99"
+                            max={med ? Math.max(1, med.stock) : 99}
                             value={item.quantity}
                             onChange={(e) => handleUpdateItemQty(index, Number(e.target.value))}
                             className="w-14 text-center py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded font-mono"
@@ -549,7 +618,8 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                     {items.length === 0 && (
                       <tr>
                         <td colSpan={6} className="py-6 text-center text-slate-400">
@@ -711,10 +781,11 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 rounded-lg shadow-xs cursor-pointer flex items-center gap-1.5"
+              disabled={submitting}
+              className="px-5 py-2 text-xs font-semibold text-white bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 disabled:opacity-60 rounded-lg shadow-xs cursor-pointer flex items-center gap-1.5"
             >
               <Receipt className="w-3.5 h-3.5" />
-              <span>{t.billing.generateAndPrint}</span>
+              <span>{submitting ? 'Generating...' : t.billing.generateAndPrint}</span>
             </button>
           </div>
         </form>

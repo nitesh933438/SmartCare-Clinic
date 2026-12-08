@@ -76,13 +76,9 @@ export async function computeSha256Hex(payload: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Deterministic fallback hash in environments without Web Crypto subtle
-  let hash = 2166136261;
-  for (let i = 0; i < payload.length; i += 1) {
-    hash ^= payload.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `fnv1a-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+  throw new Error(
+    'Cryptographic SHA-256 (Web Crypto Subtle) is required for backup integrity verification.'
+  );
 }
 
 export interface BackupBundlePayload {
@@ -230,7 +226,8 @@ export interface RestoreValidationReport {
 
 export async function validateRestoreBackupJson(
   rawJsonText: string,
-  existingIdsByCategory: Partial<Record<BackupCategory, Set<string>>>
+  existingIdsByCategory: Partial<Record<BackupCategory, Set<string>>>,
+  existingPatients: Array<{ id: string; patientId: string }> = []
 ): Promise<RestoreValidationReport> {
   const errors: string[] = [];
   let parsed: any;
@@ -286,6 +283,55 @@ export async function validateRestoreBackupJson(
     errors.push('Missing SHA-256 verification checksum.');
   }
 
+  // Build valid patient reference index (doc IDs and clinical patientId codes)
+  const knownPatientRefs = new Set<string>();
+  const existingPatientCodeToDocId = new Map<string, string>();
+  for (const p of existingPatients) {
+    if (p.id) knownPatientRefs.add(p.id);
+    if (p.patientId) {
+      knownPatientRefs.add(p.patientId);
+      existingPatientCodeToDocId.set(p.patientId.trim().toUpperCase(), p.id);
+    }
+  }
+
+  const incomingPatientsRaw = Array.isArray(parsed?.records?.patients)
+    ? parsed.records.patients
+    : [];
+  const seenIncomingPatientCodes = new Map<string, string>();
+  for (const rawPat of incomingPatientsRaw) {
+    if (rawPat && typeof rawPat === 'object' && typeof rawPat.id === 'string') {
+      if (rawPat.id) knownPatientRefs.add(rawPat.id);
+      if (typeof rawPat.patientId === 'string' && rawPat.patientId.trim()) {
+        const normCode = rawPat.patientId.trim().toUpperCase();
+        knownPatientRefs.add(rawPat.patientId.trim());
+        const existingDocForCode = existingPatientCodeToDocId.get(normCode);
+        if (existingDocForCode && existingDocForCode !== rawPat.id) {
+          errors.push(
+            `Duplicate patientId '${rawPat.patientId}' on incoming patient '${rawPat.id}' conflicts with existing patient '${existingDocForCode}'.`
+          );
+        }
+        const incomingDocForCode = seenIncomingPatientCodes.get(normCode);
+        if (incomingDocForCode && incomingDocForCode !== rawPat.id) {
+          errors.push(
+            `Duplicate patientId '${rawPat.patientId}' appears on multiple incoming patient records ('${incomingDocForCode}' and '${rawPat.id}').`
+          );
+        } else {
+          seenIncomingPatientCodes.set(normCode, rawPat.id);
+        }
+      }
+    }
+  }
+
+  const categoriesRequiringPatientRef = new Set<BackupCategory>([
+    'visits',
+    'consultations',
+    'prescriptions',
+    'appointments',
+    'invoices',
+  ]);
+  const enforcePatientReferentialCheck =
+    existingPatients.length > 0 || incomingPatientsRaw.length > 0;
+
   const categorySummary: RestoreValidationReport['categorySummary'] = [];
   let totalRecordsInFile = 0;
   let duplicateIdsCount = 0;
@@ -294,6 +340,7 @@ export async function validateRestoreBackupJson(
   for (const cat of categoriesFound) {
     const arr = Array.isArray(parsed.records?.[cat]) ? parsed.records[cat] : [];
     const existingSet = existingIdsByCategory[cat] || new Set<string>();
+    const seenIdsInCategory = new Set<string>();
     let dup = 0;
     let added = 0;
     for (const item of arr) {
@@ -301,6 +348,21 @@ export async function validateRestoreBackupJson(
         errors.push(`Category '${cat}' contains a record missing a valid string 'id'.`);
         continue;
       }
+      if (seenIdsInCategory.has(item.id)) {
+        errors.push(`Category '${cat}' contains duplicate record id '${item.id}' inside backup bundle.`);
+        continue;
+      }
+      seenIdsInCategory.add(item.id);
+
+      if (enforcePatientReferentialCheck && categoriesRequiringPatientRef.has(cat)) {
+        const refPatId = typeof item.patientId === 'string' ? item.patientId.trim() : '';
+        if (!refPatId || !knownPatientRefs.has(refPatId)) {
+          errors.push(
+            `Referential integrity error in '${cat}' record '${item.id}': missing or unknown patientId '${refPatId || 'empty'}'.`
+          );
+        }
+      }
+
       if (existingSet.has(item.id)) {
         dup += 1;
       } else {

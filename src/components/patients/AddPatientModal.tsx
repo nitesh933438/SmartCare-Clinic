@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useData } from '../../context/DataContext';
 import { Gender, BloodGroup, Patient } from '../../types/clinic';
@@ -10,6 +10,9 @@ interface AddPatientModalProps {
   onCreated?: (patient: Patient) => void;
   onSelectExisting?: (patient: Patient) => void;
 }
+
+const createPatientIdemKey = () =>
+  `pat_idem_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 
 export const AddPatientModal: React.FC<AddPatientModalProps> = ({
   isOpen,
@@ -32,14 +35,30 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
   const [emergencyRelation, setEmergencyRelation] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const isSubmittingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string>(createPatientIdemKey());
 
   // Duplicate warning modal state
   const [duplicatePatient, setDuplicatePatient] = useState<Patient | null>(null);
   const [showDuplicateWarning, setShowDuplicateWarning] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      idempotencyKeyRef.current = createPatientIdemKey();
+      setError(null);
+      setIsSaving(false);
+      isSubmittingRef.current = false;
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const performRegistration = async () => {
+    if (isSubmittingRef.current || isSaving) return;
+    isSubmittingRef.current = true;
+    setIsSaving(true);
     setError(null);
     const allergies = allergiesText
       ? allergiesText.split(',').map((s) => s.trim()).filter(Boolean)
@@ -63,17 +82,23 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
           relationship: emergencyRelation.trim() || 'Family',
           phone: emergencyPhone.trim() || phone.trim(),
         },
+        idempotencyKey: idempotencyKeyRef.current,
       });
 
+      idempotencyKeyRef.current = createPatientIdemKey();
       if (onCreated) onCreated(newPat);
       onClose();
     } catch (err: any) {
       setError(err?.message || 'Error creating patient record');
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSaving(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSaving) return;
     if (!name.trim()) {
       setError('Patient name is required');
       return;
@@ -87,7 +112,7 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
       return;
     }
 
-    // Check duplicate phone number
+    // Check duplicate phone number (never auto-merges on similar names alone)
     const existing = checkDuplicatePatient(phone, name);
     if (existing && !showDuplicateWarning) {
       setDuplicatePatient(existing);
@@ -100,7 +125,7 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden my-8 animate-in fade-in zoom-in-95">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden my-8 animate-in fade-in zoom-in-95 relative">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
           <div className="flex items-center gap-2.5">
@@ -138,8 +163,15 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
             </p>
 
             <div className="p-3.5 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 text-left w-full max-w-md text-xs space-y-1 mb-6">
-              <div className="font-bold text-slate-900 dark:text-white">
-                {duplicatePatient.name} ({duplicatePatient.patientId})
+              <div className="font-bold text-slate-900 dark:text-white flex items-center justify-between">
+                <span>
+                  {duplicatePatient.name} ({duplicatePatient.patientId})
+                </span>
+                {duplicatePatient.status === 'Archived' && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">
+                    Archived
+                  </span>
+                )}
               </div>
               <div className="text-slate-500">
                 Age: {duplicatePatient.age} · Gender: {duplicatePatient.gender} · Blood Group: {duplicatePatient.bloodGroup}
@@ -160,15 +192,16 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
                 className="w-full py-2 px-4 bg-teal-600 hover:bg-teal-500 text-white rounded-lg font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <ExternalLink className="w-4 h-4" />
-                <span>Open Existing Profile & Record Visit</span>
+                <span>Open Existing Profile &amp; Record Visit</span>
               </button>
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => {
                   setShowDuplicateWarning(false);
                   performRegistration();
                 }}
-                className="w-full py-2 px-4 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg font-medium text-xs cursor-pointer"
+                className="w-full py-2 px-4 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg font-medium text-xs cursor-pointer disabled:opacity-50"
               >
                 Register as Separate Record
               </button>
@@ -178,7 +211,7 @@ export const AddPatientModal: React.FC<AddPatientModalProps> = ({
               onClick={() => setShowDuplicateWarning(false)}
               className="mt-3 text-xs text-slate-400 hover:underline cursor-pointer"
             >
-              Cancel & Edit Details
+              Cancel &amp; Edit Details
             </button>
           </div>
         )}

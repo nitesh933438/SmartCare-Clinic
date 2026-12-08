@@ -4,6 +4,8 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useData } from '../../context/DataContext';
 import { NavModule } from './Sidebar';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { NetworkStatusPill } from '../pwa/NetworkStatusIndicator';
 import {
   Search,
   Bell,
@@ -49,6 +51,8 @@ export const Topbar: React.FC<TopbarProps> = ({
     isNotificationRead,
     userPreferences,
     clinicSettings,
+    isDemoMode,
+    isFirebaseLive,
     formatDateTime,
     canPerform,
   } = useData();
@@ -97,16 +101,20 @@ export const Topbar: React.FC<TopbarProps> = ({
           </h2>
         </div>
 
-        {/* Firebase live status + clinic timezone indicator */}
-        <div
-          className="hidden md:flex items-center gap-1.5 ml-2 px-2 py-0.5 rounded text-[11px] font-medium bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-800 dark:text-teal-300"
-          title={`Active clinic timezone: ${clinicSettings.timezone}`}
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-teal-500 inline-block animate-pulse" />
-          <span>Firebase Live</span>
-          <span className="text-teal-400 dark:text-teal-700">·</span>
-          <span className="font-mono text-[10px]">{clinicSettings.timezone}</span>
-        </div>
+        {/* Environment mode (Demo Sandbox vs Live Firebase) + Network Status */}
+        <NetworkStatusPill isDemoMode={isDemoMode || !firebaseUser} />
+        {!(isDemoMode || !firebaseUser) && (
+          <div
+            className={`hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border ${
+              isFirebaseLive
+                ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-200/80 dark:border-teal-800/80 text-teal-800 dark:text-teal-300'
+                : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+            title={`Active clinic timezone: ${clinicSettings.timezone}`}
+          >
+            <span className="font-mono text-[10px]">{clinicSettings.timezone}</span>
+          </div>
+        )}
       </div>
 
       {/* Center / Search zone */}
@@ -126,8 +134,9 @@ export const Topbar: React.FC<TopbarProps> = ({
         </button>
       </div>
 
-      {/* Right actions: search mobile, language, theme, notifications, profile */}
+      {/* Right actions: install app, search mobile, language, theme, notifications, profile */}
       <div className="flex items-center gap-2 sm:gap-3">
+        <PWAInstallButton />
         {/* Mobile search button */}
         <button
           onClick={onOpenSearch}

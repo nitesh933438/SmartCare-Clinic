@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useNetwork } from '../../context/NetworkContext';
+import { NetworkStatusBanner, NetworkStatusPill } from '../pwa/NetworkStatusIndicator';
 import {
   Activity,
   Clock,
@@ -22,6 +24,7 @@ export const AccessPendingScreen: React.FC = () => {
     useAuth();
   const { t, language, setLanguage } = useLanguage();
   const { theme, toggleTheme } = useTheme();
+  const { isOffline } = useNetwork();
 
   const [checking, setChecking] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -66,6 +69,7 @@ export const AccessPendingScreen: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          <NetworkStatusPill />
           <div className="relative inline-flex items-center">
             <Globe className="w-4 h-4 text-slate-500 mr-1.5" />
             <select
@@ -92,7 +96,8 @@ export const AccessPendingScreen: React.FC = () => {
 
       {/* Main card */}
       <main className="flex-1 flex items-center justify-center px-4 py-8">
-        <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-lg p-6 sm:p-8 relative overflow-hidden">
+        <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-lg p-6 sm:p-8 relative overflow-hidden space-y-4">
+          <NetworkStatusBanner />
           {/* Header icon badge */}
           <div className="flex flex-col items-center text-center">
             <div
@@ -124,6 +129,8 @@ export const AccessPendingScreen: React.FC = () => {
                 <img
                   src={currentUser.avatarUrl}
                   alt={currentUser.name}
+                  loading="lazy"
+                  decoding="async"
                   className="w-12 h-12 rounded-full object-cover border-2 border-white dark:border-slate-700 shadow-xs"
                 />
               ) : (
@@ -199,8 +206,8 @@ export const AccessPendingScreen: React.FC = () => {
           <div className="mt-6 space-y-2.5">
             <button
               onClick={handleCheckStatus}
-              disabled={checking}
-              className="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-500 text-white font-medium text-xs sm:text-sm rounded-lg flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-60"
+              disabled={isOffline || checking}
+              className="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-500 text-white font-medium text-xs sm:text-sm rounded-lg flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <RefreshCw className={`w-4 h-4 ${checking ? 'animate-spin' : ''}`} />
               <span>{checking ? 'Querying Firestore...' : t.auth.checkStatusBtn}</span>

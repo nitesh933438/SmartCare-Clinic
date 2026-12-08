@@ -96,6 +96,8 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
               <img
                 src={member.photoURL}
                 alt={member.name}
+                loading="lazy"
+                decoding="async"
                 className="w-11 h-11 rounded-xl object-cover border border-slate-200 dark:border-slate-700"
               />
             ) : (

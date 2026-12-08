@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { Appointment, AppointmentType, AppointmentStatus, Patient } from '../types/clinic';
@@ -7,20 +7,17 @@ import {
   Calendar,
   Plus,
   Search,
-  Filter,
   CheckCircle2,
-  Clock,
-  User,
   Stethoscope,
   X,
   AlertCircle,
   Play,
   UserPlus,
-  Users,
-  ShieldCheck,
   CalendarDays,
   ListOrdered,
-  Phone,
+  Loader2,
+  CalendarClock,
+  XCircle,
 } from 'lucide-react';
 
 interface AppointmentsPageProps {
@@ -38,6 +35,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     clinicSettings,
     bookAppointment,
     updateAppointmentStatus,
+    rescheduleAppointment,
     formatDate,
     formatTime,
     formatCurrency,
@@ -53,6 +51,34 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [isBookModalOpen, setIsBookModalOpen] = useState(false);
   const [isNewPatientModalOpen, setIsNewPatientModalOpen] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const isSubmittingRef = useRef(false);
+  const isActionSubmittingRef = useRef(false);
+  const appointmentIdempotencyKeyRef = useRef<string>(
+    `apt_idem_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+  );
+
+  // Reschedule modal state
+  const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
+  const [rescheduleDoctorName, setRescheduleDoctorName] = useState('');
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleTime, setRescheduleTime] = useState('');
+  const [rescheduleReason, setRescheduleReason] = useState('');
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+  const [isRescheduling, setIsRescheduling] = useState(false);
+  const isRescheduleSubmittingRef = useRef(false);
+  const rescheduleIdempotencyKeyRef = useRef<string>(
+    `apt_resched_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+  );
+
+  // Cancel confirmation modal state
+  const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const isCancelSubmittingRef = useRef(false);
 
   // New appointment form state
   const [selectedPatientId, setSelectedPatientId] = useState(patients[0]?.id || '');
@@ -84,26 +110,126 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     return matchesSearch && matchesDoctor && matchesStatus;
   });
 
-  const handleBookSubmit = (e: React.FormEvent) => {
+  const handleOpenBookModal = () => {
+    setFormError(null);
+    setDate(getClinicToday());
+    setIsBookModalOpen(true);
+  };
+
+  const handleBookSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isSaving) return;
+    isSubmittingRef.current = true;
+    setFormError(null);
+
     const pat = patients.find((p) => p.id === selectedPatientId);
-    if (!pat) return;
+    if (!pat) {
+      setFormError('Please select a valid registered patient.');
+      isSubmittingRef.current = false;
+      return;
+    }
 
-    bookAppointment({
-      patientId: pat.id,
-      patientName: pat.name,
-      patientPhone: pat.phone,
-      doctorName,
-      department,
-      date,
-      time,
-      type,
-      symptoms: symptoms.trim() || 'General OPD follow-up',
-      fee,
-    });
+    const chosenDoctor = doctors.find((d) => d.name === doctorName);
+    setIsSaving(true);
+    try {
+      await bookAppointment({
+        patientId: pat.id,
+        patientName: pat.name,
+        patientPhone: pat.phone,
+        doctorId: chosenDoctor?.id,
+        doctorName,
+        department,
+        date,
+        time,
+        type,
+        symptoms: symptoms.trim() || 'General OPD follow-up',
+        fee,
+        durationMinutes:
+          chosenDoctor?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15,
+        idempotencyKey: appointmentIdempotencyKeyRef.current,
+      });
 
-    setIsBookModalOpen(false);
-    setSymptoms('');
+      appointmentIdempotencyKeyRef.current = `apt_idem_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      setIsBookModalOpen(false);
+      setSymptoms('');
+    } catch (err: any) {
+      setFormError(err?.message || 'Error booking appointment slot');
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSaving(false);
+    }
+  };
+
+  const handleQueueStatusChange = async (apt: Appointment, nextStatus: AppointmentStatus) => {
+    if (isActionSubmittingRef.current || actionBusyId) return;
+    isActionSubmittingRef.current = true;
+    setActionError(null);
+    setActionBusyId(apt.id);
+    try {
+      await updateAppointmentStatus(apt.id, nextStatus);
+      if (nextStatus === 'Completed' && onStartConsultation) {
+        onStartConsultation(apt);
+      }
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to update appointment status.');
+    } finally {
+      isActionSubmittingRef.current = false;
+      setActionBusyId(null);
+    }
+  };
+
+  const openRescheduleModal = (apt: Appointment) => {
+    setRescheduleTarget(apt);
+    setRescheduleDoctorName(apt.doctorName);
+    setRescheduleDate(apt.date);
+    setRescheduleTime(apt.time);
+    setRescheduleReason('');
+    setRescheduleError(null);
+    rescheduleIdempotencyKeyRef.current = `apt_resched_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  };
+
+  const handleRescheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleTarget || isRescheduleSubmittingRef.current || isRescheduling) return;
+    isRescheduleSubmittingRef.current = true;
+    setRescheduleError(null);
+    setIsRescheduling(true);
+    try {
+      const chosenDoctor = doctors.find((d) => d.name === rescheduleDoctorName);
+      await rescheduleAppointment(
+        rescheduleTarget.id,
+        rescheduleDate,
+        rescheduleTime,
+        rescheduleReason,
+        rescheduleDoctorName,
+        chosenDoctor?.id,
+        rescheduleIdempotencyKeyRef.current
+      );
+      rescheduleIdempotencyKeyRef.current = `apt_resched_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      setRescheduleTarget(null);
+      setRescheduleReason('');
+    } catch (err: any) {
+      setRescheduleError(err?.message || 'Unable to reschedule appointment.');
+    } finally {
+      isRescheduleSubmittingRef.current = false;
+      setIsRescheduling(false);
+    }
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget || isCancelSubmittingRef.current || isCancelling) return;
+    isCancelSubmittingRef.current = true;
+    setCancelError(null);
+    setIsCancelling(true);
+    try {
+      await updateAppointmentStatus(cancelTarget.id, 'Cancelled');
+      setCancelTarget(null);
+    } catch (err: any) {
+      setCancelError(err?.message || 'Unable to cancel appointment.');
+    } finally {
+      isCancelSubmittingRef.current = false;
+      setIsCancelling(false);
+    }
   };
 
   return (
@@ -128,7 +254,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
             <span>Register Patient</span>
           </button>
           <button
-            onClick={() => setIsBookModalOpen(true)}
+            onClick={handleOpenBookModal}
             className="px-4 py-2 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -218,24 +344,46 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
             ))}
           </div>
         </div>
-      ) : activeTab === 'calendar' ? (
+      ) : activeTab === 'calendar' ? (() => {
+        const todayStr = getClinicToday();
+        const [calY, calM] = todayStr.split('-').map(Number);
+        const yearNum = calY || 2026;
+        const monthNum = calM || 1;
+        const monthLabel = new Intl.DateTimeFormat('en-US', {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }).format(new Date(Date.UTC(yearNum, monthNum - 1, 1)));
+        const firstWeekday = new Date(Date.UTC(yearNum, monthNum - 1, 1)).getUTCDay();
+        const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
+        const prefix = `${String(yearNum).padStart(4, '0')}-${String(monthNum).padStart(2, '0')}`;
+        return (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Clinic Appointment Calendar (March 2026)
+              Clinic Appointment Calendar ({monthLabel})
             </h3>
-            <span className="text-xs font-mono text-teal-600 dark:text-teal-400">Daily View Active</span>
+            <span className="text-xs font-mono text-teal-600 dark:text-teal-400">
+              {clinicSettings.timezone}
+            </span>
           </div>
           <div className="grid grid-cols-7 gap-2 text-center text-xs">
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
               <div key={d} className="font-bold text-slate-400 py-2">{d}</div>
             ))}
-            {Array.from({ length: 31 }).map((_, i) => {
+            {Array.from({ length: firstWeekday }).map((_, i) => (
+              <div key={`pad-${i}`} className="p-3 rounded-lg min-h-20" />
+            ))}
+            {Array.from({ length: daysInMonth }).map((_, i) => {
               const dayNum = i + 1;
-              const isToday = dayNum === 7;
+              const dateKey = `${prefix}-${String(dayNum).padStart(2, '0')}`;
+              const isToday = dateKey === todayStr;
+              const bookedCount = appointments.filter(
+                (a) => a.date === dateKey && a.status !== 'Cancelled'
+              ).length;
               return (
                 <div
-                  key={i}
+                  key={dateKey}
                   className={`p-3 rounded-lg border text-left min-h-20 flex flex-col justify-between ${
                     isToday
                       ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 font-semibold'
@@ -243,14 +391,24 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                   }`}
                 >
                   <span className="font-mono text-xs">{dayNum}</span>
-                  {dayNum === 7 && <span className="text-[10px] font-bold text-teal-600 dark:text-teal-400">14 Booked</span>}
-                  {dayNum === 8 && <span className="text-[10px] text-slate-400">8 Booked</span>}
+                  {bookedCount > 0 && (
+                    <span
+                      className={`text-[10px] ${
+                        isToday
+                          ? 'font-bold text-teal-600 dark:text-teal-400'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {bookedCount} Booked
+                    </span>
+                  )}
                 </div>
               );
             })}
           </div>
         </div>
-      ) : (
+        );
+      })() : (
         <>
           {/* Filter and Search Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
@@ -292,9 +450,26 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 <option value="Scheduled">Scheduled</option>
                 <option value="In Consultation">In Consultation</option>
                 <option value="Completed">Completed</option>
+                <option value="Cancelled">Cancelled</option>
               </select>
             </div>
           </div>
+
+          {actionError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{actionError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="p-0.5 text-rose-500 hover:text-rose-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* Appointments Queue Table */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
@@ -305,7 +480,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                     <th className="py-3 px-4 font-semibold">Token #</th>
                     <th className="py-3 px-4 font-semibold">Patient Name</th>
                     <th className="py-3 px-4 font-semibold">Doctor & Speciality</th>
-                    <th className="py-3 px-4 font-semibold">Slot Time</th>
+                    <th className="py-3 px-4 font-semibold">Date & Slot Time</th>
                     <th className="py-3 px-4 font-semibold">Type</th>
                     <th className="py-3 px-4 font-semibold">Symptoms / Complaints</th>
                     <th className="py-3 px-4 font-semibold">{t.common.status}</th>
@@ -340,7 +515,11 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                        {formatTime(apt.time)}
+                        <div>{formatTime(apt.time)}</div>
+                        <div className="text-[10px] text-slate-400">
+                          {formatDate(apt.date)}
+                          {apt.rescheduledAt ? ' · Rescheduled' : ''}
+                        </div>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">
                         {apt.type}
@@ -354,8 +533,10 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                             apt.status === 'Completed'
                               ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200'
                               : apt.status === 'In Consultation'
-                              ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 animate-pulse'
-                              : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200'
+                                ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 animate-pulse'
+                                : apt.status === 'Cancelled'
+                                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200'
+                                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200'
                           }`}
                         >
                           {apt.status}
@@ -364,29 +545,72 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           {apt.status === 'Scheduled' && (
-                            <button
-                              onClick={() => updateAppointmentStatus(apt.id, 'In Consultation')}
-                              className="px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 rounded border border-blue-200 inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Play className="w-3 h-3" />
-                              <span>Call In</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={actionBusyId === apt.id}
+                                onClick={() => handleQueueStatusChange(apt, 'In Consultation')}
+                                className="px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 rounded border border-blue-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <Play className="w-3 h-3" />
+                                <span>Call In</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={actionBusyId === apt.id}
+                                onClick={() => openRescheduleModal(apt)}
+                                className="px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <CalendarClock className="w-3 h-3" />
+                                <span>Reschedule</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={actionBusyId === apt.id}
+                                onClick={() => {
+                                  setCancelError(null);
+                                  setCancelTarget(apt);
+                                }}
+                                className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <XCircle className="w-3 h-3" />
+                                <span>Cancel</span>
+                              </button>
+                            </>
                           )}
                           {apt.status === 'In Consultation' && (
-                            <button
-                              onClick={() => {
-                                updateAppointmentStatus(apt.id, 'Completed');
-                                if (onStartConsultation) onStartConsultation(apt);
-                              }}
-                              className="px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 rounded border border-emerald-200 inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3 h-3" />
-                              <span>Complete & Prescribe</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={actionBusyId === apt.id}
+                                onClick={() => handleQueueStatusChange(apt, 'Completed')}
+                                className="px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 rounded border border-emerald-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>Complete & Prescribe</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={actionBusyId === apt.id}
+                                onClick={() => {
+                                  setCancelError(null);
+                                  setCancelTarget(apt);
+                                }}
+                                className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              >
+                                <XCircle className="w-3 h-3" />
+                                <span>Cancel</span>
+                              </button>
+                            </>
                           )}
                           {apt.status === 'Completed' && (
                             <span className="text-[11px] text-slate-400 font-mono">
                               Finished ({formatCurrency(apt.fee)})
+                            </span>
+                          )}
+                          {apt.status === 'Cancelled' && (
+                            <span className="text-[11px] text-slate-400 font-mono">
+                              Slot Released
                             </span>
                           )}
                         </div>
@@ -432,6 +656,13 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
             </div>
 
             <form onSubmit={handleBookSubmit} className="space-y-4 text-xs">
+              {formError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Select Registered Patient *
@@ -450,31 +681,43 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 </select>
               </div>
 
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Attending Doctor
+                </label>
+                <select
+                  value={doctorName}
+                  onChange={(e) => {
+                    const chosen = doctors.find((d) => d.name === e.target.value);
+                    setDoctorName(e.target.value);
+                    if (chosen) {
+                      setDepartment(chosen.department);
+                      setFee(chosen.consultationFee);
+                    } else {
+                      setFee(clinicSettings.defaultConsultationFee);
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                >
+                  {(activeDoctors.length > 0 ? activeDoctors : doctors).map((d) => (
+                    <option key={d.id} value={d.name}>
+                      {d.name} ({d.specialization} · {d.slotDurationMinutes}m slot)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Attending Doctor
+                    Appointment Date
                   </label>
-                  <select
-                    value={doctorName}
-                    onChange={(e) => {
-                      const chosen = doctors.find((d) => d.name === e.target.value);
-                      setDoctorName(e.target.value);
-                      if (chosen) {
-                        setDepartment(chosen.department);
-                        setFee(chosen.consultationFee);
-                      } else {
-                        setFee(clinicSettings.defaultConsultationFee);
-                      }
-                    }}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                  >
-                    {(activeDoctors.length > 0 ? activeDoctors : doctors).map((d) => (
-                      <option key={d.id} value={d.name}>
-                        {d.name} ({d.specialization})
-                      </option>
-                    ))}
-                  </select>
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -513,12 +756,219 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 font-semibold text-white bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 rounded-lg shadow-xs cursor-pointer"
+                  disabled={isSaving}
+                  className="px-5 py-2 font-semibold text-white bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 rounded-lg shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Confirm Slot & Generate Token
+                  {isSaving && <Loader2 className="w-4 h-4 animate-spin text-teal-300" />}
+                  <span>{isSaving ? 'Booking Slot...' : 'Confirm Slot & Generate Token'}</span>
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Reschedule Appointment Modal */}
+      {rescheduleTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 mb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Reschedule Appointment
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Token #{rescheduleTarget.tokenNumber} · {rescheduleTarget.patientName} with {rescheduleTarget.doctorName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isRescheduling && setRescheduleTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRescheduleSubmit} className="space-y-4 text-xs">
+              {rescheduleError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{rescheduleError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Attending Doctor
+                </label>
+                <select
+                  aria-label="Attending Doctor for Reschedule"
+                  value={rescheduleDoctorName}
+                  onChange={(e) => {
+                    setRescheduleDoctorName(e.target.value);
+                    rescheduleIdempotencyKeyRef.current = `apt_resched_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                >
+                  {(activeDoctors.length > 0 ? activeDoctors : doctors).map((d) => (
+                    <option key={d.id} value={d.name}>
+                      {d.name} ({d.specialization} · {d.slotDurationMinutes}m slot)
+                    </option>
+                  ))}
+                  {rescheduleTarget &&
+                    !(activeDoctors.length > 0 ? activeDoctors : doctors).some(
+                      (d) => d.name === rescheduleTarget.doctorName
+                    ) && (
+                      <option value={rescheduleTarget.doctorName}>
+                        {rescheduleTarget.doctorName}
+                      </option>
+                    )}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    New Date
+                  </label>
+                  <input
+                    type="date"
+                    value={rescheduleDate}
+                    onChange={(e) => {
+                      setRescheduleDate(e.target.value);
+                      rescheduleIdempotencyKeyRef.current = `apt_resched_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+                    }}
+                    required
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    New Slot Time
+                  </label>
+                  <input
+                    type="text"
+                    value={rescheduleTime}
+                    onChange={(e) => {
+                      setRescheduleTime(e.target.value);
+                      rescheduleIdempotencyKeyRef.current = `apt_resched_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+                    }}
+                    placeholder="12:00 PM"
+                    required
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
+                {rescheduleDoctorName.trim().toLowerCase() ===
+                  rescheduleTarget.doctorName.trim().toLowerCase() &&
+                rescheduleDate === rescheduleTarget.date ? (
+                  <span>
+                    Same doctor &amp; date: existing{' '}
+                    <strong className="font-mono text-slate-900 dark:text-white">
+                      Token #{rescheduleTarget.tokenNumber}
+                    </strong>{' '}
+                    will be preserved.
+                  </span>
+                ) : (
+                  <span>
+                    Queue transfer: a new token will be allocated from{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {rescheduleDoctorName || rescheduleTarget.doctorName}
+                    </strong>
+                    &apos;s queue for <span className="font-mono">{rescheduleDate}</span>.
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Reason for Rescheduling (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={rescheduleReason}
+                  onChange={(e) => setRescheduleReason(e.target.value)}
+                  placeholder="e.g. Patient requested afternoon slot"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={isRescheduling}
+                  onClick={() => setRescheduleTarget(null)}
+                  className="px-4 py-2 font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Keep Current Slot
+                </button>
+                <button
+                  type="submit"
+                  disabled={isRescheduling}
+                  className="px-5 py-2 font-semibold text-white bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 rounded-lg shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isRescheduling && <Loader2 className="w-4 h-4 animate-spin text-teal-300" />}
+                  <span>{isRescheduling ? 'Rescheduling...' : 'Confirm Reschedule'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Appointment Confirmation Modal */}
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Cancel Appointment &amp; Release Slot
+              </h3>
+              <button
+                type="button"
+                onClick={() => !isCancelling && setCancelTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {cancelError && (
+              <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{cancelError}</span>
+              </div>
+            )}
+
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              Cancel Token <strong>#{cancelTarget.tokenNumber}</strong> for{' '}
+              <strong>{cancelTarget.patientName}</strong> with{' '}
+              <strong>{cancelTarget.doctorName}</strong> on {formatDate(cancelTarget.date)} at{' '}
+              {formatTime(cancelTarget.time)}? The reserved slot will be released for other patients while preserving the historical token record.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={isCancelling}
+                onClick={() => setCancelTarget(null)}
+                className="px-4 py-2 font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 rounded-lg cursor-pointer"
+              >
+                Keep Appointment
+              </button>
+              <button
+                type="button"
+                disabled={isCancelling}
+                onClick={handleConfirmCancel}
+                className="px-4 py-2 font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {isCancelling && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{isCancelling ? 'Cancelling...' : 'Confirm Cancellation'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

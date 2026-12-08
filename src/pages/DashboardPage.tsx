@@ -74,7 +74,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const canViewPayroll = role === 'Admin' || role === 'Accountant';
 
   const [preset, setPreset] = useState<DatePresetId>('this_month');
-  const [customStart, setCustomStart] = useState('2026-03-01');
+  const [customStart, setCustomStart] = useState(`${todayStr.slice(0, 7)}-01`);
   const [customEnd, setCustomEnd] = useState(todayStr);
 
   const resolvedRange = useMemo(

@@ -39,6 +39,7 @@ import {
   PRIMARY_ADMIN_EMAIL,
 } from '../lib/firestore';
 import { createAuditLogRecord } from '../lib/auditLogger';
+import { purgeNonShellCachesOnLogout } from '../lib/connectivity';
 
 export type SessionStatus = 'active' | 'expired' | 'reauth_required' | 'signed_out';
 const PORTAL_INTENT_KEY = 'smartcare_portal_intent';
@@ -57,6 +58,8 @@ interface AuthContextType {
   isPatientEmailVerified: boolean;
   isPatientActiveLinked: boolean;
   isDemoPatient: boolean;
+  isDemoStaff: boolean;
+  isDemoMode: boolean;
   isAuthLoading: boolean;
   authError: string | null;
   sessionStatus: SessionStatus;
@@ -97,15 +100,18 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(DEMO_USERS[0]);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [staffProfile, setStaffProfile] = useState<UserProfile | null>(null);
   const [patientAccount, setPatientAccount] = useState<PatientAccount | null>(null);
   const [accountType, setAccountType] = useState<PortalAccountType>('staff');
   const [isDemoPatient, setIsDemoPatient] = useState<boolean>(false);
+  const [isDemoStaff, setIsDemoStaff] = useState<boolean>(false);
+  const isDemoPatientRef = useRef<boolean>(false);
+  const isDemoStaffRef = useRef<boolean>(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [sessionStatus, setSessionStatus] = useState<SessionStatus>('active');
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>('signed_out');
   const [lastSensitiveReauthAt, setLastSensitiveReauthAt] = useState<number | null>(null);
   const [pendingAuthAuditEvents, setPendingAuthAuditEvents] = useState<AuditLog[]>([]);
   const auditQueueRef = useRef<AuditLog[]>([]);
@@ -158,7 +164,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (fbUser: FirebaseUser, displayNameOverride?: string) => {
       setPortalIntent('patient');
       setAccountType('patient');
+      isDemoPatientRef.current = false;
+      isDemoStaffRef.current = false;
       setIsDemoPatient(false);
+      setIsDemoStaff(false);
       setCurrentUser(null);
       setStaffProfile(null);
       const acct = await syncPatientAccountOnLogin(fbUser, displayNameOverride);
@@ -173,7 +182,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       setPortalIntent('staff');
       setAccountType('staff');
+      isDemoPatientRef.current = false;
+      isDemoStaffRef.current = false;
       setIsDemoPatient(false);
+      setIsDemoStaff(false);
       setPatientAccount(null);
       const profile = await syncUserProfileOnLogin(
         fbUser,
@@ -217,6 +229,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
       if (fbUser) {
+        isDemoPatientRef.current = false;
+        isDemoStaffRef.current = false;
+        setIsDemoPatient(false);
+        setIsDemoStaff(false);
         const intent = getPortalIntent();
         const existingPatientAcct = await getPatientAccountFromFirestore(fbUser.uid).catch(() => null);
         const existingStaffAcct = await getStaffProfile(fbUser.uid).catch(() => null);
@@ -229,6 +245,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } else {
           await loadProfile(fbUser);
         }
+      } else if (!isDemoStaffRef.current && !isDemoPatientRef.current) {
+        setCurrentUser(null);
+        setStaffProfile(null);
+        setPatientAccount(null);
+        setAccountType('staff');
+        setLastSensitiveReauthAt(null);
+        setSessionStatus('signed_out');
       }
       setIsAuthLoading(false);
     });
@@ -623,6 +646,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginAsDemoPatient = async (): Promise<boolean> => {
+    isDemoPatientRef.current = true;
+    isDemoStaffRef.current = false;
     if (auth.currentUser) {
       await fbSignOut(auth);
       setFirebaseUser(null);
@@ -630,6 +655,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPortalIntent('patient');
     setAccountType('patient');
     setIsDemoPatient(true);
+    setIsDemoStaff(false);
     setCurrentUser(null);
     setStaffProfile(null);
     setPatientAccount({
@@ -651,6 +677,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginAsDemo = async (email: string, role?: StaffRole): Promise<boolean> => {
     // Live Firebase users cannot bypass into demo accounts without signing out first
+    isDemoStaffRef.current = true;
+    isDemoPatientRef.current = false;
     if (auth.currentUser) {
       await fbSignOut(auth);
       setFirebaseUser(null);
@@ -658,6 +686,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setPortalIntent('staff');
     setAccountType('staff');
+    setIsDemoStaff(true);
     setIsDemoPatient(false);
     setPatientAccount(null);
 
@@ -718,6 +747,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         Boolean(auth.currentUser)
       );
     }
+    isDemoStaffRef.current = false;
+    isDemoPatientRef.current = false;
     try {
       if (auth.currentUser) {
         await fbSignOut(auth);
@@ -725,9 +756,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {
       console.warn('Sign out error:', e);
     }
+    try {
+      localStorage.removeItem(PORTAL_INTENT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    void purgeNonShellCachesOnLogout();
     setCurrentUser(null);
     setStaffProfile(null);
     setPatientAccount(null);
+    setIsDemoStaff(false);
     setIsDemoPatient(false);
     setAccountType('staff');
     setFirebaseUser(null);
@@ -740,7 +778,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * to prevent client-side privilege escalation.
    */
   const switchUser = (userId: string): boolean => {
-    if (firebaseUser || auth.currentUser) {
+    if (firebaseUser || auth.currentUser || !isDemoStaffRef.current) {
       enqueueAuthAudit(
         {
           actorUid: currentUser?.id || 'firebase-user',
@@ -753,7 +791,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           reason: 'Demo role switching is disabled during live Firebase Authentication',
           details: 'Blocked attempt to switch demo profile while live Firebase session is active.',
         },
-        true
+        Boolean(auth.currentUser)
       );
       return false;
     }
@@ -854,6 +892,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  const isDemoMode = isDemoStaff || isDemoPatient;
   const isPatientSession = accountType === 'patient' && (!!patientAccount || isDemoPatient);
   const isAuthenticated = !!currentUser || !!firebaseUser || isPatientSession;
   const isAuthorized = accountType === 'staff' && currentUser?.status === 'active';
@@ -888,6 +927,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isPatientEmailVerified,
         isPatientActiveLinked,
         isDemoPatient,
+        isDemoStaff,
+        isDemoMode,
         isAuthLoading,
         authError,
         sessionStatus,

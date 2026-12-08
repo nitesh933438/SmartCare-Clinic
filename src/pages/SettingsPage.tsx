@@ -1,13 +1,37 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { NavModule } from '../components/layout/Sidebar';
-import { ClinicProfileTab } from '../components/settings/ClinicProfileTab';
-import { DoctorsDepartmentsTab } from '../components/settings/DoctorsDepartmentsTab';
-import { PreferencesTab } from '../components/settings/PreferencesTab';
-import { NotificationCenterPanel } from '../components/notifications/NotificationCenterModal';
-import { BackupRecoveryTab } from '../components/settings/BackupRecoveryTab';
+import { PWAInstallButton } from '../components/pwa/PWAInstallButton';
+import { NetworkStatusPill } from '../components/pwa/NetworkStatusIndicator';
+import { ModuleLoadingSkeleton } from '../components/pwa/ModuleLoadingSkeleton';
+
+const ClinicProfileTab = lazy(() =>
+  import('../components/settings/ClinicProfileTab').then((m) => ({
+    default: m.ClinicProfileTab,
+  }))
+);
+const DoctorsDepartmentsTab = lazy(() =>
+  import('../components/settings/DoctorsDepartmentsTab').then((m) => ({
+    default: m.DoctorsDepartmentsTab,
+  }))
+);
+const PreferencesTab = lazy(() =>
+  import('../components/settings/PreferencesTab').then((m) => ({
+    default: m.PreferencesTab,
+  }))
+);
+const NotificationCenterPanel = lazy(() =>
+  import('../components/notifications/NotificationCenterModal').then((m) => ({
+    default: m.NotificationCenterPanel,
+  }))
+);
+const BackupRecoveryTab = lazy(() =>
+  import('../components/settings/BackupRecoveryTab').then((m) => ({
+    default: m.BackupRecoveryTab,
+  }))
+);
 import {
   Building2,
   Stethoscope,
@@ -82,11 +106,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
-          <Cloud className="w-3.5 h-3.5 text-teal-600" />
-          <span className="font-mono">{clinicSettings.timezone}</span>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
-          <span className="font-mono font-semibold">{clinicSettings.currency}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <NetworkStatusPill />
+          <PWAInstallButton variant="card" />
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
+            <Cloud className="w-3.5 h-3.5 text-teal-600" />
+            <span className="font-mono">{clinicSettings.timezone}</span>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span className="font-mono font-semibold">{clinicSettings.currency}</span>
+          </div>
         </div>
       </div>
 
@@ -107,7 +135,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
-              smartcare-clinic-eabc0 · asia-southeast1 · Hardened RBAC Rules
+              smartcare-clinic-eabc0 · asia-southeast1 · Safe App-Shell PWA (Zero PHI Offline Cache)
             </p>
           </div>
         </div>
@@ -149,11 +177,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Active Tab Content */}
-      {activeTab === 'profile' && <ClinicProfileTab />}
-      {activeTab === 'clinical' && <DoctorsDepartmentsTab />}
-      {activeTab === 'preferences' && <PreferencesTab />}
-      {activeTab === 'notifications' && <NotificationCenterPanel onNavigate={onNavigate} />}
-      {activeTab === 'backup' && <BackupRecoveryTab />}
+      <Suspense fallback={<ModuleLoadingSkeleton label="Loading settings panel..." />}>
+        {activeTab === 'profile' && <ClinicProfileTab />}
+        {activeTab === 'clinical' && <DoctorsDepartmentsTab />}
+        {activeTab === 'preferences' && <PreferencesTab />}
+        {activeTab === 'notifications' && <NotificationCenterPanel onNavigate={onNavigate} />}
+        {activeTab === 'backup' && <BackupRecoveryTab />}
+      </Suspense>
     </div>
   );
 };

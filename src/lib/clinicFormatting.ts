@@ -50,6 +50,8 @@ export const DEFAULT_CLINIC_SETTINGS: ClinicSettings = {
     'Valid across registered dispensing pharmacies. Store medicines below 25°C away from sunlight.',
   defaultSlotDurationMinutes: 15,
   defaultConsultationFee: 600,
+  rxRequiredDirectSalePolicy: 'require_approved_rx',
+  allowMedicineReturnRestock: true,
 };
 
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {

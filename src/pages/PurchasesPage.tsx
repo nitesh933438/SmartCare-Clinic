@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
+import { addDaysToIso } from '../lib/analyticsEngine';
 import { PurchaseOrder, POStatus } from '../types/clinic';
 import {
   ShoppingBag,
@@ -19,7 +21,9 @@ import {
 
 export const PurchasesPage: React.FC = () => {
   const { t } = useLanguage();
-  const { purchases, suppliers, medicines, addPurchaseOrder, updatePOStatus, receiveGoods, purchaseInvoices } = useData();
+  const { purchases, suppliers, medicines, addPurchaseOrder, updatePOStatus, receiveGoods, purchaseInvoices, getClinicToday } = useData();
+  const { currentUser } = useAuth();
+  const todayStr = getClinicToday();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'po' | 'invoices'>('po');
@@ -28,7 +32,7 @@ export const PurchasesPage: React.FC = () => {
 
   // New PO form state
   const [selectedSupplierId, setSelectedSupplierId] = useState(suppliers[0]?.id || '');
-  const [expectedDate, setExpectedDate] = useState('2026-03-20');
+  const [expectedDate, setExpectedDate] = useState(addDaysToIso(todayStr, 7));
   const [poItems, setPoItems] = useState([
     { medicineId: medicines[0]?.id || 'med-1', medicineName: medicines[0]?.name || 'Augmentin 625', quantity: 50, estimatedPrice: 152 },
   ]);
@@ -36,8 +40,8 @@ export const PurchasesPage: React.FC = () => {
   // GRN Receiving form state
   const [supplierInvoiceRef, setSupplierInvoiceRef] = useState('SINV-9941');
   const [batchNumber, setBatchNumber] = useState('BCH-8821');
-  const [expiryDate, setExpiryDate] = useState('2027-12-31');
-  const [mfgDate, setMfgDate] = useState('2026-01-15');
+  const [expiryDate, setExpiryDate] = useState(addDaysToIso(todayStr, 365));
+  const [mfgDate, setMfgDate] = useState(addDaysToIso(todayStr, -30));
   const [receivedQty, setReceivedQty] = useState(50);
   const [freeQty, setFreeQty] = useState(5);
   const [purchaseRate, setPurchaseRate] = useState(150);
@@ -82,7 +86,7 @@ export const PurchasesPage: React.FC = () => {
       totalAmount: total * 1.05,
       itemsCount: poItems.length,
       paymentStatus: 'Credit',
-      createdBy: 'Priya Nair',
+      createdBy: currentUser?.name || 'Clinic Staff',
     });
 
     setIsNewModalOpen(false);
@@ -97,8 +101,8 @@ export const PurchasesPage: React.FC = () => {
       supplierId: receivingPo.supplierId,
       supplierName: receivingPo.supplierName,
       supplierInvoiceRef: supplierInvoiceRef.trim() || 'SINV-001',
-      receivedDate: '2026-03-07',
-      receivedBy: 'Priya Nair',
+      receivedDate: getClinicToday(),
+      receivedBy: currentUser?.name || 'Clinic Staff',
       items: receivingPo.items.map((it) => ({
         medicineId: it.medicineId,
         medicineName: it.medicineName,

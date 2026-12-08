@@ -3,55 +3,132 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { LanguageProvider } from './context/LanguageContext';
+import { NetworkProvider, useNetwork } from './context/NetworkContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider, useData } from './context/DataContext';
 
 import { Sidebar, NavModule } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
-import { SearchModal } from './components/layout/SearchModal';
 import { AuthScreen } from './components/auth/AuthScreen';
-import { AccessPendingScreen } from './components/auth/AccessPendingScreen';
-import { UserProfileModal } from './components/auth/UserProfileModal';
+import { NetworkStatusBanner } from './components/pwa/NetworkStatusIndicator';
+import { PWAUpdatePrompt } from './components/pwa/PWAUpdatePrompt';
+import { OfflineScreen } from './components/pwa/OfflineScreen';
+import { ModuleLoadingSkeleton } from './components/pwa/ModuleLoadingSkeleton';
 
-// Pages
-import { DashboardPage } from './pages/DashboardPage';
-import { PatientsPage } from './pages/PatientsPage';
-import { AppointmentsPage } from './pages/AppointmentsPage';
-import { ConsultationsPage } from './pages/ConsultationsPage';
-import { PrescriptionsPage } from './pages/PrescriptionsPage';
-import { PharmacyPage } from './pages/PharmacyPage';
-import { InventoryPage } from './pages/InventoryPage';
-import { BillingPage } from './pages/BillingPage';
-import { PurchasesPage } from './pages/PurchasesPage';
-import { SuppliersPage } from './pages/SuppliersPage';
-import { ExpensesPage } from './pages/ExpensesPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { StaffPage } from './pages/StaffPage';
-import { AuditLogsPage } from './pages/AuditLogsPage';
-import { SettingsPage } from './pages/SettingsPage';
-
-// Modals
-import { AddPatientModal } from './components/patients/AddPatientModal';
-import { NewBillingModal } from './components/billing/NewBillingModal';
-import { InvoiceModal } from './components/billing/InvoiceModal';
-import { NotificationCenterModal } from './components/notifications/NotificationCenterModal';
 import { Patient, Invoice } from './types/clinic';
-import { ShieldAlert, AlertTriangle, X } from 'lucide-react';
+import { ShieldAlert, AlertTriangle, X, Loader2 } from 'lucide-react';
+
+// Lazy-loaded Route & Portal Views for Code Splitting
+const AccessPendingScreen = lazy(() =>
+  import('./components/auth/AccessPendingScreen').then((m) => ({ default: m.AccessPendingScreen }))
+);
+const PatientAccessGateScreen = lazy(() =>
+  import('./components/patientPortal/PatientAccessGateScreen').then((m) => ({
+    default: m.PatientAccessGateScreen,
+  }))
+);
+const PatientPortalShell = lazy(() =>
+  import('./components/patientPortal/PatientPortalShell').then((m) => ({
+    default: m.PatientPortalShell,
+  }))
+);
+
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const PatientsPage = lazy(() =>
+  import('./pages/PatientsPage').then((m) => ({ default: m.PatientsPage }))
+);
+const AppointmentsPage = lazy(() =>
+  import('./pages/AppointmentsPage').then((m) => ({ default: m.AppointmentsPage }))
+);
+const ConsultationsPage = lazy(() =>
+  import('./pages/ConsultationsPage').then((m) => ({ default: m.ConsultationsPage }))
+);
+const PrescriptionsPage = lazy(() =>
+  import('./pages/PrescriptionsPage').then((m) => ({ default: m.PrescriptionsPage }))
+);
+const PharmacyPage = lazy(() =>
+  import('./pages/PharmacyPage').then((m) => ({ default: m.PharmacyPage }))
+);
+const InventoryPage = lazy(() =>
+  import('./pages/InventoryPage').then((m) => ({ default: m.InventoryPage }))
+);
+const BillingPage = lazy(() =>
+  import('./pages/BillingPage').then((m) => ({ default: m.BillingPage }))
+);
+const PurchasesPage = lazy(() =>
+  import('./pages/PurchasesPage').then((m) => ({ default: m.PurchasesPage }))
+);
+const SuppliersPage = lazy(() =>
+  import('./pages/SuppliersPage').then((m) => ({ default: m.SuppliersPage }))
+);
+const ExpensesPage = lazy(() =>
+  import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const StaffPage = lazy(() =>
+  import('./pages/StaffPage').then((m) => ({ default: m.StaffPage }))
+);
+const AuditLogsPage = lazy(() =>
+  import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+// Lazy-loaded Global Modals
+const SearchModal = lazy(() =>
+  import('./components/layout/SearchModal').then((m) => ({ default: m.SearchModal }))
+);
+const UserProfileModal = lazy(() =>
+  import('./components/auth/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
+const AddPatientModal = lazy(() =>
+  import('./components/patients/AddPatientModal').then((m) => ({ default: m.AddPatientModal }))
+);
+const NewBillingModal = lazy(() =>
+  import('./components/billing/NewBillingModal').then((m) => ({ default: m.NewBillingModal }))
+);
+const InvoiceModal = lazy(() =>
+  import('./components/billing/InvoiceModal').then((m) => ({ default: m.InvoiceModal }))
+);
+const NotificationCenterModal = lazy(() =>
+  import('./components/notifications/NotificationCenterModal').then((m) => ({
+    default: m.NotificationCenterModal,
+  }))
+);
 
 const ClinicPortal: React.FC = () => {
   const {
     currentUser,
     firebaseUser,
     isAuthenticated,
+    isAuthLoading,
     isPending,
     isSuspended,
+    isPatientSession,
+    isPatientActiveLinked,
     sessionStatus,
     logout,
   } = useAuth();
-  const { staff, canPerform, logAccessDenied, userPreferences } = useData();
+  const {
+    staff,
+    patients,
+    isDemoMode,
+    isFirebaseLive,
+    isSyncing,
+    refreshFromFirestore,
+    canPerform,
+    logAccessDenied,
+    userPreferences,
+  } = useData();
+  const { isOffline } = useNetwork();
 
   const [currentModule, setCurrentModule] = useState<NavModule>('dashboard');
   const [hasAppliedDefaultDashboard, setHasAppliedDefaultDashboard] = useState(false);
@@ -79,9 +156,11 @@ const ClinicPortal: React.FC = () => {
   const isStaffDeactivated =
     Boolean(firebaseUser) && matchingStaffRecord?.employmentStatus === 'Inactive';
 
+  const isLiveOffline = !isDemoMode && isOffline;
+
   // Apply user's preferred default dashboard once upon authentication
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || isPatientSession) {
       setHasAppliedDefaultDashboard(false);
       return;
     }
@@ -92,21 +171,49 @@ const ClinicPortal: React.FC = () => {
       }
       setHasAppliedDefaultDashboard(true);
     }
-  }, [isAuthenticated, hasAppliedDefaultDashboard, userPreferences.defaultDashboard, canPerform]);
+  }, [
+    isAuthenticated,
+    isPatientSession,
+    hasAppliedDefaultDashboard,
+    userPreferences.defaultDashboard,
+    canPerform,
+  ]);
 
   // Ensure currentModule automatically falls back to dashboard if role switches or loses module access
   useEffect(() => {
-    if (isAuthenticated && !canPerform(currentModule, 'view')) {
+    if (isAuthenticated && !isPatientSession && !canPerform(currentModule, 'view')) {
       setCurrentModule('dashboard');
     }
-  }, [isAuthenticated, currentUser?.role, currentModule, canPerform]);
+  }, [isAuthenticated, isPatientSession, currentUser?.role, currentModule, canPerform]);
+
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center gap-3 text-slate-600 dark:text-slate-300">
+        <Loader2 className="w-7 h-7 animate-spin text-teal-600" />
+        <span className="text-xs font-medium">Initializing SmartCare session...</span>
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return <AuthScreen onSuccess={() => setCurrentModule('dashboard')} />;
   }
 
+  // Strictly route Patient Portal accounts away from ALL staff UI & admin modules
+  if (isPatientSession) {
+    return (
+      <Suspense fallback={<ModuleLoadingSkeleton label="Loading Patient Portal..." />}>
+        {!isPatientActiveLinked ? <PatientAccessGateScreen /> : <PatientPortalShell />}
+      </Suspense>
+    );
+  }
+
   if (isPending || isSuspended || isStaffDeactivated) {
-    return <AccessPendingScreen />;
+    return (
+      <Suspense fallback={<ModuleLoadingSkeleton label="Checking staff access..." />}>
+        <AccessPendingScreen />
+      </Suspense>
+    );
   }
 
   const handleNavigate = (mod: NavModule) => {
@@ -122,6 +229,12 @@ const ClinicPortal: React.FC = () => {
   };
 
   const handleOpenAddPatient = () => {
+    if (isLiveOffline) {
+      setAccessDeniedNotice(
+        'Offline Safety Guard: Internet connection is required to register patients in live clinic mode.'
+      );
+      return;
+    }
     if (!canPerform('patients', 'create')) {
       logAccessDenied('patients', 'create');
       setAccessDeniedNotice(
@@ -133,6 +246,12 @@ const ClinicPortal: React.FC = () => {
   };
 
   const handleOpenNewBill = (patient: Patient | null = null) => {
+    if (isLiveOffline) {
+      setAccessDeniedNotice(
+        'Offline Safety Guard: Internet connection is required to generate live invoices or billing entries.'
+      );
+      return;
+    }
     if (!canPerform('salesBilling', 'create')) {
       logAccessDenied('salesBilling', 'create');
       setAccessDeniedNotice(
@@ -145,6 +264,16 @@ const ClinicPortal: React.FC = () => {
   };
 
   const renderActiveModule = () => {
+    // If opened offline in live mode before any clinic records hydrated, present the safe offline screen
+    if (isLiveOffline && !isFirebaseLive && !isSyncing && patients.length === 0) {
+      return (
+        <OfflineScreen
+          onRetry={() => void refreshFromFirestore()}
+          onSignOut={() => void logout()}
+        />
+      );
+    }
+
     if (!canPerform(currentModule, 'view')) {
       return (
         <div className="max-w-lg mx-auto mt-12 bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 rounded-2xl p-8 text-center space-y-3">
@@ -260,6 +389,8 @@ const ClinicPortal: React.FC = () => {
 
         {/* Page Content Viewport */}
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-4">
+          <NetworkStatusBanner isDemoMode={isDemoMode} />
+
           {sessionStatus === 'expired' && (
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
               <div className="flex items-center gap-2">
@@ -300,56 +431,72 @@ const ClinicPortal: React.FC = () => {
             </div>
           )}
 
-          {renderActiveModule()}
+          <Suspense fallback={<ModuleLoadingSkeleton />}>
+            {renderActiveModule()}
+          </Suspense>
         </main>
       </div>
 
-      {/* Global Modals */}
-      <SearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        onNavigate={handleNavigate}
-      />
+      {/* Global Lazy-Loaded Modals */}
+      <Suspense fallback={null}>
+        {isSearchOpen && (
+          <SearchModal
+            isOpen={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+            onNavigate={handleNavigate}
+          />
+        )}
 
-      <UserProfileModal
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-        onOpenAuditLogs={
-          canPerform('auditLogs', 'view') ? () => handleNavigate('auditLogs') : undefined
-        }
-      />
+        {isProfileOpen && (
+          <UserProfileModal
+            isOpen={isProfileOpen}
+            onClose={() => setIsProfileOpen(false)}
+            onOpenAuditLogs={
+              canPerform('auditLogs', 'view') ? () => handleNavigate('auditLogs') : undefined
+            }
+          />
+        )}
 
-      <AddPatientModal
-        isOpen={isAddPatientOpen}
-        onClose={() => setIsAddPatientOpen(false)}
-        onCreated={() => {
-          setCurrentModule('patients');
-        }}
-      />
+        {isAddPatientOpen && (
+          <AddPatientModal
+            isOpen={isAddPatientOpen}
+            onClose={() => setIsAddPatientOpen(false)}
+            onCreated={() => {
+              setCurrentModule('patients');
+            }}
+          />
+        )}
 
-      <NewBillingModal
-        isOpen={isNewBillOpen}
-        onClose={() => {
-          setIsNewBillOpen(false);
-          setBillingPreselectedPatient(null);
-        }}
-        preselectedPatient={billingPreselectedPatient}
-        onInvoiceCreated={(newInv) => {
-          setActiveInvoiceForView(newInv);
-        }}
-      />
+        {isNewBillOpen && (
+          <NewBillingModal
+            isOpen={isNewBillOpen}
+            onClose={() => {
+              setIsNewBillOpen(false);
+              setBillingPreselectedPatient(null);
+            }}
+            preselectedPatient={billingPreselectedPatient}
+            onInvoiceCreated={(newInv) => {
+              setActiveInvoiceForView(newInv);
+            }}
+          />
+        )}
 
-      <InvoiceModal
-        invoice={activeInvoiceForView}
-        isOpen={!!activeInvoiceForView}
-        onClose={() => setActiveInvoiceForView(null)}
-      />
+        {activeInvoiceForView && (
+          <InvoiceModal
+            invoice={activeInvoiceForView}
+            isOpen={!!activeInvoiceForView}
+            onClose={() => setActiveInvoiceForView(null)}
+          />
+        )}
 
-      <NotificationCenterModal
-        isOpen={isNotificationCenterOpen}
-        onClose={() => setIsNotificationCenterOpen(false)}
-        onNavigate={handleNavigate}
-      />
+        {isNotificationCenterOpen && (
+          <NotificationCenterModal
+            isOpen={isNotificationCenterOpen}
+            onClose={() => setIsNotificationCenterOpen(false)}
+            onNavigate={handleNavigate}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };
@@ -358,11 +505,14 @@ export default function App() {
   return (
     <ThemeProvider>
       <LanguageProvider>
-        <AuthProvider>
-          <DataProvider>
-            <ClinicPortal />
-          </DataProvider>
-        </AuthProvider>
+        <NetworkProvider>
+          <AuthProvider>
+            <DataProvider>
+              <ClinicPortal />
+              <PWAUpdatePrompt />
+            </DataProvider>
+          </AuthProvider>
+        </NetworkProvider>
       </LanguageProvider>
     </ThemeProvider>
   );

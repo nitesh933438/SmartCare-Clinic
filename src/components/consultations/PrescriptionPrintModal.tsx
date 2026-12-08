@@ -28,8 +28,10 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
     (d) => d.name.toLowerCase() === consultation.doctorName.toLowerCase()
   );
 
-  const isDoctor = currentUser?.role === 'Admin' || currentUser?.role === 'Doctor';
-  const isApproved = (consultation as any).status === 'Approved' || (consultation as any).status === 'Completed';
+  const isDoctor = Boolean(
+    currentUser && currentUser.role === 'Doctor' && currentUser.status === 'active'
+  );
+  const isApproved = consultation.prescriptionStatus === 'Approved';
 
   const handlePrint = () => {
     window.print();
@@ -61,7 +63,9 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
             )}
             <button
               onClick={handlePrint}
-              className="px-3 py-1.5 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              disabled={!isApproved}
+              title={!isApproved ? 'Doctor approval required before printing final Rx' : undefined}
+              className="px-3 py-1.5 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Printer className="w-4 h-4" />
               <span>Print / Export PDF</span>
@@ -77,6 +81,11 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
 
         {/* Printable A4 Sheet Content */}
         <div className="p-8 sm:p-12 space-y-6 bg-white text-slate-900 font-sans print:p-6 print:space-y-4">
+          {!isApproved && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium">
+              UNVERIFIED DRAFT: This prescription has not been approved by an authorized Doctor and is hidden from the Patient Portal and final dispensing.
+            </div>
+          )}
           {/* Clinic Letterhead */}
           <div className="flex items-start justify-between border-b-2 border-slate-900 pb-6">
             <div className="flex items-center gap-3">
@@ -84,6 +93,7 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
                 <img
                   src={clinicSettings.logoUrl}
                   alt={clinicSettings.clinicName}
+                  decoding="async"
                   className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1"
                 />
               ) : (

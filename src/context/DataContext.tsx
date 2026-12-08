@@ -1,19 +1,31 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   updateDoc,
   query,
   limit,
+  where,
+  runTransaction,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, testConnection } from '../lib/firebase';
 import { useAuth } from './AuthContext';
-import { toPaise, fromPaise, getInvoicePaidPaise } from '../lib/financeMath';
+import { useNetwork } from './NetworkContext';
+import {
+  isLikelyNetworkError,
+  reportConnectivityFailure,
+  reportConnectivitySuccess,
+} from '../lib/connectivity';
+import { toPaise, fromPaise, getInvoicePaidPaise, isCancelledInvoice } from '../lib/financeMath';
+import { daysBetweenIso } from '../lib/analyticsEngine';
 import {
   Patient,
   Medicine,
+  MedicineBatch,
   Invoice,
   PaymentRecord,
   BillingRefund,
@@ -21,6 +33,7 @@ import {
   VerificationStatus,
   Appointment,
   Consultation,
+  PrescriptionRecord,
   Supplier,
   PurchaseOrder,
   PurchaseReceipt,
@@ -61,6 +74,15 @@ import {
   PatientCorrectionRequest,
   AppointmentSlotRecord,
   PrescriptionApprovalStatus,
+  DoctorDayScheduleInterval,
+  DispensingRecord,
+  DispensingItemRecord,
+  StockMovementRecord,
+  MedicineReturnCondition,
+  MedicineReturnItem,
+  RxDispensingStatus,
+  BatchDeductionAllocation,
+  InvoiceItem,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -138,12 +160,21 @@ import {
 } from '../lib/firestore';
 import {
   buildAppointmentSlotId,
+  buildDoctorDayScheduleId,
   buildPrivacySafePatientNotificationText,
   computeDoctorAvailableSlots,
   evaluateAppointmentCancellation,
   isConsultationApprovedForPatient,
   isRecordOwnedByPatient,
+  isValidClinicDateString,
+  normalizeAppointmentTime,
   validatePermittedContactUpdate,
+  parseTimeToMinutes,
+  buildQueueCounterId,
+  isAppointmentTimeOverlapping,
+  getAppointmentCoveredSlots,
+  getAppointmentCoveredSlotIds,
+  planAppointmentReschedule,
 } from '../lib/patientPortal';
 import {
   DEFAULT_APP_PREFERENCES,
@@ -169,6 +200,28 @@ import {
   RestoreValidationReport,
   validateRestoreBackupJson,
 } from '../lib/backupManager';
+import {
+  assertActivePatientForEncounter,
+  assertDoctorCanApprovePrescription,
+  buildConsultationDocId,
+  buildConsultationRevisionUpdate,
+  buildPrescriptionRecordFromConsultation,
+  buildSafePatientProfileUpdate,
+  detectDuplicatePatient,
+  generateNextPatientCode,
+  resolvePrescriptionStatusForActor,
+  stripConsultationPrescriptionsToVisit,
+} from '../lib/medicalRecords';
+import {
+  buildDeterministicPharmacyDocId,
+  computeRxDispensingStatus,
+  evaluateReturnItemResaleEligibility,
+  getPrescribedQuantity,
+  selectFefoBatchAllocations,
+  validateDirectPharmacySalePolicy,
+  validateMedicineReturnAndReversal,
+  validatePrescriptionDispensing,
+} from '../lib/pharmacyIntegrity';
 import { useLanguage } from './LanguageContext';
 import { useTheme } from './ThemeContext';
 
@@ -341,11 +394,15 @@ export interface AuditLogOptions {
 interface DataContextType {
   patients: Patient[];
   medicines: Medicine[];
+  medicineBatches: MedicineBatch[];
+  dispensings: DispensingRecord[];
+  stockMovements: StockMovementRecord[];
   invoices: Invoice[];
   payments: PaymentRecord[];
   refunds: BillingRefund[];
   appointments: Appointment[];
   consultations: Consultation[];
+  prescriptions: PrescriptionRecord[];
   suppliers: Supplier[];
   purchases: PurchaseOrder[];
   purchaseReceipts: PurchaseReceipt[];
@@ -406,25 +463,67 @@ interface DataContextType {
     reason?: string
   ) => Promise<void>;
   addPatient: (
-    patient: Omit<Patient, 'id' | 'patientId' | 'registrationDate' | 'lastVisit'>
+    patient: Omit<Patient, 'id' | 'patientId' | 'registrationDate' | 'lastVisit'> & {
+      idempotencyKey?: string;
+    }
   ) => Promise<Patient>;
-  checkDuplicatePatient: (phone: string, name: string) => Patient | null;
-  addPatientVisit: (visit: Omit<Consultation, 'id' | 'date'>) => Promise<Consultation>;
-  addMedicine: (med: Omit<Medicine, 'id'>) => Promise<Medicine>;
-  adjustMedicineStock: (id: string, amount: number) => Promise<void>;
+  updatePatientProfile: (patientDocId: string, updates: Partial<Patient>) => Promise<Patient>;
+  archivePatient: (patientDocId: string, reason?: string) => Promise<Patient>;
+  reactivatePatient: (patientDocId: string, reason?: string) => Promise<Patient>;
+  checkDuplicatePatient: (phone: string, name: string, patientId?: string) => Patient | null;
+  addPatientVisit: (
+    visit: Omit<Consultation, 'id' | 'date'> & { idempotencyKey?: string }
+  ) => Promise<Consultation>;
+  addMedicine: (
+    med: Omit<Medicine, 'id'> & { idempotencyKey?: string }
+  ) => Promise<Medicine>;
+  adjustMedicineStock: (id: string, amount: number, reason?: string) => Promise<void>;
+  dispensePrescription: (params: {
+    prescriptionId: string;
+    lines: Array<{
+      prescriptionItemIndex: number;
+      medicineId: string;
+      quantity: number;
+    }>;
+    createInvoice?: boolean;
+    includeConsultationFee?: boolean;
+    consultationFee?: number;
+    doctorName?: string;
+    paymentMode?: PaymentMode;
+    paidAmount?: number;
+    discountAmount?: number;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<{
+    dispensing: DispensingRecord;
+    invoice?: Invoice;
+    payment?: PaymentRecord;
+  }>;
   addInvoice: (
-    invoice: Omit<Invoice, 'id' | 'invoiceNumber' | 'date' | 'time'>
+    invoice: Omit<Invoice, 'id' | 'invoiceNumber' | 'date' | 'time'> & {
+      overrideReason?: string;
+      idempotencyKey?: string;
+    }
   ) => Promise<Invoice>;
+  cancelInvoice: (invoiceId: string, reason: string) => Promise<void>;
   recordInvoicePayment: (
     invoiceId: string,
     amount: number,
     paymentMode: Exclude<PaymentMode, 'Pending'>,
     transactionRef?: string,
     collectedBy?: string,
-    notes?: string
+    notes?: string,
+    idempotencyKey?: string
   ) => Promise<PaymentRecord>;
   createBillingRefund: (
-    data: Omit<BillingRefund, 'id' | 'refundNumber' | 'date' | 'status'>,
+    data: Omit<BillingRefund, 'id' | 'refundNumber' | 'date' | 'status'> & {
+      returnItems?: Array<{
+        invoiceItemIndex: number;
+        quantity: number;
+        condition: MedicineReturnCondition;
+      }>;
+      idempotencyKey?: string;
+    },
     autoApprove?: boolean
   ) => Promise<BillingRefund>;
   reviewBillingRefund: (
@@ -434,10 +533,34 @@ interface DataContextType {
     notes?: string
   ) => Promise<void>;
   bookAppointment: (
-    apt: Omit<Appointment, 'id' | 'tokenNumber' | 'status'>
+    apt: Omit<Appointment, 'id' | 'tokenNumber' | 'status'> & { idempotencyKey?: string }
   ) => Promise<Appointment>;
   updateAppointmentStatus: (id: string, status: Appointment['status']) => Promise<void>;
-  addConsultation: (cons: Omit<Consultation, 'id' | 'date'>) => Promise<Consultation>;
+  rescheduleAppointment: (
+    appointmentId: string,
+    newDate: string,
+    newTime: string,
+    reason?: string,
+    newDoctorName?: string,
+    newDoctorId?: string,
+    rescheduleKey?: string
+  ) => Promise<Appointment>;
+  addConsultation: (
+    cons: Omit<Consultation, 'id' | 'date'> & { idempotencyKey?: string }
+  ) => Promise<Consultation>;
+  updateConsultationRecord: (
+    consultationId: string,
+    updates: {
+      vitals?: Consultation['vitals'];
+      chiefComplaints?: string;
+      diagnosis?: string;
+      clinicalNotes?: string;
+      followUpDays?: number;
+      prescriptions?: Consultation['prescriptions'];
+      prescriptionStatus?: PrescriptionApprovalStatus;
+    },
+    editReason: string
+  ) => Promise<Consultation>;
   addExpense: (exp: Omit<Expense, 'id' | 'date'>, actorRole?: string) => Promise<Expense>;
   updateDraftExpense: (
     id: string,
@@ -536,6 +659,8 @@ interface DataContextType {
   formatCurrency: (amount: number) => string;
   getClinicToday: () => string;
   isFirebaseLive: boolean;
+  isDemoMode: boolean;
+  isOffline: boolean;
   isSyncing: boolean;
   refreshFromFirestore: () => Promise<void>;
   syncBoundedAnalyticsWindow: (startDate: string, endDate: string) => Promise<void>;
@@ -600,6 +725,7 @@ interface DataContextType {
     time: string;
     type: Appointment['type'];
     symptoms: string;
+    idempotencyKey?: string;
   }) => Promise<Appointment>;
   requestPatientAppointmentCancellation: (
     appointmentId: string,
@@ -625,6 +751,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isPatientSession,
     isPatientActiveLinked,
     isDemoPatient,
+    isDemoMode,
     isAuthLoading,
     refreshPatientAccount,
     pendingAuthAuditEvents,
@@ -633,13 +760,51 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const { setLanguage } = useLanguage();
   const { setTheme } = useTheme();
+  const { isOffline: networkIsOffline } = useNetwork();
+  const isOffline = !isDemoMode && !isDemoPatient && networkIsOffline;
+
+  const assertOnlineForLiveWrite = useCallback(
+    (actionLabel = 'save changes') => {
+      if (isDemoMode || isDemoPatient) return;
+      if (
+        networkIsOffline ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        throw new Error(
+          `Offline Safety Mode: Cannot ${actionLabel} while offline. Live clinic and patient records require an active internet connection.`
+        );
+      }
+    },
+    [isDemoMode, isDemoPatient, networkIsOffline]
+  );
   const [patients, setPatients] = useState<Patient[]>(INITIAL_PATIENTS);
   const [medicines, setMedicines] = useState<Medicine[]>(INITIAL_MEDICINES);
+  const [medicineBatches, setMedicineBatches] = useState<MedicineBatch[]>(() =>
+    INITIAL_MEDICINES.map((m) => ({
+      id: `bat-${m.id}-primary`,
+      medicineId: m.id,
+      medicineName: m.name,
+      batchNumber: m.batchNumber,
+      expiryDate: m.expiryDate,
+      mrp: m.mrp,
+      sellingPrice: m.sellingPrice,
+      purchasePrice: m.purchasePrice,
+      stock: m.stock,
+      unit: m.unit,
+      rackLocation: m.rackLocation,
+      receivedDate: '2026-03-01',
+    }))
+  );
+  const [dispensings, setDispensings] = useState<DispensingRecord[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovementRecord[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>(INITIAL_INVOICES);
   const [payments, setPayments] = useState<PaymentRecord[]>(INITIAL_PAYMENTS);
   const [refunds, setRefunds] = useState<BillingRefund[]>(INITIAL_REFUNDS);
   const [appointments, setAppointments] = useState<Appointment[]>(INITIAL_APPOINTMENTS);
   const [consultations, setConsultations] = useState<Consultation[]>(INITIAL_CONSULTATIONS);
+  const [prescriptions, setPrescriptions] = useState<PrescriptionRecord[]>(() =>
+    INITIAL_CONSULTATIONS.map((c) => buildPrescriptionRecordFromConsultation(c))
+  );
   const [suppliers, setSuppliers] = useState<Supplier[]>(INITIAL_SUPPLIERS);
   const [purchases, setPurchases] = useState<PurchaseOrder[]>(INITIAL_PURCHASES);
   const [expenses, setExpenses] = useState<Expense[]>(INITIAL_EXPENSES);
@@ -728,7 +893,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
   ]);
 
-  const [isFirebaseLive, setIsFirebaseLive] = useState<boolean>(true);
+  const [isFirebaseLive, setIsFirebaseLive] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   // Phase 13 States
@@ -808,10 +973,55 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [pendingAuthAuditEvents, consumeAuthAuditEvents]);
 
-  // Startup connection & role-isolated collection hydration
+  // Startup connection & strict Demo vs Live Firebase isolation
   useEffect(() => {
     let isMounted = true;
     if (isAuthLoading) return;
+
+    // Logged out: clear ALL clinical, billing, staff, and patient state for shared-device privacy
+    if (!isAuthenticated) {
+      setIsFirebaseLive(false);
+      setIsSyncing(false);
+      setPatients([]);
+      setMedicines([]);
+      setMedicineBatches([]);
+      setDispensings([]);
+      setStockMovements([]);
+      setInvoices([]);
+      setPayments([]);
+      setRefunds([]);
+      setAppointments([]);
+      setConsultations([]);
+      setPrescriptions([]);
+      setSuppliers([]);
+      setPurchases([]);
+      setPurchaseReceipts([]);
+      setPurchaseInvoices([]);
+      setSupplierPayments([]);
+      setPurchaseReturns([]);
+      setSupplierLedger([]);
+      setExpenses([]);
+      setExpenseApprovals([]);
+      setSalaryPayments([]);
+      setStaff([]);
+      setStaffUsers([]);
+      setStaffInvitations([]);
+      setAuditLogs([]);
+      setNotifications([]);
+      setBackupHistory([]);
+      setPatientAccounts([]);
+      setPatientLinkRequests([]);
+      setPatientCorrectionRequests([]);
+      setAppointmentSlots([]);
+      setMyPatientRecord(null);
+      setPatientScopedAppointments([]);
+      setPatientScopedConsultations([]);
+      setPatientScopedInvoices([]);
+      setPatientScopedPayments([]);
+      setPatientScopedRefunds([]);
+      setPatientScopedNotifications([]);
+      return;
+    }
 
     // Strictly isolated Patient Portal hydration — NEVER touches staff collections
     if (isPatientSession) {
@@ -819,6 +1029,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPatientLoading(true);
         try {
           if (isDemoPatient) {
+            setIsFirebaseLive(false);
             const demoPatient = INITIAL_PATIENTS.find((p) => p.id === 'pat-1') || INITIAL_PATIENTS[0];
             if (!isMounted) return;
             setMyPatientRecord(demoPatient);
@@ -870,7 +1081,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return;
           }
 
-          if (firebaseUser) {
+          if (firebaseUser && !isDemoMode) {
+            setIsFirebaseLive(true);
             const myReqs = await listMyPatientLinkRequestsFromFirestore(firebaseUser.uid).catch(
               () => []
             );
@@ -926,7 +1138,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setPatientScopedRefunds([]);
               setPatientScopedNotifications([]);
             }
+            reportConnectivitySuccess();
           }
+        } catch (err) {
+          reportConnectivityFailure(err);
         } finally {
           if (isMounted) setPatientLoading(false);
         }
@@ -938,132 +1153,238 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
+    // Demo Staff Preview Mode — Strictly in-memory mock data, zero Firestore reads/writes
+    if (isDemoMode || !firebaseUser) {
+      setIsFirebaseLive(false);
+      setIsSyncing(false);
+      setPatients(INITIAL_PATIENTS);
+      setMedicines(INITIAL_MEDICINES);
+      setMedicineBatches(
+        INITIAL_MEDICINES.map((m) => ({
+          id: `bat-${m.id}-primary`,
+          medicineId: m.id,
+          medicineName: m.name,
+          batchNumber: m.batchNumber,
+          expiryDate: m.expiryDate,
+          mrp: m.mrp,
+          sellingPrice: m.sellingPrice,
+          purchasePrice: m.purchasePrice,
+          stock: m.stock,
+          unit: m.unit,
+          rackLocation: m.rackLocation,
+          receivedDate: '2026-03-01',
+        }))
+      );
+      setDispensings([]);
+      setStockMovements([]);
+      setInvoices(INITIAL_INVOICES);
+      setPayments(INITIAL_PAYMENTS);
+      setRefunds(INITIAL_REFUNDS);
+      setAppointments(INITIAL_APPOINTMENTS);
+      setConsultations(INITIAL_CONSULTATIONS);
+      setPrescriptions(
+        INITIAL_CONSULTATIONS.map((c) => buildPrescriptionRecordFromConsultation(c))
+      );
+      setSuppliers(INITIAL_SUPPLIERS);
+      setPurchases(INITIAL_PURCHASES);
+      setExpenses(INITIAL_EXPENSES);
+      setExpenseApprovals(INITIAL_EXPENSE_APPROVALS);
+      setSalaryPayments(INITIAL_SALARY_PAYMENTS);
+      setSupplierPayments(INITIAL_SUPPLIER_PAYMENTS);
+      setStaff(INITIAL_STAFF);
+      setStaffUsers([]);
+      setStaffInvitations(INITIAL_INVITATIONS);
+      setAuditLogs(INITIAL_AUDIT_LOGS);
+      setNotifications(INITIAL_NOTIFICATIONS);
+      setPurchaseReceipts([]);
+      setPurchaseInvoices([]);
+      setPurchaseReturns([]);
+      setSupplierLedger([]);
+      setPatientAccounts([]);
+      setPatientLinkRequests([]);
+      setPatientCorrectionRequests([]);
+      setAppointmentSlots([]);
+      return;
+    }
+
+    // Live Firebase Staff Session — Hydrate solely from Firestore without seeding mock data
     async function initFirestore() {
       setIsSyncing(true);
+      setPatients([]);
+      setMedicines([]);
+      setMedicineBatches([]);
+      setDispensings([]);
+      setStockMovements([]);
+      setInvoices([]);
+      setPayments([]);
+      setRefunds([]);
+      setAppointments([]);
+      setConsultations([]);
+      setPrescriptions([]);
+      setSuppliers([]);
+      setPurchases([]);
+      setPurchaseReceipts([]);
+      setPurchaseInvoices([]);
+      setPurchaseReturns([]);
+      setSupplierPayments([]);
+      setSupplierLedger([]);
+      setExpenses([]);
+      setExpenseApprovals([]);
+      setSalaryPayments([]);
+      setStaff([]);
+      setStaffUsers([]);
+      setStaffInvitations([]);
+      setAuditLogs([]);
+      setNotifications([]);
+      setPatientAccounts([]);
+      setPatientLinkRequests([]);
+      setPatientCorrectionRequests([]);
+      setAppointmentSlots([]);
+
       try {
         await testConnection();
 
-        const patSnap = await getDocs(query(collection(db, 'patients'), limit(50)));
-        if (!patSnap.empty) {
-          if (isMounted) setPatients(patSnap.docs.map((d) => d.data() as Patient));
-        } else {
-          for (const p of INITIAL_PATIENTS) {
-            await setDoc(doc(db, 'patients', p.id), p).catch(() => {});
-          }
-        }
+        const role = currentUser?.role;
+        const canReadClinicalNotes = role === 'Admin' || role === 'Doctor';
+        const canReadApprovedRx =
+          canReadClinicalNotes || role === 'Pharmacist' || role === 'Receptionist';
 
-        const medSnap = await getDocs(query(collection(db, 'medicines'), limit(50)));
-        if (!medSnap.empty) {
-          if (isMounted) setMedicines(medSnap.docs.map((d) => d.data() as Medicine));
-        } else {
-          for (const m of INITIAL_MEDICINES) {
-            await setDoc(doc(db, 'medicines', m.id), m).catch(() => {});
-          }
-        }
+        const [
+          patSnap,
+          medSnap,
+          invSnap,
+          paySnap,
+          refSnap,
+          aptSnap,
+          consSnap,
+          rxSnap,
+          expSnap,
+          eappSnap,
+          supSnap,
+          poSnap,
+          rcptSnap,
+          pinvSnap,
+          spaySnap,
+          pretSnap,
+        ] = await Promise.all([
+          getDocs(query(collection(db, 'patients'), limit(100))),
+          getDocs(query(collection(db, 'medicines'), limit(100))),
+          getDocs(query(collection(db, 'invoices'), limit(100))),
+          getDocs(query(collection(db, 'payments'), limit(100))),
+          getDocs(query(collection(db, 'refunds'), limit(100))),
+          getDocs(query(collection(db, 'appointments'), limit(100))),
+          canReadClinicalNotes
+            ? getDocs(query(collection(db, 'consultations'), limit(100)))
+            : Promise.resolve(null),
+          canReadApprovedRx
+            ? getDocs(
+                canReadClinicalNotes
+                  ? query(collection(db, 'prescriptions'), limit(100))
+                  : query(
+                      collection(db, 'prescriptions'),
+                      where('prescriptionStatus', '==', 'Approved'),
+                      limit(100)
+                    )
+              ).catch(() => null)
+            : Promise.resolve(null),
+          getDocs(query(collection(db, 'expenses'), limit(100))),
+          getDocs(query(collection(db, 'expenseApprovals'), limit(100))),
+          getDocs(query(collection(db, 'suppliers'), limit(100))),
+          getDocs(query(collection(db, 'purchases'), limit(100))),
+          getDocs(query(collection(db, 'purchaseReceipts'), limit(100))),
+          getDocs(query(collection(db, 'purchaseInvoices'), limit(100))),
+          getDocs(query(collection(db, 'supplierPayments'), limit(100))),
+          getDocs(query(collection(db, 'purchaseReturns'), limit(100))),
+        ]);
 
-        const invSnap = await getDocs(query(collection(db, 'invoices'), limit(50)));
-        if (!invSnap.empty) {
-          if (isMounted) setInvoices(invSnap.docs.map((d) => d.data() as Invoice));
-        } else {
-          for (const inv of INITIAL_INVOICES) {
-            await setDoc(doc(db, 'invoices', inv.id), inv).catch(() => {});
-          }
-        }
-
-        const paySnap = await getDocs(query(collection(db, 'payments'), limit(50)));
-        if (!paySnap.empty) {
-          if (isMounted) setPayments(paySnap.docs.map((d) => d.data() as PaymentRecord));
-        } else {
-          for (const pay of INITIAL_PAYMENTS) {
-            await setDoc(doc(db, 'payments', pay.id), pay).catch(() => {});
-          }
-        }
-
-        const refSnap = await getDocs(query(collection(db, 'refunds'), limit(50)));
-        if (!refSnap.empty) {
-          if (isMounted) setRefunds(refSnap.docs.map((d) => d.data() as BillingRefund));
-        } else {
-          for (const ref of INITIAL_REFUNDS) {
-            await setDoc(doc(db, 'refunds', ref.id), ref).catch(() => {});
-          }
-        }
-
-        const aptSnap = await getDocs(query(collection(db, 'appointments'), limit(50)));
-        if (!aptSnap.empty) {
-          const loadedApts = aptSnap.docs.map((d) => d.data() as Appointment);
-          if (isMounted) setAppointments(loadedApts);
-        } else {
-          for (const a of INITIAL_APPOINTMENTS) {
-            await setDoc(doc(db, 'appointments', a.id), a).catch(() => {});
-          }
-        }
-
-        const consSnap = await getDocs(query(collection(db, 'consultations'), limit(50)));
-        if (!consSnap.empty) {
-          if (isMounted) {
-            setConsultations(
-              consSnap.docs.map((d) => {
+        if (isMounted) {
+          setPatients(patSnap.docs.map((d) => d.data() as Patient));
+          setMedicines(medSnap.docs.map((d) => d.data() as Medicine));
+          setInvoices(invSnap.docs.map((d) => d.data() as Invoice));
+          setPayments(paySnap.docs.map((d) => d.data() as PaymentRecord));
+          setRefunds(refSnap.docs.map((d) => d.data() as BillingRefund));
+          setAppointments(aptSnap.docs.map((d) => d.data() as Appointment));
+          const hydratedConsultations = consSnap
+            ? consSnap.docs.map((d) => {
                 const raw = d.data() as Consultation;
                 return {
                   ...raw,
-                  prescriptionStatus: raw.prescriptionStatus || 'Approved',
+                  prescriptionStatus: raw.prescriptionStatus || 'Draft',
                 };
               })
+            : [];
+          setConsultations(hydratedConsultations);
+
+          const rxFromStore = rxSnap
+            ? rxSnap.docs.map((d) => d.data() as PrescriptionRecord)
+            : [];
+          if (rxFromStore.length > 0) {
+            setPrescriptions(rxFromStore);
+          } else if (canReadClinicalNotes && hydratedConsultations.length > 0) {
+            setPrescriptions(
+              hydratedConsultations.map((c) => buildPrescriptionRecordFromConsultation(c))
             );
+          } else {
+            setPrescriptions([]);
           }
-        } else {
-          for (const c of INITIAL_CONSULTATIONS) {
-            await setDoc(doc(db, 'consultations', c.id), c).catch(() => {});
-          }
+
+          setExpenses(expSnap.docs.map((d) => d.data() as Expense));
+          setExpenseApprovals(eappSnap.docs.map((d) => d.data() as ExpenseApproval));
+          setSuppliers(supSnap.docs.map((d) => d.data() as Supplier));
+          setPurchases(poSnap.docs.map((d) => d.data() as PurchaseOrder));
+          setPurchaseReceipts(rcptSnap.docs.map((d) => d.data() as PurchaseReceipt));
+          setPurchaseInvoices(pinvSnap.docs.map((d) => d.data() as PurchaseInvoice));
+          setSupplierPayments(spaySnap.docs.map((d) => d.data() as SupplierPayment));
+          setPurchaseReturns(pretSnap.docs.map((d) => d.data() as PurchaseReturn));
         }
 
-        const expSnap = await getDocs(query(collection(db, 'expenses'), limit(50)));
-        if (!expSnap.empty) {
-          if (isMounted) setExpenses(expSnap.docs.map((d) => d.data() as Expense));
-        } else {
-          for (const exp of INITIAL_EXPENSES) {
-            await setDoc(doc(db, 'expenses', exp.id), exp).catch(() => {});
-          }
-        }
+        // Phase 13 & Phase 22: Patient portal linking, slots, batches, dispensings & stock movements
+        const canReadDispensings =
+          role === 'Admin' || role === 'Pharmacist' || role === 'Doctor' || role === 'Receptionist';
+        const canReadStockMovements =
+          role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
 
-        const eappSnap = await getDocs(query(collection(db, 'expenseApprovals'), limit(50)));
-        if (!eappSnap.empty) {
-          if (isMounted) setExpenseApprovals(eappSnap.docs.map((d) => d.data() as ExpenseApproval));
-        } else {
-          for (const ea of INITIAL_EXPENSE_APPROVALS) {
-            await setDoc(doc(db, 'expenseApprovals', ea.id), ea).catch(() => {});
-          }
-        }
-
-        const spaySnap = await getDocs(query(collection(db, 'supplierPayments'), limit(50)));
-        if (!spaySnap.empty) {
-          if (isMounted) setSupplierPayments(spaySnap.docs.map((d) => d.data() as SupplierPayment));
-        } else {
-          for (const sp of INITIAL_SUPPLIER_PAYMENTS) {
-            await setDoc(doc(db, 'supplierPayments', sp.id), sp).catch(() => {});
-          }
-        }
-
-        // Phase 13: Staff-visible patient portal linking requests, accounts, corrections, and slots
-        if (firebaseUser) {
-          const [remotePatAccts, remoteLinkReqs, remoteCorrReqs, remoteSlots] = await Promise.all([
-            listPatientAccountsFromFirestore(100).catch(() => []),
-            listAllPatientLinkRequestsFromFirestore(100).catch(() => []),
-            listAllCorrectionRequestsFromFirestore(100).catch(() => []),
-            getDocs(query(collection(db, 'appointmentSlots'), limit(200)))
-              .then((s) => s.docs.map((d) => d.data() as AppointmentSlotRecord))
-              .catch(() => []),
-          ]);
-          if (isMounted) {
-            if (remotePatAccts.length > 0) setPatientAccounts(remotePatAccts);
-            if (remoteLinkReqs.length > 0) setPatientLinkRequests(remoteLinkReqs);
-            if (remoteCorrReqs.length > 0) setPatientCorrectionRequests(remoteCorrReqs);
-            if (remoteSlots.length > 0) setAppointmentSlots(remoteSlots);
-          }
+        const [
+          remotePatAccts,
+          remoteLinkReqs,
+          remoteCorrReqs,
+          remoteSlots,
+          remoteBatches,
+          remoteDispensings,
+          remoteMovements,
+        ] = await Promise.all([
+          listPatientAccountsFromFirestore(100).catch(() => []),
+          listAllPatientLinkRequestsFromFirestore(100).catch(() => []),
+          listAllCorrectionRequestsFromFirestore(100).catch(() => []),
+          getDocs(query(collection(db, 'appointmentSlots'), limit(200)))
+            .then((s) => s.docs.map((d) => d.data() as AppointmentSlotRecord))
+            .catch(() => []),
+          getDocs(query(collection(db, 'medicineBatches'), limit(200)))
+            .then((s) => s.docs.map((d) => d.data() as MedicineBatch))
+            .catch(() => []),
+          canReadDispensings
+            ? getDocs(query(collection(db, 'dispensings'), limit(150)))
+                .then((s) => s.docs.map((d) => d.data() as DispensingRecord))
+                .catch(() => [])
+            : Promise.resolve([]),
+          canReadStockMovements
+            ? getDocs(query(collection(db, 'stockMovements'), limit(200)))
+                .then((s) => s.docs.map((d) => d.data() as StockMovementRecord))
+                .catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        if (isMounted) {
+          setPatientAccounts(remotePatAccts);
+          setPatientLinkRequests(remoteLinkReqs);
+          setPatientCorrectionRequests(remoteCorrReqs);
+          setAppointmentSlots(remoteSlots);
+          setMedicineBatches(remoteBatches);
+          setDispensings(remoteDispensings);
+          setStockMovements(remoteMovements);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
-        if (remoteStaff.length > 0 && isMounted) {
+        if (isMounted) {
           setStaff(remoteStaff);
         }
 
@@ -1087,7 +1408,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }));
         }
 
-        // Phase 11: Load clinicSettings, clinicalConfig, and clinic default preferences
         const [remoteClinicSettings, remoteClinicalConfig, remoteClinicPrefs] = await Promise.all([
           loadClinicSettingsFromFirestore(),
           loadClinicalConfigFromFirestore(),
@@ -1119,8 +1439,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (isMounted) {
           setIsFirebaseLive(true);
         }
-      } catch {
-        console.warn('Firestore initial sync notice: using in-memory demo cache alongside live connection.');
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        console.warn('Firestore initial sync error in live mode:', err);
+        if (isMounted) setIsFirebaseLive(false);
       } finally {
         if (isMounted) setIsSyncing(false);
       }
@@ -1132,31 +1455,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [
     isAuthLoading,
+    isAuthenticated,
     isPatientSession,
     isDemoPatient,
+    isDemoMode,
     isPatientActiveLinked,
     patientAccount?.linkedPatientDocId,
     patientAccount?.linkedPatientId,
     firebaseUser,
   ]);
 
-  // Role-gated Salary Payment sync
+  // Role-gated Salary Payment sync (Live Firebase only)
   useEffect(() => {
     let isMounted = true;
-    if (!canAccessPayroll) return;
+    if (!firebaseUser || isDemoMode || !canAccessPayroll) return;
 
     async function syncSalaryPayments() {
       try {
-        const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(50)));
-        if (!salSnap.empty) {
-          if (isMounted) setSalaryPayments(salSnap.docs.map((d) => d.data() as SalaryPayment));
-        } else {
-          for (const sal of INITIAL_SALARY_PAYMENTS) {
-            await setDoc(doc(db, 'salaryPayments', sal.id), sal).catch(() => {});
-          }
+        const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
+        if (isMounted) {
+          setSalaryPayments(salSnap.docs.map((d) => d.data() as SalaryPayment));
         }
       } catch {
-        // Keep local cache if offline or demo session
+        // Keep empty/existing state on read error
       }
     }
 
@@ -1164,12 +1485,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       isMounted = false;
     };
-  }, [canAccessPayroll]);
+  }, [firebaseUser, isDemoMode, canAccessPayroll]);
 
   // Admin-gated Users, Invitations & Audit Logs hydration
   useEffect(() => {
     let isMounted = true;
-    if (!firebaseUser || !isAdminActor) return;
+    if (!firebaseUser || isDemoMode || !isAdminActor) return;
 
     async function syncAdminGovernance() {
       try {
@@ -1177,10 +1498,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           listAllStaff(100),
           listStaffInvitationsFromFirestore(100),
         ]);
-        if (isMounted && usersList.length > 0) {
+        if (isMounted) {
           setStaffUsers(usersList);
-        }
-        if (isMounted && invitesList.length > 0) {
           setStaffInvitations(invitesList);
         }
       } catch {
@@ -1192,16 +1511,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       isMounted = false;
     };
-  }, [firebaseUser, isAdminActor]);
+  }, [firebaseUser, isDemoMode, isAdminActor]);
 
   useEffect(() => {
     let isMounted = true;
-    if (!firebaseUser || !canReadAuditLogs) return;
+    if (!firebaseUser || isDemoMode || !canReadAuditLogs) return;
 
     async function syncAuditLogs() {
       try {
         const logs = await listAuditLogsFromFirestore(250);
-        if (isMounted && logs.length > 0) {
+        if (isMounted) {
           setAuditLogs((prev) => {
             const mergedMap = new Map<string, AuditLog>();
             for (const l of logs) mergedMap.set(l.id, l);
@@ -1222,19 +1541,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       isMounted = false;
     };
-  }, [firebaseUser, canReadAuditLogs]);
+  }, [firebaseUser, isDemoMode, canReadAuditLogs]);
 
   // Phase 11: Sync userPreferences/{uid}, role-scoped /notifications, and Admin /backupHistory
   useEffect(() => {
     let isMounted = true;
-    if (!isAuthenticated || !currentUser) return;
+    if (!isAuthenticated || !currentUser || isPatientSession) return;
 
     async function syncUserScopedPhase11() {
       const uid = currentUser!.id;
       const role = currentUser!.role;
       let resolvedPrefs: AppPreferences | null = null;
 
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         const remotePrefs = await loadUserPreferencesFromFirestore(uid);
         if (remotePrefs) {
           resolvedPrefs = {
@@ -1274,9 +1593,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setTheme(finalPrefs.defaultTheme);
       }
 
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         const remoteNotifs = await listNotificationsFromFirestore(uid, role);
-        if (isMounted && remoteNotifs.length > 0) {
+        if (isMounted) {
           setNotifications((prev) => {
             const map = new Map<string, AppNotification>();
             for (const n of remoteNotifs) map.set(n.id, n);
@@ -1291,7 +1610,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (role === 'Admin') {
           const remoteBackups = await listBackupHistoryFromFirestore(100);
-          if (isMounted && remoteBackups.length > 0) {
+          if (isMounted) {
             setBackupHistory(remoteBackups);
           }
         }
@@ -1302,98 +1621,187 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, currentUser?.id, currentUser?.role, firebaseUser, clinicDefaultPreferences]);
+  }, [isAuthenticated, isPatientSession, currentUser?.id, currentUser?.role, firebaseUser, isDemoMode, clinicDefaultPreferences]);
 
   const refreshFromFirestore = async () => {
+    if (!firebaseUser || isDemoMode || isPatientSession) return;
     setIsSyncing(true);
     try {
-      const [pSnap, mSnap, iSnap, paySnap, refSnap, aSnap, expSnap, eappSnap, spaySnap] =
+      const role = currentUser?.role;
+      const canReadClinicalNotes = role === 'Admin' || role === 'Doctor';
+      const canReadApprovedRx =
+        canReadClinicalNotes || role === 'Pharmacist' || role === 'Receptionist';
+
+      const [pSnap, mSnap, iSnap, paySnap, refSnap, aSnap, cSnap, rxSnap, expSnap, eappSnap, spaySnap] =
         await Promise.all([
-          getDocs(query(collection(db, 'patients'), limit(50))),
-          getDocs(query(collection(db, 'medicines'), limit(50))),
-          getDocs(query(collection(db, 'invoices'), limit(50))),
-          getDocs(query(collection(db, 'payments'), limit(50))),
-          getDocs(query(collection(db, 'refunds'), limit(50))),
-          getDocs(query(collection(db, 'appointments'), limit(50))),
-          getDocs(query(collection(db, 'expenses'), limit(50))),
-          getDocs(query(collection(db, 'expenseApprovals'), limit(50))),
-          getDocs(query(collection(db, 'supplierPayments'), limit(50))),
+          getDocs(query(collection(db, 'patients'), limit(100))),
+          getDocs(query(collection(db, 'medicines'), limit(100))),
+          getDocs(query(collection(db, 'invoices'), limit(100))),
+          getDocs(query(collection(db, 'payments'), limit(100))),
+          getDocs(query(collection(db, 'refunds'), limit(100))),
+          getDocs(query(collection(db, 'appointments'), limit(100))),
+          canReadClinicalNotes
+            ? getDocs(query(collection(db, 'consultations'), limit(100)))
+            : Promise.resolve(null),
+          canReadApprovedRx
+            ? getDocs(
+                canReadClinicalNotes
+                  ? query(collection(db, 'prescriptions'), limit(100))
+                  : query(
+                      collection(db, 'prescriptions'),
+                      where('prescriptionStatus', '==', 'Approved'),
+                      limit(100)
+                    )
+              ).catch(() => null)
+            : Promise.resolve(null),
+          getDocs(query(collection(db, 'expenses'), limit(100))),
+          getDocs(query(collection(db, 'expenseApprovals'), limit(100))),
+          getDocs(query(collection(db, 'supplierPayments'), limit(100))),
         ]);
 
-      if (!pSnap.empty) setPatients(pSnap.docs.map((d) => d.data() as Patient));
-      if (!mSnap.empty) setMedicines(mSnap.docs.map((d) => d.data() as Medicine));
-      if (!iSnap.empty) setInvoices(iSnap.docs.map((d) => d.data() as Invoice));
-      if (!paySnap.empty) setPayments(paySnap.docs.map((d) => d.data() as PaymentRecord));
-      if (!refSnap.empty) setRefunds(refSnap.docs.map((d) => d.data() as BillingRefund));
-      if (!aSnap.empty) setAppointments(aSnap.docs.map((d) => d.data() as Appointment));
-      if (!expSnap.empty) setExpenses(expSnap.docs.map((d) => d.data() as Expense));
-      if (!eappSnap.empty) setExpenseApprovals(eappSnap.docs.map((d) => d.data() as ExpenseApproval));
-      if (!spaySnap.empty) setSupplierPayments(spaySnap.docs.map((d) => d.data() as SupplierPayment));
+      setPatients(pSnap.docs.map((d) => d.data() as Patient));
+      setMedicines(mSnap.docs.map((d) => d.data() as Medicine));
+      setInvoices(iSnap.docs.map((d) => d.data() as Invoice));
+      setPayments(paySnap.docs.map((d) => d.data() as PaymentRecord));
+      setRefunds(refSnap.docs.map((d) => d.data() as BillingRefund));
+      setAppointments(aSnap.docs.map((d) => d.data() as Appointment));
+      const refreshedConsultations = cSnap
+        ? cSnap.docs.map((d) => {
+            const raw = d.data() as Consultation;
+            return { ...raw, prescriptionStatus: raw.prescriptionStatus || 'Draft' };
+          })
+        : [];
+      setConsultations(refreshedConsultations);
+      const rxFromStore = rxSnap
+        ? rxSnap.docs.map((d) => d.data() as PrescriptionRecord)
+        : [];
+      if (rxFromStore.length > 0) {
+        setPrescriptions(rxFromStore);
+      } else if (canReadClinicalNotes && refreshedConsultations.length > 0) {
+        setPrescriptions(
+          refreshedConsultations.map((c) => buildPrescriptionRecordFromConsultation(c))
+        );
+      } else {
+        setPrescriptions([]);
+      }
+      setExpenses(expSnap.docs.map((d) => d.data() as Expense));
+      setExpenseApprovals(eappSnap.docs.map((d) => d.data() as ExpenseApproval));
+      setSupplierPayments(spaySnap.docs.map((d) => d.data() as SupplierPayment));
 
-      const remoteStaff = await listStaffMembersFromFirestore(100);
-      if (remoteStaff.length > 0) setStaff(remoteStaff);
+      const canReadDispensings =
+        role === 'Admin' || role === 'Pharmacist' || role === 'Doctor' || role === 'Receptionist';
+      const canReadStockMovements =
+        role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
+
+      const [
+        remoteStaff,
+        remotePatAccts,
+        remoteLinkReqs,
+        remoteCorrReqs,
+        remoteBatches,
+        remoteDispensings,
+        remoteMovements,
+      ] = await Promise.all([
+        listStaffMembersFromFirestore(100),
+        listPatientAccountsFromFirestore(100).catch(() => []),
+        listAllPatientLinkRequestsFromFirestore(100).catch(() => []),
+        listAllCorrectionRequestsFromFirestore(100).catch(() => []),
+        getDocs(query(collection(db, 'medicineBatches'), limit(200)))
+          .then((s) => s.docs.map((d) => d.data() as MedicineBatch))
+          .catch(() => []),
+        canReadDispensings
+          ? getDocs(query(collection(db, 'dispensings'), limit(150)))
+              .then((s) => s.docs.map((d) => d.data() as DispensingRecord))
+              .catch(() => [])
+          : Promise.resolve([]),
+        canReadStockMovements
+          ? getDocs(query(collection(db, 'stockMovements'), limit(200)))
+              .then((s) => s.docs.map((d) => d.data() as StockMovementRecord))
+              .catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      setStaff(remoteStaff);
+      setPatientAccounts(remotePatAccts);
+      setPatientLinkRequests(remoteLinkReqs);
+      setPatientCorrectionRequests(remoteCorrReqs);
+      setMedicineBatches(remoteBatches);
+      setDispensings(remoteDispensings);
+      setStockMovements(remoteMovements);
 
       if (canAccessPayroll) {
-        const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(50)));
-        if (!salSnap.empty) setSalaryPayments(salSnap.docs.map((d) => d.data() as SalaryPayment));
+        const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
+        setSalaryPayments(salSnap.docs.map((d) => d.data() as SalaryPayment));
       }
 
-      if (firebaseUser && isAdminActor) {
+      if (isAdminActor) {
         const [usersList, invitesList] = await Promise.all([
           listAllStaff(100),
           listStaffInvitationsFromFirestore(100),
         ]);
-        if (usersList.length > 0) setStaffUsers(usersList);
-        if (invitesList.length > 0) setStaffInvitations(invitesList);
+        setStaffUsers(usersList);
+        setStaffInvitations(invitesList);
       }
 
-      if (firebaseUser && canReadAuditLogs) {
+      if (canReadAuditLogs) {
         const logs = await listAuditLogsFromFirestore(250);
-        if (logs.length > 0) setAuditLogs(logs);
+        setAuditLogs(logs);
       }
 
-      if (firebaseUser && currentUser?.role) {
+      if (currentUser?.role) {
         const scopedNotifs = await listNotificationsFromFirestore(
           currentUser.id,
           currentUser.role
         );
-        if (scopedNotifs.length > 0) setNotifications(scopedNotifs);
+        setNotifications(scopedNotifs);
         if (isAdminActor) {
           const hist = await listBackupHistoryFromFirestore(40);
-          if (hist.length > 0) setBackupHistory(hist);
+          setBackupHistory(hist);
         }
       }
+      reportConnectivitySuccess();
     } catch (e) {
+      reportConnectivityFailure(e);
       console.warn('Refresh notice:', e);
     } finally {
       setIsSyncing(false);
     }
   };
 
-  const lowStockMedicines = medicines.filter((m) => m.stock <= m.reorderLevel);
-
-  const expiringMedicines = medicines.filter((m) => {
-    const expDate = new Date(m.expiryDate).getTime();
-    const cutoff = new Date('2026-06-30').getTime();
-    return expDate <= cutoff;
-  });
-
-  const visibleNotifications = notifications.filter((n) =>
-    canUserViewNotification(
-      n,
-      currentUser?.id,
-      currentUser?.role,
-      userPreferences.notificationPreferences
-    )
+  const lowStockMedicines = useMemo(
+    () => medicines.filter((m) => m.stock <= m.reorderLevel),
+    [medicines]
   );
 
-  const unreadNotificationsCount = visibleNotifications.filter(
-    (n) => !isNotificationReadByUser(n, currentUser?.id)
-  ).length;
+  const expiringMedicines = useMemo(() => {
+    const todayStr = getTodayInTimezone(clinicSettings.timezone);
+    return medicines.filter((m) => daysBetweenIso(todayStr, m.expiryDate) <= 90);
+  }, [medicines, clinicSettings.timezone]);
 
-  const unreadAlertsCount = unreadNotificationsCount > 0
-    ? unreadNotificationsCount
-    : lowStockMedicines.length + expiringMedicines.length;
+  const visibleNotifications = useMemo(
+    () =>
+      notifications.filter((n) =>
+        canUserViewNotification(
+          n,
+          currentUser?.id,
+          currentUser?.role,
+          userPreferences.notificationPreferences
+        )
+      ),
+    [notifications, currentUser?.id, currentUser?.role, userPreferences.notificationPreferences]
+  );
+
+  const unreadNotificationsCount = useMemo(
+    () => visibleNotifications.filter((n) => !isNotificationReadByUser(n, currentUser?.id)).length,
+    [visibleNotifications, currentUser?.id]
+  );
+
+  const unreadAlertsCount = useMemo(
+    () =>
+      unreadNotificationsCount > 0
+        ? unreadNotificationsCount
+        : lowStockMedicines.length + expiringMedicines.length,
+    [unreadNotificationsCount, lowStockMedicines.length, expiringMedicines.length]
+  );
 
   const formatDate = useCallback(
     (input: string | Date) =>
@@ -1457,7 +1865,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       options: AuditLogOptions = {}
     ) => {
       const newLog = createAuditLogRecord({
-        actorUid: currentUser?.id || firebaseUser?.uid || 'terminal-local',
+        actorUid: firebaseUser?.uid || currentUser?.id || 'terminal-local',
         staffId: resolveCurrentStaffEmployeeId(),
         userName: user,
         userRole: currentUser?.role || 'Receptionist',
@@ -1472,11 +1880,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setAuditLogs((prev) => [newLog, ...prev]);
 
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         await appendAuditLogInFirestore(newLog).catch(() => {});
       }
     },
-    [currentUser, firebaseUser, resolveCurrentStaffEmployeeId]
+    [currentUser, firebaseUser, isDemoMode, resolveCurrentStaffEmployeeId]
   );
 
   const logAccessDenied = useCallback(
@@ -1519,6 +1927,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       employeeId?: string;
     }
   ): Promise<StaffMember> => {
+    assertOnlineForLiveWrite('add a staff member');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -1557,7 +1966,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     );
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveStaffMemberInFirestore(newMember);
     }
 
@@ -1565,6 +1974,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateStaffMember = async (id: string, updates: Partial<StaffMember>): Promise<void> => {
+    assertOnlineForLiveWrite('update staff details');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -1602,7 +2012,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStaffUsers((prev) =>
         prev.map((u) => (u.uid === updated.uid ? { ...u, role: updates.role! } : u))
       );
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         await updateStaffRoleAndStatus(
           updated.uid,
           updated.role,
@@ -1630,12 +2040,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     );
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveStaffMemberInFirestore(updated);
     }
   };
 
   const deactivateStaffMember = async (id: string, reason: string): Promise<void> => {
+    assertOnlineForLiveWrite('deactivate staff access');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -1672,7 +2083,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStaffUsers((prev) =>
         prev.map((u) => (u.uid === existing.uid ? { ...u, status: 'suspended' } : u))
       );
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         await updateStaffRoleAndStatus(existing.uid, existing.role, 'suspended');
       }
     }
@@ -1690,12 +2101,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     );
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveStaffMemberInFirestore(updated);
     }
   };
 
   const reactivateStaffMember = async (id: string, reason: string): Promise<void> => {
+    assertOnlineForLiveWrite('reactivate staff access');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -1720,7 +2132,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStaffUsers((prev) =>
         prev.map((u) => (u.uid === existing.uid ? { ...u, status: 'active' } : u))
       );
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         await updateStaffRoleAndStatus(existing.uid, existing.role, 'active');
       }
     }
@@ -1737,7 +2149,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     );
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveStaffMemberInFirestore(updated);
     }
   };
@@ -1751,6 +2163,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     intendedRole: StaffRole;
     notes?: string;
   }): Promise<StaffInvitation> => {
+    assertOnlineForLiveWrite('invite a staff member');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -1804,7 +2217,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     );
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveStaffInvitationInFirestore(newInv);
     }
 
@@ -1812,6 +2225,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const revokeStaffInvitation = async (id: string, reason?: string): Promise<void> => {
+    assertOnlineForLiveWrite('revoke staff invitation');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -1839,7 +2253,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: existing.inviteCode, result: 'Success', reason: reason || 'Admin revoked invitation' }
     );
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveStaffInvitationInFirestore(updated);
     }
   };
@@ -1850,6 +2264,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     decision: 'active' | 'rejected',
     reason?: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('authorize pending user');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -1876,7 +2291,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       userProfiles: staffUsers,
     });
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await updateStaffRoleAndStatus(uid, approvedRole, decision);
     }
 
@@ -1899,7 +2314,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setStaffInvitations((prev) =>
           prev.map((inv) => (inv.id === matchingInvite.id ? activatedInv : inv))
         );
-        if (firebaseUser) await saveStaffInvitationInFirestore(activatedInv);
+        if (firebaseUser && !isDemoMode) await saveStaffInvitationInFirestore(activatedInv);
       }
 
       const existingStaff = staff.find(
@@ -1915,7 +2330,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updatedAt: today,
         };
         setStaff((prev) => prev.map((s) => (s.id === existingStaff.id ? linked : s)));
-        if (firebaseUser) await saveStaffMemberInFirestore(linked);
+        if (firebaseUser && !isDemoMode) await saveStaffMemberInFirestore(linked);
       } else {
         const createdStaff: StaffMember = {
           id: `st-${Date.now()}`,
@@ -1936,7 +2351,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updatedAt: today,
         };
         setStaff((prev) => [createdStaff, ...prev]);
-        if (firebaseUser) await saveStaffMemberInFirestore(createdStaff);
+        if (firebaseUser && !isDemoMode) await saveStaffMemberInFirestore(createdStaff);
       }
     }
 
@@ -1959,6 +2374,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updatedModules: RoleModulePermissions,
     reason?: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('update role permissions');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -1992,7 +2408,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     );
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveRolePermissionsInFirestore(targetRole, normalized, currentUser?.id || 'admin');
     }
   };
@@ -2013,12 +2429,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setNotifications((prev) => [notif, ...prev]);
 
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         await createNotificationInFirestore(notif).catch(() => {});
       }
       return notif;
     },
-    [currentUser?.id, currentUser?.role, firebaseUser]
+    [currentUser?.id, currentUser?.role, firebaseUser, isDemoMode]
   );
 
   const markNotificationRead = useCallback(
@@ -2032,11 +2448,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : n
         )
       );
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         await markNotificationReadInFirestore(id, uid).catch(() => {});
       }
     },
-    [currentUser?.id, firebaseUser]
+    [currentUser?.id, firebaseUser, isDemoMode]
   );
 
   const markAllNotificationsRead = useCallback(async () => {
@@ -2055,12 +2471,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )
     );
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await Promise.all(
         unreadIds.map((nid) => markNotificationReadInFirestore(nid, uid).catch(() => {}))
       );
     }
-  }, [currentUser?.id, firebaseUser, visibleNotifications]);
+  }, [currentUser?.id, firebaseUser, isDemoMode, visibleNotifications]);
 
   const isNotificationRead = useCallback(
     (notif: AppNotification) => isNotificationReadByUser(notif, currentUser?.id),
@@ -2068,6 +2484,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const updateClinicSettings = async (updates: ClinicSettings): Promise<void> => {
+    assertOnlineForLiveWrite('save clinic settings');
     if (!canPerform('settings', 'edit')) {
       await logAccessDenied('settings', 'edit', 'clinicSettings/general');
       throw new Error('Access denied: only authorized Clinic Admins can modify clinic settings.');
@@ -2089,7 +2506,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setClinicSettings(payload);
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveClinicSettingsInFirestore(payload);
     }
 
@@ -2114,6 +2531,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     nextDepts: DepartmentSetting[],
     nextDoctors: DoctorSetting[]
   ): Promise<void> => {
+    assertOnlineForLiveWrite('save clinical configuration');
     try {
       assertAdminActor(currentUser?.role, rolePermissions);
     } catch (err: any) {
@@ -2124,7 +2542,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDepartments(nextDepts);
     setDoctors(nextDoctors);
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveClinicalConfigInFirestore({
         departments: nextDepts,
         doctors: nextDoctors,
@@ -2148,6 +2566,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     prefs: AppPreferences,
     applyAsClinicDefault: boolean = false
   ): Promise<void> => {
+    assertOnlineForLiveWrite('save preferences');
     const uid = currentUser?.id || 'local-user';
     const nextPrefs: AppPreferences = {
       ...prefs,
@@ -2165,7 +2584,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // ignore localStorage failure
     }
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await saveUserPreferencesInFirestore(uid, nextPrefs);
     }
 
@@ -2175,7 +2594,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new Error('Only Clinic Admins can save clinic-wide default application preferences.');
       }
       setClinicDefaultPreferences(nextPrefs);
-      if (firebaseUser) {
+      if (firebaseUser && !isDemoMode) {
         await saveClinicDefaultPreferencesInFirestore(nextPrefs, currentUser.name);
       }
       await logAction(
@@ -2216,20 +2635,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       consultations,
       prescriptions,
       medicines,
-      medicineBatches: medicines.map((m) => ({
-        id: `batch-${m.id}`,
-        medicineId: m.id,
-        medicineName: m.name,
-        batchNumber: m.batchNumber,
-        expiryDate: m.expiryDate,
-        mrp: m.mrp,
-        sellingPrice: m.sellingPrice,
-        purchasePrice: m.purchasePrice,
-        stock: m.stock,
-      })),
-      stockMovements: auditLogs
-        .filter((l) => l.action === 'MEDICINE_DISPENSED' || l.action === 'STOCK_ADJUSTED')
-        .map((l) => ({ id: l.id, timestamp: l.timestamp, action: l.action, details: l.details })),
+      medicineBatches:
+        medicineBatches.length > 0
+          ? medicineBatches
+          : medicines.map((m) => ({
+              id: `bat-${m.id}-primary`,
+              medicineId: m.id,
+              medicineName: m.name,
+              batchNumber: m.batchNumber,
+              expiryDate: m.expiryDate,
+              mrp: m.mrp,
+              sellingPrice: m.sellingPrice,
+              purchasePrice: m.purchasePrice,
+              stock: m.stock,
+              unit: m.unit,
+              rackLocation: m.rackLocation,
+            })),
+      stockMovements:
+        stockMovements.length > 0
+          ? stockMovements
+          : auditLogs
+              .filter((l) => l.action === 'MEDICINE_DISPENSED' || l.action === 'STOCK_ADJUSTED')
+              .map((l) => ({ id: l.id, timestamp: l.timestamp, action: l.action, details: l.details })),
+      dispensings,
       invoices,
       payments,
       refunds,
@@ -2255,6 +2683,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     appointments,
     consultations,
     medicines,
+    medicineBatches,
+    stockMovements,
+    dispensings,
     invoices,
     payments,
     refunds,
@@ -2327,7 +2758,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setBackupHistory((prev) => [record, ...prev]);
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await appendBackupHistoryInFirestore(record).catch(() => {});
     }
 
@@ -2355,8 +2786,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const existingIds: Partial<Record<BackupCategory, Set<string>>> = {
       patients: new Set(patients.map((x) => x.id)),
+      visits: new Set(consultations.map((x) => x.id)),
       appointments: new Set(appointments.map((x) => x.id)),
       consultations: new Set(consultations.map((x) => x.id)),
+      prescriptions: new Set([
+        ...prescriptions.map((x) => x.id),
+        ...consultations.map((x) => x.id),
+        ...consultations.map((x) => `rx-${x.id}`),
+      ]),
       medicines: new Set(medicines.map((x) => x.id)),
       invoices: new Set(invoices.map((x) => x.id)),
       payments: new Set(payments.map((x) => x.id)),
@@ -2367,7 +2804,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       auditLogs: new Set(auditLogs.map((x) => x.id)),
     };
 
-    const report = await validateRestoreBackupJson(rawJson, existingIds);
+    const report = await validateRestoreBackupJson(
+      rawJson,
+      existingIds,
+      patients.map((p) => ({ id: p.id, patientId: p.patientId }))
+    );
 
     const record = createBackupHistoryEntry({
       categories: report.categoriesFound.length > 0 ? report.categoriesFound : ['settings'],
@@ -2385,7 +2826,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     setBackupHistory((prev) => [record, ...prev]);
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await appendBackupHistoryInFirestore(record).catch(() => {});
     }
 
@@ -2409,6 +2850,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     report: RestoreValidationReport,
     confirmationText: string
   ): Promise<{ addedCount: number; skippedDuplicates: number }> => {
+    assertOnlineForLiveWrite('apply backup restore');
     try {
       assertBackupExportAuthorized(currentUser?.role);
     } catch (err: any) {
@@ -2426,8 +2868,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const bundle = report.parsedBundle;
     let addedCount = 0;
 
-    const mergeUnique = <T extends { id: string }>(current: T[], incoming: unknown[] | undefined): T[] => {
-      if (!Array.isArray(incoming)) return current;
+    const collectAdditions = <T extends { id: string }>(
+      current: T[],
+      incoming: unknown[] | undefined
+    ): T[] => {
+      if (!Array.isArray(incoming)) return [];
       const existingSet = new Set(current.map((item) => item.id));
       const additions: T[] = [];
       for (const raw of incoming) {
@@ -2438,27 +2883,141 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           addedCount += 1;
         }
       }
-      return additions.length > 0 ? [...additions, ...current] : current;
+      return additions;
     };
 
-    if (bundle.records.patients) setPatients((prev) => mergeUnique(prev, bundle.records.patients));
-    if (bundle.records.medicines) setMedicines((prev) => mergeUnique(prev, bundle.records.medicines));
-    if (bundle.records.appointments) setAppointments((prev) => mergeUnique(prev, bundle.records.appointments));
-    if (bundle.records.consultations) setConsultations((prev) => mergeUnique(prev, bundle.records.consultations));
-    if (bundle.records.invoices) setInvoices((prev) => mergeUnique(prev, bundle.records.invoices));
-    if (bundle.records.payments) setPayments((prev) => mergeUnique(prev, bundle.records.payments));
-    if (bundle.records.refunds) setRefunds((prev) => mergeUnique(prev, bundle.records.refunds));
-    if (bundle.records.suppliers) setSuppliers((prev) => mergeUnique(prev, bundle.records.suppliers));
-    if (bundle.records.expenses) {
-      setExpenses((prev) =>
-        mergeUnique(
-          prev,
-          (bundle.records.expenses as any[]).filter((e) => e && typeof e.amount === 'number' && e.category)
-        )
-      );
-    }
-    if (bundle.records.staff) setStaff((prev) => mergeUnique(prev, bundle.records.staff));
+    const addedPatients = collectAdditions(patients, bundle.records.patients);
+    const addedMedicines = collectAdditions(medicines, bundle.records.medicines);
+    const addedAppointments = collectAdditions(appointments, bundle.records.appointments);
+    const addedConsultations = collectAdditions(consultations, bundle.records.consultations);
+    const addedInvoices = collectAdditions(invoices, bundle.records.invoices);
+    const addedPayments = collectAdditions(payments, bundle.records.payments);
+    const addedRefunds = collectAdditions(refunds, bundle.records.refunds);
+    const addedSuppliers = collectAdditions(suppliers, bundle.records.suppliers);
+    const validExpenses = Array.isArray(bundle.records.expenses)
+      ? (bundle.records.expenses as any[]).filter((e) => e && typeof e.amount === 'number' && e.category)
+      : undefined;
+    const addedExpenses = collectAdditions(expenses, validExpenses);
+    const addedStaff = collectAdditions(staff, bundle.records.staff);
+
     // Note: auditLogs are NEVER overwritten or cleared during restore to preserve compliance trail.
+    if (firebaseUser && !isDemoMode) {
+      const writeCollectionAdditions = async <T extends { id: string }>(
+        colName: string,
+        rows: T[]
+      ) => {
+        for (const row of rows) {
+          const targetRef = doc(db, colName, row.id);
+          const snap = await getDoc(targetRef);
+          if (!snap.exists()) {
+            await setDoc(targetRef, row);
+          }
+        }
+      };
+
+      await writeCollectionAdditions('patients', addedPatients);
+      await writeCollectionAdditions('medicines', addedMedicines);
+      for (const row of addedAppointments) {
+        const aptRef = doc(db, 'appointments', row.id);
+        const aptSnap = await getDoc(aptRef);
+        if (aptSnap.exists()) continue;
+
+        if (row.status === 'Scheduled' && row.time) {
+          const batch = writeBatch(db);
+          const { docSetting, canonicalDoctorName, doctorId } = resolveDoctorMeta(
+            row.doctorName,
+            row.doctorId
+          );
+          const duration = Math.max(
+            5,
+            Number(row.durationMinutes) ||
+              docSetting?.slotDurationMinutes ||
+              clinicSettings.defaultSlotDurationMinutes ||
+              15
+          );
+          const step =
+            docSetting?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15;
+          const normalized = normalizeAppointmentTime(row.time) || row.time;
+          const covered = getAppointmentCoveredSlots(
+            canonicalDoctorName,
+            row.date,
+            normalized,
+            duration,
+            step
+          );
+          covered.forEach((slotObj) => {
+            batch.set(
+              doc(db, 'appointmentSlots', slotObj.slotId),
+              omitUndefined({
+                id: slotObj.slotId,
+                doctorId,
+                doctorName: canonicalDoctorName,
+                date: row.date,
+                time: slotObj.time,
+                status: 'Booked' as const,
+                appointmentId: row.id,
+                updatedAt: new Date().toISOString(),
+              })
+            );
+          });
+          batch.set(
+            aptRef,
+            omitUndefined({
+              ...row,
+              doctorId: doctorId ?? row.doctorId,
+              doctorName: canonicalDoctorName,
+              time: normalized,
+            })
+          );
+          await batch.commit();
+        } else {
+          await setDoc(aptRef, row);
+        }
+      }
+      for (const consRow of addedConsultations) {
+        const consRef = doc(db, 'consultations', consRow.id);
+        const consSnap = await getDoc(consRef);
+        if (consSnap.exists()) continue;
+        const batch = writeBatch(db);
+        batch.set(consRef, consRow);
+        if (consRow.patientId) {
+          batch.set(
+            doc(db, 'patients', consRow.patientId, 'visits', consRow.id),
+            stripConsultationPrescriptionsToVisit(consRow)
+          );
+        }
+        if (consRow.prescriptionStatus === 'Approved') {
+          batch.set(
+            doc(db, 'prescriptions', consRow.id),
+            buildPrescriptionRecordFromConsultation(consRow)
+          );
+        }
+        await batch.commit();
+      }
+      await writeCollectionAdditions('invoices', addedInvoices);
+      await writeCollectionAdditions('payments', addedPayments);
+      await writeCollectionAdditions('refunds', addedRefunds);
+      await writeCollectionAdditions('suppliers', addedSuppliers);
+      await writeCollectionAdditions('expenses', addedExpenses);
+      await writeCollectionAdditions('staff', addedStaff);
+    }
+
+    if (addedPatients.length > 0) setPatients((prev) => [...addedPatients, ...prev]);
+    if (addedMedicines.length > 0) setMedicines((prev) => [...addedMedicines, ...prev]);
+    if (addedAppointments.length > 0) setAppointments((prev) => [...addedAppointments, ...prev]);
+    if (addedConsultations.length > 0) {
+      setConsultations((prev) => [...addedConsultations, ...prev]);
+      const restoredRx = addedConsultations.map((c) =>
+        buildPrescriptionRecordFromConsultation(c)
+      );
+      setPrescriptions((prev) => [...restoredRx, ...prev]);
+    }
+    if (addedInvoices.length > 0) setInvoices((prev) => [...addedInvoices, ...prev]);
+    if (addedPayments.length > 0) setPayments((prev) => [...addedPayments, ...prev]);
+    if (addedRefunds.length > 0) setRefunds((prev) => [...addedRefunds, ...prev]);
+    if (addedSuppliers.length > 0) setSuppliers((prev) => [...addedSuppliers, ...prev]);
+    if (addedExpenses.length > 0) setExpenses((prev) => [...addedExpenses, ...prev]);
+    if (addedStaff.length > 0) setStaff((prev) => [...addedStaff, ...prev]);
 
     const record = createBackupHistoryEntry({
       categories: report.categoriesFound,
@@ -2474,7 +3033,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     setBackupHistory((prev) => [record, ...prev]);
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await appendBackupHistoryInFirestore(record).catch(() => {});
     }
 
@@ -2497,126 +3056,688 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // =========================================================================
 
   const addPatient = async (
-    data: Omit<Patient, 'id' | 'patientId' | 'registrationDate' | 'lastVisit'>
+    data: Omit<Patient, 'id' | 'patientId' | 'registrationDate' | 'lastVisit'> & {
+      idempotencyKey?: string;
+    }
   ): Promise<Patient> => {
-    const nextNum = 1040 + patients.length + 1;
+    assertOnlineForLiveWrite('register a patient');
+    if (
+      currentUser?.role &&
+      !['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)
+    ) {
+      await logAccessDenied('patients', 'create', 'new_patient');
+      throw new Error(
+        'Access denied: only Admin, Doctor, or Receptionist staff can register patients.'
+      );
+    }
+
     const today = getClinicToday();
-    const newPatient: Patient = {
-      ...data,
-      id: `pat-${Date.now()}`,
-      patientId: `SC-2026-${nextNum}`,
+    const { idempotencyKey, ...patientFields } = data;
+    const cleanIdem = (idempotencyKey || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, '');
+    const recordId = cleanIdem
+      ? (cleanIdem.startsWith('pat-') ? cleanIdem : `pat-${cleanIdem}`).slice(0, 120)
+      : `pat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const generatedCode = generateNextPatientCode(patients, today.slice(0, 4));
+    const codeConflict = detectDuplicatePatient(patients, { patientId: generatedCode });
+    if (codeConflict) {
+      throw new Error(`Patient ID collision detected (${generatedCode}). Please retry.`);
+    }
+
+    const nowIso = new Date().toISOString();
+    let persistedPatient: Patient = {
+      ...patientFields,
+      id: recordId,
+      patientId: generatedCode,
       registrationDate: today,
       lastVisit: today,
+      status: 'Active',
+      updatedAt: nowIso,
+      updatedBy: currentUser?.name || 'Clinic Staff',
     };
 
-    setPatients((prev) => [newPatient, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        persistedPatient = await runTransaction(db, async (tx) => {
+          const patRef = doc(db, 'patients', recordId);
+          const existingSnap = await tx.get(patRef);
+          if (existingSnap.exists()) {
+            const existingData = existingSnap.data() as Patient;
+            if (cleanIdem) {
+              return existingData;
+            }
+            throw new Error(`Patient document ${recordId} already exists.`);
+          }
+          tx.set(patRef, omitUndefined(persistedPatient as unknown as Record<string, unknown>));
+          return persistedPatient;
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Patient record was not saved to Firestore.');
+        }
+        throw error instanceof Error
+          ? error
+          : new Error('Unable to register patient record in Firestore.');
+      }
+    }
+
+    setPatients((prev) =>
+      prev.some((p) => p.id === persistedPatient.id)
+        ? prev.map((p) => (p.id === persistedPatient.id ? persistedPatient : p))
+        : [persistedPatient, ...prev]
+    );
     await logAction(
       'PATIENT_REGISTERED',
       'Patients',
-      `Registered new patient: ${newPatient.name} (${newPatient.patientId})`,
+      `Registered new patient: ${persistedPatient.name} (${persistedPatient.patientId})`,
       currentUser?.name,
-      { targetId: newPatient.patientId, metadata: { gender: newPatient.gender } }
+      { targetId: persistedPatient.patientId, metadata: { gender: persistedPatient.gender } }
     );
 
-    try {
-      await setDoc(doc(db, 'patients', newPatient.id), newPatient);
-    } catch (error) {
-      console.warn('Firestore write notice (cached locally):', error);
-    }
-
-    return newPatient;
+    return persistedPatient;
   };
 
-  const checkDuplicatePatient = (phone: string, _name: string): Patient | null => {
-    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-    if (!cleanPhone || cleanPhone.length < 10) return null;
-    return (
-      patients.find((p) => {
-        const pPhone = p.phone.replace(/\D/g, '').slice(-10);
-        return pPhone === cleanPhone;
-      }) || null
+  const updatePatientProfile = async (
+    patientDocId: string,
+    updates: Partial<Patient>
+  ): Promise<Patient> => {
+    assertOnlineForLiveWrite('update patient profile');
+    if (
+      currentUser?.role &&
+      !['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)
+    ) {
+      await logAccessDenied('patients', 'edit', patientDocId);
+      throw new Error(
+        'Access denied: only Admin, Doctor, or Receptionist staff can edit patient demographics.'
+      );
+    }
+
+    const existing = patients.find((p) => p.id === patientDocId);
+    if (!existing) {
+      throw new Error('Patient record not found.');
+    }
+
+    const updatedPatient = buildSafePatientProfileUpdate(
+      existing,
+      updates,
+      currentUser?.name || 'Clinic Staff'
     );
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(
+          doc(db, 'patients', patientDocId),
+          omitUndefined(updatedPatient as unknown as Record<string, unknown>),
+          { merge: true }
+        );
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Patient profile update was not saved.');
+        }
+        throw error instanceof Error ? error : new Error('Failed to update patient profile.');
+      }
+    }
+
+    setPatients((prev) => prev.map((p) => (p.id === patientDocId ? updatedPatient : p)));
+    await logAction(
+      'PATIENT_PROFILE_UPDATED',
+      'Patients',
+      `Updated patient profile for ${updatedPatient.name} (${updatedPatient.patientId})`,
+      currentUser?.name,
+      { targetId: updatedPatient.patientId }
+    );
+    return updatedPatient;
+  };
+
+  const archivePatient = async (patientDocId: string, reason?: string): Promise<Patient> => {
+    assertOnlineForLiveWrite('archive patient profile');
+    if (
+      currentUser?.role &&
+      !['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)
+    ) {
+      await logAccessDenied('patients', 'edit', patientDocId);
+      throw new Error('Access denied: only Admin, Doctor, or Receptionist can archive patients.');
+    }
+
+    const existing = patients.find((p) => p.id === patientDocId);
+    if (!existing) throw new Error('Patient record not found.');
+    if (existing.status === 'Archived') return existing;
+
+    const nowIso = new Date().toISOString();
+    const archivedPatient: Patient = {
+      ...existing,
+      status: 'Archived',
+      archivedAt: nowIso,
+      archivedBy: currentUser?.name || 'Clinic Staff',
+      updatedAt: nowIso,
+      updatedBy: currentUser?.name || 'Clinic Staff',
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'patients', patientDocId), {
+          status: 'Archived',
+          archivedAt: nowIso,
+          archivedBy: archivedPatient.archivedBy,
+          updatedAt: nowIso,
+          updatedBy: archivedPatient.updatedBy,
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        throw error instanceof Error ? error : new Error('Failed to archive patient profile.');
+      }
+    }
+
+    setPatients((prev) => prev.map((p) => (p.id === patientDocId ? archivedPatient : p)));
+    await logAction(
+      'PATIENT_ARCHIVED',
+      'Patients',
+      `Archived patient ${archivedPatient.name} (${archivedPatient.patientId}) while preserving all historical medical records.${reason ? ` Reason: ${reason}` : ''}`,
+      currentUser?.name,
+      { targetId: archivedPatient.patientId }
+    );
+    return archivedPatient;
+  };
+
+  const reactivatePatient = async (patientDocId: string, reason?: string): Promise<Patient> => {
+    assertOnlineForLiveWrite('reactivate patient profile');
+    if (
+      currentUser?.role &&
+      !['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)
+    ) {
+      await logAccessDenied('patients', 'edit', patientDocId);
+      throw new Error('Access denied: only Admin, Doctor, or Receptionist can reactivate patients.');
+    }
+
+    const existing = patients.find((p) => p.id === patientDocId);
+    if (!existing) throw new Error('Patient record not found.');
+
+    const nowIso = new Date().toISOString();
+    const reactivated: Patient = {
+      ...existing,
+      status: 'Active',
+      updatedAt: nowIso,
+      updatedBy: currentUser?.name || 'Clinic Staff',
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'patients', patientDocId), {
+          status: 'Active',
+          updatedAt: nowIso,
+          updatedBy: reactivated.updatedBy,
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        throw error instanceof Error ? error : new Error('Failed to reactivate patient profile.');
+      }
+    }
+
+    setPatients((prev) => prev.map((p) => (p.id === patientDocId ? reactivated : p)));
+    await logAction(
+      'PATIENT_REACTIVATED',
+      'Patients',
+      `Reactivated patient ${reactivated.name} (${reactivated.patientId}).${reason ? ` Reason: ${reason}` : ''}`,
+      currentUser?.name,
+      { targetId: reactivated.patientId }
+    );
+    return reactivated;
+  };
+
+  const checkDuplicatePatient = (
+    phone: string,
+    name: string,
+    patientId?: string
+  ): Patient | null => {
+    const match = detectDuplicatePatient(patients, { phone, name, patientId });
+    return match ? match.patient : null;
   };
 
   const addPatientVisit = async (
-    data: Omit<Consultation, 'id' | 'date'>
+    data: Omit<Consultation, 'id' | 'date'> & { idempotencyKey?: string }
   ): Promise<Consultation> => {
+    assertOnlineForLiveWrite('record a clinical visit');
+    if (currentUser?.role && !['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)) {
+      await logAccessDenied('consultations', 'create', data.patientId);
+      throw new Error('Access denied: unauthorized role cannot record a clinical visit.');
+    }
+
+    const targetPatient = assertActivePatientForEncounter(
+      patients.find((p) => p.id === data.patientId),
+      'record a repeat clinical visit'
+    );
+    const resolvedStatus = resolvePrescriptionStatusForActor(
+      currentUser,
+      data.prescriptionStatus
+    );
+
     const today = getClinicToday();
-    const newVisit: Consultation = {
+    const nowIso = new Date().toISOString();
+    const recordId = buildConsultationDocId(data.idempotencyKey, 'visit');
+    const matchedDoc = doctors.find(
+      (d) =>
+        (data.doctorId && d.id === data.doctorId) ||
+        d.name.toLowerCase() === data.doctorName.toLowerCase()
+    );
+
+    let newVisit: Consultation = {
       ...data,
-      id: `visit-${Date.now()}`,
+      id: recordId,
+      patientId: targetPatient.id,
+      patientName: targetPatient.name,
+      doctorId: data.doctorId || matchedDoc?.id,
+      doctorName: matchedDoc?.name || data.doctorName,
       date: today,
+      prescriptionStatus: resolvedStatus,
+      createdAt: nowIso,
+      createdByUid: currentUser?.id || firebaseUser?.uid || 'staff',
+      createdByName: currentUser?.name || data.doctorName,
+      updatedAt: nowIso,
+      updatedByUid: currentUser?.id || firebaseUser?.uid || 'staff',
+      updatedByName: currentUser?.name || data.doctorName,
+      revisionNumber: 1,
+      ...(resolvedStatus === 'Approved'
+        ? {
+            approvedAt: nowIso,
+            approvedByUid: currentUser?.id || firebaseUser?.uid || 'doctor',
+            approvedByName: currentUser?.name || data.doctorName,
+          }
+        : {}),
     };
 
-    setConsultations((prev) => [newVisit, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        newVisit = await runTransaction(db, async (tx) => {
+          const patientRef = doc(db, 'patients', targetPatient.id);
+          const consRef = doc(db, 'consultations', recordId);
+          const visitSubRef = doc(db, 'patients', targetPatient.id, 'visits', recordId);
+          const rxRef = doc(db, 'prescriptions', recordId);
+
+          const [patientSnap, existingConsSnap] = await Promise.all([
+            tx.get(patientRef),
+            tx.get(consRef),
+          ]);
+
+          if (!patientSnap.exists()) {
+            throw new Error(`Patient ${targetPatient.id} does not exist in Firestore.`);
+          }
+          if ((patientSnap.data() as Patient).status === 'Archived') {
+            throw new Error(`Patient ${targetPatient.name} is Archived and cannot receive new visits.`);
+          }
+          if (existingConsSnap.exists()) {
+            const existingData = existingConsSnap.data() as Consultation;
+            if (data.idempotencyKey && existingData.idempotencyKey === data.idempotencyKey) {
+              return existingData;
+            }
+            throw new Error(`Visit record ${recordId} already exists.`);
+          }
+
+          const cleanVisit = omitUndefined(newVisit as unknown as Record<string, unknown>);
+          tx.set(consRef, cleanVisit);
+          tx.set(
+            visitSubRef,
+            omitUndefined(stripConsultationPrescriptionsToVisit(newVisit) as unknown as Record<string, unknown>)
+          );
+          tx.update(patientRef, {
+            lastVisit: today,
+            updatedAt: nowIso,
+          });
+          if (resolvedStatus === 'Approved') {
+            tx.set(
+              rxRef,
+              omitUndefined(
+                buildPrescriptionRecordFromConsultation(newVisit) as unknown as Record<string, unknown>
+              )
+            );
+          }
+          return newVisit;
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Visit record was not saved to Firestore.');
+        }
+        throw error instanceof Error
+          ? error
+          : new Error('Unable to save clinical visit record to Firestore.');
+      }
+    }
+
+    setConsultations((prev) =>
+      prev.some((c) => c.id === newVisit.id)
+        ? prev.map((c) => (c.id === newVisit.id ? newVisit : c))
+        : [newVisit, ...prev]
+    );
+    if (newVisit.prescriptionStatus === 'Approved') {
+      const rxRec = buildPrescriptionRecordFromConsultation(newVisit);
+      setPrescriptions((prev) =>
+        prev.some((r) => r.id === rxRec.id)
+          ? prev.map((r) => (r.id === rxRec.id ? rxRec : r))
+          : [rxRec, ...prev]
+      );
+    }
     setPatients((prev) =>
-      prev.map((p) => (p.id === data.patientId ? { ...p, lastVisit: today } : p))
+      prev.map((p) => (p.id === targetPatient.id ? { ...p, lastVisit: today } : p))
     );
 
     await logAction(
       'VISIT_RECORDED',
       'Consultations',
-      `Recorded clinical visit for ${data.patientName} (Visit ID: ${newVisit.id})`,
+      `Recorded clinical visit for ${targetPatient.name} (Visit ID: ${newVisit.id}, Status: ${newVisit.prescriptionStatus})`,
       currentUser?.name,
       {
         targetId: newVisit.id,
-        metadata: { patientId: data.patientId, prescriptionsCount: data.prescriptions.length },
+        metadata: {
+          patientId: targetPatient.id,
+          prescriptionsCount: newVisit.prescriptions.length,
+          prescriptionStatus: newVisit.prescriptionStatus || 'Draft',
+        },
       }
     );
-
-    try {
-      await setDoc(doc(db, 'patients', data.patientId, 'visits', newVisit.id), newVisit);
-      await setDoc(doc(db, 'consultations', newVisit.id), newVisit);
-    } catch (error) {
-      console.warn('Firestore visit save notice:', error);
-    }
 
     return newVisit;
   };
 
-  const addMedicine = async (data: Omit<Medicine, 'id'>): Promise<Medicine> => {
-    const newMed: Medicine = {
-      ...data,
-      id: `med-${Date.now()}`,
-    };
-    setMedicines((prev) => [newMed, ...prev]);
-    await logAction(
-      'MEDICINE_ADDED',
-      'Pharmacy',
-      `Added medicine: ${newMed.name} (Batch: ${newMed.batchNumber})`,
-      currentUser?.name,
-      { targetId: newMed.id, metadata: { category: newMed.category, stock: newMed.stock } }
-    );
-
-    try {
-      await setDoc(doc(db, 'medicines', newMed.id), newMed);
-    } catch (error) {
-      console.warn('Firestore write notice (cached locally):', error);
+  const omitUndefined = <T,>(value: T): T => {
+    if (Array.isArray(value)) {
+      return value.map((item) => omitUndefined(item)) as unknown as T;
     }
-
-    return newMed;
+    if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+      const clean: Record<string, any> = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (v !== undefined) {
+          clean[k] = omitUndefined(v);
+        }
+      }
+      return clean as T;
+    }
+    return value;
   };
 
-  const adjustMedicineStock = async (id: string, amount: number): Promise<void> => {
-    let targetMed: Medicine | undefined;
-    setMedicines((prev) =>
-      prev.map((m) => {
-        if (m.id === id) {
-          const newStock = Math.max(0, m.stock + amount);
-          targetMed = { ...m, stock: newStock };
-          return targetMed;
-        }
-        return m;
-      })
-    );
+  const addMedicine = async (
+    data: Omit<Medicine, 'id'> & { idempotencyKey?: string }
+  ): Promise<Medicine> => {
+    assertOnlineForLiveWrite('add medicine inventory');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
+      await logAccessDenied('pharmacy', 'create', data.name);
+      throw new Error('Only Pharmacist or Admin can add medicines to inventory.');
+    }
 
-    if (targetMed) {
+    const { idempotencyKey, ...medInput } = data;
+    const medId = idempotencyKey
+      ? buildDeterministicPharmacyDocId(idempotencyKey, 'bat').replace(/^bat-/, 'med-')
+      : `med-${Date.now()}`;
+    const today = getClinicToday();
+    const newMed: Medicine = omitUndefined({
+      ...medInput,
+      id: medId,
+      stock: Math.max(0, Math.floor(Number(medInput.stock || 0))),
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
+
+    const initialBatch: MedicineBatch = omitUndefined({
+      id: `bat-${newMed.id}-primary`,
+      medicineId: newMed.id,
+      medicineName: newMed.name,
+      batchNumber: newMed.batchNumber,
+      expiryDate: newMed.expiryDate,
+      mrp: newMed.mrp,
+      sellingPrice: newMed.sellingPrice,
+      purchasePrice: newMed.purchasePrice,
+      stock: newMed.stock,
+      unit: newMed.unit,
+      rackLocation: newMed.rackLocation,
+      receivedDate: today,
+    });
+
+    const initialMovement: StockMovementRecord | null =
+      newMed.stock > 0
+        ? omitUndefined({
+            id: `mov-${newMed.id}-init`,
+            medicineId: newMed.id,
+            medicineName: newMed.name,
+            batchId: initialBatch.id,
+            batchNumber: initialBatch.batchNumber,
+            expiryDate: initialBatch.expiryDate,
+            type: 'INWARD_INITIAL',
+            quantityDelta: newMed.stock,
+            previousStock: 0,
+            newStock: newMed.stock,
+            referenceType: 'MedicineBatch',
+            referenceId: initialBatch.id,
+            reason: 'Initial SKU batch stock entry',
+            performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+            performedByName: currentUser?.name || 'Pharmacy Staff',
+            performedByRole: currentUser?.role,
+            createdAt: new Date().toISOString(),
+          })
+        : null;
+
+    if (isDemoMode) {
+      if (idempotencyKey) {
+        const existingLocal = medicines.find((m) => m.id === newMed.id);
+        if (existingLocal) return existingLocal;
+      }
+      setMedicines((prev) => [newMed, ...prev]);
+      setMedicineBatches((prev) => [initialBatch, ...prev]);
+      if (initialMovement) {
+        setStockMovements((prev) => [initialMovement, ...prev]);
+      }
+      await logAction(
+        'MEDICINE_ADDED',
+        'Pharmacy',
+        `Added medicine: ${newMed.name} (Batch: ${newMed.batchNumber})`,
+        currentUser?.name,
+        { targetId: newMed.id, metadata: { category: newMed.category, stock: newMed.stock } }
+      );
+      return newMed;
+    }
+
+    let persistedMed = newMed;
+    let wasIdempotentHit = false;
+    if (firebaseUser) {
+      try {
+        await runTransaction(db, async (tx) => {
+          wasIdempotentHit = false;
+          const medRef = doc(db, 'medicines', newMed.id);
+          const existingSnap = await tx.get(medRef);
+          if (existingSnap.exists()) {
+            const existing = existingSnap.data() as Medicine;
+            if (idempotencyKey) {
+              persistedMed = existing;
+              wasIdempotentHit = true;
+              return;
+            }
+            throw new Error(`Medicine record ${newMed.id} already exists.`);
+          }
+          tx.set(medRef, newMed);
+          tx.set(doc(db, 'medicineBatches', initialBatch.id), initialBatch);
+          if (initialMovement) {
+            tx.set(doc(db, 'stockMovements', initialMovement.id), initialMovement);
+          }
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Medicine was not saved to Firestore.');
+        }
+        throw error;
+      }
+    }
+
+    setMedicines((prev) =>
+      prev.some((m) => m.id === persistedMed.id) ? prev : [persistedMed, ...prev]
+    );
+    if (!wasIdempotentHit) {
+      setMedicineBatches((prev) =>
+        prev.some((b) => b.id === initialBatch.id) ? prev : [initialBatch, ...prev]
+      );
+      if (initialMovement) {
+        setStockMovements((prev) =>
+          prev.some((mv) => mv.id === initialMovement.id) ? prev : [initialMovement, ...prev]
+        );
+      }
+      await logAction(
+        'MEDICINE_ADDED',
+        'Pharmacy',
+        `Added medicine: ${persistedMed.name} (Batch: ${persistedMed.batchNumber})`,
+        currentUser?.name,
+        { targetId: persistedMed.id, metadata: { category: persistedMed.category, stock: persistedMed.stock } }
+      );
+    }
+
+    return persistedMed;
+  };
+
+  const adjustMedicineStock = async (
+    id: string,
+    amount: number,
+    reason?: string
+  ): Promise<void> => {
+    assertOnlineForLiveWrite('adjust medicine stock');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
+      await logAccessDenied('pharmacy', 'edit', id);
+      throw new Error('Only Pharmacist or Admin can adjust medicine inventory stock.');
+    }
+    if (!Number.isFinite(amount) || amount === 0 || Math.floor(amount) !== amount) {
+      throw new Error('Stock adjustment quantity must be a non-zero whole number.');
+    }
+
+    const today = getClinicToday();
+
+    if (isDemoMode || !firebaseUser) {
+      const existingMed = medicines.find((m) => m.id === id);
+      if (!existingMed) throw new Error('Referenced medicine not found in inventory.');
+
+      const batchesForMed = medicineBatches.filter((b) => b.medicineId === id);
+      let updatedBatchList: MedicineBatch[] = [];
+      let createdFallback: MedicineBatch | undefined;
+      let nextStock = existingMed.stock;
+      const movements: StockMovementRecord[] = [];
+      const nowIso = new Date().toISOString();
+
+      if (amount < 0) {
+        const fefo = selectFefoBatchAllocations({
+          medicine: existingMed,
+          batchesForMedicine: batchesForMed,
+          requestedQty: Math.abs(amount),
+          todayIso: today,
+        });
+        updatedBatchList = fefo.updatedBatches;
+        createdFallback = fefo.createdFallbackBatch;
+        nextStock = fefo.nextMedicineStock;
+        for (const alloc of fefo.allocations) {
+          const batchObj =
+            updatedBatchList.find((b) => b.id === alloc.batchId) ||
+            batchesForMed.find((b) => b.id === alloc.batchId);
+          movements.push(
+            omitUndefined({
+              id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              medicineId: id,
+              medicineName: existingMed.name,
+              batchId: alloc.batchId,
+              batchNumber: alloc.batchNumber,
+              expiryDate: alloc.expiryDate,
+              type: 'MANUAL_ADJUSTMENT',
+              quantityDelta: -alloc.quantity,
+              previousStock: (batchObj?.stock ?? 0) + alloc.quantity,
+              newStock: batchObj?.stock ?? 0,
+              referenceType: 'ManualAdjustment',
+              referenceId: id,
+              reason: reason?.trim() || 'Manual stock deduction',
+              performedByUid: currentUser?.uid || currentUser?.id,
+              performedByName: currentUser?.name || 'Pharmacy Staff',
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+            })
+          );
+        }
+      } else {
+        const workingBatches =
+          batchesForMed.length > 0
+            ? batchesForMed.map((b) => ({ ...b }))
+            : [
+                {
+                  id: `bat-${existingMed.id}-primary`,
+                  medicineId: existingMed.id,
+                  medicineName: existingMed.name,
+                  batchNumber: existingMed.batchNumber,
+                  expiryDate: existingMed.expiryDate,
+                  mrp: existingMed.mrp,
+                  sellingPrice: existingMed.sellingPrice,
+                  purchasePrice: existingMed.purchasePrice,
+                  stock: existingMed.stock,
+                  unit: existingMed.unit,
+                  rackLocation: existingMed.rackLocation,
+                  receivedDate: today,
+                },
+              ];
+        if (batchesForMed.length === 0) createdFallback = workingBatches[0];
+        const targetBatch = workingBatches
+          .filter((b) => daysBetweenIso(today, b.expiryDate) >= 0)
+          .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))[0];
+        if (!targetBatch) {
+          throw new Error(
+            `Cannot add stock to expired batch for ${existingMed.name}. Receive a new unexpired batch instead.`
+          );
+        }
+        const prevBatchStock = targetBatch.stock;
+        targetBatch.stock += amount;
+        updatedBatchList = [targetBatch];
+        nextStock = workingBatches.reduce((sum, b) => sum + Math.max(0, b.stock), 0);
+        movements.push(
+          omitUndefined({
+            id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            medicineId: id,
+            medicineName: existingMed.name,
+            batchId: targetBatch.id,
+            batchNumber: targetBatch.batchNumber,
+            expiryDate: targetBatch.expiryDate,
+            type: 'MANUAL_ADJUSTMENT',
+            quantityDelta: amount,
+            previousStock: prevBatchStock,
+            newStock: targetBatch.stock,
+            referenceType: 'ManualAdjustment',
+            referenceId: id,
+            reason: reason?.trim() || 'Manual stock addition',
+            performedByUid: currentUser?.uid || currentUser?.id,
+            performedByName: currentUser?.name || 'Pharmacy Staff',
+            performedByRole: currentUser?.role,
+            createdAt: nowIso,
+          })
+        );
+      }
+
+      const targetMed: Medicine = { ...existingMed, stock: nextStock };
+      setMedicines((prev) => prev.map((m) => (m.id === id ? targetMed : m)));
+      const batchMap = new Map(updatedBatchList.map((b) => [b.id, b]));
+      setMedicineBatches((prev) => {
+        const next = prev.map((b) => batchMap.get(b.id) || b);
+        if (createdFallback && !next.some((b) => b.id === createdFallback!.id)) {
+          return [batchMap.get(createdFallback.id) || createdFallback, ...next];
+        }
+        return next;
+      });
+      if (movements.length > 0) {
+        setStockMovements((prev) => [...movements, ...prev]);
+      }
+
       await logAction(
         amount < 0 ? 'MEDICINE_DISPENSED' : 'STOCK_ADJUSTED',
         'Inventory',
         `Adjusted stock for ${targetMed.name} by ${amount > 0 ? `+${amount}` : amount} (New stock: ${targetMed.stock})`,
         currentUser?.name,
-        { targetId: id, metadata: { delta: amount, newStock: targetMed.stock } }
+        { targetId: id, metadata: { delta: amount, newStock: targetMed.stock, reason } }
       );
       if (targetMed.stock <= targetMed.reorderLevel) {
         createNotification({
@@ -2630,101 +3751,1944 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           priority: 'high',
         }).catch(() => {});
       }
-      try {
-        await updateDoc(doc(db, 'medicines', id), { stock: targetMed.stock });
-      } catch (error) {
-        console.warn('Firestore stock update notice:', error);
+      return;
+    }
+
+    // Live Firestore atomic FEFO stock transaction
+    const batchQuerySnap = await getDocs(
+      query(collection(db, 'medicineBatches'), where('medicineId', '==', id))
+    );
+    const candidateBatchIds = Array.from(
+      new Set([...batchQuerySnap.docs.map((d) => d.id), `bat-${id}-primary`])
+    );
+
+    let committedMed: Medicine | null = null;
+    let committedUpdatedBatches: MedicineBatch[] = [];
+    let committedMovements: StockMovementRecord[] = [];
+
+    try {
+      await runTransaction(db, async (tx) => {
+        committedMed = null;
+        committedUpdatedBatches = [];
+        committedMovements = [];
+
+        const medRef = doc(db, 'medicines', id);
+        const medSnap = await tx.get(medRef);
+        if (!medSnap.exists()) {
+          throw new Error('Referenced medicine not found in Firestore inventory.');
+        }
+        const liveMed = medSnap.data() as Medicine;
+
+        const batchSnaps = await Promise.all(
+          candidateBatchIds.map((bid) => tx.get(doc(db, 'medicineBatches', bid)))
+        );
+        const liveBatches: MedicineBatch[] = [];
+        const existingBatchDocIds = new Set<string>();
+        for (const snap of batchSnaps) {
+          if (snap.exists()) {
+            existingBatchDocIds.add(snap.id);
+            liveBatches.push(snap.data() as MedicineBatch);
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        let nextMedStock = liveMed.stock;
+        let nextPrimaryBatchNumber = liveMed.batchNumber;
+        let nextPrimaryExpiryDate = liveMed.expiryDate;
+        const batchesToWrite: MedicineBatch[] = [];
+        const movementsToWrite: StockMovementRecord[] = [];
+
+        if (amount < 0) {
+          const fefo = selectFefoBatchAllocations({
+            medicine: liveMed,
+            batchesForMedicine: liveBatches,
+            requestedQty: Math.abs(amount),
+            todayIso: today,
+          });
+          nextMedStock = fefo.nextMedicineStock;
+          nextPrimaryBatchNumber = fefo.primaryBatchNumber;
+          nextPrimaryExpiryDate = fefo.primaryExpiryDate;
+          if (fefo.createdFallbackBatch && !existingBatchDocIds.has(fefo.createdFallbackBatch.id)) {
+            const finalCreated =
+              fefo.updatedBatches.find((b) => b.id === fefo.createdFallbackBatch!.id) ||
+              fefo.createdFallbackBatch;
+            batchesToWrite.push(finalCreated);
+          }
+          for (const ub of fefo.updatedBatches) {
+            if (!batchesToWrite.some((x) => x.id === ub.id)) {
+              batchesToWrite.push(ub);
+            }
+          }
+          for (const alloc of fefo.allocations) {
+            const updatedBatch = batchesToWrite.find((b) => b.id === alloc.batchId);
+            movementsToWrite.push(
+              omitUndefined({
+                id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                medicineId: id,
+                medicineName: liveMed.name,
+                batchId: alloc.batchId,
+                batchNumber: alloc.batchNumber,
+                expiryDate: alloc.expiryDate,
+                type: 'MANUAL_ADJUSTMENT',
+                quantityDelta: -alloc.quantity,
+                previousStock: (updatedBatch?.stock ?? 0) + alloc.quantity,
+                newStock: updatedBatch?.stock ?? 0,
+                referenceType: 'ManualAdjustment',
+                referenceId: id,
+                reason: reason?.trim() || 'Manual stock deduction',
+                performedByUid: firebaseUser.uid,
+                performedByName: currentUser?.name || 'Pharmacy Staff',
+                performedByRole: currentUser?.role,
+                createdAt: nowIso,
+              })
+            );
+          }
+        } else {
+          const workingBatches =
+            liveBatches.length > 0
+              ? liveBatches.map((b) => ({ ...b }))
+              : [
+                  {
+                    id: `bat-${liveMed.id}-primary`,
+                    medicineId: liveMed.id,
+                    medicineName: liveMed.name,
+                    batchNumber: liveMed.batchNumber,
+                    expiryDate: liveMed.expiryDate,
+                    mrp: liveMed.mrp,
+                    sellingPrice: liveMed.sellingPrice,
+                    purchasePrice: liveMed.purchasePrice,
+                    stock: liveMed.stock,
+                    unit: liveMed.unit,
+                    rackLocation: liveMed.rackLocation,
+                    receivedDate: today,
+                  },
+                ];
+          const targetBatch = workingBatches
+            .filter((b) => daysBetweenIso(today, b.expiryDate) >= 0)
+            .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))[0];
+          if (!targetBatch) {
+            throw new Error(
+              `Cannot add stock to expired batch for ${liveMed.name}. Receive a new unexpired batch instead.`
+            );
+          }
+          const prevBatchStock = targetBatch.stock;
+          targetBatch.stock += amount;
+          batchesToWrite.push(targetBatch);
+          nextMedStock = workingBatches.reduce((sum, b) => sum + Math.max(0, b.stock), 0);
+          movementsToWrite.push(
+            omitUndefined({
+              id: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              medicineId: id,
+              medicineName: liveMed.name,
+              batchId: targetBatch.id,
+              batchNumber: targetBatch.batchNumber,
+              expiryDate: targetBatch.expiryDate,
+              type: 'MANUAL_ADJUSTMENT',
+              quantityDelta: amount,
+              previousStock: prevBatchStock,
+              newStock: targetBatch.stock,
+              referenceType: 'ManualAdjustment',
+              referenceId: id,
+              reason: reason?.trim() || 'Manual stock addition',
+              performedByUid: firebaseUser.uid,
+              performedByName: currentUser?.name || 'Pharmacy Staff',
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+            })
+          );
+        }
+
+        // All writes after reads
+        for (const batch of batchesToWrite) {
+          tx.set(doc(db, 'medicineBatches', batch.id), omitUndefined(batch));
+        }
+        tx.update(medRef, {
+          stock: nextMedStock,
+          batchNumber: nextPrimaryBatchNumber,
+          expiryDate: nextPrimaryExpiryDate,
+        });
+        for (const mov of movementsToWrite) {
+          tx.set(doc(db, 'stockMovements', mov.id), mov);
+        }
+
+        committedMed = {
+          ...liveMed,
+          stock: nextMedStock,
+          batchNumber: nextPrimaryBatchNumber,
+          expiryDate: nextPrimaryExpiryDate,
+        };
+        committedUpdatedBatches = batchesToWrite;
+        committedMovements = movementsToWrite;
+      });
+      reportConnectivitySuccess();
+    } catch (error) {
+      reportConnectivityFailure(error);
+      if (isLikelyNetworkError(error)) {
+        throw new Error('Network connection lost. Stock adjustment was not saved.');
+      }
+      throw error;
+    }
+
+    if (committedMed) {
+      const updatedMed = committedMed as Medicine;
+      setMedicines((prev) => prev.map((m) => (m.id === id ? updatedMed : m)));
+      const batchMap = new Map(committedUpdatedBatches.map((b) => [b.id, b]));
+      setMedicineBatches((prev) => {
+        const mapped = prev.map((b) => batchMap.get(b.id) || b);
+        const missing = committedUpdatedBatches.filter((b) => !prev.some((x) => x.id === b.id));
+        return missing.length > 0 ? [...missing, ...mapped] : mapped;
+      });
+      if (committedMovements.length > 0) {
+        setStockMovements((prev) => [...committedMovements, ...prev]);
+      }
+
+      await logAction(
+        amount < 0 ? 'MEDICINE_DISPENSED' : 'STOCK_ADJUSTED',
+        'Inventory',
+        `Adjusted stock for ${updatedMed.name} by ${amount > 0 ? `+${amount}` : amount} (New stock: ${updatedMed.stock})`,
+        currentUser?.name,
+        { targetId: id, metadata: { delta: amount, newStock: updatedMed.stock, reason } }
+      );
+      if (updatedMed.stock <= updatedMed.reorderLevel) {
+        createNotification({
+          recipientRoles: ['Admin', 'Pharmacist'],
+          title: 'Low Medicine Stock Alert',
+          message: `${updatedMed.name} is at ${updatedMed.stock} unit(s) (Min reorder: ${updatedMed.reorderLevel}).`,
+          type: 'low_stock',
+          category: 'inventory',
+          relatedRecordId: updatedMed.id,
+          actionModule: 'pharmacy',
+          priority: 'high',
+        }).catch(() => {});
       }
     }
   };
 
-  const addInvoice = async (
-    data: Omit<Invoice, 'id' | 'invoiceNumber' | 'date' | 'time'>
-  ): Promise<Invoice> => {
-    const nextInvNum = 890 + invoices.length + 1;
+  const dispensePrescription: DataContextType['dispensePrescription'] = async (params) => {
+    assertOnlineForLiveWrite('dispense a prescription');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
+      await logAccessDenied('pharmacy', 'create', params.prescriptionId);
+      throw new Error('Only Pharmacist or Admin can dispense prescriptions.');
+    }
+
+    const today = getClinicToday();
     const now = new Date();
+    const nowIso = now.toISOString();
+    const timeStr = formatTime(now);
+
+    const dispId = buildDeterministicPharmacyDocId(params.idempotencyKey, 'disp');
+    const invId = params.createInvoice
+      ? buildDeterministicPharmacyDocId(
+          params.idempotencyKey ? `${params.idempotencyKey}-inv` : undefined,
+          'inv'
+        )
+      : undefined;
+    const payId =
+      params.createInvoice && params.paymentMode && params.paymentMode !== 'Pending'
+        ? buildDeterministicPharmacyDocId(
+            params.idempotencyKey ? `${params.idempotencyKey}-pay` : undefined,
+            'pay'
+          )
+        : undefined;
+
+    const uniqueMedIds = Array.from(new Set(params.lines.map((l) => l.medicineId)));
+    const localRx =
+      prescriptions.find((r) => r.id === params.prescriptionId) ||
+      consultations.find((c) => c.id === params.prescriptionId);
+    const localPatient = localRx
+      ? patients.find((p) => p.id === localRx.patientId || p.patientId === localRx.patientId)
+      : undefined;
+
+    // Helper shared between demo and live paths to allocate FEFO stock & construct documents
+    const buildDispensingBundle = (args: {
+      liveRx: PrescriptionRecord | Consultation;
+      livePatient: Patient;
+      medMap: Map<string, Medicine>;
+      batchesByMed: Map<string, MedicineBatch[]>;
+      invoiceNumber: string;
+      receiptNumber: string;
+      dispenseNumber: string;
+    }) => {
+      const { liveRx, livePatient, medMap, batchesByMed, invoiceNumber, receiptNumber, dispenseNumber } =
+        args;
+
+      const validation = validatePrescriptionDispensing({
+        prescription: liveRx,
+        patient: livePatient,
+        lines: params.lines,
+      });
+
+      const workingMedMap = new Map<string, Medicine>(
+        Array.from(medMap.entries()).map(([k, v]) => [k, { ...v }])
+      );
+      const workingBatchesByMed = new Map<string, MedicineBatch[]>(
+        Array.from(batchesByMed.entries()).map(([k, list]) => [k, list.map((b) => ({ ...b }))])
+      );
+
+      const touchedBatchesMap = new Map<string, MedicineBatch>();
+      const touchedMedsMap = new Map<string, Medicine>();
+      const movements: StockMovementRecord[] = [];
+      const dispItems: DispensingItemRecord[] = [];
+      const invItems: InvoiceItem[] = [];
+
+      const rxItems = 'items' in liveRx ? liveRx.items : liveRx.prescriptions;
+
+      for (let i = 0; i < validation.validatedLines.length; i += 1) {
+        const vLine = validation.validatedLines[i];
+        const rxItem = rxItems[vLine.prescriptionItemIndex];
+        const med = workingMedMap.get(vLine.medicineId);
+        if (!med) {
+          throw new Error(`Referenced medicine '${vLine.medicineId}' was not found in pharmacy stock.`);
+        }
+
+        const existingBatches = workingBatchesByMed.get(med.id) || [];
+        const fefo = selectFefoBatchAllocations({
+          medicine: med,
+          batchesForMedicine: existingBatches,
+          requestedQty: vLine.dispenseQty,
+          todayIso: today,
+        });
+
+        // Apply updated batches back to working map so subsequent lines for same med stay exact
+        const updatedMap = new Map(fefo.updatedBatches.map((b) => [b.id, b]));
+        const nextMedBatches = existingBatches.map((b) => updatedMap.get(b.id) || b);
+        if (
+          fefo.createdFallbackBatch &&
+          !nextMedBatches.some((b) => b.id === fefo.createdFallbackBatch!.id)
+        ) {
+          nextMedBatches.push(
+            updatedMap.get(fefo.createdFallbackBatch.id) || fefo.createdFallbackBatch
+          );
+        }
+        workingBatchesByMed.set(med.id, nextMedBatches);
+        for (const ub of fefo.updatedBatches) {
+          touchedBatchesMap.set(ub.id, ub);
+        }
+        if (fefo.createdFallbackBatch) {
+          const finalFallback =
+            updatedMap.get(fefo.createdFallbackBatch.id) || fefo.createdFallbackBatch;
+          touchedBatchesMap.set(finalFallback.id, finalFallback);
+        }
+
+        const nextMed: Medicine = {
+          ...med,
+          stock: fefo.nextMedicineStock,
+          batchNumber: fefo.primaryBatchNumber,
+          expiryDate: fefo.primaryExpiryDate,
+        };
+        workingMedMap.set(med.id, nextMed);
+        touchedMedsMap.set(med.id, nextMed);
+
+        const unitPaise = toPaise(med.sellingPrice);
+        const subtotalPaise = unitPaise * vLine.dispenseQty;
+        const taxPaise = Math.round((subtotalPaise * (med.taxPercent || 0)) / 100);
+        const lineTotalPaise = subtotalPaise + taxPaise;
+
+        dispItems.push(
+          omitUndefined({
+            prescriptionItemIndex: vLine.prescriptionItemIndex,
+            medicineId: med.id,
+            medicineName: med.name,
+            prescribedQty: vLine.prescribedQty,
+            dispensedQty: vLine.dispenseQty,
+            remainingAfterQty: vLine.remainingAfterQty,
+            batchId: fefo.primaryBatchId,
+            batchNumber: fefo.primaryBatchNumber,
+            expiryDate: fefo.primaryExpiryDate,
+            batchAllocations: fefo.allocations,
+            unitPrice: med.sellingPrice,
+            taxPercent: med.taxPercent,
+            lineTotal: fromPaise(lineTotalPaise),
+          })
+        );
+
+        invItems.push(
+          omitUndefined({
+            medicineId: med.id,
+            medicineName: med.name,
+            batch: fefo.primaryBatchNumber,
+            batchId: fefo.primaryBatchId,
+            expiryDate: fefo.primaryExpiryDate,
+            batchAllocations: fefo.allocations,
+            prescriptionItemIndex: vLine.prescriptionItemIndex,
+            quantity: vLine.dispenseQty,
+            unitPrice: med.sellingPrice,
+            taxPercent: med.taxPercent,
+            total: fromPaise(subtotalPaise),
+          })
+        );
+
+        for (const alloc of fefo.allocations) {
+          const postBatch = touchedBatchesMap.get(alloc.batchId);
+          movements.push(
+            omitUndefined({
+              id: `mov-${dispId}-${i}-${alloc.batchId}`,
+              medicineId: med.id,
+              medicineName: med.name,
+              batchId: alloc.batchId,
+              batchNumber: alloc.batchNumber,
+              expiryDate: alloc.expiryDate,
+              type: 'DISPENSE_RX',
+              quantityDelta: -alloc.quantity,
+              previousStock: (postBatch?.stock ?? 0) + alloc.quantity,
+              newStock: postBatch?.stock ?? 0,
+              referenceType: 'Dispensing',
+              referenceId: dispId,
+              reason: `Rx dispense for ${livePatient.name} (${rxItem.medicineName})`,
+              performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+              performedByName: currentUser?.name || 'Pharmacist',
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+            })
+          );
+        }
+      }
+
+      let invoice: Invoice | undefined;
+      let payment: PaymentRecord | undefined;
+
+      if (params.createInvoice && invId) {
+        const medSubtotalPaise = invItems.reduce((s, it) => s + toPaise(it.total), 0);
+        const taxTotalPaise = invItems.reduce(
+          (s, it) => s + Math.round((toPaise(it.total) * (it.taxPercent || 0)) / 100),
+          0
+        );
+        const consultFeePaise = params.includeConsultationFee
+          ? Math.max(0, toPaise(params.consultationFee || 0))
+          : 0;
+        const discountPaise = Math.max(0, toPaise(params.discountAmount || 0));
+        const grandTotalPaise = Math.max(
+          0,
+          medSubtotalPaise + taxTotalPaise + consultFeePaise - discountPaise
+        );
+
+        let paidPaise = 0;
+        const requestedMode: PaymentMode = params.paymentMode || 'Pending';
+        if (requestedMode !== 'Pending') {
+          if (params.paidAmount !== undefined) {
+            paidPaise = Math.min(grandTotalPaise, Math.max(0, toPaise(params.paidAmount)));
+          } else {
+            paidPaise = grandTotalPaise;
+          }
+        }
+        const derivedStatus: Invoice['paymentStatus'] =
+          paidPaise <= 0 ? 'Pending' : paidPaise >= grandTotalPaise ? 'Paid' : 'Partial';
+
+        invoice = omitUndefined({
+          id: invId,
+          invoiceNumber,
+          date: today,
+          time: timeStr,
+          patientId: livePatient.id,
+          patientName: livePatient.name,
+          patientPhone: livePatient.phone,
+          doctorName:
+            params.doctorName || ('doctorName' in liveRx ? liveRx.doctorName : undefined),
+          type: params.includeConsultationFee ? 'both' : 'medicine_only',
+          consultationFee: params.includeConsultationFee ? fromPaise(consultFeePaise) : 0,
+          items: invItems,
+          subtotal: fromPaise(medSubtotalPaise + consultFeePaise),
+          discount: fromPaise(discountPaise),
+          taxTotal: fromPaise(taxTotalPaise),
+          grandTotal: fromPaise(grandTotalPaise),
+          paidAmount: fromPaise(paidPaise),
+          refundedAmount: 0,
+          paymentMode: requestedMode,
+          paymentStatus: derivedStatus,
+          status: 'Active',
+          billedBy: currentUser?.name || 'Pharmacist',
+          prescriptionId: liveRx.id,
+          consultationId:
+            'consultationId' in liveRx ? liveRx.consultationId || liveRx.id : liveRx.id,
+          dispensingId: dispId,
+          ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+        });
+
+        if (payId && paidPaise > 0 && requestedMode !== 'Pending') {
+          payment = omitUndefined({
+            id: payId,
+            paymentId: receiptNumber,
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            patientId: livePatient.id,
+            patientName: livePatient.name,
+            amount: fromPaise(paidPaise),
+            paymentMode: requestedMode,
+            paymentStatus: derivedStatus,
+            transactionRef: `${requestedMode.toUpperCase().replace(/\s+/g, '')}-${Date.now().toString().slice(-6)}`,
+            timestamp: `${today} ${timeStr}`,
+            date: today,
+            collectedBy: currentUser?.name || 'Pharmacist',
+            verificationStatus: 'Recorded',
+            ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+          });
+        }
+      }
+
+      const dispensing: DispensingRecord = omitUndefined({
+        id: dispId,
+        dispenseNumber,
+        prescriptionId: liveRx.id,
+        consultationId:
+          'consultationId' in liveRx ? liveRx.consultationId : liveRx.id,
+        patientId: livePatient.id,
+        patientCode: livePatient.patientId,
+        patientName: livePatient.name,
+        doctorName: 'doctorName' in liveRx ? liveRx.doctorName : undefined,
+        dispenseMode: 'prescription',
+        items: dispItems,
+        rxDispensingStatusAfter: validation.nextDispensingStatus,
+        billingStatus: invoice ? 'Billed' : 'Unbilled',
+        invoiceId: invoice?.id,
+        invoiceNumber: invoice?.invoiceNumber,
+        status: 'Dispensed',
+        dispensedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+        dispensedByName: currentUser?.name || 'Pharmacist',
+        dispensedAt: nowIso,
+        date: today,
+        notes: params.notes?.trim() || undefined,
+        ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+      });
+
+      return {
+        validation,
+        dispensing,
+        invoice,
+        payment,
+        updatedBatches: Array.from(touchedBatchesMap.values()),
+        updatedMeds: Array.from(touchedMedsMap.values()),
+        movements,
+      };
+    };
+
+    const prefix = clinicSettings.invoicePrefix || 'INV-2026-';
+    const nextInvNum = 890 + invoices.length + 1;
+    const invNumStr = `${prefix}0${nextInvNum}`;
+    const rcptNumStr = `RCPT-2026-${501 + payments.length}`;
+    const dispNumStr = `DSP-2026-${String(dispensings.length + 1).padStart(4, '0')}`;
+
+    if (isDemoMode || !firebaseUser) {
+      if (params.idempotencyKey) {
+        const existingDisp = dispensings.find((d) => d.id === dispId);
+        if (existingDisp) {
+          if (existingDisp.prescriptionId !== params.prescriptionId) {
+            throw new Error(
+              'Duplicate idempotency key belongs to a different prescription dispense request.'
+            );
+          }
+          const existingInv = existingDisp.invoiceId
+            ? invoices.find((i) => i.id === existingDisp.invoiceId)
+            : undefined;
+          const existingPay = existingInv
+            ? payments.find((p) => p.invoiceId === existingInv.id)
+            : undefined;
+          return { dispensing: existingDisp, invoice: existingInv, payment: existingPay };
+        }
+      }
+      if (!localRx) throw new Error('Referenced prescription order was not found.');
+      if (!localPatient) throw new Error('Referenced patient record was not found.');
+
+      const medMap = new Map(medicines.map((m) => [m.id, m]));
+      const batchesByMed = new Map<string, MedicineBatch[]>();
+      for (const mId of uniqueMedIds) {
+        batchesByMed.set(
+          mId,
+          medicineBatches.filter((b) => b.medicineId === mId)
+        );
+      }
+
+      const bundle = buildDispensingBundle({
+        liveRx: localRx,
+        livePatient: localPatient,
+        medMap,
+        batchesByMed,
+        invoiceNumber: invNumStr,
+        receiptNumber: rcptNumStr,
+        dispenseNumber: dispNumStr,
+      });
+
+      const batchMap = new Map(bundle.updatedBatches.map((b) => [b.id, b]));
+      const medUpdateMap = new Map(bundle.updatedMeds.map((m) => [m.id, m]));
+
+      setMedicines((prev) => prev.map((m) => medUpdateMap.get(m.id) || m));
+      setMedicineBatches((prev) => {
+        const mapped = prev.map((b) => batchMap.get(b.id) || b);
+        const missing = bundle.updatedBatches.filter((b) => !prev.some((x) => x.id === b.id));
+        return missing.length > 0 ? [...missing, ...mapped] : mapped;
+      });
+      setStockMovements((prev) => [...bundle.movements, ...prev]);
+      setDispensings((prev) => [bundle.dispensing, ...prev]);
+      setPrescriptions((prev) =>
+        prev.map((rx) =>
+          rx.id === params.prescriptionId
+            ? {
+                ...rx,
+                dispensedQtyByItem: bundle.validation.nextDispensedQtyByItem,
+                dispensingStatus: bundle.validation.nextDispensingStatus,
+                lastDispensedAt: nowIso,
+                lastDispensedByUid: currentUser?.uid || currentUser?.id,
+                lastDispensedByName: currentUser?.name,
+              }
+            : rx
+        )
+      );
+      setConsultations((prev) =>
+        prev.map((c) =>
+          c.id === params.prescriptionId ||
+          ('consultationId' in localRx && c.id === localRx.consultationId)
+            ? {
+                ...c,
+                dispensedQtyByItem: bundle.validation.nextDispensedQtyByItem,
+                dispensingStatus: bundle.validation.nextDispensingStatus,
+                lastDispensedAt: nowIso,
+                lastDispensedByUid: currentUser?.uid || currentUser?.id,
+                lastDispensedByName: currentUser?.name,
+              }
+            : c
+        )
+      );
+      if (bundle.invoice) {
+        setInvoices((prev) => [bundle.invoice!, ...prev]);
+      }
+      if (bundle.payment) {
+        setPayments((prev) => [bundle.payment!, ...prev]);
+      }
+
+      await logAction(
+        'PRESCRIPTION_DISPENSED',
+        'Pharmacy',
+        `Dispensed ${bundle.dispensing.dispenseNumber} for ${bundle.dispensing.patientName} (${bundle.validation.nextDispensingStatus})`,
+        currentUser?.name,
+        {
+          targetId: bundle.dispensing.dispenseNumber,
+          metadata: {
+            prescriptionId: params.prescriptionId,
+            status: bundle.validation.nextDispensingStatus,
+          },
+        }
+      );
+
+      return {
+        dispensing: bundle.dispensing,
+        invoice: bundle.invoice,
+        payment: bundle.payment,
+      };
+    }
+
+    // Live Firestore atomic transaction
+    const batchCandidatesByMed = new Map<string, string[]>();
+    await Promise.all(
+      uniqueMedIds.map(async (medId) => {
+        const snap = await getDocs(
+          query(collection(db, 'medicineBatches'), where('medicineId', '==', medId))
+        );
+        batchCandidatesByMed.set(
+          medId,
+          Array.from(new Set([...snap.docs.map((d) => d.id), `bat-${medId}-primary`]))
+        );
+      })
+    );
+
+    const canMirrorConsultation =
+      currentUser?.role === 'Admin' || currentUser?.role === 'Doctor';
+
+    let finalResult: {
+      dispensing: DispensingRecord;
+      invoice?: Invoice;
+      payment?: PaymentRecord;
+    } | null = null;
+    let finalMovements: StockMovementRecord[] = [];
+    let finalUpdatedBatches: MedicineBatch[] = [];
+    let finalUpdatedMeds: Medicine[] = [];
+    let finalRxPatch: Partial<PrescriptionRecord> | null = null;
+    let finalRxDocId = params.prescriptionId;
+    let finalConsultationDocId: string | undefined;
+    let wasIdempotentReplay = false;
+
+    try {
+      await runTransaction(db, async (tx) => {
+        finalResult = null;
+        finalMovements = [];
+        finalUpdatedBatches = [];
+        finalUpdatedMeds = [];
+        finalRxPatch = null;
+        finalConsultationDocId = undefined;
+        wasIdempotentReplay = false;
+
+        // 1. Idempotency check FIRST
+        const dispRef = doc(db, 'dispensings', dispId);
+        const dispSnap = await tx.get(dispRef);
+        if (dispSnap.exists()) {
+          const existingDisp = dispSnap.data() as DispensingRecord;
+          if (!params.idempotencyKey) {
+            throw new Error(`Dispensing record ${dispId} already exists.`);
+          }
+          if (existingDisp.prescriptionId !== params.prescriptionId) {
+            throw new Error(
+              'Duplicate idempotency key belongs to a different prescription dispense request.'
+            );
+          }
+          let existingInv: Invoice | undefined;
+          let existingPay: PaymentRecord | undefined;
+          if (existingDisp.invoiceId) {
+            const invSnap = await tx.get(doc(db, 'invoices', existingDisp.invoiceId));
+            if (invSnap.exists()) existingInv = invSnap.data() as Invoice;
+          }
+          if (payId) {
+            const pSnap = await tx.get(doc(db, 'payments', payId));
+            if (pSnap.exists()) existingPay = pSnap.data() as PaymentRecord;
+          }
+          finalResult = {
+            dispensing: existingDisp,
+            invoice: existingInv,
+            payment: existingPay,
+          };
+          wasIdempotentReplay = true;
+          return;
+        }
+
+        // 2. Read prescription
+        const rxRef = doc(db, 'prescriptions', params.prescriptionId);
+        const rxSnap = await tx.get(rxRef);
+        if (!rxSnap.exists()) {
+          throw new Error('Referenced prescription order was not found in Firestore.');
+        }
+        const liveRx = rxSnap.data() as PrescriptionRecord;
+        finalRxDocId = liveRx.id;
+
+        // 3. Resolve & read patient
+        const resolvedPatientDocId =
+          localPatient?.id ||
+          patients.find(
+            (p) => p.id === liveRx.patientId || p.patientId === liveRx.patientId
+          )?.id ||
+          liveRx.patientId;
+        const patSnap = await tx.get(doc(db, 'patients', resolvedPatientDocId));
+        if (!patSnap.exists()) {
+          throw new Error('Referenced patient record was not found in Firestore.');
+        }
+        const livePatient = patSnap.data() as Patient;
+
+        // 4. Read medicines & candidate batches
+        const medMap = new Map<string, Medicine>();
+        const batchesByMed = new Map<string, MedicineBatch[]>();
+        for (const medId of uniqueMedIds) {
+          const mSnap = await tx.get(doc(db, 'medicines', medId));
+          if (!mSnap.exists()) {
+            throw new Error(`Referenced medicine '${medId}' was not found in pharmacy stock.`);
+          }
+          medMap.set(medId, mSnap.data() as Medicine);
+
+          const candIds = batchCandidatesByMed.get(medId) || [`bat-${medId}-primary`];
+          const bSnaps = await Promise.all(
+            candIds.map((bid) => tx.get(doc(db, 'medicineBatches', bid)))
+          );
+          const list: MedicineBatch[] = [];
+          for (const bs of bSnaps) {
+            if (bs.exists()) list.push(bs.data() as MedicineBatch);
+          }
+          batchesByMed.set(medId, list);
+        }
+
+        // 5. Read optional invoice/payment/consultation slots BEFORE writes
+        if (invId) {
+          const existingInvSnap = await tx.get(doc(db, 'invoices', invId));
+          if (existingInvSnap.exists()) {
+            throw new Error(`Invoice ${invId} already exists.`);
+          }
+        }
+        let liveConsultSnap: any = null;
+        if (canMirrorConsultation && liveRx.consultationId) {
+          liveConsultSnap = await tx.get(doc(db, 'consultations', liveRx.consultationId));
+        }
+
+        // 6. Validate & allocate FEFO batches
+        const bundle = buildDispensingBundle({
+          liveRx,
+          livePatient,
+          medMap,
+          batchesByMed,
+          invoiceNumber: invNumStr,
+          receiptNumber: rcptNumStr,
+          dispenseNumber: dispNumStr,
+        });
+
+        // 7. All writes after reads
+        for (const b of bundle.updatedBatches) {
+          tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
+        }
+        for (const m of bundle.updatedMeds) {
+          tx.update(doc(db, 'medicines', m.id), {
+            stock: m.stock,
+            batchNumber: m.batchNumber,
+            expiryDate: m.expiryDate,
+          });
+        }
+
+        const rxUpdateFields = {
+          dispensedQtyByItem: bundle.validation.nextDispensedQtyByItem,
+          dispensingStatus: bundle.validation.nextDispensingStatus,
+          lastDispensedAt: nowIso,
+          lastDispensedByUid: firebaseUser.uid,
+          lastDispensedByName: currentUser?.name || 'Pharmacist',
+        };
+        tx.update(rxRef, rxUpdateFields);
+
+        if (canMirrorConsultation && liveConsultSnap?.exists() && liveRx.consultationId) {
+          tx.update(doc(db, 'consultations', liveRx.consultationId), rxUpdateFields);
+          finalConsultationDocId = liveRx.consultationId;
+        }
+
+        tx.set(dispRef, bundle.dispensing);
+        for (const mov of bundle.movements) {
+          tx.set(doc(db, 'stockMovements', mov.id), mov);
+        }
+        if (bundle.invoice) {
+          tx.set(doc(db, 'invoices', bundle.invoice.id), bundle.invoice);
+        }
+        if (bundle.payment) {
+          tx.set(doc(db, 'payments', bundle.payment.id), bundle.payment);
+        }
+
+        finalResult = {
+          dispensing: bundle.dispensing,
+          invoice: bundle.invoice,
+          payment: bundle.payment,
+        };
+        finalMovements = bundle.movements;
+        finalUpdatedBatches = bundle.updatedBatches;
+        finalUpdatedMeds = bundle.updatedMeds;
+        finalRxPatch = rxUpdateFields;
+      });
+      reportConnectivitySuccess();
+    } catch (error) {
+      reportConnectivityFailure(error);
+      if (isLikelyNetworkError(error)) {
+        throw new Error('Network connection lost. Prescription dispensing was rolled back.');
+      }
+      throw error;
+    }
+
+    if (!finalResult) {
+      throw new Error('Dispensing transaction did not produce a result.');
+    }
+
+    const committed = finalResult as {
+      dispensing: DispensingRecord;
+      invoice?: Invoice;
+      payment?: PaymentRecord;
+    };
+
+    if (!wasIdempotentReplay) {
+      const batchMap = new Map(finalUpdatedBatches.map((b) => [b.id, b]));
+      const medMap = new Map(finalUpdatedMeds.map((m) => [m.id, m]));
+      setMedicines((prev) => prev.map((m) => medMap.get(m.id) || m));
+      setMedicineBatches((prev) => {
+        const mapped = prev.map((b) => batchMap.get(b.id) || b);
+        const missing = finalUpdatedBatches.filter((b) => !prev.some((x) => x.id === b.id));
+        return missing.length > 0 ? [...missing, ...mapped] : mapped;
+      });
+      setStockMovements((prev) => [...finalMovements, ...prev]);
+      setDispensings((prev) =>
+        prev.some((d) => d.id === committed.dispensing.id) ? prev : [committed.dispensing, ...prev]
+      );
+      if (finalRxPatch) {
+        setPrescriptions((prev) =>
+          prev.map((rx) => (rx.id === finalRxDocId ? { ...rx, ...finalRxPatch } : rx))
+        );
+        if (finalConsultationDocId) {
+          setConsultations((prev) =>
+            prev.map((c) => (c.id === finalConsultationDocId ? { ...c, ...finalRxPatch } : c))
+          );
+        }
+      }
+      if (committed.invoice) {
+        setInvoices((prev) =>
+          prev.some((i) => i.id === committed.invoice!.id) ? prev : [committed.invoice!, ...prev]
+        );
+      }
+      if (committed.payment) {
+        setPayments((prev) =>
+          prev.some((p) => p.id === committed.payment!.id) ? prev : [committed.payment!, ...prev]
+        );
+      }
+
+      for (const updatedMed of finalUpdatedMeds) {
+        if (updatedMed.stock <= updatedMed.reorderLevel) {
+          createNotification({
+            recipientRoles: ['Admin', 'Pharmacist'],
+            title: 'Low Medicine Stock Alert',
+            message: `${updatedMed.name} is at ${updatedMed.stock} unit(s) (Min reorder: ${updatedMed.reorderLevel}).`,
+            type: 'low_stock',
+            category: 'inventory',
+            relatedRecordId: updatedMed.id,
+            actionModule: 'pharmacy',
+            priority: 'high',
+          }).catch(() => {});
+        }
+      }
+
+      await logAction(
+        'PRESCRIPTION_DISPENSED',
+        'Pharmacy',
+        `Dispensed ${committed.dispensing.dispenseNumber} for ${committed.dispensing.patientName} (${committed.dispensing.rxDispensingStatusAfter})`,
+        currentUser?.name,
+        {
+          targetId: committed.dispensing.dispenseNumber,
+          metadata: {
+            prescriptionId: params.prescriptionId,
+            status: committed.dispensing.rxDispensingStatusAfter,
+          },
+        }
+      );
+    }
+
+    return committed;
+  };
+
+  const addInvoice = async (
+    data: Omit<Invoice, 'id' | 'invoiceNumber' | 'date' | 'time'> & {
+      overrideReason?: string;
+      idempotencyKey?: string;
+    }
+  ): Promise<Invoice> => {
+    assertOnlineForLiveWrite('generate an invoice');
+    if (
+      currentUser?.role !== 'Admin' &&
+      currentUser?.role !== 'Receptionist' &&
+      currentUser?.role !== 'Pharmacist'
+    ) {
+      await logAccessDenied('salesBilling', 'create', data.patientId);
+      throw new Error('Only Admin, Receptionist, or Pharmacist can generate billing invoices.');
+    }
+
+    const { overrideReason, idempotencyKey, ...rawInvoiceData } = data;
+    const now = new Date();
+    const nowIso = now.toISOString();
     const today = getClinicToday();
     const timeStr = formatTime(now);
 
-    const grandTotalPaise = toPaise(data.grandTotal);
+    const invId = buildDeterministicPharmacyDocId(idempotencyKey, 'inv');
+    const payId = buildDeterministicPharmacyDocId(
+      idempotencyKey ? `${idempotencyKey}-pay` : undefined,
+      'pay'
+    );
+    const dispId = buildDeterministicPharmacyDocId(
+      idempotencyKey ? `${idempotencyKey}-disp` : undefined,
+      'disp'
+    );
+
+    const localPatient = patients.find(
+      (p) => p.id === rawInvoiceData.patientId || p.patientId === rawInvoiceData.patientId
+    );
+    const resolvedPatientDocId = localPatient?.id || rawInvoiceData.patientId;
+
+    const nextInvNum = 890 + invoices.length + 1;
+    const prefix = clinicSettings.invoicePrefix || 'INV-2026-';
+    const invNumberStr = `${prefix}0${nextInvNum}`;
+    const rcptNumberStr = `RCPT-2026-${501 + payments.length}`;
+    const dispNumberStr = `DSP-2026-${String(dispensings.length + 1).padStart(4, '0')}`;
+
+    const grandTotalPaise = toPaise(rawInvoiceData.grandTotal);
     let paidPaise = 0;
-    if (data.paymentStatus === 'Pending' || data.paymentMode === 'Pending') {
+    if (rawInvoiceData.paymentStatus === 'Pending' || rawInvoiceData.paymentMode === 'Pending') {
       paidPaise = 0;
-    } else if (data.paymentStatus === 'Partial') {
-      paidPaise = Math.min(grandTotalPaise, Math.max(0, toPaise(data.paidAmount || 0)));
+    } else if (rawInvoiceData.paymentStatus === 'Partial') {
+      paidPaise = Math.min(grandTotalPaise, Math.max(0, toPaise(rawInvoiceData.paidAmount || 0)));
     } else {
       paidPaise = grandTotalPaise;
     }
-
     const derivedStatus: Invoice['paymentStatus'] =
       paidPaise <= 0 ? 'Pending' : paidPaise >= grandTotalPaise ? 'Paid' : 'Partial';
 
-    const prefix = clinicSettings.invoicePrefix || 'INV-2026-';
-    const newInvoice: Invoice = {
-      ...data,
-      id: `inv-${Date.now()}`,
-      invoiceNumber: `${prefix}0${nextInvNum}`,
-      date: today,
-      time: timeStr,
-      paidAmount: fromPaise(paidPaise),
-      refundedAmount: 0,
-      paymentStatus: derivedStatus,
+    const buildInvoicePayment = (inv: Invoice): PaymentRecord | null =>
+      paidPaise > 0 && rawInvoiceData.paymentMode !== 'Pending'
+        ? omitUndefined({
+            id: payId,
+            paymentId: rcptNumberStr,
+            invoiceId: inv.id,
+            invoiceNumber: inv.invoiceNumber,
+            patientId: inv.patientId,
+            patientName: inv.patientName,
+            amount: fromPaise(paidPaise),
+            paymentMode: rawInvoiceData.paymentMode,
+            paymentStatus: derivedStatus,
+            transactionRef: `${rawInvoiceData.paymentMode.toUpperCase().replace(/\s+/g, '')}-${Date.now().toString().slice(-6)}`,
+            timestamp: `${today} ${timeStr}`,
+            date: today,
+            collectedBy: rawInvoiceData.billedBy,
+            verificationStatus: 'Recorded',
+            ...(idempotencyKey ? { idempotencyKey } : {}),
+          })
+        : null;
+
+    // Validate & allocate FEFO stock + Rx fulfillment inside helper
+    const processDirectOrRxItems = (args: {
+      livePatient: Patient;
+      liveRx?: PrescriptionRecord | Consultation;
+      medMap: Map<string, Medicine>;
+      batchesByMed: Map<string, MedicineBatch[]>;
+    }) => {
+      const { livePatient, liveRx, medMap, batchesByMed } = args;
+      if (livePatient.status === 'Archived') {
+        throw new Error(
+          `Cannot bill Archived patient ${livePatient.name} (${livePatient.patientId}). Reactivate the patient profile first.`
+        );
+      }
+
+      const policyItems: Array<{
+        medicine: Medicine;
+        quantity: number;
+        prescriptionItemIndex?: number;
+      }> = [];
+      for (const item of rawInvoiceData.items) {
+        if (!Number.isFinite(item.quantity) || item.quantity <= 0 || Math.floor(item.quantity) !== item.quantity) {
+          throw new Error(`Invalid quantity for ${item.medicineName}.`);
+        }
+        const med = medMap.get(item.medicineId);
+        if (!med) {
+          throw new Error(`Medicine '${item.medicineName}' no longer exists in pharmacy stock.`);
+        }
+        policyItems.push({
+          medicine: med,
+          quantity: item.quantity,
+          prescriptionItemIndex: item.prescriptionItemIndex,
+        });
+      }
+
+      let dispenseMode: DispensingRecord['dispenseMode'] = 'direct_otc';
+      if (policyItems.length > 0) {
+        dispenseMode = validateDirectPharmacySalePolicy({
+          items: policyItems,
+          linkedPrescription: liveRx,
+          patient: livePatient,
+          clinicSettings,
+          actorRole: currentUser?.role,
+          overrideReason,
+        }).dispenseMode;
+      }
+
+      // If linked Rx items carry prescriptionItemIndex, validate & advance Rx dispensed quantities
+      let rxValidation: ReturnType<typeof validatePrescriptionDispensing> | null = null;
+      const rxLinkedLines = rawInvoiceData.items
+        .filter((it) => it.prescriptionItemIndex !== undefined)
+        .map((it) => ({
+          prescriptionItemIndex: it.prescriptionItemIndex!,
+          medicineId: it.medicineId,
+          quantity: it.quantity,
+        }));
+      if (liveRx && rxLinkedLines.length > 0) {
+        rxValidation = validatePrescriptionDispensing({
+          prescription: liveRx,
+          patient: livePatient,
+          lines: rxLinkedLines,
+        });
+      }
+
+      const workingMedMap = new Map<string, Medicine>(
+        Array.from(medMap.entries()).map(([k, v]) => [k, { ...v }])
+      );
+      const workingBatchesByMed = new Map<string, MedicineBatch[]>(
+        Array.from(batchesByMed.entries()).map(([k, list]) => [k, list.map((b) => ({ ...b }))])
+      );
+
+      const touchedBatchesMap = new Map<string, MedicineBatch>();
+      const touchedMedsMap = new Map<string, Medicine>();
+      const enrichedItems: InvoiceItem[] = [];
+      const dispItems: DispensingItemRecord[] = [];
+      const movements: StockMovementRecord[] = [];
+
+      for (let i = 0; i < rawInvoiceData.items.length; i += 1) {
+        const item = rawInvoiceData.items[i];
+        const med = workingMedMap.get(item.medicineId)!;
+        const existingBatches = workingBatchesByMed.get(med.id) || [];
+
+        const fefo = selectFefoBatchAllocations({
+          medicine: med,
+          batchesForMedicine: existingBatches,
+          requestedQty: item.quantity,
+          todayIso: today,
+        });
+
+        const updatedMap = new Map(fefo.updatedBatches.map((b) => [b.id, b]));
+        const nextMedBatches = existingBatches.map((b) => updatedMap.get(b.id) || b);
+        if (
+          fefo.createdFallbackBatch &&
+          !nextMedBatches.some((b) => b.id === fefo.createdFallbackBatch!.id)
+        ) {
+          nextMedBatches.push(
+            updatedMap.get(fefo.createdFallbackBatch.id) || fefo.createdFallbackBatch
+          );
+        }
+        workingBatchesByMed.set(med.id, nextMedBatches);
+        for (const ub of fefo.updatedBatches) {
+          touchedBatchesMap.set(ub.id, ub);
+        }
+        if (fefo.createdFallbackBatch) {
+          const finalFb =
+            updatedMap.get(fefo.createdFallbackBatch.id) || fefo.createdFallbackBatch;
+          touchedBatchesMap.set(finalFb.id, finalFb);
+        }
+
+        const nextMed: Medicine = {
+          ...med,
+          stock: fefo.nextMedicineStock,
+          batchNumber: fefo.primaryBatchNumber,
+          expiryDate: fefo.primaryExpiryDate,
+        };
+        workingMedMap.set(med.id, nextMed);
+        touchedMedsMap.set(med.id, nextMed);
+
+        enrichedItems.push(
+          omitUndefined({
+            ...item,
+            batch: fefo.primaryBatchNumber,
+            batchId: fefo.primaryBatchId,
+            expiryDate: fefo.primaryExpiryDate,
+            batchAllocations: fefo.allocations,
+          })
+        );
+
+        dispItems.push(
+          omitUndefined({
+            prescriptionItemIndex: item.prescriptionItemIndex,
+            medicineId: med.id,
+            medicineName: med.name,
+            dispensedQty: item.quantity,
+            batchId: fefo.primaryBatchId,
+            batchNumber: fefo.primaryBatchNumber,
+            expiryDate: fefo.primaryExpiryDate,
+            batchAllocations: fefo.allocations,
+            unitPrice: item.unitPrice,
+            taxPercent: item.taxPercent,
+            lineTotal: fromPaise(
+              Math.round(toPaise(item.total) * (1 + (item.taxPercent || 0) / 100))
+            ),
+          })
+        );
+
+        for (const alloc of fefo.allocations) {
+          const postBatch = touchedBatchesMap.get(alloc.batchId);
+          movements.push(
+            omitUndefined({
+              id: `mov-${invId}-${i}-${alloc.batchId}`,
+              medicineId: med.id,
+              medicineName: med.name,
+              batchId: alloc.batchId,
+              batchNumber: alloc.batchNumber,
+              expiryDate: alloc.expiryDate,
+              type: liveRx ? 'DISPENSE_RX' : 'DISPENSE_DIRECT',
+              quantityDelta: -alloc.quantity,
+              previousStock: (postBatch?.stock ?? 0) + alloc.quantity,
+              newStock: postBatch?.stock ?? 0,
+              referenceType: 'Invoice',
+              referenceId: invId,
+              reason:
+                dispenseMode === 'direct_rx_override'
+                  ? `Direct Rx override (${overrideReason?.trim()})`
+                  : liveRx
+                    ? `Rx-linked invoice ${invNumberStr}`
+                    : `Direct pharmacy sale ${invNumberStr}`,
+              performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+              performedByName: currentUser?.name || 'Clinic Staff',
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+            })
+          );
+        }
+      }
+
+      const dispensingDoc: DispensingRecord | null =
+        dispItems.length > 0
+          ? omitUndefined({
+              id: dispId,
+              dispenseNumber: dispNumberStr,
+              prescriptionId: liveRx?.id,
+              consultationId:
+                rawInvoiceData.consultationId ||
+                (liveRx && 'consultationId' in liveRx ? liveRx.consultationId : undefined),
+              patientId: livePatient.id,
+              patientCode: livePatient.patientId,
+              patientName: livePatient.name,
+              doctorName: rawInvoiceData.doctorName,
+              dispenseMode,
+              overrideReason:
+                dispenseMode === 'direct_rx_override' ? overrideReason?.trim() : undefined,
+              items: dispItems,
+              rxDispensingStatusAfter: rxValidation?.nextDispensingStatus,
+              billingStatus: 'Billed',
+              invoiceId: invId,
+              invoiceNumber: invNumberStr,
+              status: 'Dispensed',
+              dispensedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+              dispensedByName: currentUser?.name || 'Clinic Staff',
+              dispensedAt: nowIso,
+              date: today,
+              ...(idempotencyKey ? { idempotencyKey } : {}),
+            })
+          : null;
+
+      const invoiceDoc: Invoice = omitUndefined({
+        ...rawInvoiceData,
+        items: enrichedItems,
+        id: invId,
+        invoiceNumber: invNumberStr,
+        date: today,
+        time: timeStr,
+        patientId: livePatient.id,
+        patientName: livePatient.name,
+        paidAmount: fromPaise(paidPaise),
+        refundedAmount: 0,
+        paymentStatus: derivedStatus,
+        status: 'Active',
+        ...(dispensingDoc ? { dispensingId: dispensingDoc.id } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      });
+
+      const paymentDoc = buildInvoicePayment(invoiceDoc);
+
+      return {
+        invoiceDoc,
+        paymentDoc,
+        dispensingDoc,
+        rxValidation,
+        updatedBatches: Array.from(touchedBatchesMap.values()),
+        updatedMeds: Array.from(touchedMedsMap.values()),
+        movements,
+      };
     };
 
-    setInvoices((prev) => [newInvoice, ...prev]);
+    if (isDemoMode || !firebaseUser) {
+      if (idempotencyKey) {
+        const existingInv = invoices.find((i) => i.id === invId);
+        if (existingInv) return existingInv;
+      }
+      if (!localPatient) {
+        throw new Error('Referenced patient record does not exist.');
+      }
 
-    if (derivedStatus === 'Pending' || derivedStatus === 'Partial') {
-      createNotification({
-        recipientRoles: ['Admin', 'Accountant', 'Receptionist'],
-        title: 'Outstanding Patient Invoice',
-        message: `Invoice ${newInvoice.invoiceNumber} has ${derivedStatus.toLowerCase()} balance due.`,
-        type: 'outstanding_invoice',
-        category: 'finance',
-        relatedRecordId: newInvoice.invoiceNumber,
-        actionModule: 'salesBilling',
-      }).catch(() => {});
+      // Case 1: Billing an already-dispensed DispensingRecord (no second stock deduction!)
+      if (rawInvoiceData.dispensingId) {
+        const existingDisp = dispensings.find((d) => d.id === rawInvoiceData.dispensingId);
+        if (!existingDisp) {
+          throw new Error('Referenced dispensing record was not found.');
+        }
+        if (existingDisp.billingStatus === 'Billed' && existingDisp.invoiceId) {
+          throw new Error(
+            `Dispensing ${existingDisp.dispenseNumber} is already billed under invoice ${existingDisp.invoiceNumber || existingDisp.invoiceId}.`
+          );
+        }
+        const invoiceDoc: Invoice = omitUndefined({
+          ...rawInvoiceData,
+          id: invId,
+          invoiceNumber: invNumberStr,
+          date: today,
+          time: timeStr,
+          patientId: localPatient.id,
+          patientName: localPatient.name,
+          paidAmount: fromPaise(paidPaise),
+          refundedAmount: 0,
+          paymentStatus: derivedStatus,
+          status: 'Active',
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        });
+        const paymentDoc = buildInvoicePayment(invoiceDoc);
+        setInvoices((prev) => [invoiceDoc, ...prev]);
+        setDispensings((prev) =>
+          prev.map((d) =>
+            d.id === existingDisp.id
+              ? {
+                  ...d,
+                  billingStatus: 'Billed',
+                  invoiceId: invoiceDoc.id,
+                  invoiceNumber: invoiceDoc.invoiceNumber,
+                }
+              : d
+          )
+        );
+        if (paymentDoc) setPayments((prev) => [paymentDoc, ...prev]);
+        return invoiceDoc;
+      }
+
+      const liveRx = rawInvoiceData.prescriptionId
+        ? prescriptions.find((r) => r.id === rawInvoiceData.prescriptionId) ||
+          consultations.find((c) => c.id === rawInvoiceData.prescriptionId)
+        : undefined;
+      const medMap = new Map(medicines.map((m) => [m.id, m]));
+      const batchesByMed = new Map<string, MedicineBatch[]>();
+      for (const it of rawInvoiceData.items) {
+        if (!batchesByMed.has(it.medicineId)) {
+          batchesByMed.set(
+            it.medicineId,
+            medicineBatches.filter((b) => b.medicineId === it.medicineId)
+          );
+        }
+      }
+
+      const bundle = processDirectOrRxItems({
+        livePatient: localPatient,
+        liveRx,
+        medMap,
+        batchesByMed,
+      });
+
+      const batchMap = new Map(bundle.updatedBatches.map((b) => [b.id, b]));
+      const medUpdateMap = new Map(bundle.updatedMeds.map((m) => [m.id, m]));
+      setMedicines((prev) => prev.map((m) => medUpdateMap.get(m.id) || m));
+      setMedicineBatches((prev) => {
+        const mapped = prev.map((b) => batchMap.get(b.id) || b);
+        const missing = bundle.updatedBatches.filter((b) => !prev.some((x) => x.id === b.id));
+        return missing.length > 0 ? [...missing, ...mapped] : mapped;
+      });
+      if (bundle.movements.length > 0) {
+        setStockMovements((prev) => [...bundle.movements, ...prev]);
+      }
+      if (bundle.dispensingDoc) {
+        setDispensings((prev) => [bundle.dispensingDoc!, ...prev]);
+      }
+      if (bundle.rxValidation && liveRx) {
+        setPrescriptions((prev) =>
+          prev.map((rx) =>
+            rx.id === liveRx.id
+              ? {
+                  ...rx,
+                  dispensedQtyByItem: bundle.rxValidation!.nextDispensedQtyByItem,
+                  dispensingStatus: bundle.rxValidation!.nextDispensingStatus,
+                  lastDispensedAt: nowIso,
+                  lastDispensedByUid: currentUser?.uid || currentUser?.id,
+                  lastDispensedByName: currentUser?.name,
+                }
+              : rx
+          )
+        );
+      }
+      setInvoices((prev) => [bundle.invoiceDoc, ...prev]);
+      if (bundle.paymentDoc) {
+        setPayments((prev) => [bundle.paymentDoc!, ...prev]);
+      }
+
+      await logAction(
+        'INVOICE_GENERATED',
+        'Billing',
+        `Created invoice ${bundle.invoiceDoc.invoiceNumber} (Billed: ₹${bundle.invoiceDoc.grandTotal.toFixed(2)}, Paid: ₹${fromPaise(paidPaise).toFixed(2)}) for ${bundle.invoiceDoc.patientName}`,
+        currentUser?.name,
+        {
+          targetId: bundle.invoiceDoc.invoiceNumber,
+          metadata: { grandTotal: bundle.invoiceDoc.grandTotal, status: derivedStatus },
+        }
+      );
+      return bundle.invoiceDoc;
     }
 
-    data.items.forEach((item) => {
-      adjustMedicineStock(item.medicineId, -item.quantity);
-    });
+    // Live Firestore atomic invoice + FEFO stock deduction transaction
+    const uniqueMedIds = Array.from(new Set(rawInvoiceData.items.map((it) => it.medicineId)));
+    const batchCandidatesByMed = new Map<string, string[]>();
+    if (!rawInvoiceData.dispensingId && uniqueMedIds.length > 0) {
+      await Promise.all(
+        uniqueMedIds.map(async (medId) => {
+          const snap = await getDocs(
+            query(collection(db, 'medicineBatches'), where('medicineId', '==', medId))
+          );
+          batchCandidatesByMed.set(
+            medId,
+            Array.from(new Set([...snap.docs.map((d) => d.id), `bat-${medId}-primary`]))
+          );
+        })
+      );
+    }
 
-    if (paidPaise > 0 && data.paymentMode !== 'Pending') {
-      const newPay: PaymentRecord = {
-        id: `pay-rec-${Date.now()}`,
-        paymentId: `RCPT-2026-${501 + payments.length}`,
-        invoiceId: newInvoice.id,
-        invoiceNumber: newInvoice.invoiceNumber,
-        patientId: newInvoice.patientId,
-        patientName: newInvoice.patientName,
-        amount: fromPaise(paidPaise),
-        paymentMode: data.paymentMode,
-        paymentStatus: derivedStatus,
-        transactionRef: `${data.paymentMode.toUpperCase().replace(/\s+/g, '')}-${Date.now().toString().slice(-6)}`,
-        timestamp: `${today} ${timeStr}`,
-        date: today,
-        collectedBy: data.billedBy,
-        verificationStatus: 'Recorded',
+    let committedInvoice: Invoice | null = null;
+    let committedPayment: PaymentRecord | null = null;
+    let committedDispensing: DispensingRecord | null = null;
+    let committedLinkedDispId: string | undefined;
+    let committedMovements: StockMovementRecord[] = [];
+    let committedUpdatedBatches: MedicineBatch[] = [];
+    let committedUpdatedMeds: Medicine[] = [];
+    let committedRxPatch: Partial<PrescriptionRecord> | null = null;
+    let wasIdempotentHit = false;
+
+    try {
+      await runTransaction(db, async (tx) => {
+        committedInvoice = null;
+        committedPayment = null;
+        committedDispensing = null;
+        committedLinkedDispId = undefined;
+        committedMovements = [];
+        committedUpdatedBatches = [];
+        committedUpdatedMeds = [];
+        committedRxPatch = null;
+        wasIdempotentHit = false;
+
+        // 1. Idempotency read FIRST
+        const invRef = doc(db, 'invoices', invId);
+        const existingInvSnap = await tx.get(invRef);
+        if (existingInvSnap.exists()) {
+          const existingInv = existingInvSnap.data() as Invoice;
+          if (!idempotencyKey) {
+            throw new Error(`Invoice ${invId} already exists.`);
+          }
+          if (existingInv.patientId !== resolvedPatientDocId) {
+            throw new Error('Duplicate idempotency key belongs to a different invoice request.');
+          }
+          committedInvoice = existingInv;
+          wasIdempotentHit = true;
+          return;
+        }
+
+        // 2. Read patient
+        const patSnap = await tx.get(doc(db, 'patients', resolvedPatientDocId));
+        if (!patSnap.exists()) {
+          throw new Error('Referenced patient record does not exist.');
+        }
+        const livePatient = patSnap.data() as Patient;
+        if (livePatient.status === 'Archived') {
+          throw new Error(
+            `Cannot bill Archived patient ${livePatient.name} (${livePatient.patientId}). Reactivate the patient profile first.`
+          );
+        }
+
+        // Case A: Billing an already-dispensed DispensingRecord (zero duplicate stock deduction)
+        if (rawInvoiceData.dispensingId) {
+          const linkedDispRef = doc(db, 'dispensings', rawInvoiceData.dispensingId);
+          const linkedDispSnap = await tx.get(linkedDispRef);
+          if (!linkedDispSnap.exists()) {
+            throw new Error('Referenced dispensing record was not found in Firestore.');
+          }
+          const linkedDisp = linkedDispSnap.data() as DispensingRecord;
+          if (linkedDisp.status !== 'Dispensed') {
+            throw new Error('Cannot bill a reversed dispensing record.');
+          }
+          if (linkedDisp.billingStatus === 'Billed' && linkedDisp.invoiceId) {
+            throw new Error(
+              `Dispensing ${linkedDisp.dispenseNumber} is already billed under invoice ${linkedDisp.invoiceNumber || linkedDisp.invoiceId}.`
+            );
+          }
+
+          const invoiceDoc: Invoice = omitUndefined({
+            ...rawInvoiceData,
+            id: invId,
+            invoiceNumber: invNumberStr,
+            date: today,
+            time: timeStr,
+            patientId: livePatient.id,
+            patientName: livePatient.name,
+            paidAmount: fromPaise(paidPaise),
+            refundedAmount: 0,
+            paymentStatus: derivedStatus,
+            status: 'Active',
+            ...(idempotencyKey ? { idempotencyKey } : {}),
+          });
+          const paymentDoc = buildInvoicePayment(invoiceDoc);
+
+          tx.set(invRef, invoiceDoc);
+          if (paymentDoc) {
+            tx.set(doc(db, 'payments', paymentDoc.id), paymentDoc);
+          }
+          tx.update(linkedDispRef, {
+            billingStatus: 'Billed',
+            invoiceId: invoiceDoc.id,
+            invoiceNumber: invoiceDoc.invoiceNumber,
+          });
+
+          committedInvoice = invoiceDoc;
+          committedPayment = paymentDoc;
+          committedLinkedDispId = linkedDisp.id;
+          return;
+        }
+
+        // Case B: Direct sale or Rx-linked billing with atomic FEFO stock deduction
+        let liveRx: PrescriptionRecord | undefined;
+        if (rawInvoiceData.prescriptionId) {
+          const rxSnap = await tx.get(doc(db, 'prescriptions', rawInvoiceData.prescriptionId));
+          if (!rxSnap.exists()) {
+            throw new Error('Referenced prescription record was not found in Firestore.');
+          }
+          liveRx = rxSnap.data() as PrescriptionRecord;
+        }
+
+        const medMap = new Map<string, Medicine>();
+        const batchesByMed = new Map<string, MedicineBatch[]>();
+        for (const medId of uniqueMedIds) {
+          const mSnap = await tx.get(doc(db, 'medicines', medId));
+          if (!mSnap.exists()) {
+            throw new Error(`Referenced medicine '${medId}' no longer exists in pharmacy stock.`);
+          }
+          medMap.set(medId, mSnap.data() as Medicine);
+
+          const candIds = batchCandidatesByMed.get(medId) || [`bat-${medId}-primary`];
+          const bSnaps = await Promise.all(
+            candIds.map((bid) => tx.get(doc(db, 'medicineBatches', bid)))
+          );
+          const list: MedicineBatch[] = [];
+          for (const bs of bSnaps) {
+            if (bs.exists()) list.push(bs.data() as MedicineBatch);
+          }
+          batchesByMed.set(medId, list);
+        }
+
+        const bundle = processDirectOrRxItems({
+          livePatient,
+          liveRx,
+          medMap,
+          batchesByMed,
+        });
+
+        // All writes after reads
+        for (const b of bundle.updatedBatches) {
+          tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
+        }
+        for (const m of bundle.updatedMeds) {
+          tx.update(doc(db, 'medicines', m.id), {
+            stock: m.stock,
+            batchNumber: m.batchNumber,
+            expiryDate: m.expiryDate,
+          });
+        }
+        if (bundle.dispensingDoc) {
+          tx.set(doc(db, 'dispensings', bundle.dispensingDoc.id), bundle.dispensingDoc);
+        }
+        for (const mov of bundle.movements) {
+          tx.set(doc(db, 'stockMovements', mov.id), mov);
+        }
+        if (bundle.rxValidation && liveRx) {
+          const rxPatch = {
+            dispensedQtyByItem: bundle.rxValidation.nextDispensedQtyByItem,
+            dispensingStatus: bundle.rxValidation.nextDispensingStatus,
+            lastDispensedAt: nowIso,
+            lastDispensedByUid: firebaseUser.uid,
+            lastDispensedByName: currentUser?.name || 'Clinic Staff',
+          };
+          tx.update(doc(db, 'prescriptions', liveRx.id), rxPatch);
+          committedRxPatch = rxPatch;
+        }
+        tx.set(invRef, bundle.invoiceDoc);
+        if (bundle.paymentDoc) {
+          tx.set(doc(db, 'payments', bundle.paymentDoc.id), bundle.paymentDoc);
+        }
+
+        committedInvoice = bundle.invoiceDoc;
+        committedPayment = bundle.paymentDoc;
+        committedDispensing = bundle.dispensingDoc;
+        committedMovements = bundle.movements;
+        committedUpdatedBatches = bundle.updatedBatches;
+        committedUpdatedMeds = bundle.updatedMeds;
+      });
+      reportConnectivitySuccess();
+    } catch (error) {
+      reportConnectivityFailure(error);
+      if (isLikelyNetworkError(error)) {
+        throw new Error('Network connection lost. Invoice and stock deduction were rolled back.');
+      }
+      throw error;
+    }
+
+    if (!committedInvoice) {
+      throw new Error('Invoice transaction failed without creating an invoice.');
+    }
+    const finalInv = committedInvoice as Invoice;
+
+    if (!wasIdempotentHit) {
+      if (committedUpdatedMeds.length > 0) {
+        const medMap = new Map(committedUpdatedMeds.map((m) => [m.id, m]));
+        setMedicines((prev) => prev.map((m) => medMap.get(m.id) || m));
+      }
+      if (committedUpdatedBatches.length > 0) {
+        const batchMap = new Map(committedUpdatedBatches.map((b) => [b.id, b]));
+        setMedicineBatches((prev) => {
+          const mapped = prev.map((b) => batchMap.get(b.id) || b);
+          const missing = committedUpdatedBatches.filter(
+            (b) => !prev.some((x) => x.id === b.id)
+          );
+          return missing.length > 0 ? [...missing, ...mapped] : mapped;
+        });
+      }
+      if (committedMovements.length > 0) {
+        setStockMovements((prev) => [...committedMovements, ...prev]);
+      }
+      if (committedDispensing) {
+        const savedDisp = committedDispensing as DispensingRecord;
+        setDispensings((prev) =>
+          prev.some((d) => d.id === savedDisp.id) ? prev : [savedDisp, ...prev]
+        );
+      }
+      if (committedLinkedDispId) {
+        setDispensings((prev) =>
+          prev.map((d) =>
+            d.id === committedLinkedDispId
+              ? {
+                  ...d,
+                  billingStatus: 'Billed',
+                  invoiceId: finalInv.id,
+                  invoiceNumber: finalInv.invoiceNumber,
+                }
+              : d
+          )
+        );
+      }
+      if (committedRxPatch && rawInvoiceData.prescriptionId) {
+        setPrescriptions((prev) =>
+          prev.map((rx) =>
+            rx.id === rawInvoiceData.prescriptionId ? { ...rx, ...committedRxPatch } : rx
+          )
+        );
+      }
+      setInvoices((prev) =>
+        prev.some((i) => i.id === finalInv.id) ? prev : [finalInv, ...prev]
+      );
+      if (committedPayment) {
+        const savedPay = committedPayment as PaymentRecord;
+        setPayments((prev) =>
+          prev.some((p) => p.id === savedPay.id) ? prev : [savedPay, ...prev]
+        );
+      }
+
+      if (derivedStatus === 'Pending' || derivedStatus === 'Partial') {
+        createNotification({
+          recipientRoles: ['Admin', 'Accountant', 'Receptionist'],
+          title: 'Outstanding Patient Invoice',
+          message: `Invoice ${finalInv.invoiceNumber} has ${derivedStatus.toLowerCase()} balance due.`,
+          type: 'outstanding_invoice',
+          category: 'finance',
+          relatedRecordId: finalInv.invoiceNumber,
+          actionModule: 'salesBilling',
+        }).catch(() => {});
+      }
+
+      for (const updatedMed of committedUpdatedMeds) {
+        if (updatedMed.stock <= updatedMed.reorderLevel) {
+          createNotification({
+            recipientRoles: ['Admin', 'Pharmacist'],
+            title: 'Low Medicine Stock Alert',
+            message: `${updatedMed.name} is at ${updatedMed.stock} unit(s) (Min reorder: ${updatedMed.reorderLevel}).`,
+            type: 'low_stock',
+            category: 'inventory',
+            relatedRecordId: updatedMed.id,
+            actionModule: 'pharmacy',
+            priority: 'high',
+          }).catch(() => {});
+        }
+      }
+
+      await logAction(
+        'INVOICE_GENERATED',
+        'Billing',
+        `Created invoice ${finalInv.invoiceNumber} (Billed: ₹${finalInv.grandTotal.toFixed(2)}, Paid: ₹${fromPaise(paidPaise).toFixed(2)}) for ${finalInv.patientName}`,
+        currentUser?.name,
+        {
+          targetId: finalInv.invoiceNumber,
+          metadata: { grandTotal: finalInv.grandTotal, status: derivedStatus },
+        }
+      );
+    }
+
+    return finalInv;
+  };
+
+  const cancelInvoice = async (invoiceId: string, reason: string): Promise<void> => {
+    assertOnlineForLiveWrite('cancel an invoice');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Accountant') {
+      await logAccessDenied('salesBilling', 'approve', invoiceId);
+      throw new Error('Only Admin or Accountant can cancel an issued invoice.');
+    }
+    const target = invoices.find((i) => i.id === invoiceId);
+    if (!target) throw new Error('Invoice not found.');
+    if (isCancelledInvoice(target)) {
+      throw new Error('Invoice is already cancelled.');
+    }
+
+    const today = getClinicToday();
+    const nowIso = new Date().toISOString();
+    const cleanReason = reason.trim() || 'Administrative void';
+
+    const buildReversalForInvoice = (args: {
+      liveInv: Invoice;
+      medMap: Map<string, Medicine>;
+      batchMap: Map<string, MedicineBatch>;
+    }) => {
+      const { liveInv, medMap, batchMap } = args;
+      if (isCancelledInvoice(liveInv)) {
+        throw new Error('Invoice is already cancelled.');
+      }
+      const paidPaise = getInvoicePaidPaise(liveInv, payments);
+      const netPaidPaise = Math.max(0, paidPaise - toPaise(liveInv.refundedAmount || 0));
+      if (netPaidPaise > 0) {
+        throw new Error('Refund collected payments before cancelling this invoice.');
+      }
+
+      const workingMeds = new Map<string, Medicine>(
+        Array.from(medMap.entries()).map(([k, v]) => [k, { ...v }])
+      );
+      const workingBatches = new Map<string, MedicineBatch>(
+        Array.from(batchMap.entries()).map(([k, v]) => [k, { ...v }])
+      );
+      const touchedBatches = new Map<string, MedicineBatch>();
+      const touchedMeds = new Map<string, Medicine>();
+      const movements: StockMovementRecord[] = [];
+
+      for (let idx = 0; idx < liveInv.items.length; idx += 1) {
+        const item = liveInv.items[idx];
+        const alreadyReturned = Math.max(0, Number(liveInv.returnedQtyByItem?.[String(idx)] || 0));
+        const unreturnedQty = Math.max(0, item.quantity - alreadyReturned);
+        if (unreturnedQty <= 0) continue;
+
+        const med = workingMeds.get(item.medicineId);
+        if (!med) continue;
+
+        const allocations =
+          item.batchAllocations && item.batchAllocations.length > 0
+            ? item.batchAllocations
+            : [
+                {
+                  batchId: item.batchId || `bat-${item.medicineId}-primary`,
+                  batchNumber: item.batch,
+                  expiryDate: item.expiryDate || med.expiryDate,
+                  quantity: item.quantity,
+                },
+              ];
+
+        let remainingToProcess = unreturnedQty;
+        for (const alloc of allocations) {
+          if (remainingToProcess <= 0) break;
+          const qtyForLot = Math.min(alloc.quantity, remainingToProcess);
+          if (qtyForLot <= 0) continue;
+          remainingToProcess -= qtyForLot;
+
+          const lotExpiry = alloc.expiryDate || med.expiryDate;
+          const isUnexpired = daysBetweenIso(today, lotExpiry) >= 0;
+
+          if (isUnexpired) {
+            const existingBatch = workingBatches.get(alloc.batchId);
+            const prevBatchStock = existingBatch?.stock ?? 0;
+            const updatedBatch: MedicineBatch = existingBatch
+              ? { ...existingBatch, stock: prevBatchStock + qtyForLot }
+              : {
+                  id: alloc.batchId,
+                  medicineId: med.id,
+                  medicineName: med.name,
+                  batchNumber: alloc.batchNumber,
+                  expiryDate: lotExpiry,
+                  mrp: med.mrp,
+                  sellingPrice: med.sellingPrice,
+                  purchasePrice: med.purchasePrice,
+                  stock: qtyForLot,
+                  unit: med.unit,
+                  rackLocation: med.rackLocation,
+                  receivedDate: today,
+                };
+            workingBatches.set(updatedBatch.id, updatedBatch);
+            touchedBatches.set(updatedBatch.id, updatedBatch);
+
+            const nextMed: Medicine = { ...med, stock: med.stock + qtyForLot };
+            workingMeds.set(med.id, nextMed);
+            touchedMeds.set(med.id, nextMed);
+
+            movements.push(
+              omitUndefined({
+                id: `mov-cancel-${liveInv.id}-${idx}-${alloc.batchId}`,
+                medicineId: med.id,
+                medicineName: med.name,
+                batchId: alloc.batchId,
+                batchNumber: alloc.batchNumber,
+                expiryDate: lotExpiry,
+                type: 'CANCELLATION_RESTOCK',
+                quantityDelta: qtyForLot,
+                previousStock: prevBatchStock,
+                newStock: updatedBatch.stock,
+                referenceType: 'Invoice',
+                referenceId: liveInv.id,
+                reason: `Invoice ${liveInv.invoiceNumber} cancelled: ${cleanReason}`,
+                performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+                performedByName: currentUser?.name || 'Finance Staff',
+                performedByRole: currentUser?.role,
+                createdAt: nowIso,
+              })
+            );
+          } else {
+            movements.push(
+              omitUndefined({
+                id: `mov-cancel-q-${liveInv.id}-${idx}-${alloc.batchId}`,
+                medicineId: med.id,
+                medicineName: med.name,
+                batchId: alloc.batchId,
+                batchNumber: alloc.batchNumber,
+                expiryDate: lotExpiry,
+                type: 'CANCELLATION_QUARANTINE',
+                quantityDelta: 0,
+                previousStock: workingBatches.get(alloc.batchId)?.stock ?? 0,
+                newStock: workingBatches.get(alloc.batchId)?.stock ?? 0,
+                referenceType: 'Invoice',
+                referenceId: liveInv.id,
+                reason: `Expired lot quarantined on invoice ${liveInv.invoiceNumber} cancellation (qty ${qtyForLot})`,
+                performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+                performedByName: currentUser?.name || 'Finance Staff',
+                performedByRole: currentUser?.role,
+                createdAt: nowIso,
+              })
+            );
+          }
+        }
+      }
+
+      return {
+        updatedBatches: Array.from(touchedBatches.values()),
+        updatedMeds: Array.from(touchedMeds.values()),
+        movements,
       };
-      setPayments((prev) => [newPay, ...prev]);
-      setDoc(doc(db, 'payments', newPay.id), newPay).catch(() => {});
+    };
+
+    if (isDemoMode || !firebaseUser) {
+      const medMap = new Map(medicines.map((m) => [m.id, m]));
+      const batchMap = new Map(medicineBatches.map((b) => [b.id, b]));
+      const res = buildReversalForInvoice({ liveInv: target, medMap, batchMap });
+
+      setInvoices((prev) =>
+        prev.map((inv) =>
+          inv.id === invoiceId ? { ...inv, status: 'Cancelled', paymentStatus: 'Cancelled' } : inv
+        )
+      );
+      if (target.dispensingId) {
+        setDispensings((prev) =>
+          prev.map((d) => (d.id === target.dispensingId ? { ...d, status: 'Reversed' } : d))
+        );
+      }
+      if (res.updatedMeds.length > 0) {
+        const upMedMap = new Map(res.updatedMeds.map((m) => [m.id, m]));
+        setMedicines((prev) => prev.map((m) => upMedMap.get(m.id) || m));
+      }
+      if (res.updatedBatches.length > 0) {
+        const upBatchMap = new Map(res.updatedBatches.map((b) => [b.id, b]));
+        setMedicineBatches((prev) => {
+          const mapped = prev.map((b) => upBatchMap.get(b.id) || b);
+          const missing = res.updatedBatches.filter((b) => !prev.some((x) => x.id === b.id));
+          return missing.length > 0 ? [...missing, ...mapped] : mapped;
+        });
+      }
+      if (res.movements.length > 0) {
+        setStockMovements((prev) => [...res.movements, ...prev]);
+      }
+
+      await logAction(
+        'INVOICE_CANCELLED',
+        'Billing',
+        `Cancelled invoice ${target.invoiceNumber}. Reason: ${cleanReason}`,
+        currentUser?.name,
+        { targetId: target.invoiceNumber, reason: cleanReason }
+      );
+      return;
+    }
+
+    const medIds = Array.from(new Set(target.items.map((it) => it.medicineId)));
+    const batchIds = new Set<string>();
+    for (const it of target.items) {
+      batchIds.add(it.batchId || `bat-${it.medicineId}-primary`);
+      if (it.batchAllocations) {
+        for (const a of it.batchAllocations) batchIds.add(a.batchId);
+      }
+    }
+
+    let committedMeds: Medicine[] = [];
+    let committedBatches: MedicineBatch[] = [];
+    let committedMovements: StockMovementRecord[] = [];
+    let linkedDispensingId: string | undefined;
+
+    try {
+      await runTransaction(db, async (tx) => {
+        committedMeds = [];
+        committedBatches = [];
+        committedMovements = [];
+        linkedDispensingId = undefined;
+
+        const invRef = doc(db, 'invoices', invoiceId);
+        const invSnap = await tx.get(invRef);
+        if (!invSnap.exists()) throw new Error('Invoice not found in Firestore.');
+        const liveInv = invSnap.data() as Invoice;
+
+        let liveDispSnap: any = null;
+        if (liveInv.dispensingId) {
+          liveDispSnap = await tx.get(doc(db, 'dispensings', liveInv.dispensingId));
+        }
+
+        const medSnaps = await Promise.all(medIds.map((id) => tx.get(doc(db, 'medicines', id))));
+        const medMap = new Map<string, Medicine>();
+        for (const ms of medSnaps) {
+          if (ms.exists()) medMap.set(ms.id, ms.data() as Medicine);
+        }
+
+        const batchSnaps = await Promise.all(
+          Array.from(batchIds).map((id) => tx.get(doc(db, 'medicineBatches', id)))
+        );
+        const batchMap = new Map<string, MedicineBatch>();
+        for (const bs of batchSnaps) {
+          if (bs.exists()) batchMap.set(bs.id, bs.data() as MedicineBatch);
+        }
+
+        const res = buildReversalForInvoice({ liveInv, medMap, batchMap });
+
+        // All writes after reads
+        tx.update(invRef, {
+          status: 'Cancelled',
+          paymentStatus: 'Cancelled',
+        });
+        if (liveInv.dispensingId && liveDispSnap?.exists()) {
+          tx.update(doc(db, 'dispensings', liveInv.dispensingId), { status: 'Reversed' });
+          linkedDispensingId = liveInv.dispensingId;
+        }
+        for (const b of res.updatedBatches) {
+          tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
+        }
+        for (const m of res.updatedMeds) {
+          tx.update(doc(db, 'medicines', m.id), { stock: m.stock });
+        }
+        for (const mov of res.movements) {
+          tx.set(doc(db, 'stockMovements', mov.id), mov);
+        }
+
+        committedMeds = res.updatedMeds;
+        committedBatches = res.updatedBatches;
+        committedMovements = res.movements;
+      });
+      reportConnectivitySuccess();
+    } catch (error) {
+      reportConnectivityFailure(error);
+      if (isLikelyNetworkError(error)) {
+        throw new Error('Network connection lost. Invoice cancellation was rolled back.');
+      }
+      throw error;
+    }
+
+    setInvoices((prev) =>
+      prev.map((inv) =>
+        inv.id === invoiceId ? { ...inv, status: 'Cancelled', paymentStatus: 'Cancelled' } : inv
+      )
+    );
+    if (linkedDispensingId) {
+      setDispensings((prev) =>
+        prev.map((d) => (d.id === linkedDispensingId ? { ...d, status: 'Reversed' } : d))
+      );
+    }
+    if (committedMeds.length > 0) {
+      const mMap = new Map(committedMeds.map((m) => [m.id, m]));
+      setMedicines((prev) => prev.map((m) => mMap.get(m.id) || m));
+    }
+    if (committedBatches.length > 0) {
+      const bMap = new Map(committedBatches.map((b) => [b.id, b]));
+      setMedicineBatches((prev) => {
+        const mapped = prev.map((b) => bMap.get(b.id) || b);
+        const missing = committedBatches.filter((b) => !prev.some((x) => x.id === b.id));
+        return missing.length > 0 ? [...missing, ...mapped] : mapped;
+      });
+    }
+    if (committedMovements.length > 0) {
+      setStockMovements((prev) => [...committedMovements, ...prev]);
     }
 
     await logAction(
-      'INVOICE_GENERATED',
+      'INVOICE_CANCELLED',
       'Billing',
-      `Created invoice ${newInvoice.invoiceNumber} (Billed: ₹${newInvoice.grandTotal.toFixed(2)}, Paid: ₹${fromPaise(paidPaise).toFixed(2)}) for ${newInvoice.patientName}`,
+      `Cancelled invoice ${target.invoiceNumber}. Reason: ${cleanReason}`,
       currentUser?.name,
-      { targetId: newInvoice.invoiceNumber, metadata: { grandTotal: newInvoice.grandTotal, status: derivedStatus } }
+      { targetId: target.invoiceNumber, reason: cleanReason }
     );
-
-    try {
-      await setDoc(doc(db, 'invoices', newInvoice.id), newInvoice);
-    } catch (error) {
-      console.warn('Firestore invoice save notice:', error);
-    }
-
-    return newInvoice;
   };
 
   const recordInvoicePayment = async (
@@ -2733,143 +5697,689 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     paymentMode: Exclude<PaymentMode, 'Pending'>,
     transactionRef?: string,
     collectedBy?: string,
-    notes?: string
+    notes?: string,
+    idempotencyKey?: string
   ): Promise<PaymentRecord> => {
-    const inv = invoices.find((i) => i.id === invoiceId);
-    if (!inv) throw new Error('Invoice not found.');
-
-    const existingPaidPaise = getInvoicePaidPaise(inv, payments);
-    const grandTotalPaise = toPaise(inv.grandTotal);
-    const remainingPaise = Math.max(0, grandTotalPaise - existingPaidPaise);
-    const payPaise = Math.min(remainingPaise, toPaise(amount));
-
-    if (payPaise <= 0) {
-      throw new Error('Payment amount must be greater than ₹0.00 and not exceed outstanding balance.');
+    assertOnlineForLiveWrite('record a payment');
+    if (
+      currentUser?.role !== 'Admin' &&
+      currentUser?.role !== 'Accountant' &&
+      currentUser?.role !== 'Receptionist' &&
+      currentUser?.role !== 'Pharmacist'
+    ) {
+      await logAccessDenied('salesBilling', 'create', invoiceId);
+      throw new Error('Unauthorized role for collecting invoice payments.');
     }
 
-    const newTotalPaidPaise = existingPaidPaise + payPaise;
-    const newStatus: Invoice['paymentStatus'] =
-      newTotalPaidPaise >= grandTotalPaise ? 'Paid' : 'Partial';
-
-    const today = '2026-03-07';
-    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const payId = buildDeterministicPharmacyDocId(idempotencyKey, 'pay');
+    const today = getClinicToday();
+    const timeStr = formatTime(new Date());
     const collector = collectedBy || currentUser?.name || 'Clinic Staff';
 
-    const newPayment: PaymentRecord = {
-      id: `pay-rec-${Date.now()}`,
-      paymentId: `RCPT-2026-${501 + payments.length}`,
-      invoiceId: inv.id,
-      invoiceNumber: inv.invoiceNumber,
-      patientId: inv.patientId,
-      patientName: inv.patientName,
-      amount: fromPaise(payPaise),
-      paymentMode,
-      paymentStatus: newStatus,
-      transactionRef:
-        transactionRef?.trim() ||
-        `${paymentMode.toUpperCase().replace(/\s+/g, '')}-${Date.now().toString().slice(-6)}`,
-      timestamp: `${today} ${timeStr}`,
-      date: today,
-      collectedBy: collector,
-      verificationStatus: 'Recorded',
-      notes: notes?.trim() || undefined,
-    };
+    if (isDemoMode || !firebaseUser) {
+      if (idempotencyKey) {
+        const existingPay = payments.find((p) => p.id === payId);
+        if (existingPay) {
+          if (existingPay.invoiceId !== invoiceId) {
+            throw new Error('Duplicate payment idempotency key belongs to a different invoice.');
+          }
+          return existingPay;
+        }
+      }
+      const inv = invoices.find((i) => i.id === invoiceId);
+      if (!inv) throw new Error('Invoice not found.');
+      if (isCancelledInvoice(inv)) {
+        throw new Error('Cannot collect payment against a cancelled invoice.');
+      }
 
-    setPayments((prev) => [newPayment, ...prev]);
-    setInvoices((prev) =>
-      prev.map((item) =>
-        item.id === invoiceId
-          ? {
-              ...item,
-              paidAmount: fromPaise(newTotalPaidPaise),
-              paymentStatus: newStatus,
-              paymentMode: item.paymentMode === 'Pending' ? paymentMode : item.paymentMode,
-            }
-          : item
-      )
-    );
+      const existingPaidPaise = getInvoicePaidPaise(inv, payments);
+      const grandTotalPaise = toPaise(inv.grandTotal);
+      const remainingPaise = Math.max(0, grandTotalPaise - existingPaidPaise);
+      const payPaise = Math.min(remainingPaise, toPaise(amount));
 
-    await logAction(
-      'PAYMENT_COLLECTED',
-      'Billing',
-      `Collected ₹${fromPaise(payPaise).toFixed(2)} via ${paymentMode} for ${inv.invoiceNumber} (${newStatus})`,
-      currentUser?.name,
-      { targetId: newPayment.paymentId, metadata: { invoiceNumber: inv.invoiceNumber, amount: newPayment.amount } }
-    );
+      if (payPaise <= 0) {
+        throw new Error('Payment amount must be greater than ₹0.00 and not exceed outstanding balance.');
+      }
 
-    try {
-      await setDoc(doc(db, 'payments', newPayment.id), newPayment);
-      await updateDoc(doc(db, 'invoices', invoiceId), {
-        paidAmount: fromPaise(newTotalPaidPaise),
+      const newTotalPaidPaise = existingPaidPaise + payPaise;
+      const newStatus: Invoice['paymentStatus'] =
+        newTotalPaidPaise >= grandTotalPaise ? 'Paid' : 'Partial';
+
+      const newPayment: PaymentRecord = omitUndefined({
+        id: payId,
+        paymentId: `RCPT-2026-${501 + payments.length}`,
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        patientId: inv.patientId,
+        patientName: inv.patientName,
+        amount: fromPaise(payPaise),
+        paymentMode,
         paymentStatus: newStatus,
+        transactionRef:
+          transactionRef?.trim() ||
+          `${paymentMode.toUpperCase().replace(/\s+/g, '')}-${Date.now().toString().slice(-6)}`,
+        timestamp: `${today} ${timeStr}`,
+        date: today,
+        collectedBy: collector,
+        verificationStatus: 'Recorded',
+        notes: notes?.trim() || undefined,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
       });
-    } catch (e) {
-      console.warn('Payment record persist notice:', e);
-    }
 
-    return newPayment;
-  };
-
-  const createBillingRefund = async (
-    data: Omit<BillingRefund, 'id' | 'refundNumber' | 'date' | 'status'>,
-    autoApprove = false
-  ): Promise<BillingRefund> => {
-    const inv = invoices.find((i) => i.id === data.invoiceId);
-    if (!inv) throw new Error('Referenced invoice not found.');
-
-    const paidPaise = getInvoicePaidPaise(inv, payments);
-    const alreadyRefundedPaise = toPaise(inv.refundedAmount || 0);
-    const maxRefundablePaise = Math.max(0, paidPaise - alreadyRefundedPaise);
-    const reqPaise = toPaise(data.amount);
-
-    if (reqPaise <= 0 || reqPaise > maxRefundablePaise) {
-      throw new Error(
-        `Refund amount exceeds refundable collected amount (Max: ₹${fromPaise(maxRefundablePaise).toFixed(2)}).`
-      );
-    }
-
-    const today = '2026-03-07';
-    const newRefund: BillingRefund = {
-      ...data,
-      id: `ref-${Date.now()}`,
-      refundNumber: `CRN-2026-${String(refunds.length + 1).padStart(3, '0')}`,
-      date: today,
-      status: autoApprove ? 'Approved' : 'Pending',
-      approvedBy: autoApprove ? data.createdBy : undefined,
-      verificationStatus: 'Recorded',
-    };
-
-    setRefunds((prev) => [newRefund, ...prev]);
-
-    if (autoApprove) {
-      const updatedRefundedPaise = alreadyRefundedPaise + reqPaise;
+      setPayments((prev) => [newPayment, ...prev]);
       setInvoices((prev) =>
         prev.map((item) =>
-          item.id === inv.id
-            ? { ...item, refundedAmount: fromPaise(updatedRefundedPaise) }
+          item.id === invoiceId
+            ? {
+                ...item,
+                paidAmount: fromPaise(newTotalPaidPaise),
+                paymentStatus: newStatus,
+                paymentMode: item.paymentMode === 'Pending' ? paymentMode : item.paymentMode,
+              }
             : item
         )
       );
-      updateDoc(doc(db, 'invoices', inv.id), {
-        refundedAmount: fromPaise(updatedRefundedPaise),
-      }).catch(() => {});
+
+      await logAction(
+        'PAYMENT_COLLECTED',
+        'Billing',
+        `Collected ₹${fromPaise(payPaise).toFixed(2)} via ${paymentMode} for ${inv.invoiceNumber} (${newStatus})`,
+        currentUser?.name,
+        {
+          targetId: newPayment.paymentId,
+          metadata: { invoiceNumber: inv.invoiceNumber, amount: newPayment.amount },
+        }
+      );
+      return newPayment;
     }
 
-    await logAction(
-      autoApprove ? 'REFUND_APPROVED' : 'REFUND_REQUESTED',
-      'Billing',
-      `${newRefund.refundNumber} (₹${newRefund.amount.toFixed(2)}) for ${newRefund.invoiceNumber}`,
-      currentUser?.name,
-      { targetId: newRefund.refundNumber, metadata: { amount: newRefund.amount } }
-    );
+    let committedPayment: PaymentRecord | null = null;
+    let committedInvoicePaid = 0;
+    let committedInvoiceStatus: Invoice['paymentStatus'] = 'Partial';
+    let wasIdempotentHit = false;
 
     try {
-      await setDoc(doc(db, 'refunds', newRefund.id), newRefund);
-    } catch (e) {
-      console.warn('Refund save notice:', e);
+      await runTransaction(db, async (tx) => {
+        committedPayment = null;
+        committedInvoicePaid = 0;
+        committedInvoiceStatus = 'Partial';
+        wasIdempotentHit = false;
+
+        const payRef = doc(db, 'payments', payId);
+        const paySnap = await tx.get(payRef);
+        if (paySnap.exists()) {
+          const existingPay = paySnap.data() as PaymentRecord;
+          if (!idempotencyKey) {
+            throw new Error(`Payment record ${payId} already exists.`);
+          }
+          if (existingPay.invoiceId !== invoiceId) {
+            throw new Error('Duplicate payment idempotency key belongs to a different invoice.');
+          }
+          committedPayment = existingPay;
+          wasIdempotentHit = true;
+          return;
+        }
+
+        const invRef = doc(db, 'invoices', invoiceId);
+        const invSnap = await tx.get(invRef);
+        if (!invSnap.exists()) throw new Error('Invoice not found.');
+        const liveInv = invSnap.data() as Invoice;
+        if (isCancelledInvoice(liveInv)) {
+          throw new Error('Cannot collect payment against a cancelled invoice.');
+        }
+
+        const existingPaidPaise = toPaise(liveInv.paidAmount || 0);
+        const grandTotalPaise = toPaise(liveInv.grandTotal);
+        const remainingPaise = Math.max(0, grandTotalPaise - existingPaidPaise);
+        const payPaise = Math.min(remainingPaise, toPaise(amount));
+
+        if (payPaise <= 0) {
+          throw new Error(
+            'Payment amount must be greater than ₹0.00 and not exceed outstanding balance.'
+          );
+        }
+
+        const newTotalPaidPaise = existingPaidPaise + payPaise;
+        const newStatus: Invoice['paymentStatus'] =
+          newTotalPaidPaise >= grandTotalPaise ? 'Paid' : 'Partial';
+
+        const newPayment: PaymentRecord = omitUndefined({
+          id: payId,
+          paymentId: `RCPT-2026-${501 + payments.length}`,
+          invoiceId: liveInv.id,
+          invoiceNumber: liveInv.invoiceNumber,
+          patientId: liveInv.patientId,
+          patientName: liveInv.patientName,
+          amount: fromPaise(payPaise),
+          paymentMode,
+          paymentStatus: newStatus,
+          transactionRef:
+            transactionRef?.trim() ||
+            `${paymentMode.toUpperCase().replace(/\s+/g, '')}-${Date.now().toString().slice(-6)}`,
+          timestamp: `${today} ${timeStr}`,
+          date: today,
+          collectedBy: collector,
+          verificationStatus: 'Recorded',
+          notes: notes?.trim() || undefined,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        });
+
+        tx.set(payRef, newPayment);
+        tx.update(invRef, {
+          paidAmount: fromPaise(newTotalPaidPaise),
+          paymentStatus: newStatus,
+          ...(liveInv.paymentMode === 'Pending' ? { paymentMode } : {}),
+        });
+
+        committedPayment = newPayment;
+        committedInvoicePaid = fromPaise(newTotalPaidPaise);
+        committedInvoiceStatus = newStatus;
+      });
+      reportConnectivitySuccess();
+    } catch (error) {
+      reportConnectivityFailure(error);
+      if (isLikelyNetworkError(error)) {
+        throw new Error('Network connection lost. Payment was not recorded.');
+      }
+      throw error;
     }
 
-    return newRefund;
+    if (!committedPayment) {
+      throw new Error('Payment transaction did not complete.');
+    }
+    const finalPayment = committedPayment as PaymentRecord;
+
+    if (!wasIdempotentHit) {
+      setPayments((prev) =>
+        prev.some((p) => p.id === finalPayment.id) ? prev : [finalPayment, ...prev]
+      );
+      setInvoices((prev) =>
+        prev.map((item) =>
+          item.id === invoiceId
+            ? {
+                ...item,
+                paidAmount: committedInvoicePaid,
+                paymentStatus: committedInvoiceStatus,
+                paymentMode: item.paymentMode === 'Pending' ? paymentMode : item.paymentMode,
+              }
+            : item
+        )
+      );
+
+      await logAction(
+        'PAYMENT_COLLECTED',
+        'Billing',
+        `Collected ₹${finalPayment.amount.toFixed(2)} via ${paymentMode} for ${finalPayment.invoiceNumber} (${committedInvoiceStatus})`,
+        currentUser?.name,
+        {
+          targetId: finalPayment.paymentId,
+          metadata: { invoiceNumber: finalPayment.invoiceNumber, amount: finalPayment.amount },
+        }
+      );
+    }
+
+    return finalPayment;
+  };
+
+  const createBillingRefund: DataContextType['createBillingRefund'] = async (
+    data,
+    autoApprove = false
+  ) => {
+    assertOnlineForLiveWrite('process a billing refund');
+    if (
+      currentUser?.role !== 'Admin' &&
+      currentUser?.role !== 'Accountant' &&
+      currentUser?.role !== 'Receptionist' &&
+      currentUser?.role !== 'Pharmacist'
+    ) {
+      await logAccessDenied('salesBilling', 'create', data.invoiceId);
+      throw new Error('Unauthorized role for creating a refund or medicine return.');
+    }
+
+    const { returnItems: reqReturnItems, idempotencyKey, ...rawRefund } = data;
+    const refundId = buildDeterministicPharmacyDocId(idempotencyKey, 'ref');
+    const today = getClinicToday();
+    const nowIso = new Date().toISOString();
+    const canAutoApprove =
+      autoApprove && (currentUser?.role === 'Admin' || currentUser?.role === 'Accountant');
+
+    const applyApprovedReturnStock = (args: {
+      liveInv: Invoice;
+      normalizedItems: MedicineReturnItem[];
+      medMap: Map<string, Medicine>;
+      batchMap: Map<string, MedicineBatch>;
+      refId: string;
+      refNumber: string;
+    }) => {
+      const { liveInv, normalizedItems, medMap, batchMap, refId, refNumber } = args;
+      const workingMeds = new Map<string, Medicine>(
+        Array.from(medMap.entries()).map(([k, v]) => [k, { ...v }])
+      );
+      const workingBatches = new Map<string, MedicineBatch>(
+        Array.from(batchMap.entries()).map(([k, v]) => [k, { ...v }])
+      );
+      const touchedBatches = new Map<string, MedicineBatch>();
+      const touchedMeds = new Map<string, Medicine>();
+      const movements: StockMovementRecord[] = [];
+
+      for (let i = 0; i < normalizedItems.length; i += 1) {
+        const ri = normalizedItems[i];
+        const med = workingMeds.get(ri.medicineId);
+        if (!med) continue;
+
+        const targetBatchId = ri.batchId || `bat-${med.id}-primary`;
+        const existingBatch = workingBatches.get(targetBatchId);
+        const prevBatchStock = existingBatch?.stock ?? med.stock;
+
+        if (ri.restockEligible) {
+          const updatedBatch: MedicineBatch = existingBatch
+            ? { ...existingBatch, stock: existingBatch.stock + ri.quantity }
+            : {
+                id: targetBatchId,
+                medicineId: med.id,
+                medicineName: med.name,
+                batchNumber: ri.batchNumber || med.batchNumber,
+                expiryDate: ri.expiryDate || med.expiryDate,
+                mrp: med.mrp,
+                sellingPrice: med.sellingPrice,
+                purchasePrice: med.purchasePrice,
+                stock: ri.quantity,
+                unit: med.unit,
+                rackLocation: med.rackLocation,
+                receivedDate: today,
+              };
+          workingBatches.set(updatedBatch.id, updatedBatch);
+          touchedBatches.set(updatedBatch.id, updatedBatch);
+
+          const nextMed: Medicine = { ...med, stock: med.stock + ri.quantity };
+          workingMeds.set(med.id, nextMed);
+          touchedMeds.set(med.id, nextMed);
+
+          movements.push(
+            omitUndefined({
+              id: `mov-ret-${refId}-${i}`,
+              medicineId: med.id,
+              medicineName: med.name,
+              batchId: updatedBatch.id,
+              batchNumber: updatedBatch.batchNumber,
+              expiryDate: updatedBatch.expiryDate,
+              type: 'RETURN_RESTOCK',
+              quantityDelta: ri.quantity,
+              previousStock: prevBatchStock,
+              newStock: updatedBatch.stock,
+              referenceType: 'Refund',
+              referenceId: refId,
+              reason: `Medicine return restocked (${refNumber} / ${liveInv.invoiceNumber})`,
+              performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+              performedByName: currentUser?.name || 'Finance Staff',
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+            })
+          );
+        } else {
+          movements.push(
+            omitUndefined({
+              id: `mov-retq-${refId}-${i}`,
+              medicineId: med.id,
+              medicineName: med.name,
+              batchId: targetBatchId,
+              batchNumber: ri.batchNumber || med.batchNumber,
+              expiryDate: ri.expiryDate || med.expiryDate,
+              type: 'RETURN_QUARANTINE',
+              quantityDelta: 0,
+              previousStock: prevBatchStock,
+              newStock: prevBatchStock,
+              referenceType: 'Refund',
+              referenceId: refId,
+              reason: `Returned medicine quarantined (${ri.condition}) - not restocked (${refNumber})`,
+              performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+              performedByName: currentUser?.name || 'Finance Staff',
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+            })
+          );
+        }
+      }
+
+      return {
+        updatedBatches: Array.from(touchedBatches.values()),
+        updatedMeds: Array.from(touchedMeds.values()),
+        movements,
+      };
+    };
+
+    if (isDemoMode || !firebaseUser) {
+      if (idempotencyKey) {
+        const existingRef = refunds.find((r) => r.id === refundId);
+        if (existingRef) {
+          if (existingRef.invoiceId !== rawRefund.invoiceId) {
+            throw new Error('Duplicate refund idempotency key belongs to a different invoice.');
+          }
+          return existingRef;
+        }
+      }
+
+      const inv = invoices.find((i) => i.id === rawRefund.invoiceId);
+      if (!inv) throw new Error('Referenced invoice not found.');
+      const existingForInv = refunds.filter((r) => r.invoiceId === inv.id);
+      const paidPaise = getInvoicePaidPaise(inv, payments);
+
+      const retVal = validateMedicineReturnAndReversal({
+        invoice: inv,
+        existingRefundsForInvoice: existingForInv,
+        requestedReturnItems: reqReturnItems || [],
+        requestedRefundAmount: rawRefund.amount,
+        paidPaise,
+        todayIso: today,
+        clinicSettings,
+      });
+
+      const refundNumber = `CRN-2026-${String(refunds.length + 1).padStart(3, '0')}`;
+      const newRefund: BillingRefund = omitUndefined({
+        ...rawRefund,
+        id: refundId,
+        refundNumber,
+        date: today,
+        status: canAutoApprove ? 'Approved' : 'Pending',
+        approvedBy: canAutoApprove ? rawRefund.createdBy : undefined,
+        verificationStatus: 'Recorded',
+        returnItems:
+          retVal.normalizedReturnItems.length > 0 ? retVal.normalizedReturnItems : undefined,
+        restockApplied: canAutoApprove && retVal.normalizedReturnItems.length > 0,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      });
+
+      setRefunds((prev) => [newRefund, ...prev]);
+
+      if (canAutoApprove) {
+        const updatedRefunded = fromPaise(
+          toPaise(inv.refundedAmount || 0) + toPaise(newRefund.amount)
+        );
+        setInvoices((prev) =>
+          prev.map((item) =>
+            item.id === inv.id
+              ? {
+                  ...item,
+                  refundedAmount: updatedRefunded,
+                  returnedQtyByItem:
+                    retVal.normalizedReturnItems.length > 0
+                      ? retVal.nextReturnedQtyByItem
+                      : item.returnedQtyByItem,
+                }
+              : item
+          )
+        );
+        if (retVal.normalizedReturnItems.length > 0) {
+          const medMap = new Map(medicines.map((m) => [m.id, m]));
+          const batchMap = new Map(medicineBatches.map((b) => [b.id, b]));
+          const stockRes = applyApprovedReturnStock({
+            liveInv: inv,
+            normalizedItems: retVal.normalizedReturnItems,
+            medMap,
+            batchMap,
+            refId: newRefund.id,
+            refNumber: newRefund.refundNumber,
+          });
+          if (stockRes.updatedMeds.length > 0) {
+            const umMap = new Map(stockRes.updatedMeds.map((m) => [m.id, m]));
+            setMedicines((prev) => prev.map((m) => umMap.get(m.id) || m));
+          }
+          if (stockRes.updatedBatches.length > 0) {
+            const ubMap = new Map(stockRes.updatedBatches.map((b) => [b.id, b]));
+            setMedicineBatches((prev) => {
+              const mapped = prev.map((b) => ubMap.get(b.id) || b);
+              const missing = stockRes.updatedBatches.filter(
+                (b) => !prev.some((x) => x.id === b.id)
+              );
+              return missing.length > 0 ? [...missing, ...mapped] : mapped;
+            });
+          }
+          if (stockRes.movements.length > 0) {
+            setStockMovements((prev) => [...stockRes.movements, ...prev]);
+          }
+        }
+      }
+
+      await logAction(
+        canAutoApprove ? 'REFUND_APPROVED' : 'REFUND_REQUESTED',
+        'Billing',
+        `${newRefund.refundNumber} (₹${newRefund.amount.toFixed(2)}) for ${newRefund.invoiceNumber}`,
+        currentUser?.name,
+        {
+          targetId: newRefund.refundNumber,
+          metadata: {
+            amount: newRefund.amount,
+            returnCount: retVal.normalizedReturnItems.length,
+          },
+        }
+      );
+      return newRefund;
+    }
+
+    // Live Firestore atomic refund + optional restock transaction
+    const existingRefsSnap = await getDocs(
+      query(collection(db, 'refunds'), where('invoiceId', '==', rawRefund.invoiceId))
+    );
+    const existingRefIds = existingRefsSnap.docs.map((d) => d.id);
+
+    const invPreview = invoices.find((i) => i.id === rawRefund.invoiceId);
+    const targetMedIds = new Set<string>();
+    const targetBatchIds = new Set<string>();
+    if (canAutoApprove && reqReturnItems && invPreview) {
+      for (const reqIt of reqReturnItems) {
+        const invIt = invPreview.items[reqIt.invoiceItemIndex];
+        if (invIt) {
+          targetMedIds.add(invIt.medicineId);
+          targetBatchIds.add(invIt.batchId || `bat-${invIt.medicineId}-primary`);
+        }
+      }
+    }
+
+    let committedRefund: BillingRefund | null = null;
+    let committedReturnedQty: Record<string, number> | undefined;
+    let committedRefundedAmount: number | undefined;
+    let committedMeds: Medicine[] = [];
+    let committedBatches: MedicineBatch[] = [];
+    let committedMovements: StockMovementRecord[] = [];
+    let wasIdempotentHit = false;
+
+    try {
+      await runTransaction(db, async (tx) => {
+        committedRefund = null;
+        committedReturnedQty = undefined;
+        committedRefundedAmount = undefined;
+        committedMeds = [];
+        committedBatches = [];
+        committedMovements = [];
+        wasIdempotentHit = false;
+
+        // 1. Idempotency check FIRST
+        const refDocRef = doc(db, 'refunds', refundId);
+        const existingRefSnap = await tx.get(refDocRef);
+        if (existingRefSnap.exists()) {
+          const existingRef = existingRefSnap.data() as BillingRefund;
+          if (!idempotencyKey) {
+            throw new Error(`Refund record ${refundId} already exists.`);
+          }
+          if (existingRef.invoiceId !== rawRefund.invoiceId) {
+            throw new Error('Duplicate refund idempotency key belongs to a different invoice.');
+          }
+          committedRefund = existingRef;
+          wasIdempotentHit = true;
+          return;
+        }
+
+        // 2. Read invoice & existing invoice refunds
+        const invRef = doc(db, 'invoices', rawRefund.invoiceId);
+        const invSnap = await tx.get(invRef);
+        if (!invSnap.exists()) throw new Error('Referenced invoice not found.');
+        const liveInv = invSnap.data() as Invoice;
+
+        const existingRefundSnaps = await Promise.all(
+          existingRefIds.map((rid) => tx.get(doc(db, 'refunds', rid)))
+        );
+        const existingForInv: BillingRefund[] = [];
+        for (const rs of existingRefundSnaps) {
+          if (rs.exists()) existingForInv.push(rs.data() as BillingRefund);
+        }
+
+        // 3. Read medicines & batches BEFORE writes if auto-approving with return items
+        const medMap = new Map<string, Medicine>();
+        const batchMap = new Map<string, MedicineBatch>();
+        if (canAutoApprove && reqReturnItems && reqReturnItems.length > 0) {
+          const allMedIds = new Set<string>(targetMedIds);
+          const allBatchIds = new Set<string>(targetBatchIds);
+          for (const reqIt of reqReturnItems) {
+            const invIt = liveInv.items[reqIt.invoiceItemIndex];
+            if (invIt) {
+              allMedIds.add(invIt.medicineId);
+              allBatchIds.add(invIt.batchId || `bat-${invIt.medicineId}-primary`);
+            }
+          }
+          const medSnaps = await Promise.all(
+            Array.from(allMedIds).map((id) => tx.get(doc(db, 'medicines', id)))
+          );
+          for (const ms of medSnaps) {
+            if (ms.exists()) medMap.set(ms.id, ms.data() as Medicine);
+          }
+          const batchSnaps = await Promise.all(
+            Array.from(allBatchIds).map((id) => tx.get(doc(db, 'medicineBatches', id)))
+          );
+          for (const bs of batchSnaps) {
+            if (bs.exists()) batchMap.set(bs.id, bs.data() as MedicineBatch);
+          }
+        }
+
+        const paidPaise = toPaise(liveInv.paidAmount || 0);
+        const retVal = validateMedicineReturnAndReversal({
+          invoice: liveInv,
+          existingRefundsForInvoice: existingForInv,
+          requestedReturnItems: reqReturnItems || [],
+          requestedRefundAmount: rawRefund.amount,
+          paidPaise,
+          todayIso: today,
+          clinicSettings,
+        });
+
+        const refundNumber = `CRN-2026-${String(refunds.length + 1).padStart(3, '0')}`;
+        const newRefund: BillingRefund = omitUndefined({
+          ...rawRefund,
+          id: refundId,
+          refundNumber,
+          date: today,
+          status: canAutoApprove ? 'Approved' : 'Pending',
+          approvedBy: canAutoApprove ? rawRefund.createdBy : undefined,
+          verificationStatus: 'Recorded',
+          returnItems:
+            retVal.normalizedReturnItems.length > 0 ? retVal.normalizedReturnItems : undefined,
+          restockApplied: canAutoApprove && retVal.normalizedReturnItems.length > 0,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        });
+
+        // All writes after reads
+        tx.set(refDocRef, newRefund);
+
+        if (canAutoApprove) {
+          const updatedRefunded = fromPaise(
+            toPaise(liveInv.refundedAmount || 0) + toPaise(newRefund.amount)
+          );
+          const invPatch: Record<string, any> = { refundedAmount: updatedRefunded };
+          if (retVal.normalizedReturnItems.length > 0) {
+            invPatch.returnedQtyByItem = retVal.nextReturnedQtyByItem;
+            committedReturnedQty = retVal.nextReturnedQtyByItem;
+          }
+          tx.update(invRef, invPatch);
+          committedRefundedAmount = updatedRefunded;
+
+          if (retVal.normalizedReturnItems.length > 0) {
+            const stockRes = applyApprovedReturnStock({
+              liveInv,
+              normalizedItems: retVal.normalizedReturnItems,
+              medMap,
+              batchMap,
+              refId: newRefund.id,
+              refNumber: newRefund.refundNumber,
+            });
+            for (const b of stockRes.updatedBatches) {
+              tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
+            }
+            for (const m of stockRes.updatedMeds) {
+              tx.update(doc(db, 'medicines', m.id), { stock: m.stock });
+            }
+            for (const mov of stockRes.movements) {
+              tx.set(doc(db, 'stockMovements', mov.id), mov);
+            }
+            committedMeds = stockRes.updatedMeds;
+            committedBatches = stockRes.updatedBatches;
+            committedMovements = stockRes.movements;
+          }
+        }
+
+        committedRefund = newRefund;
+      });
+      reportConnectivitySuccess();
+    } catch (error) {
+      reportConnectivityFailure(error);
+      if (isLikelyNetworkError(error)) {
+        throw new Error('Network connection lost. Refund request was not saved.');
+      }
+      throw error;
+    }
+
+    if (!committedRefund) {
+      throw new Error('Refund transaction did not complete.');
+    }
+    const finalRefund = committedRefund as BillingRefund;
+
+    if (!wasIdempotentHit) {
+      setRefunds((prev) =>
+        prev.some((r) => r.id === finalRefund.id) ? prev : [finalRefund, ...prev]
+      );
+      if (committedRefundedAmount !== undefined) {
+        setInvoices((prev) =>
+          prev.map((item) =>
+            item.id === finalRefund.invoiceId
+              ? {
+                  ...item,
+                  refundedAmount: committedRefundedAmount,
+                  ...(committedReturnedQty ? { returnedQtyByItem: committedReturnedQty } : {}),
+                }
+              : item
+          )
+        );
+      }
+      if (committedMeds.length > 0) {
+        const mMap = new Map(committedMeds.map((m) => [m.id, m]));
+        setMedicines((prev) => prev.map((m) => mMap.get(m.id) || m));
+      }
+      if (committedBatches.length > 0) {
+        const bMap = new Map(committedBatches.map((b) => [b.id, b]));
+        setMedicineBatches((prev) => {
+          const mapped = prev.map((b) => bMap.get(b.id) || b);
+          const missing = committedBatches.filter((b) => !prev.some((x) => x.id === b.id));
+          return missing.length > 0 ? [...missing, ...mapped] : mapped;
+        });
+      }
+      if (committedMovements.length > 0) {
+        setStockMovements((prev) => [...committedMovements, ...prev]);
+      }
+
+      await logAction(
+        canAutoApprove ? 'REFUND_APPROVED' : 'REFUND_REQUESTED',
+        'Billing',
+        `${finalRefund.refundNumber} (₹${finalRefund.amount.toFixed(2)}) for ${finalRefund.invoiceNumber}`,
+        currentUser?.name,
+        {
+          targetId: finalRefund.refundNumber,
+          metadata: {
+            amount: finalRefund.amount,
+            returnCount: finalRefund.returnItems?.length || 0,
+          },
+        }
+      );
+    }
+
+    return finalRefund;
   };
 
   const reviewBillingRefund = async (
@@ -2878,8 +6388,331 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     actorName: string,
     notes?: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('review a billing refund');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Accountant') {
+      await logAccessDenied('salesBilling', 'approve', refundId);
+      throw new Error('Only Admin or Accountant can approve or reject refund requests.');
+    }
+
     const target = refunds.find((r) => r.id === refundId);
     if (!target || target.status !== 'Pending') return;
+
+    const today = getClinicToday();
+    const nowIso = new Date().toISOString();
+
+    const applyReviewRestock = (args: {
+      liveRefund: BillingRefund;
+      liveInv: Invoice;
+      medMap: Map<string, Medicine>;
+      batchMap: Map<string, MedicineBatch>;
+    }) => {
+      const { liveRefund, liveInv, medMap, batchMap } = args;
+      const workingMeds = new Map<string, Medicine>(
+        Array.from(medMap.entries()).map(([k, v]) => [k, { ...v }])
+      );
+      const workingBatches = new Map<string, MedicineBatch>(
+        Array.from(batchMap.entries()).map(([k, v]) => [k, { ...v }])
+      );
+      const touchedBatches = new Map<string, MedicineBatch>();
+      const touchedMeds = new Map<string, Medicine>();
+      const movements: StockMovementRecord[] = [];
+      const nextReturnedQtyByItem: Record<string, number> = {
+        ...(liveInv.returnedQtyByItem || {}),
+      };
+
+      const rItems = liveRefund.returnItems || [];
+      for (let i = 0; i < rItems.length; i += 1) {
+        const ri = rItems[i];
+        const key = String(ri.invoiceItemIndex);
+        nextReturnedQtyByItem[key] = (nextReturnedQtyByItem[key] || 0) + ri.quantity;
+
+        const invItem = liveInv.items[ri.invoiceItemIndex];
+        if (invItem && nextReturnedQtyByItem[key] > invItem.quantity) {
+          throw new Error(
+            `Cannot approve return for ${ri.medicineName}: cumulative returned qty (${nextReturnedQtyByItem[key]}) exceeds billed qty (${invItem.quantity}).`
+          );
+        }
+
+        const med = workingMeds.get(ri.medicineId);
+        if (!med) continue;
+        const targetBatchId = ri.batchId || `bat-${med.id}-primary`;
+        const existingBatch = workingBatches.get(targetBatchId);
+        const prevBatchStock = existingBatch?.stock ?? med.stock;
+
+        const canRestock = evaluateReturnItemResaleEligibility({
+          condition: ri.condition,
+          expiryDate: ri.expiryDate,
+          todayIso: today,
+          clinicSettings,
+        });
+
+        if (canRestock) {
+          const updatedBatch: MedicineBatch = existingBatch
+            ? { ...existingBatch, stock: existingBatch.stock + ri.quantity }
+            : {
+                id: targetBatchId,
+                medicineId: med.id,
+                medicineName: med.name,
+                batchNumber: ri.batchNumber || med.batchNumber,
+                expiryDate: ri.expiryDate || med.expiryDate,
+                mrp: med.mrp,
+                sellingPrice: med.sellingPrice,
+                purchasePrice: med.purchasePrice,
+                stock: ri.quantity,
+                unit: med.unit,
+                rackLocation: med.rackLocation,
+                receivedDate: today,
+              };
+          workingBatches.set(updatedBatch.id, updatedBatch);
+          touchedBatches.set(updatedBatch.id, updatedBatch);
+
+          const nextMed: Medicine = { ...med, stock: med.stock + ri.quantity };
+          workingMeds.set(med.id, nextMed);
+          touchedMeds.set(med.id, nextMed);
+
+          movements.push(
+            omitUndefined({
+              id: `mov-ret-${liveRefund.id}-${i}`,
+              medicineId: med.id,
+              medicineName: med.name,
+              batchId: updatedBatch.id,
+              batchNumber: updatedBatch.batchNumber,
+              expiryDate: updatedBatch.expiryDate,
+              type: 'RETURN_RESTOCK',
+              quantityDelta: ri.quantity,
+              previousStock: prevBatchStock,
+              newStock: updatedBatch.stock,
+              referenceType: 'Refund',
+              referenceId: liveRefund.id,
+              reason: `Approved return restock (${liveRefund.refundNumber})`,
+              performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+              performedByName: actorName,
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+            })
+          );
+        } else {
+          movements.push(
+            omitUndefined({
+              id: `mov-retq-${liveRefund.id}-${i}`,
+              medicineId: med.id,
+              medicineName: med.name,
+              batchId: targetBatchId,
+              batchNumber: ri.batchNumber || med.batchNumber,
+              expiryDate: ri.expiryDate || med.expiryDate,
+              type: 'RETURN_QUARANTINE',
+              quantityDelta: 0,
+              previousStock: prevBatchStock,
+              newStock: prevBatchStock,
+              referenceType: 'Refund',
+              referenceId: liveRefund.id,
+              reason: `Approved return quarantined (${ri.condition}) - not restocked (${liveRefund.refundNumber})`,
+              performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+              performedByName: actorName,
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+            })
+          );
+        }
+      }
+
+      return {
+        nextReturnedQtyByItem,
+        updatedBatches: Array.from(touchedBatches.values()),
+        updatedMeds: Array.from(touchedMeds.values()),
+        movements,
+      };
+    };
+
+    if (isDemoMode || !firebaseUser) {
+      if (decision === 'Approved') {
+        const inv = invoices.find((i) => i.id === target.invoiceId);
+        if (!inv) throw new Error('Referenced invoice not found.');
+        const updatedRefunded = fromPaise(
+          toPaise(inv.refundedAmount || 0) + toPaise(target.amount)
+        );
+        const medMap = new Map(medicines.map((m) => [m.id, m]));
+        const batchMap = new Map(medicineBatches.map((b) => [b.id, b]));
+        const stockRes = applyReviewRestock({
+          liveRefund: target,
+          liveInv: inv,
+          medMap,
+          batchMap,
+        });
+
+        setInvoices((prev) =>
+          prev.map((i) =>
+            i.id === target.invoiceId
+              ? {
+                  ...i,
+                  refundedAmount: updatedRefunded,
+                  ...(target.returnItems?.length
+                    ? { returnedQtyByItem: stockRes.nextReturnedQtyByItem }
+                    : {}),
+                }
+              : i
+          )
+        );
+        if (stockRes.updatedMeds.length > 0) {
+          const mMap = new Map(stockRes.updatedMeds.map((m) => [m.id, m]));
+          setMedicines((prev) => prev.map((m) => mMap.get(m.id) || m));
+        }
+        if (stockRes.updatedBatches.length > 0) {
+          const bMap = new Map(stockRes.updatedBatches.map((b) => [b.id, b]));
+          setMedicineBatches((prev) => {
+            const mapped = prev.map((b) => bMap.get(b.id) || b);
+            const missing = stockRes.updatedBatches.filter(
+              (b) => !prev.some((x) => x.id === b.id)
+            );
+            return missing.length > 0 ? [...missing, ...mapped] : mapped;
+          });
+        }
+        if (stockRes.movements.length > 0) {
+          setStockMovements((prev) => [...stockRes.movements, ...prev]);
+        }
+      }
+
+      setRefunds((prev) =>
+        prev.map((r) =>
+          r.id === refundId
+            ? {
+                ...r,
+                status: decision,
+                approvedBy: actorName,
+                notes: notes || r.notes,
+                restockApplied: decision === 'Approved' && Boolean(target.returnItems?.length),
+              }
+            : r
+        )
+      );
+
+      await logAction(
+        `REFUND_${decision.toUpperCase()}`,
+        'Billing',
+        `${decision} refund ${target.refundNumber} (₹${target.amount.toFixed(2)}) by ${actorName}`,
+        currentUser?.name,
+        { targetId: target.refundNumber, metadata: { amount: target.amount, decision } }
+      );
+      return;
+    }
+
+    const rItems = target.returnItems || [];
+    const medIds = Array.from(new Set(rItems.map((ri) => ri.medicineId)));
+    const batchIds = Array.from(
+      new Set(rItems.map((ri) => ri.batchId || `bat-${ri.medicineId}-primary`))
+    );
+
+    let committedRefundedAmount: number | undefined;
+    let committedReturnedQty: Record<string, number> | undefined;
+    let committedMeds: Medicine[] = [];
+    let committedBatches: MedicineBatch[] = [];
+    let committedMovements: StockMovementRecord[] = [];
+    let committedRestockApplied = false;
+
+    try {
+      await runTransaction(db, async (tx) => {
+        committedRefundedAmount = undefined;
+        committedReturnedQty = undefined;
+        committedMeds = [];
+        committedBatches = [];
+        committedMovements = [];
+        committedRestockApplied = false;
+
+        const refRef = doc(db, 'refunds', refundId);
+        const refSnap = await tx.get(refRef);
+        if (!refSnap.exists()) throw new Error('Refund request not found in Firestore.');
+        const liveRefund = refSnap.data() as BillingRefund;
+        if (liveRefund.status !== 'Pending') {
+          throw new Error(`Refund ${liveRefund.refundNumber} has already been ${liveRefund.status.toLowerCase()}.`);
+        }
+
+        if (decision === 'Rejected') {
+          tx.update(refRef, {
+            status: 'Rejected',
+            approvedBy: actorName,
+            ...(notes ? { notes } : {}),
+          });
+          return;
+        }
+
+        const invRef = doc(db, 'invoices', liveRefund.invoiceId);
+        const invSnap = await tx.get(invRef);
+        if (!invSnap.exists()) throw new Error('Referenced invoice not found.');
+        const liveInv = invSnap.data() as Invoice;
+        if (isCancelledInvoice(liveInv)) {
+          throw new Error('Cannot approve refund on a cancelled invoice.');
+        }
+
+        const paidPaise = toPaise(liveInv.paidAmount || 0);
+        const alreadyRefundedPaise = toPaise(liveInv.refundedAmount || 0);
+        const reqPaise = toPaise(liveRefund.amount);
+        if (alreadyRefundedPaise + reqPaise > paidPaise) {
+          throw new Error('Refund approval exceeds remaining collected invoice payment.');
+        }
+
+        const medSnaps = await Promise.all(medIds.map((id) => tx.get(doc(db, 'medicines', id))));
+        const medMap = new Map<string, Medicine>();
+        for (const ms of medSnaps) {
+          if (ms.exists()) medMap.set(ms.id, ms.data() as Medicine);
+        }
+        const batchSnaps = await Promise.all(
+          batchIds.map((id) => tx.get(doc(db, 'medicineBatches', id)))
+        );
+        const batchMap = new Map<string, MedicineBatch>();
+        for (const bs of batchSnaps) {
+          if (bs.exists()) batchMap.set(bs.id, bs.data() as MedicineBatch);
+        }
+
+        const stockRes = applyReviewRestock({
+          liveRefund,
+          liveInv,
+          medMap,
+          batchMap,
+        });
+
+        const updatedRefunded = fromPaise(alreadyRefundedPaise + reqPaise);
+        const restockApplied = Boolean(liveRefund.returnItems?.length);
+
+        tx.update(refRef, {
+          status: 'Approved',
+          approvedBy: actorName,
+          restockApplied,
+          ...(notes ? { notes } : {}),
+        });
+        tx.update(invRef, {
+          refundedAmount: updatedRefunded,
+          ...(liveRefund.returnItems?.length
+            ? { returnedQtyByItem: stockRes.nextReturnedQtyByItem }
+            : {}),
+        });
+
+        for (const b of stockRes.updatedBatches) {
+          tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
+        }
+        for (const m of stockRes.updatedMeds) {
+          tx.update(doc(db, 'medicines', m.id), { stock: m.stock });
+        }
+        for (const mov of stockRes.movements) {
+          tx.set(doc(db, 'stockMovements', mov.id), mov);
+        }
+
+        committedRefundedAmount = updatedRefunded;
+        if (liveRefund.returnItems?.length) {
+          committedReturnedQty = stockRes.nextReturnedQtyByItem;
+        }
+        committedMeds = stockRes.updatedMeds;
+        committedBatches = stockRes.updatedBatches;
+        committedMovements = stockRes.movements;
+        committedRestockApplied = restockApplied;
+      });
+      reportConnectivitySuccess();
+    } catch (error) {
+      reportConnectivityFailure(error);
+      if (isLikelyNetworkError(error)) {
+        throw new Error('Network connection lost. Refund review was rolled back.');
+      }
+      throw error;
+    }
 
     setRefunds((prev) =>
       prev.map((r) =>
@@ -2889,24 +6722,38 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               status: decision,
               approvedBy: actorName,
               notes: notes || r.notes,
+              restockApplied: committedRestockApplied,
             }
           : r
       )
     );
-
-    if (decision === 'Approved') {
-      const inv = invoices.find((i) => i.id === target.invoiceId);
-      const updatedRefunded = fromPaise(
-        toPaise(inv?.refundedAmount || 0) + toPaise(target.amount)
-      );
+    if (committedRefundedAmount !== undefined) {
       setInvoices((prev) =>
         prev.map((i) =>
-          i.id === target.invoiceId ? { ...i, refundedAmount: updatedRefunded } : i
+          i.id === target.invoiceId
+            ? {
+                ...i,
+                refundedAmount: committedRefundedAmount,
+                ...(committedReturnedQty ? { returnedQtyByItem: committedReturnedQty } : {}),
+              }
+            : i
         )
       );
-      updateDoc(doc(db, 'invoices', target.invoiceId), {
-        refundedAmount: updatedRefunded,
-      }).catch(() => {});
+    }
+    if (committedMeds.length > 0) {
+      const mMap = new Map(committedMeds.map((m) => [m.id, m]));
+      setMedicines((prev) => prev.map((m) => mMap.get(m.id) || m));
+    }
+    if (committedBatches.length > 0) {
+      const bMap = new Map(committedBatches.map((b) => [b.id, b]));
+      setMedicineBatches((prev) => {
+        const mapped = prev.map((b) => bMap.get(b.id) || b);
+        const missing = committedBatches.filter((b) => !prev.some((x) => x.id === b.id));
+        return missing.length > 0 ? [...missing, ...mapped] : mapped;
+      });
+    }
+    if (committedMovements.length > 0) {
+      setStockMovements((prev) => [...committedMovements, ...prev]);
     }
 
     await logAction(
@@ -2916,69 +6763,344 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: target.refundNumber, metadata: { amount: target.amount, decision } }
     );
+  };
 
-    try {
-      await updateDoc(doc(db, 'refunds', refundId), {
-        status: decision,
-        approvedBy: actorName,
-      });
-    } catch (e) {
-      console.warn('Refund review update notice:', e);
-    }
+  const resolveDoctorMeta = (doctorName: string, explicitDoctorId?: string) => {
+    const cleanName = doctorName.trim();
+    const matched =
+      (explicitDoctorId ? doctors.find((d) => d.id === explicitDoctorId) : undefined) ||
+      doctors.find((d) => d.name.trim().toLowerCase() === cleanName.toLowerCase());
+    return {
+      docSetting: matched,
+      canonicalDoctorName: matched?.name || cleanName,
+      doctorId: matched?.id || explicitDoctorId,
+      stableDoctorKey: matched?.id || explicitDoctorId || cleanName,
+    };
+  };
+
+  const sanitizeFirestoreDocId = (raw: string, prefix: string): string => {
+    const clean = raw.replace(/[^a-zA-Z0-9_-]+/g, '_');
+    const withPrefix = clean.startsWith(prefix) ? clean : `${prefix}${clean}`;
+    return withPrefix.slice(0, 120);
   };
 
   const bookAppointment = async (
-    data: Omit<Appointment, 'id' | 'tokenNumber' | 'status'>
+    data: Omit<Appointment, 'id' | 'tokenNumber' | 'status'> & { idempotencyKey?: string }
   ): Promise<Appointment> => {
-    const todayAppts = appointments.filter((a) => a.date === data.date);
-    const token = todayAppts.length + 1;
+    assertOnlineForLiveWrite('book an appointment');
 
-    const newApt: Appointment = {
+    if (!isValidClinicDateString(data.date)) {
+      throw new Error('Please choose a valid appointment date (YYYY-MM-DD).');
+    }
+    const normalizedTime = normalizeAppointmentTime(data.time);
+    const startMins = normalizedTime ? parseTimeToMinutes(normalizedTime) : null;
+    if (!normalizedTime || startMins === null) {
+      throw new Error('Please enter a valid appointment time (e.g. 11:30 AM or 14:30).');
+    }
+
+    const { docSetting, canonicalDoctorName, doctorId, stableDoctorKey } = resolveDoctorMeta(
+      data.doctorName,
+      data.doctorId
+    );
+    const duration = Math.max(
+      5,
+      Number(data.durationMinutes) ||
+        docSetting?.slotDurationMinutes ||
+        clinicSettings.defaultSlotDurationMinutes ||
+        15
+    );
+    const endMins = Math.min(1440, startMins + duration);
+    const step = docSetting?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15;
+    const coveredSlots = getAppointmentCoveredSlots(
+      canonicalDoctorName,
+      data.date,
+      normalizedTime,
+      duration,
+      step
+    );
+
+    const recordId = data.idempotencyKey
+      ? sanitizeFirestoreDocId(data.idempotencyKey, 'apt-')
+      : `apt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const matchesDoctor = (a: Appointment) =>
+      a.doctorName === canonicalDoctorName || (Boolean(doctorId) && a.doctorId === doctorId);
+
+    const legacyIntervalsForDay: DoctorDayScheduleInterval[] = appointments
+      .filter((a) => a.id !== recordId && a.date === data.date && matchesDoctor(a) && a.status !== 'Cancelled')
+      .map((a): DoctorDayScheduleInterval | null => {
+        const sM = parseTimeToMinutes(a.time);
+        const dur = Math.max(
+          5,
+          Number(a.durationMinutes) ||
+            docSetting?.slotDurationMinutes ||
+            clinicSettings.defaultSlotDurationMinutes ||
+            15
+        );
+        return sM !== null
+          ? {
+              appointmentId: a.id,
+              startMinutes: sM,
+              endMinutes: Math.min(1440, sM + dur),
+              time: normalizeAppointmentTime(a.time) || a.time,
+              status: 'Booked' as const,
+            }
+          : null;
+      })
+      .filter((x): x is DoctorDayScheduleInterval => x !== null);
+
+    const existingMaxToken = appointments
+      .filter((a) => a.date === data.date && matchesDoctor(a))
+      .reduce((max, a) => Math.max(max, Number(a.tokenNumber) || 0), 0);
+
+    let assignedToken = 1;
+    let isRetry = false;
+    let existingAppointment: Appointment | null = null;
+    const nowIso = new Date().toISOString();
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        const slotRefs = coveredSlots.map((s) => doc(db, 'appointmentSlots', s.slotId));
+        const counterId = buildQueueCounterId(stableDoctorKey, data.date);
+        const queueCounterRef = doc(db, 'queueCounters', counterId);
+        const scheduleId = buildDoctorDayScheduleId(stableDoctorKey, data.date);
+        const scheduleRef = doc(db, 'doctorDaySchedules', scheduleId);
+        const aptRef = doc(db, 'appointments', recordId);
+
+        await runTransaction(db, async (transaction) => {
+          // Reset attempt-scoped state in case Firestore retries transaction on contention
+          isRetry = false;
+          existingAppointment = null;
+          assignedToken = 1;
+
+          // --- 1. ALL READS FIRST ---
+          const aptSnap = await transaction.get(aptRef);
+          if (aptSnap.exists()) {
+            const existing = aptSnap.data() as Appointment;
+            const isSameRequest = Boolean(
+              (data.idempotencyKey && existing.idempotencyKey === data.idempotencyKey) ||
+                (existing.patientId === data.patientId &&
+                  existing.doctorName === canonicalDoctorName &&
+                  existing.date === data.date &&
+                  (normalizeAppointmentTime(existing.time) || existing.time) === normalizedTime)
+            );
+
+            if (isSameRequest) {
+              isRetry = true;
+              existingAppointment = existing;
+              assignedToken = existing.tokenNumber;
+              return; // Idempotent retry: zero counter increment, zero writes
+            }
+            throw new Error(
+              `Appointment record ID ${recordId} already exists for a different booking request.`
+            );
+          }
+
+          const scheduleSnap = await transaction.get(scheduleRef);
+          const slotSnaps = await Promise.all(slotRefs.map((r) => transaction.get(r)));
+          const counterSnap = await transaction.get(queueCounterRef);
+
+          // --- 2. VALIDATIONS AFTER READS ---
+          const existingIntervals: DoctorDayScheduleInterval[] = scheduleSnap.exists()
+            ? ((scheduleSnap.data()?.bookedIntervals || []) as DoctorDayScheduleInterval[]).filter(
+                (iv) => iv.status === 'Booked' && iv.appointmentId !== recordId
+              )
+            : legacyIntervalsForDay;
+
+          const overlappingInterval = existingIntervals.find(
+            (iv) => Math.max(startMins, iv.startMinutes) < Math.min(endMins, iv.endMinutes)
+          );
+          if (overlappingInterval) {
+            throw new Error(
+              `${canonicalDoctorName} already has a confirmed appointment (${overlappingInterval.time}) overlapping with ${normalizedTime} on ${data.date}. Please pick another time slot.`
+            );
+          }
+
+          for (const sSnap of slotSnaps) {
+            if (sSnap.exists()) {
+              const sData = sSnap.data() as AppointmentSlotRecord;
+              if (sData?.status === 'Booked' && sData?.appointmentId !== recordId) {
+                throw new Error(
+                  `${canonicalDoctorName} already has a confirmed appointment covering ${normalizedTime} on ${data.date}. Please pick another time slot.`
+                );
+              }
+            }
+          }
+
+          const nextSeq = counterSnap.exists()
+            ? Math.max(1, Number(counterSnap.data()?.nextSequence) || 1)
+            : Math.max(1, existingMaxToken + 1);
+          assignedToken = nextSeq;
+
+          // --- 3. ALL WRITES AFTER ALL READS ---
+          transaction.set(
+            queueCounterRef,
+            omitUndefined({
+              id: counterId,
+              doctorId,
+              doctorName: canonicalDoctorName,
+              date: data.date,
+              nextSequence: nextSeq + 1,
+              lastAppointmentId: recordId,
+              updatedAt: nowIso,
+            })
+          );
+
+          transaction.set(
+            scheduleRef,
+            omitUndefined({
+              id: scheduleId,
+              doctorId,
+              doctorName: canonicalDoctorName,
+              date: data.date,
+              bookedIntervals: [
+                ...existingIntervals,
+                {
+                  appointmentId: recordId,
+                  startMinutes: startMins,
+                  endMinutes: endMins,
+                  time: normalizedTime,
+                  status: 'Booked' as const,
+                },
+              ],
+              lastAppointmentId: recordId,
+              updatedAt: nowIso,
+            })
+          );
+
+          coveredSlots.forEach((slotObj, idx) => {
+            transaction.set(
+              slotRefs[idx],
+              omitUndefined({
+                id: slotObj.slotId,
+                doctorId,
+                doctorName: canonicalDoctorName,
+                date: data.date,
+                time: slotObj.time,
+                status: 'Booked' as const,
+                appointmentId: recordId,
+                updatedAt: nowIso,
+              })
+            );
+          });
+
+          const aptPayload: Appointment = omitUndefined({
+            ...data,
+            id: recordId,
+            doctorId,
+            doctorName: canonicalDoctorName,
+            time: normalizedTime,
+            tokenNumber: assignedToken,
+            status: 'Scheduled',
+            durationMinutes: duration,
+          });
+          transaction.set(aptRef, aptPayload);
+        });
+
+        reportConnectivitySuccess();
+      } catch (error: any) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Appointment was not saved to Firestore.');
+        }
+        if (
+          error?.message &&
+          (error.message.includes('already has a confirmed appointment') ||
+            error.message.includes('already exists for a different booking request'))
+        ) {
+          throw error;
+        }
+        throw new Error(error?.message || 'Transaction failed while booking appointment slot.');
+      }
+
+      if (isRetry && existingAppointment) {
+        const retriedApt = existingAppointment as Appointment;
+        setAppointments((prev) =>
+          prev.some((a) => a.id === retriedApt.id) ? prev : [...prev, retriedApt]
+        );
+        return retriedApt;
+      }
+    } else {
+      // In-memory / Demo mode idempotency and interval overlap verification
+      if (data.idempotencyKey) {
+        const existing = appointments.find((a) => a.idempotencyKey === data.idempotencyKey);
+        if (existing) {
+          return existing;
+        }
+      }
+
+      const conflicting = appointments.find((a) => {
+        if (a.date !== data.date || !matchesDoctor(a) || a.status === 'Cancelled') {
+          return false;
+        }
+        const existingDur =
+          a.durationMinutes ||
+          docSetting?.slotDurationMinutes ||
+          clinicSettings.defaultSlotDurationMinutes ||
+          15;
+        return isAppointmentTimeOverlapping(normalizedTime, duration, a.time, existingDur);
+      });
+      if (conflicting) {
+        throw new Error(
+          `${canonicalDoctorName} already has a confirmed appointment overlapping with ${normalizedTime} on ${data.date}. Please select another time slot.`
+        );
+      }
+      assignedToken = existingMaxToken + 1;
+    }
+
+    const newApt: Appointment = omitUndefined({
       ...data,
-      id: `apt-${Date.now()}`,
-      tokenNumber: token,
+      id: recordId,
+      doctorId,
+      doctorName: canonicalDoctorName,
+      time: normalizedTime,
+      tokenNumber: assignedToken,
       status: 'Scheduled',
-    };
+      durationMinutes: duration,
+    });
 
-    setAppointments((prev) => [...prev, newApt]);
+    setAppointments((prev) =>
+      prev.some((a) => a.id === newApt.id) ? prev : [...prev, newApt]
+    );
+    setAppointmentSlots((prev) => {
+      const coveredSet = new Set(coveredSlots.map((s) => s.slotId));
+      const nextLocks: AppointmentSlotRecord[] = coveredSlots.map((s) => ({
+        id: s.slotId,
+        doctorId,
+        doctorName: canonicalDoctorName,
+        date: data.date,
+        time: s.time,
+        status: 'Booked',
+        appointmentId: recordId,
+        updatedAt: nowIso,
+      }));
+      return [...prev.filter((s) => !coveredSet.has(s.id)), ...nextLocks];
+    });
+
     await logAction(
       'APPOINTMENT_BOOKED',
       'Appointments',
-      `Booked Token #${token} for ${newApt.patientName} with ${newApt.doctorName}`,
+      `Booked Token #${assignedToken} for ${newApt.patientName} with ${newApt.doctorName}`,
       currentUser?.name,
-      { targetId: newApt.id, metadata: { tokenNumber: token } }
+      { targetId: newApt.id, metadata: { tokenNumber: assignedToken } }
     );
 
     createNotification({
       recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
       title: 'New Appointment Scheduled',
-      message: `Token #${token} booked for ${newApt.doctorName} on ${newApt.date} (${newApt.time}).`,
+      message: `Token #${assignedToken} booked for ${newApt.doctorName} on ${newApt.date} (${newApt.time}).`,
       type: 'new_appointment',
       category: 'appointments',
       relatedRecordId: newApt.id,
       actionModule: 'appointments',
     }).catch(() => {});
 
-    try {
-      await setDoc(doc(db, 'appointments', newApt.id), newApt);
-      await syncSlotLockFromStaffAppointment({
-        id: buildAppointmentSlotId(newApt.doctorName, newApt.date, newApt.time),
-        doctorName: newApt.doctorName,
-        date: newApt.date,
-        time: newApt.time,
-        status: 'Booked',
-        updatedAt: new Date().toISOString(),
-      });
-    } catch (error) {
-      console.warn('Firestore appointment save notice:', error);
-    }
-
     // Notify linked patient portal user cleanly without exposing symptoms
     const linkedPat = patients.find((p) => p.id === newApt.patientId);
     if (linkedPat?.portalUid) {
       const safeMsg = buildPrivacySafePatientNotificationText(
         'Appointment Scheduled',
-        `Your appointment with ${newApt.doctorName} on ${newApt.date} at ${newApt.time} is scheduled (Token #${token}).`
+        `Your appointment with ${newApt.doctorName} on ${newApt.date} at ${newApt.time} is scheduled (Token #${assignedToken}).`
       );
       createNotification({
         recipientUid: linkedPat.portalUid,
@@ -2997,7 +7119,178 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     id: string,
     status: Appointment['status']
   ): Promise<void> => {
+    assertOnlineForLiveWrite('update appointment status');
     const targetApt = appointments.find((a) => a.id === id);
+    if (!targetApt) {
+      throw new Error('Appointment record not found.');
+    }
+
+    if (targetApt.status === status) {
+      return; // Idempotent status transition
+    }
+    if (targetApt.status === 'Cancelled') {
+      throw new Error('Cancelled appointments cannot be reopened or modified.');
+    }
+    if (targetApt.status === 'Completed') {
+      throw new Error('Completed appointments cannot be modified or cancelled.');
+    }
+
+    const nowIso = new Date().toISOString();
+    let releasedSlotIds: string[] = [];
+    let alreadyInTargetStatus = false;
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        const aptRef = doc(db, 'appointments', id);
+
+        await runTransaction(db, async (transaction) => {
+          alreadyInTargetStatus = false;
+          releasedSlotIds = [];
+
+          // --- 1. ALL READS FIRST ---
+          const aptSnap = await transaction.get(aptRef);
+          if (!aptSnap.exists()) {
+            throw new Error('Appointment record was not found in Firestore.');
+          }
+          const currentData = aptSnap.data() as Appointment;
+          if (currentData.status === status) {
+            alreadyInTargetStatus = true;
+            return;
+          }
+          if (currentData.status === 'Cancelled') {
+            throw new Error('Cancelled appointments cannot be reopened or modified.');
+          }
+          if (currentData.status === 'Completed') {
+            throw new Error('Completed appointments cannot be modified or cancelled.');
+          }
+
+          const { docSetting, canonicalDoctorName, doctorId, stableDoctorKey } = resolveDoctorMeta(
+            currentData.doctorName,
+            currentData.doctorId
+          );
+          const duration = Math.max(
+            5,
+            Number(currentData.durationMinutes) ||
+              docSetting?.slotDurationMinutes ||
+              clinicSettings.defaultSlotDurationMinutes ||
+              15
+          );
+          const step =
+            docSetting?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15;
+
+          let scheduleRef: ReturnType<typeof doc> | null = null;
+          let scheduleSnap: any = null;
+          let slotSnaps: any[] = [];
+
+          if (status === 'Cancelled') {
+            const coveredSlots = getAppointmentCoveredSlots(
+              canonicalDoctorName,
+              currentData.date,
+              currentData.time,
+              duration,
+              step
+            );
+            const scheduleId = buildDoctorDayScheduleId(stableDoctorKey, currentData.date);
+            scheduleRef = doc(db, 'doctorDaySchedules', scheduleId);
+            scheduleSnap = await transaction.get(scheduleRef);
+            slotSnaps = await Promise.all(
+              coveredSlots.map((s) => transaction.get(doc(db, 'appointmentSlots', s.slotId)))
+            );
+          }
+
+          // --- 2. ALL WRITES AFTER ALL READS ---
+          transaction.update(aptRef, {
+            status,
+            ...(status === 'Cancelled' ? { cancellationRequested: false } : {}),
+          });
+
+          if (status === 'Cancelled') {
+            for (const sSnap of slotSnaps) {
+              if (!sSnap.exists()) continue;
+              const sData = sSnap.data() as AppointmentSlotRecord;
+              const ownsSlot =
+                sData.appointmentId === id ||
+                (!sData.appointmentId &&
+                  sData.doctorName === canonicalDoctorName &&
+                  sData.date === currentData.date);
+              if (sData.status === 'Booked' && ownsSlot) {
+                releasedSlotIds.push(sSnap.id);
+                transaction.set(
+                  sSnap.ref,
+                  omitUndefined({
+                    id: sSnap.id,
+                    doctorId,
+                    doctorName: canonicalDoctorName,
+                    date: currentData.date,
+                    time: sData.time || currentData.time,
+                    status: 'Cancelled' as const,
+                    appointmentId: '',
+                    updatedAt: nowIso,
+                  })
+                );
+              }
+            }
+
+            if (scheduleRef && scheduleSnap?.exists()) {
+              const prevIntervals = (scheduleSnap.data()?.bookedIntervals ||
+                []) as DoctorDayScheduleInterval[];
+              const remainingIntervals = prevIntervals.filter(
+                (iv) => iv.appointmentId !== id && iv.status === 'Booked'
+              );
+              transaction.set(
+                scheduleRef,
+                omitUndefined({
+                  id: scheduleRef.id,
+                  doctorId,
+                  doctorName: canonicalDoctorName,
+                  date: currentData.date,
+                  bookedIntervals: remainingIntervals,
+                  lastAppointmentId: id,
+                  updatedAt: nowIso,
+                })
+              );
+            }
+          }
+        });
+
+        reportConnectivitySuccess();
+      } catch (error: any) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Appointment status was not updated in Firestore.');
+        }
+        throw new Error(error?.message || 'Failed to update appointment status in Firestore.');
+      }
+    } else if (status === 'Cancelled') {
+      const { docSetting, canonicalDoctorName } = resolveDoctorMeta(
+        targetApt.doctorName,
+        targetApt.doctorId
+      );
+      const duration = Math.max(
+        5,
+        Number(targetApt.durationMinutes) ||
+          docSetting?.slotDurationMinutes ||
+          clinicSettings.defaultSlotDurationMinutes ||
+          15
+      );
+      const step =
+        docSetting?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15;
+      releasedSlotIds = getAppointmentCoveredSlotIds(
+        canonicalDoctorName,
+        targetApt.date,
+        targetApt.time,
+        duration,
+        step
+      );
+    }
+
+    if (alreadyInTargetStatus) {
+      setAppointments((prev) =>
+        prev.map((a) => (a.id === id ? { ...a, status } : a))
+      );
+      return;
+    }
+
     setAppointments((prev) =>
       prev.map((a) =>
         a.id === id
@@ -3010,39 +7303,40 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )
     );
 
+    if (status === 'Cancelled' && releasedSlotIds.length > 0) {
+      const releasedSet = new Set(releasedSlotIds);
+      setAppointmentSlots((prev) =>
+        prev.map((s) =>
+          releasedSet.has(s.id) && (!s.appointmentId || s.appointmentId === id)
+            ? { ...s, status: 'Cancelled', appointmentId: '', updatedAt: nowIso }
+            : s
+        )
+      );
+    }
+
     await logAction(
       'APPOINTMENT_STATUS_UPDATED',
       'Appointments',
-      `Appointment ${id} updated to status '${status}'.`,
+      `Appointment ${id} (Token #${targetApt.tokenNumber}) updated to status '${status}'.`,
       currentUser?.name,
-      { targetId: id, metadata: { status } }
+      { targetId: id, metadata: { status, tokenNumber: targetApt.tokenNumber } }
     );
 
     if (status === 'Cancelled') {
       createNotification({
         recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
         title: 'Appointment Cancelled',
-        message: `Token #${targetApt?.tokenNumber || id} for ${targetApt?.doctorName || 'OPD'} was cancelled.`,
+        message: `Token #${targetApt.tokenNumber} for ${targetApt.doctorName} was cancelled.`,
         type: 'appointment_cancelled',
         category: 'appointments',
         relatedRecordId: id,
         actionModule: 'appointments',
       }).catch(() => {});
-      if (targetApt) {
-        syncSlotLockFromStaffAppointment({
-          id: buildAppointmentSlotId(targetApt.doctorName, targetApt.date, targetApt.time),
-          doctorName: targetApt.doctorName,
-          date: targetApt.date,
-          time: targetApt.time,
-          status: 'Cancelled',
-          updatedAt: new Date().toISOString(),
-        }).catch(() => {});
-      }
     } else if (status === 'In Consultation') {
       createNotification({
         recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
         title: 'Patient Checked In for Consultation',
-        message: `Token #${targetApt?.tokenNumber || id} is now active with ${targetApt?.doctorName || 'Doctor'}.`,
+        message: `Token #${targetApt.tokenNumber} is now active with ${targetApt.doctorName}.`,
         type: 'patient_checked_in',
         category: 'appointments',
         relatedRecordId: id,
@@ -3050,8 +7344,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }).catch(() => {});
     }
 
-    const linkedPat = targetApt ? patients.find((p) => p.id === targetApt.patientId) : undefined;
-    if (linkedPat?.portalUid && targetApt) {
+    const linkedPat = patients.find((p) => p.id === targetApt.patientId);
+    if (linkedPat?.portalUid) {
       const safeMsg = buildPrivacySafePatientNotificationText(
         `Appointment Status: ${status}`,
         `Your appointment with ${targetApt.doctorName} on ${targetApt.date} (${targetApt.time}) is now ${status}.`
@@ -3065,57 +7359,676 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         relatedRecordId: id,
       }).catch(() => {});
     }
-
-    try {
-      await updateDoc(doc(db, 'appointments', id), {
-        status,
-        ...(status === 'Cancelled' ? { cancellationRequested: false } : {}),
-      });
-    } catch (error) {
-      console.warn('Firestore appointment update notice:', error);
-    }
   };
 
-  const addConsultation = async (
-    data: Omit<Consultation, 'id' | 'date'>
-  ): Promise<Consultation> => {
-    const status: PrescriptionApprovalStatus = data.prescriptionStatus || 'Approved';
-    const newCons: Consultation = {
-      ...data,
-      id: `con-${Date.now()}`,
-      date: getClinicToday(),
-      prescriptionStatus: status,
-      ...(status === 'Approved' ? { approvedAt: new Date().toISOString() } : {}),
-    };
-
-    setConsultations((prev) => [newCons, ...prev]);
-    if (data.appointmentId && status === 'Approved') {
-      updateAppointmentStatus(data.appointmentId, 'Completed');
+  const rescheduleAppointment = async (
+    appointmentId: string,
+    newDate: string,
+    newTime: string,
+    reason?: string,
+    newDoctorName?: string,
+    newDoctorId?: string,
+    rescheduleKey?: string
+  ): Promise<Appointment> => {
+    assertOnlineForLiveWrite('reschedule an appointment');
+    const targetApt = appointments.find((a) => a.id === appointmentId);
+    if (!targetApt) {
+      throw new Error('Appointment not found.');
     }
+
+    const oldDocMeta = resolveDoctorMeta(targetApt.doctorName, targetApt.doctorId);
+    const requestedDoctorName = newDoctorName?.trim();
+    const isSwitchingByName = Boolean(
+      requestedDoctorName &&
+        requestedDoctorName.toLowerCase() !== targetApt.doctorName.trim().toLowerCase()
+    );
+    const destDocMeta = resolveDoctorMeta(
+      requestedDoctorName || targetApt.doctorName,
+      isSwitchingByName ? newDoctorId : (newDoctorId ?? targetApt.doctorId)
+    );
+
+    const existingMaxTokenOnDestination = appointments
+      .filter(
+        (a) =>
+          a.id !== appointmentId &&
+          a.date === newDate &&
+          (a.doctorName === destDocMeta.canonicalDoctorName ||
+            (Boolean(destDocMeta.doctorId) && a.doctorId === destDocMeta.doctorId))
+      )
+      .reduce((max, a) => Math.max(max, Number(a.tokenNumber) || 0), 0);
+
+    const preflightPlan = planAppointmentReschedule({
+      currentAppointment: targetApt,
+      targetDoctorName: destDocMeta.canonicalDoctorName,
+      targetDoctorId: destDocMeta.doctorId,
+      targetDepartment: destDocMeta.docSetting?.department,
+      oldStableDoctorKey: oldDocMeta.stableDoctorKey,
+      targetStableDoctorKey: destDocMeta.stableDoctorKey,
+      oldStepMinutes:
+        oldDocMeta.docSetting?.slotDurationMinutes ||
+        clinicSettings.defaultSlotDurationMinutes ||
+        15,
+      targetStepMinutes:
+        destDocMeta.docSetting?.slotDurationMinutes ||
+        clinicSettings.defaultSlotDurationMinutes ||
+        15,
+      newDate,
+      newTime,
+      existingMaxTokenOnDestination,
+      rescheduleKey,
+    });
+
+    if (preflightPlan.isAlreadyApplied) {
+      return targetApt; // Idempotent retry or unchanged destination
+    }
+
+    const matchesDestDoctor = (a: Appointment) =>
+      a.doctorName === destDocMeta.canonicalDoctorName ||
+      (Boolean(destDocMeta.doctorId) && a.doctorId === destDocMeta.doctorId);
+
+    // Local overlap check for fast feedback + demo mode
+    const conflicting = appointments.find((a) => {
+      if (a.id === appointmentId || a.date !== newDate || !matchesDestDoctor(a) || a.status === 'Cancelled') {
+        return false;
+      }
+      const existingDur =
+        a.durationMinutes ||
+        destDocMeta.docSetting?.slotDurationMinutes ||
+        clinicSettings.defaultSlotDurationMinutes ||
+        15;
+      return isAppointmentTimeOverlapping(
+        preflightPlan.newTimeNormalized,
+        preflightPlan.durationMinutes,
+        a.time,
+        existingDur
+      );
+    });
+    if (conflicting) {
+      throw new Error(
+        `${destDocMeta.canonicalDoctorName} already has an appointment overlapping with ${preflightPlan.newTimeNormalized} on ${newDate}. Please select another time slot.`
+      );
+    }
+
+    const legacyIntervalsForDestDay: DoctorDayScheduleInterval[] = appointments
+      .filter(
+        (a) =>
+          a.id !== appointmentId &&
+          a.date === newDate &&
+          matchesDestDoctor(a) &&
+          a.status !== 'Cancelled'
+      )
+      .map((a): DoctorDayScheduleInterval | null => {
+        const sM = parseTimeToMinutes(a.time);
+        const dur = Math.max(
+          5,
+          Number(a.durationMinutes) ||
+            destDocMeta.docSetting?.slotDurationMinutes ||
+            clinicSettings.defaultSlotDurationMinutes ||
+            15
+        );
+        return sM !== null
+          ? {
+              appointmentId: a.id,
+              startMinutes: sM,
+              endMinutes: Math.min(1440, sM + dur),
+              time: normalizeAppointmentTime(a.time) || a.time,
+              status: 'Booked' as const,
+            }
+          : null;
+      })
+      .filter((x): x is DoctorDayScheduleInterval => x !== null);
+
+    const nowIso = new Date().toISOString();
+    let assignedToken = preflightPlan.assignedToken;
+    let releasedOldSlotIds: string[] = [];
+    let reservedNewSlots = preflightPlan.newSlots;
+    let authoritativeOldDate = targetApt.date;
+    let authoritativeOldTime = preflightPlan.oldTimeNormalized;
+    let authoritativeOldDoctorName = oldDocMeta.canonicalDoctorName;
+    let authoritativeDestDoctorName = destDocMeta.canonicalDoctorName;
+    let authoritativeDestDoctorId = destDocMeta.doctorId;
+    let authoritativeDestDepartment = preflightPlan.destDepartment;
+    let authoritativeDuration = preflightPlan.durationMinutes;
+    let authoritativeNewTime = preflightPlan.newTimeNormalized;
+    let isRetry = false;
+    let retriedAppointment: Appointment | null = null;
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        const aptRef = doc(db, 'appointments', appointmentId);
+
+        await runTransaction(db, async (transaction) => {
+          isRetry = false;
+          retriedAppointment = null;
+          assignedToken = targetApt.tokenNumber;
+          releasedOldSlotIds = [];
+
+          // --- 1. ALL READS FIRST ---
+          const aptSnap = await transaction.get(aptRef);
+          if (!aptSnap.exists()) {
+            throw new Error('Appointment not found in database.');
+          }
+          const currentData = aptSnap.data() as Appointment;
+
+          const txOldDocMeta = resolveDoctorMeta(currentData.doctorName, currentData.doctorId);
+          const txSwitchingByName = Boolean(
+            requestedDoctorName &&
+              requestedDoctorName.toLowerCase() !== currentData.doctorName.trim().toLowerCase()
+          );
+          const txDestDocMeta = resolveDoctorMeta(
+            requestedDoctorName || currentData.doctorName,
+            txSwitchingByName ? newDoctorId : (newDoctorId ?? currentData.doctorId)
+          );
+
+          const basePlan = planAppointmentReschedule({
+            currentAppointment: currentData,
+            targetDoctorName: txDestDocMeta.canonicalDoctorName,
+            targetDoctorId: txDestDocMeta.doctorId,
+            targetDepartment: txDestDocMeta.docSetting?.department,
+            oldStableDoctorKey: txOldDocMeta.stableDoctorKey,
+            targetStableDoctorKey: txDestDocMeta.stableDoctorKey,
+            oldStepMinutes:
+              txOldDocMeta.docSetting?.slotDurationMinutes ||
+              clinicSettings.defaultSlotDurationMinutes ||
+              15,
+            targetStepMinutes:
+              txDestDocMeta.docSetting?.slotDurationMinutes ||
+              clinicSettings.defaultSlotDurationMinutes ||
+              15,
+            newDate,
+            newTime,
+            existingMaxTokenOnDestination,
+            rescheduleKey,
+          });
+
+          if (basePlan.isAlreadyApplied) {
+            isRetry = true;
+            retriedAppointment = currentData;
+            assignedToken = currentData.tokenNumber;
+            return; // Idempotent retry: zero counter increment, zero writes
+          }
+
+          authoritativeOldDate = basePlan.oldDate;
+          authoritativeOldTime = basePlan.oldTimeNormalized;
+          authoritativeOldDoctorName = basePlan.oldCanonicalDoctorName;
+          authoritativeDestDoctorName = basePlan.destCanonicalDoctorName;
+          authoritativeDestDoctorId = basePlan.destDoctorId;
+          authoritativeDestDepartment = basePlan.destDepartment;
+          authoritativeDuration = basePlan.durationMinutes;
+          authoritativeNewTime = basePlan.newTimeNormalized;
+          reservedNewSlots = basePlan.newSlots;
+
+          const slotsToReleaseRefs = basePlan.slotsToRelease.map((s) =>
+            doc(db, 'appointmentSlots', s.slotId)
+          );
+          const newSlotRefs = basePlan.newSlots.map((s) => doc(db, 'appointmentSlots', s.slotId));
+          const oldScheduleRef = doc(db, 'doctorDaySchedules', basePlan.oldScheduleId);
+          const newScheduleRef = doc(db, 'doctorDaySchedules', basePlan.newScheduleId);
+          const counterRef = doc(db, 'queueCounters', basePlan.destinationCounterId);
+
+          const oldScheduleSnap = await transaction.get(oldScheduleRef);
+          const newScheduleSnap =
+            basePlan.oldScheduleId === basePlan.newScheduleId
+              ? oldScheduleSnap
+              : await transaction.get(newScheduleRef);
+          const releaseSlotSnaps = await Promise.all(
+            slotsToReleaseRefs.map((r) => transaction.get(r))
+          );
+          const newSlotSnaps = await Promise.all(newSlotRefs.map((r) => transaction.get(r)));
+          const counterSnap = basePlan.requiresNewToken
+            ? await transaction.get(counterRef)
+            : null;
+
+          // --- 2. VALIDATIONS AFTER READS ---
+          const newDayIntervals: DoctorDayScheduleInterval[] = newScheduleSnap.exists()
+            ? ((newScheduleSnap.data()?.bookedIntervals || []) as DoctorDayScheduleInterval[]).filter(
+                (iv) => iv.status === 'Booked' && iv.appointmentId !== appointmentId
+              )
+            : legacyIntervalsForDestDay;
+
+          const overlappingInterval = newDayIntervals.find(
+            (iv) =>
+              Math.max(basePlan.newStartMinutes, iv.startMinutes) <
+              Math.min(basePlan.newEndMinutes, iv.endMinutes)
+          );
+          if (overlappingInterval) {
+            throw new Error(
+              `${basePlan.destCanonicalDoctorName} already has a confirmed appointment (${overlappingInterval.time}) overlapping with ${basePlan.newTimeNormalized} on ${newDate}. Please pick another slot.`
+            );
+          }
+
+          for (const sSnap of newSlotSnaps) {
+            if (sSnap.exists()) {
+              const sData = sSnap.data() as AppointmentSlotRecord;
+              if (sData?.status === 'Booked' && sData?.appointmentId !== appointmentId) {
+                throw new Error(
+                  `${basePlan.destCanonicalDoctorName} already has a confirmed slot at ${basePlan.newTimeNormalized} on ${newDate}. Please pick another slot.`
+                );
+              }
+            }
+          }
+
+          const finalPlan = planAppointmentReschedule({
+            currentAppointment: currentData,
+            targetDoctorName: txDestDocMeta.canonicalDoctorName,
+            targetDoctorId: txDestDocMeta.doctorId,
+            targetDepartment: txDestDocMeta.docSetting?.department,
+            oldStableDoctorKey: txOldDocMeta.stableDoctorKey,
+            targetStableDoctorKey: txDestDocMeta.stableDoctorKey,
+            oldStepMinutes:
+              txOldDocMeta.docSetting?.slotDurationMinutes ||
+              clinicSettings.defaultSlotDurationMinutes ||
+              15,
+            targetStepMinutes:
+              txDestDocMeta.docSetting?.slotDurationMinutes ||
+              clinicSettings.defaultSlotDurationMinutes ||
+              15,
+            newDate,
+            newTime,
+            destinationCounterNextSequence:
+              counterSnap && counterSnap.exists()
+                ? Number(counterSnap.data()?.nextSequence)
+                : undefined,
+            existingMaxTokenOnDestination,
+            rescheduleKey,
+          });
+          assignedToken = finalPlan.assignedToken;
+
+          // --- 3. ALL WRITES AFTER ALL READS ---
+          if (
+            finalPlan.requiresNewToken &&
+            finalPlan.nextDestinationCounterSequence !== null
+          ) {
+            transaction.set(
+              counterRef,
+              omitUndefined({
+                id: finalPlan.destinationCounterId,
+                doctorId: txDestDocMeta.doctorId,
+                doctorName: finalPlan.destCanonicalDoctorName,
+                date: newDate,
+                nextSequence: finalPlan.nextDestinationCounterSequence,
+                lastAppointmentId: appointmentId,
+                updatedAt: nowIso,
+              })
+            );
+          }
+
+          // Release disjoint old slots only if owned by this appointment (never decrement old counter)
+          for (const oSnap of releaseSlotSnaps) {
+            if (!oSnap.exists()) continue;
+            const oData = oSnap.data() as AppointmentSlotRecord;
+            const ownsOldSlot =
+              oData.appointmentId === appointmentId ||
+              (!oData.appointmentId &&
+                oData.doctorName === txOldDocMeta.canonicalDoctorName &&
+                oData.date === currentData.date);
+            if (oData.status === 'Booked' && ownsOldSlot) {
+              releasedOldSlotIds.push(oSnap.id);
+              transaction.set(
+                oSnap.ref,
+                omitUndefined({
+                  id: oSnap.id,
+                  doctorId: oData.doctorId ?? txOldDocMeta.doctorId,
+                  doctorName: txOldDocMeta.canonicalDoctorName,
+                  date: currentData.date,
+                  time: oData.time || finalPlan.oldTimeNormalized,
+                  status: 'Cancelled' as const,
+                  appointmentId: '',
+                  updatedAt: nowIso,
+                })
+              );
+            }
+          }
+
+          // Reserve destination slots
+          finalPlan.newSlots.forEach((slotObj, idx) => {
+            transaction.set(
+              newSlotRefs[idx],
+              omitUndefined({
+                id: slotObj.slotId,
+                doctorId: txDestDocMeta.doctorId,
+                doctorName: finalPlan.destCanonicalDoctorName,
+                date: newDate,
+                time: slotObj.time,
+                status: 'Booked' as const,
+                appointmentId,
+                updatedAt: nowIso,
+              })
+            );
+          });
+
+          // Remove interval from old doctor/date schedule if transferred across doctor or date
+          if (finalPlan.oldScheduleId !== finalPlan.newScheduleId && oldScheduleSnap.exists()) {
+            const oldIntervals = ((oldScheduleSnap.data()?.bookedIntervals ||
+              []) as DoctorDayScheduleInterval[]).filter(
+              (iv) => iv.status === 'Booked' && iv.appointmentId !== appointmentId
+            );
+            transaction.set(
+              oldScheduleRef,
+              omitUndefined({
+                id: finalPlan.oldScheduleId,
+                doctorId: txOldDocMeta.doctorId,
+                doctorName: txOldDocMeta.canonicalDoctorName,
+                date: currentData.date,
+                bookedIntervals: oldIntervals,
+                lastAppointmentId: appointmentId,
+                updatedAt: nowIso,
+              })
+            );
+          }
+
+          // Update destination day schedule
+          transaction.set(
+            newScheduleRef,
+            omitUndefined({
+              id: finalPlan.newScheduleId,
+              doctorId: txDestDocMeta.doctorId,
+              doctorName: finalPlan.destCanonicalDoctorName,
+              date: newDate,
+              bookedIntervals: [
+                ...newDayIntervals,
+                {
+                  appointmentId,
+                  startMinutes: finalPlan.newStartMinutes,
+                  endMinutes: finalPlan.newEndMinutes,
+                  time: finalPlan.newTimeNormalized,
+                  status: 'Booked' as const,
+                },
+              ],
+              lastAppointmentId: appointmentId,
+              updatedAt: nowIso,
+            })
+          );
+
+          transaction.update(
+            aptRef,
+            omitUndefined({
+              date: newDate,
+              time: finalPlan.newTimeNormalized,
+              tokenNumber: assignedToken,
+              durationMinutes: finalPlan.durationMinutes,
+              rescheduledAt: nowIso,
+              ...(reason?.trim() ? { rescheduleReason: reason.trim() } : {}),
+              ...(rescheduleKey ? { rescheduleKey } : {}),
+              ...(finalPlan.isDoctorChanged
+                ? {
+                    doctorName: finalPlan.destCanonicalDoctorName,
+                    department: finalPlan.destDepartment,
+                    ...(txDestDocMeta.doctorId ? { doctorId: txDestDocMeta.doctorId } : {}),
+                  }
+                : {}),
+            })
+          );
+        });
+
+        reportConnectivitySuccess();
+      } catch (error: any) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Appointment reschedule was not saved to Firestore.');
+        }
+        throw new Error(error?.message || 'Transaction failed while rescheduling appointment.');
+      }
+
+      if (isRetry && retriedAppointment) {
+        const synced = retriedAppointment as Appointment;
+        setAppointments((prev) => prev.map((a) => (a.id === synced.id ? synced : a)));
+        return synced;
+      }
+    } else {
+      releasedOldSlotIds = preflightPlan.slotsToRelease.map((s) => s.slotId);
+      reservedNewSlots = preflightPlan.newSlots;
+      assignedToken = preflightPlan.assignedToken;
+    }
+
+    const updatedApt: Appointment = omitUndefined({
+      ...targetApt,
+      doctorId: authoritativeDestDoctorId,
+      doctorName: authoritativeDestDoctorName,
+      department: authoritativeDestDepartment,
+      date: newDate,
+      time: authoritativeNewTime,
+      tokenNumber: assignedToken,
+      durationMinutes: authoritativeDuration,
+      rescheduledAt: nowIso,
+      ...(reason?.trim() ? { rescheduleReason: reason.trim() } : {}),
+      ...(rescheduleKey ? { rescheduleKey } : {}),
+    });
+
+    setAppointments((prev) => prev.map((a) => (a.id === appointmentId ? updatedApt : a)));
+    setAppointmentSlots((prev) => {
+      const releasedSet = new Set(releasedOldSlotIds);
+      const reservedSet = new Set(reservedNewSlots.map((s) => s.slotId));
+      const updatedExisting = prev
+        .filter((s) => !reservedSet.has(s.id))
+        .map((s) =>
+          releasedSet.has(s.id) && (!s.appointmentId || s.appointmentId === appointmentId)
+            ? { ...s, status: 'Cancelled' as const, appointmentId: '', updatedAt: nowIso }
+            : s
+        );
+      const newLocks: AppointmentSlotRecord[] = reservedNewSlots.map((s) => ({
+        id: s.slotId,
+        doctorId: authoritativeDestDoctorId,
+        doctorName: authoritativeDestDoctorName,
+        date: newDate,
+        time: s.time,
+        status: 'Booked',
+        appointmentId,
+        updatedAt: nowIso,
+      }));
+      return [...updatedExisting, ...newLocks];
+    });
+
     await logAction(
-      'CONSULTATION_SAVED',
-      'Consultations',
-      `Consultation & prescription (${status}) saved for ${data.patientName} (${data.prescriptions.length} medicine(s))`,
+      'APPOINTMENT_RESCHEDULED',
+      'Appointments',
+      `Appointment for ${targetApt.patientName} rescheduled from ${authoritativeOldDoctorName} (${authoritativeOldDate} ${authoritativeOldTime}) to ${authoritativeDestDoctorName} (${newDate} ${authoritativeNewTime}, Token #${assignedToken}).`,
       currentUser?.name,
       {
-        targetId: newCons.id,
+        targetId: appointmentId,
         metadata: {
-          patientId: data.patientId,
-          prescriptionsCount: data.prescriptions.length,
-          prescriptionStatus: status,
+          oldDoctorName: authoritativeOldDoctorName,
+          newDoctorName: authoritativeDestDoctorName,
+          oldDate: authoritativeOldDate,
+          newDate,
+          oldTime: authoritativeOldTime,
+          newTime: authoritativeNewTime,
+          tokenNumber: assignedToken,
         },
       }
     );
 
-    if (status === 'Approved') {
-      const linkedPat = patients.find((p) => p.id === data.patientId);
-      if (linkedPat?.portalUid) {
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: 'Appointment Rescheduled',
+      message: `Appointment for ${targetApt.patientName} rescheduled to ${newDate} at ${authoritativeNewTime} with ${authoritativeDestDoctorName} (Token #${assignedToken}).`,
+      type: 'new_appointment',
+      category: 'appointments',
+      relatedRecordId: appointmentId,
+      actionModule: 'appointments',
+    }).catch(() => {});
+
+    const linkedPat = patients.find((p) => p.id === targetApt.patientId);
+    if (linkedPat?.portalUid) {
+      const safeMsg = buildPrivacySafePatientNotificationText(
+        'Appointment Rescheduled',
+        `Your appointment with ${authoritativeDestDoctorName} has been rescheduled to ${newDate} at ${authoritativeNewTime} (Token #${assignedToken}).`
+      );
+      createNotification({
+        recipientUid: linkedPat.portalUid,
+        title: safeMsg.title,
+        message: safeMsg.message,
+        type: 'upcoming_appointment',
+        category: 'appointments',
+        relatedRecordId: appointmentId,
+      }).catch(() => {});
+    }
+
+    return updatedApt;
+  };
+
+  const addConsultation = async (
+    data: Omit<Consultation, 'id' | 'date'> & { idempotencyKey?: string }
+  ): Promise<Consultation> => {
+    assertOnlineForLiveWrite('save consultation and prescription');
+    if (currentUser?.role && !['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)) {
+      await logAccessDenied('consultations', 'create', data.patientId);
+      throw new Error('Access denied: unauthorized role cannot create consultation records.');
+    }
+
+    const targetPatient = assertActivePatientForEncounter(
+      patients.find((p) => p.id === data.patientId),
+      'save a new consultation'
+    );
+
+    let status: PrescriptionApprovalStatus;
+    try {
+      status = resolvePrescriptionStatusForActor(currentUser, data.prescriptionStatus);
+    } catch (authErr: any) {
+      await logAccessDenied('prescriptions', 'approve', data.patientId, authErr?.message);
+      throw authErr;
+    }
+
+    const today = getClinicToday();
+    const nowIso = new Date().toISOString();
+    const recordId = buildConsultationDocId(data.idempotencyKey, 'con');
+    const matchedDoc = doctors.find(
+      (d) =>
+        (data.doctorId && d.id === data.doctorId) ||
+        d.name.toLowerCase() === data.doctorName.toLowerCase()
+    );
+
+    let newCons: Consultation = {
+      ...data,
+      id: recordId,
+      patientId: targetPatient.id,
+      patientName: targetPatient.name,
+      doctorId: data.doctorId || matchedDoc?.id,
+      doctorName: matchedDoc?.name || data.doctorName,
+      date: today,
+      prescriptionStatus: status,
+      createdAt: nowIso,
+      createdByUid: currentUser?.id || firebaseUser?.uid || 'staff',
+      createdByName: currentUser?.name || data.doctorName,
+      updatedAt: nowIso,
+      updatedByUid: currentUser?.id || firebaseUser?.uid || 'staff',
+      updatedByName: currentUser?.name || data.doctorName,
+      revisionNumber: 1,
+      ...(status === 'Approved'
+        ? {
+            approvedAt: nowIso,
+            approvedByUid: currentUser?.id || firebaseUser?.uid || 'doctor',
+            approvedByName: currentUser?.name || data.doctorName,
+          }
+        : {}),
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        newCons = await runTransaction(db, async (tx) => {
+          const patientRef = doc(db, 'patients', targetPatient.id);
+          const consRef = doc(db, 'consultations', recordId);
+          const visitSubRef = doc(db, 'patients', targetPatient.id, 'visits', recordId);
+          const rxRef = doc(db, 'prescriptions', recordId);
+
+          const [patientSnap, existingConsSnap] = await Promise.all([
+            tx.get(patientRef),
+            tx.get(consRef),
+          ]);
+
+          if (!patientSnap.exists()) {
+            throw new Error(`Patient ${targetPatient.id} not found in Firestore.`);
+          }
+          if ((patientSnap.data() as Patient).status === 'Archived') {
+            throw new Error(
+              `Patient ${targetPatient.name} is Archived. Reactivate before creating a consultation.`
+            );
+          }
+
+          if (existingConsSnap.exists()) {
+            const existingData = existingConsSnap.data() as Consultation;
+            if (data.idempotencyKey && existingData.idempotencyKey === data.idempotencyKey) {
+              return existingData;
+            }
+            throw new Error(
+              `Consultation record ${recordId} already exists and belongs to a different submission.`
+            );
+          }
+
+          tx.set(consRef, omitUndefined(newCons as unknown as Record<string, unknown>));
+          tx.set(
+            visitSubRef,
+            omitUndefined(stripConsultationPrescriptionsToVisit(newCons) as unknown as Record<string, unknown>)
+          );
+          tx.update(patientRef, {
+            lastVisit: today,
+            updatedAt: nowIso,
+          });
+          if (status === 'Approved') {
+            tx.set(
+              rxRef,
+              omitUndefined(
+                buildPrescriptionRecordFromConsultation(newCons) as unknown as Record<string, unknown>
+              )
+            );
+          }
+          return newCons;
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Consultation record was not saved to Firestore.');
+        }
+        throw error instanceof Error
+          ? error
+          : new Error('Unable to save consultation record in Firestore.');
+      }
+    }
+
+    setConsultations((prev) =>
+      prev.some((c) => c.id === newCons.id)
+        ? prev.map((c) => (c.id === newCons.id ? newCons : c))
+        : [newCons, ...prev]
+    );
+    if (newCons.prescriptionStatus === 'Approved') {
+      const rxRec = buildPrescriptionRecordFromConsultation(newCons);
+      setPrescriptions((prev) =>
+        prev.some((r) => r.id === rxRec.id)
+          ? prev.map((r) => (r.id === rxRec.id ? rxRec : r))
+          : [rxRec, ...prev]
+      );
+    }
+    setPatients((prev) =>
+      prev.map((p) => (p.id === targetPatient.id ? { ...p, lastVisit: today } : p))
+    );
+
+    if (data.appointmentId && newCons.prescriptionStatus === 'Approved') {
+      updateAppointmentStatus(data.appointmentId, 'Completed').catch(() => {});
+    }
+    await logAction(
+      'CONSULTATION_SAVED',
+      'Consultations',
+      `Consultation & prescription (${newCons.prescriptionStatus}) saved for ${targetPatient.name} (${newCons.prescriptions.length} medicine(s))`,
+      currentUser?.name,
+      {
+        targetId: newCons.id,
+        metadata: {
+          patientId: targetPatient.id,
+          prescriptionsCount: newCons.prescriptions.length,
+          prescriptionStatus: newCons.prescriptionStatus || 'Draft',
+        },
+      }
+    );
+
+    if (newCons.prescriptionStatus === 'Approved') {
+      if (targetPatient.portalUid) {
         const safeMsg = buildPrivacySafePatientNotificationText(
           'Approved Prescription Available',
-          `A finalized consultation summary and prescription from ${data.doctorName} is ready in your patient portal.`
+          `A finalized consultation summary and prescription from ${newCons.doctorName} is ready in your patient portal.`
         );
         createNotification({
-          recipientUid: linkedPat.portalUid,
+          recipientUid: targetPatient.portalUid,
           title: safeMsg.title,
           message: safeMsg.message,
           type: 'patient_prescription_ready',
@@ -3125,19 +8038,118 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
+    return newCons;
+  };
+
+  const updateConsultationRecord = async (
+    consultationId: string,
+    updates: {
+      vitals?: Consultation['vitals'];
+      chiefComplaints?: string;
+      diagnosis?: string;
+      clinicalNotes?: string;
+      followUpDays?: number;
+      prescriptions?: Consultation['prescriptions'];
+      prescriptionStatus?: PrescriptionApprovalStatus;
+    },
+    editReason: string
+  ): Promise<Consultation> => {
+    assertOnlineForLiveWrite('amend consultation record');
     try {
-      await setDoc(doc(db, 'consultations', newCons.id), newCons);
-    } catch (error) {
-      console.warn('Firestore consultation save notice:', error);
+      assertDoctorCanApprovePrescription(currentUser);
+    } catch (err: any) {
+      await logAccessDenied('consultations', 'edit', consultationId, err?.message);
+      throw err;
     }
 
-    return newCons;
+    const existing = consultations.find((c) => c.id === consultationId);
+    if (!existing) {
+      throw new Error('Consultation record not found.');
+    }
+
+    const revised = buildConsultationRevisionUpdate({
+      existing,
+      updates,
+      actor: {
+        id: currentUser!.id,
+        uid: currentUser!.id,
+        name: currentUser!.name,
+        role: currentUser!.role,
+        status: currentUser!.status,
+      },
+      editReason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await runTransaction(db, async (tx) => {
+          const consRef = doc(db, 'consultations', consultationId);
+          const visitSubRef = doc(db, 'patients', existing.patientId, 'visits', consultationId);
+          const rxRef = doc(db, 'prescriptions', consultationId);
+
+          const [consSnap, visitSnap] = await Promise.all([
+            tx.get(consRef),
+            tx.get(visitSubRef),
+          ]);
+          if (!consSnap.exists()) {
+            throw new Error(`Consultation ${consultationId} does not exist in Firestore.`);
+          }
+
+          tx.set(consRef, omitUndefined(revised as unknown as Record<string, unknown>));
+          if (visitSnap.exists()) {
+            tx.set(
+              visitSubRef,
+              omitUndefined(
+                stripConsultationPrescriptionsToVisit(revised) as unknown as Record<string, unknown>
+              )
+            );
+          }
+          tx.set(
+            rxRef,
+            omitUndefined(
+              buildPrescriptionRecordFromConsultation(revised) as unknown as Record<string, unknown>
+            )
+          );
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        throw error instanceof Error
+          ? error
+          : new Error('Failed to save clinical amendment in Firestore.');
+      }
+    }
+
+    setConsultations((prev) => prev.map((c) => (c.id === consultationId ? revised : c)));
+    const nextRxRec = buildPrescriptionRecordFromConsultation(revised);
+    setPrescriptions((prev) =>
+      prev.some((r) => r.id === nextRxRec.id)
+        ? prev.map((r) => (r.id === nextRxRec.id ? nextRxRec : r))
+        : [nextRxRec, ...prev]
+    );
+
+    await logAction(
+      existing.prescriptionStatus === 'Approved' ? 'APPROVED_RX_AMENDED' : 'CONSULTATION_REVISED',
+      'Consultations',
+      `Amended consultation ${consultationId} (Rev #${revised.revisionNumber}) by ${currentUser?.name}. Reason: ${editReason.trim()}`,
+      currentUser?.name,
+      {
+        targetId: consultationId,
+        metadata: {
+          revisionNumber: revised.revisionNumber || 1,
+          prescriptionStatus: revised.prescriptionStatus || 'Draft',
+        },
+      }
+    );
+
+    return revised;
   };
 
   const addExpense = async (
     data: Omit<Expense, 'id' | 'date'>,
     actorRole: string = currentUser?.role || 'Admin'
   ): Promise<Expense> => {
+    assertOnlineForLiveWrite('record an expense');
     const today = getClinicToday();
     const timeStr = formatTime(new Date());
     const expenseCode = `EXP-2026-${String(expenses.length + 1).padStart(3, '0')}`;
@@ -3220,11 +8232,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: newExp.expenseId, metadata: { amount: newExp.amount, status: initialStatus } }
     );
 
-    try {
-      await setDoc(doc(db, 'expenses', newExp.id), newExp);
-      await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
-    } catch (error) {
-      console.warn('Firestore expense save notice:', error);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'expenses', newExp.id), newExp);
+        await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
+      } catch (error) {
+        console.warn('Firestore expense save notice:', error);
+      }
     }
 
     return newExp;
@@ -3236,14 +8250,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     actorName: string,
     actorRole: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('update draft expense');
     const existing = expenses.find((e) => e.id === id);
     if (!existing) throw new Error('Expense record not found.');
     if ((existing.status || 'Approved') !== 'Draft') {
       throw new Error('Only Draft expenses can be edited. Finalized or submitted records are locked.');
     }
 
-    const today = '2026-03-07';
-    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const today = getClinicToday();
+    const timeStr = formatTime(new Date());
     const updatedExp: Expense = {
       ...existing,
       ...updates,
@@ -3270,11 +8285,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setExpenses((prev) => prev.map((e) => (e.id === id ? updatedExp : e)));
     setExpenseApprovals((prev) => [approvalEntry, ...prev]);
 
-    try {
-      await updateDoc(doc(db, 'expenses', id), { ...updates, updatedAt: today });
-      await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
-    } catch (e) {
-      console.warn('Draft expense update notice:', e);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'expenses', id), { ...updates, updatedAt: today });
+        await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
+      } catch (e) {
+        console.warn('Draft expense update notice:', e);
+      }
     }
   };
 
@@ -3285,6 +8302,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     actorRole: string,
     reason?: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('update expense status');
     const existing = expenses.find((e) => e.id === id);
     if (!existing) throw new Error('Expense record not found.');
 
@@ -3311,8 +8329,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    const today = '2026-03-07';
-    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const today = getClinicToday();
+    const timeStr = formatTime(new Date());
 
     const actionMap: Record<ExpenseStatus, ExpenseApproval['action']> = {
       Draft: 'Created Draft',
@@ -3367,18 +8385,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: existing.expenseId || id, reason: reason?.trim(), metadata: { amount: existing.amount } }
     );
 
-    try {
-      await updateDoc(doc(db, 'expenses', id), {
-        status: newStatus,
-        updatedAt: today,
-        ...(updatedExp.approvedBy ? { approvedBy: updatedExp.approvedBy } : {}),
-        ...(updatedExp.approvedAt ? { approvedAt: updatedExp.approvedAt } : {}),
-        ...(updatedExp.approvalReason ? { approvalReason: updatedExp.approvalReason } : {}),
-        ...(updatedExp.rejectionReason ? { rejectionReason: updatedExp.rejectionReason } : {}),
-      });
-      await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
-    } catch (e) {
-      console.warn('Expense transition persist notice:', e);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'expenses', id), {
+          status: newStatus,
+          updatedAt: today,
+          ...(updatedExp.approvedBy ? { approvedBy: updatedExp.approvedBy } : {}),
+          ...(updatedExp.approvedAt ? { approvedAt: updatedExp.approvedAt } : {}),
+          ...(updatedExp.approvalReason ? { approvalReason: updatedExp.approvalReason } : {}),
+          ...(updatedExp.rejectionReason ? { rejectionReason: updatedExp.rejectionReason } : {}),
+        });
+        await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
+      } catch (e) {
+        console.warn('Expense transition persist notice:', e);
+      }
     }
   };
 
@@ -3386,6 +8406,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     policy: ExpenseApprovalPolicy,
     actorName: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('update expense policy');
     setExpensePolicy(policy);
     await logAction(
       'EXPENSE_POLICY_UPDATED',
@@ -3394,21 +8415,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: 'expensePolicy' }
     );
-    try {
-      await setDoc(doc(db, 'clinicSettings', 'expensePolicy'), {
-        ...policy,
-        updatedBy: actorName,
-      });
-    } catch {
-      // cache fallback
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'clinicSettings', 'expensePolicy'), {
+          ...policy,
+          updatedBy: actorName,
+        });
+      } catch (err) {
+        reportConnectivityFailure(err);
+      }
     }
   };
 
   const addSalaryPayment = async (
     data: Omit<SalaryPayment, 'id' | 'paymentId' | 'netAmount' | 'createdAt'>
   ): Promise<SalaryPayment> => {
+    assertOnlineForLiveWrite('record salary payment');
     const netPaise = Math.max(0, toPaise(data.grossAmount) - toPaise(data.deductions));
-    const today = '2026-03-07';
+    const today = getClinicToday();
 
     const newSal: SalaryPayment = {
       ...data,
@@ -3428,10 +8452,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: newSal.paymentId, metadata: { netAmount: newSal.netAmount } }
     );
 
-    try {
-      await setDoc(doc(db, 'salaryPayments', newSal.id), newSal);
-    } catch (e) {
-      console.warn('Salary payment persist notice:', e);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'salaryPayments', newSal.id), newSal);
+      } catch (e) {
+        console.warn('Salary payment persist notice:', e);
+      }
     }
 
     return newSal;
@@ -3449,10 +8475,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     verifiedBy: string,
     bankRef?: string
   ): Promise<void> => {
-    const verifiedAt = `2026-03-07 ${new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })}`;
+    assertOnlineForLiveWrite('update reconciliation verification');
+    const verifiedAt = `${getClinicToday()} ${formatTime(new Date())}`;
 
     if (sourceType === 'Patient Payment') {
       setPayments((prev) =>
@@ -3468,17 +8492,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : p
         )
       );
-      updateDoc(doc(db, 'payments', sourceId), {
-        verificationStatus: status,
-        verifiedBy,
-        verifiedAt,
-        ...(bankRef ? { bankStatementRef: bankRef } : {}),
-      }).catch(() => {});
+      if (firebaseUser && !isDemoMode) {
+        updateDoc(doc(db, 'payments', sourceId), {
+          verificationStatus: status,
+          verifiedBy,
+          verifiedAt,
+          ...(bankRef ? { bankStatementRef: bankRef } : {}),
+        }).catch(() => {});
+      }
     } else if (sourceType === 'Patient Refund') {
       setRefunds((prev) =>
         prev.map((r) => (r.id === sourceId ? { ...r, verificationStatus: status } : r))
       );
-      updateDoc(doc(db, 'refunds', sourceId), { verificationStatus: status }).catch(() => {});
+      if (firebaseUser && !isDemoMode) {
+        updateDoc(doc(db, 'refunds', sourceId), { verificationStatus: status }).catch(() => {});
+      }
     } else if (sourceType === 'Supplier Payment') {
       setSupplierPayments((prev) =>
         prev.map((sp) =>
@@ -3487,28 +8515,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : sp
         )
       );
-      updateDoc(doc(db, 'supplierPayments', sourceId), {
-        verificationStatus: status,
-        verifiedBy,
-        verifiedAt,
-      }).catch(() => {});
+      if (firebaseUser && !isDemoMode) {
+        updateDoc(doc(db, 'supplierPayments', sourceId), {
+          verificationStatus: status,
+          verifiedBy,
+          verifiedAt,
+        }).catch(() => {});
+      }
     } else if (sourceType === 'Operating Expense') {
       setExpenses((prev) =>
         prev.map((e) =>
           e.id === sourceId ? { ...e, verificationStatus: status, verifiedBy } : e
         )
       );
-      updateDoc(doc(db, 'expenses', sourceId), {
-        verificationStatus: status,
-        verifiedBy,
-      }).catch(() => {});
+      if (firebaseUser && !isDemoMode) {
+        updateDoc(doc(db, 'expenses', sourceId), {
+          verificationStatus: status,
+          verifiedBy,
+        }).catch(() => {});
+      }
     } else if (sourceType === 'Staff Salary') {
       setSalaryPayments((prev) =>
         prev.map((s) => (s.id === sourceId ? { ...s, verificationStatus: status } : s))
       );
-      updateDoc(doc(db, 'salaryPayments', sourceId), { verificationStatus: status }).catch(
-        () => {}
-      );
+      if (firebaseUser && !isDemoMode) {
+        updateDoc(doc(db, 'salaryPayments', sourceId), { verificationStatus: status }).catch(
+          () => {}
+        );
+      }
     }
 
     await logAction(
@@ -3523,8 +8557,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addSupplier = async (
     data: Omit<Supplier, 'id' | 'supplierId' | 'balanceDue' | 'createdAt' | 'updatedAt'>
   ): Promise<Supplier> => {
+    assertOnlineForLiveWrite('add a supplier');
     const nextIdNum = suppliers.length + 1;
-    const today = '2026-03-07';
+    const today = getClinicToday();
     const newSup: Supplier = {
       ...data,
       id: `sup-${Date.now()}`,
@@ -3542,38 +8577,46 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: newSup.supplierId }
     );
 
-    try {
-      await setDoc(doc(db, 'suppliers', newSup.id), newSup);
-    } catch (error) {
-      console.warn('Firestore supplier save notice:', error);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'suppliers', newSup.id), newSup);
+      } catch (error) {
+        console.warn('Firestore supplier save notice:', error);
+      }
     }
 
     return newSup;
   };
 
   const updateSupplier = async (id: string, data: Partial<Supplier>): Promise<void> => {
+    assertOnlineForLiveWrite('update supplier');
+    const today = getClinicToday();
     setSuppliers((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, ...data, updatedAt: '2026-03-07' } : s))
+      prev.map((s) => (s.id === id ? { ...s, ...data, updatedAt: today } : s))
     );
     await logAction('SUPPLIER_UPDATED', 'Suppliers', `Updated supplier record (${id})`, currentUser?.name, {
       targetId: id,
     });
-    try {
-      await updateDoc(doc(db, 'suppliers', id), { ...data, updatedAt: '2026-03-07' });
-    } catch (e) {
-      console.warn('Supplier update notice:', e);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'suppliers', id), { ...data, updatedAt: today });
+      } catch (e) {
+        console.warn('Supplier update notice:', e);
+      }
     }
   };
 
   const addPurchaseOrder = async (
     data: Omit<PurchaseOrder, 'id' | 'orderNumber' | 'date' | 'status'>
   ): Promise<PurchaseOrder> => {
+    assertOnlineForLiveWrite('create a purchase order');
     const nextPoNum = 315 + purchases.length;
+    const today = getClinicToday();
     const newPo: PurchaseOrder = {
       ...data,
       id: `po-${Date.now()}`,
       orderNumber: `PO-2026-0${nextPoNum}`,
-      date: '2026-03-07',
+      date: today,
       status: 'Pending Approval',
     };
     setPurchases((prev) => [newPo, ...prev]);
@@ -3585,16 +8628,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: newPo.orderNumber }
     );
 
-    try {
-      await setDoc(doc(db, 'purchases', newPo.id), newPo);
-    } catch (error) {
-      console.warn('Firestore PO save notice:', error);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'purchases', newPo.id), newPo);
+      } catch (error) {
+        console.warn('Firestore PO save notice:', error);
+      }
     }
 
     return newPo;
   };
 
   const updatePOStatus = async (id: string, status: POStatus): Promise<void> => {
+    assertOnlineForLiveWrite('update purchase order status');
     setPurchases((prev) => prev.map((p) => (p.id === id ? { ...p, status } : p)));
     await logAction(
       'PO_STATUS_UPDATED',
@@ -3603,10 +8649,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: id, metadata: { status } }
     );
-    try {
-      await updateDoc(doc(db, 'purchases', id), { status });
-    } catch (e) {
-      console.warn('PO status update notice:', e);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'purchases', id), { status });
+      } catch (e) {
+        console.warn('PO status update notice:', e);
+      }
     }
   };
 
@@ -3614,12 +8662,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     poId: string,
     receiptData: Omit<PurchaseReceipt, 'id' | 'receiptNumber'>
   ): Promise<PurchaseReceipt> => {
+    assertOnlineForLiveWrite('record goods receipt');
+    const today = getClinicToday();
     const nextGrnNum = 89 + purchaseReceipts.length;
     const receipt: PurchaseReceipt = {
       ...receiptData,
+      receivedDate: receiptData.receivedDate || today,
       id: `rcpt-${Date.now()}`,
       receiptNumber: `GRN-2026-0${nextGrnNum}`,
     };
+
+    const existingPo = purchases.find((po) => po.id === poId);
+    const updatedPoItems = existingPo
+      ? existingPo.items.map((it) => {
+          const recItem = receipt.items.find((ri) => ri.medicineId === it.medicineId);
+          return recItem ? { ...it, receivedQuantity: it.quantity } : it;
+        })
+      : [];
 
     setPurchaseReceipts((prev) => [receipt, ...prev]);
 
@@ -3630,49 +8689,84 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ...po,
               status: 'Received',
               receiptRef: receipt.receiptNumber,
-              items: po.items.map((it) => {
-                const recItem = receipt.items.find((ri) => ri.medicineId === it.medicineId);
-                return recItem ? { ...it, receivedQuantity: it.quantity } : it;
-              }),
+              items: updatedPoItems,
             }
           : po
       )
     );
 
-    for (const ri of receipt.items) {
-      setMedicines((prev) =>
-        prev.map((m) =>
-          m.id === ri.medicineId
-            ? {
-                ...m,
-                stock: m.stock + ri.receivedQty + ri.freeQty,
-                purchasePrice: ri.purchaseRate,
-                mrp: ri.mrp,
-                sellingPrice: ri.sellingPrice,
-                batchNumber: ri.batchNumber,
-                expiryDate: ri.expiryDate,
-              }
-            : m
-        )
-      );
+    const createdBatches: MedicineBatch[] = [];
+    const createdMovements: StockMovementRecord[] = [];
+    const medUpdates: Array<{ id: string; fields: Partial<Medicine> }> = [];
+    const nowIso = new Date().toISOString();
 
-      try {
-        const batchId = `bat-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        await setDoc(doc(db, 'medicineBatches', batchId), {
-          id: batchId,
-          medicineId: ri.medicineId,
-          medicineName: ri.medicineName,
-          batchNumber: ri.batchNumber,
-          expiryDate: ri.expiryDate,
-          mrp: ri.mrp,
-          sellingPrice: ri.sellingPrice,
-          purchasePrice: ri.purchaseRate,
-          stock: ri.receivedQty + ri.freeQty,
-          receivedDate: '2026-03-07',
-        });
-      } catch (e) {
-        console.warn('Batch creation notice:', e);
+    for (const ri of receipt.items) {
+      const existingMed = medicines.find((m) => m.id === ri.medicineId);
+      const addedQty = ri.receivedQty + ri.freeQty;
+      const prevStock = existingMed?.stock || 0;
+      const nextStock = prevStock + addedQty;
+      const fields: Partial<Medicine> = {
+        stock: nextStock,
+        purchasePrice: ri.purchaseRate,
+        mrp: ri.mrp,
+        sellingPrice: ri.sellingPrice,
+        batchNumber: ri.batchNumber,
+        expiryDate: ri.expiryDate,
+      };
+      medUpdates.push({ id: ri.medicineId, fields });
+
+      const batchObj: MedicineBatch = {
+        id: `bat-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        medicineId: ri.medicineId,
+        medicineName: ri.medicineName,
+        batchNumber: ri.batchNumber,
+        expiryDate: ri.expiryDate,
+        mrp: ri.mrp,
+        sellingPrice: ri.sellingPrice,
+        purchasePrice: ri.purchaseRate,
+        stock: addedQty,
+        unit: existingMed?.unit || 'Strip (10 tabs)',
+        rackLocation: existingMed?.rackLocation || 'Main Store',
+        receivedDate: receipt.receivedDate,
+      };
+      createdBatches.push(batchObj);
+
+      if (addedQty > 0) {
+        createdMovements.push(
+          omitUndefined({
+            id: `mov-grn-${receipt.id}-${batchObj.id}`,
+            medicineId: ri.medicineId,
+            medicineName: ri.medicineName,
+            batchId: batchObj.id,
+            batchNumber: batchObj.batchNumber,
+            expiryDate: batchObj.expiryDate,
+            type: 'INWARD_GRN',
+            quantityDelta: addedQty,
+            previousStock: prevStock,
+            newStock: nextStock,
+            referenceType: 'PurchaseReceipt',
+            referenceId: receipt.id,
+            reason: `GRN ${receipt.receiptNumber} from ${receipt.supplierName}`,
+            performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+            performedByName: currentUser?.name || 'Pharmacy Staff',
+            performedByRole: currentUser?.role,
+            createdAt: nowIso,
+          })
+        );
       }
+    }
+
+    setMedicines((prev) =>
+      prev.map((m) => {
+        const upd = medUpdates.find((u) => u.id === m.id);
+        return upd ? { ...m, ...upd.fields } : m;
+      })
+    );
+    if (createdBatches.length > 0) {
+      setMedicineBatches((prev) => [...createdBatches, ...prev]);
+    }
+    if (createdMovements.length > 0) {
+      setStockMovements((prev) => [...createdMovements, ...prev]);
     }
 
     const totalValPaise = receipt.items.reduce(
@@ -3689,7 +8783,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       supplierId: receipt.supplierId,
       supplierName: receipt.supplierName,
       receiptRef: receipt.receiptNumber,
-      date: '2026-03-07',
+      date: today,
       items: receipt.items,
       subtotal: fromPaise(totalValPaise),
       discount: 0,
@@ -3703,10 +8797,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setPurchaseInvoices((prev) => [newInv, ...prev]);
 
+    const targetSup = suppliers.find((s) => s.id === receipt.supplierId);
+    const nextSupBalance = targetSup
+      ? fromPaise(toPaise(targetSup.balanceDue) + grandTotalPaise)
+      : undefined;
+
     setSuppliers((prev) =>
       prev.map((s) =>
-        s.id === receipt.supplierId
-          ? { ...s, balanceDue: fromPaise(toPaise(s.balanceDue) + grandTotalPaise) }
+        s.id === receipt.supplierId && nextSupBalance !== undefined
+          ? { ...s, balanceDue: nextSupBalance, updatedAt: today }
           : s
       )
     );
@@ -3714,12 +8813,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const newLedger: SupplierLedgerEntry = {
       id: `led-${Date.now()}`,
       supplierId: receipt.supplierId,
-      date: '2026-03-07',
+      date: today,
       type: 'Purchase Invoice',
       referenceNumber: newInv.invoiceNumber,
       debit: newInv.grandTotal,
       credit: 0,
-      balance: 0,
+      balance: nextSupBalance ?? 0,
       notes: `GRN Inward ${receipt.receiptNumber}`,
     };
     setSupplierLedger((prev) => [newLedger, ...prev]);
@@ -3732,11 +8831,35 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: receipt.receiptNumber }
     );
 
-    try {
-      await setDoc(doc(db, 'purchaseReceipts', receipt.id), receipt);
-      await setDoc(doc(db, 'purchaseInvoices', newInv.id), newInv);
-    } catch (e) {
-      console.warn('Receipt persist notice:', e);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'purchaseReceipts', receipt.id), omitUndefined(receipt));
+        await setDoc(doc(db, 'purchaseInvoices', newInv.id), omitUndefined(newInv));
+        if (existingPo) {
+          await updateDoc(doc(db, 'purchases', poId), {
+            status: 'Received',
+            receiptRef: receipt.receiptNumber,
+            items: updatedPoItems,
+          });
+        }
+        for (const u of medUpdates) {
+          await updateDoc(doc(db, 'medicines', u.id), omitUndefined(u.fields));
+        }
+        for (const b of createdBatches) {
+          await setDoc(doc(db, 'medicineBatches', b.id), omitUndefined(b));
+        }
+        for (const mv of createdMovements) {
+          await setDoc(doc(db, 'stockMovements', mv.id), mv);
+        }
+        if (nextSupBalance !== undefined) {
+          await updateDoc(doc(db, 'suppliers', receipt.supplierId), {
+            balanceDue: nextSupBalance,
+            updatedAt: today,
+          });
+        }
+      } catch (e) {
+        console.warn('Receipt persist notice:', e);
+      }
     }
 
     return receipt;
@@ -3745,20 +8868,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addSupplierPayment = async (
     payData: Omit<SupplierPayment, 'id' | 'paymentId' | 'date'>
   ): Promise<SupplierPayment> => {
+    assertOnlineForLiveWrite('record supplier payment');
+    const today = getClinicToday();
     const pay: SupplierPayment = {
       ...payData,
       id: `pay-${Date.now()}`,
       paymentId: `PAY-${Math.floor(1000 + Math.random() * 9000)}`,
-      date: '2026-03-07',
+      date: today,
       verificationStatus: 'Recorded',
     };
+
+    const targetSup = suppliers.find((s) => s.id === pay.supplierId);
+    const nextSupBalance = targetSup
+      ? fromPaise(Math.max(0, toPaise(targetSup.balanceDue) - toPaise(pay.amount)))
+      : undefined;
 
     setSupplierPayments((prev) => [pay, ...prev]);
 
     setSuppliers((prev) =>
       prev.map((s) =>
-        s.id === pay.supplierId
-          ? { ...s, balanceDue: fromPaise(Math.max(0, toPaise(s.balanceDue) - toPaise(pay.amount))) }
+        s.id === pay.supplierId && nextSupBalance !== undefined
+          ? { ...s, balanceDue: nextSupBalance, updatedAt: today }
           : s
       )
     );
@@ -3766,12 +8896,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const led: SupplierLedgerEntry = {
       id: `led-${Date.now()}`,
       supplierId: pay.supplierId,
-      date: '2026-03-07',
+      date: today,
       type: 'Payment Made',
       referenceNumber: pay.paymentId,
       debit: 0,
       credit: pay.amount,
-      balance: 0,
+      balance: nextSupBalance ?? 0,
       notes: `Paid via ${pay.paymentMethod} (${pay.paymentRef || 'Direct'})`,
     };
     setSupplierLedger((prev) => [led, ...prev]);
@@ -3784,10 +8914,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: pay.paymentId, metadata: { amount: pay.amount } }
     );
 
-    try {
-      await setDoc(doc(db, 'supplierPayments', pay.id), pay);
-    } catch (e) {
-      console.warn('Payment persist notice:', e);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'supplierPayments', pay.id), pay);
+        if (nextSupBalance !== undefined) {
+          await updateDoc(doc(db, 'suppliers', pay.supplierId), {
+            balanceDue: nextSupBalance,
+            updatedAt: today,
+          });
+        }
+      } catch (e) {
+        console.warn('Payment persist notice:', e);
+      }
     }
 
     return pay;
@@ -3796,36 +8934,95 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addPurchaseReturn = async (
     retData: Omit<PurchaseReturn, 'id' | 'returnNumber' | 'date'>
   ): Promise<PurchaseReturn> => {
+    assertOnlineForLiveWrite('record purchase return');
+    const today = getClinicToday();
     const ret: PurchaseReturn = {
       ...retData,
       id: `ret-${Date.now()}`,
       returnNumber: `RET-2026-${Math.floor(100 + Math.random() * 900)}`,
-      date: '2026-03-07',
+      date: today,
     };
 
     setPurchaseReturns((prev) => [ret, ...prev]);
 
-    if (ret.status === 'Approved') {
-      setMedicines((prev) =>
-        prev.map((m) =>
-          m.name.toLowerCase().includes(ret.medicineName.toLowerCase())
-            ? { ...m, stock: Math.max(0, m.stock - ret.returnQty) }
-            : m
-        )
-      );
+    const matchedMed =
+      ret.status === 'Approved'
+        ? medicines.find((m) =>
+            m.name.toLowerCase().includes(ret.medicineName.toLowerCase())
+          )
+        : undefined;
+    const prevMedStock = matchedMed?.stock ?? 0;
+    const nextMedStock = matchedMed
+      ? Math.max(0, matchedMed.stock - ret.returnQty)
+      : undefined;
 
-      setSuppliers((prev) =>
-        prev.map((s) =>
-          s.id === ret.supplierId
-            ? {
-                ...s,
-                balanceDue: fromPaise(
-                  Math.max(0, toPaise(s.balanceDue) - toPaise(ret.creditAmount))
-                ),
-              }
-            : s
-        )
-      );
+    const matchedBatch =
+      matchedMed && ret.status === 'Approved'
+        ? medicineBatches.find(
+            (b) =>
+              b.medicineId === matchedMed.id &&
+              b.batchNumber.toLowerCase() === (ret.batchNumber || '').toLowerCase()
+          ) || medicineBatches.find((b) => b.medicineId === matchedMed.id && b.stock > 0)
+        : undefined;
+    const nextBatchStock = matchedBatch
+      ? Math.max(0, matchedBatch.stock - ret.returnQty)
+      : undefined;
+
+    const returnMovement: StockMovementRecord | null =
+      ret.status === 'Approved' && matchedMed && nextMedStock !== undefined
+        ? omitUndefined({
+            id: `mov-pret-${ret.id}`,
+            medicineId: matchedMed.id,
+            medicineName: matchedMed.name,
+            batchId: matchedBatch?.id || `bat-${matchedMed.id}-primary`,
+            batchNumber: matchedBatch?.batchNumber || ret.batchNumber || matchedMed.batchNumber,
+            expiryDate: matchedBatch?.expiryDate || matchedMed.expiryDate,
+            type: 'PURCHASE_RETURN',
+            quantityDelta: -ret.returnQty,
+            previousStock: matchedBatch ? matchedBatch.stock : prevMedStock,
+            newStock: nextBatchStock ?? nextMedStock,
+            referenceType: 'PurchaseReturn',
+            referenceId: ret.id,
+            reason: `Purchase return ${ret.returnNumber} to ${ret.supplierName}`,
+            performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+            performedByName: currentUser?.name || 'Pharmacy Staff',
+            performedByRole: currentUser?.role,
+            createdAt: new Date().toISOString(),
+          })
+        : null;
+
+    const targetSup =
+      ret.status === 'Approved'
+        ? suppliers.find((s) => s.id === ret.supplierId)
+        : undefined;
+    const nextSupBalance = targetSup
+      ? fromPaise(Math.max(0, toPaise(targetSup.balanceDue) - toPaise(ret.creditAmount)))
+      : undefined;
+
+    if (ret.status === 'Approved') {
+      if (matchedMed && nextMedStock !== undefined) {
+        setMedicines((prev) =>
+          prev.map((m) => (m.id === matchedMed.id ? { ...m, stock: nextMedStock } : m))
+        );
+      }
+      if (matchedBatch && nextBatchStock !== undefined) {
+        setMedicineBatches((prev) =>
+          prev.map((b) => (b.id === matchedBatch.id ? { ...b, stock: nextBatchStock } : b))
+        );
+      }
+      if (returnMovement) {
+        setStockMovements((prev) => [returnMovement, ...prev]);
+      }
+
+      if (targetSup && nextSupBalance !== undefined) {
+        setSuppliers((prev) =>
+          prev.map((s) =>
+            s.id === ret.supplierId
+              ? { ...s, balanceDue: nextSupBalance, updatedAt: today }
+              : s
+          )
+        );
+      }
     }
 
     await logAction(
@@ -3836,10 +9033,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: ret.returnNumber }
     );
 
-    try {
-      await setDoc(doc(db, 'purchaseReturns', ret.id), ret);
-    } catch (e) {
-      console.warn('Return persist notice:', e);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'purchaseReturns', ret.id), omitUndefined(ret));
+        if (ret.status === 'Approved') {
+          if (matchedMed && nextMedStock !== undefined) {
+            await updateDoc(doc(db, 'medicines', matchedMed.id), { stock: nextMedStock });
+          }
+          if (matchedBatch && nextBatchStock !== undefined) {
+            await updateDoc(doc(db, 'medicineBatches', matchedBatch.id), {
+              stock: nextBatchStock,
+            }).catch(() => {});
+          }
+          if (returnMovement) {
+            await setDoc(doc(db, 'stockMovements', returnMovement.id), returnMovement);
+          }
+          if (targetSup && nextSupBalance !== undefined) {
+            await updateDoc(doc(db, 'suppliers', ret.supplierId), {
+              balanceDue: nextSupBalance,
+              updatedAt: today,
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('Return persist notice:', e);
+      }
     }
 
     return ret;
@@ -3847,7 +9065,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const syncBoundedAnalyticsWindow = useCallback(
     async (startDate: string, endDate: string): Promise<void> => {
-      if (!firebaseUser) return;
+      if (!firebaseUser || isDemoMode) return;
       setIsSyncing(true);
       try {
         const res = await queryAnalyticsWindowFromFirestore(startDate, endDate, 200);
@@ -3865,11 +9083,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setExpenses((prev) => mergeById(prev, res.expenses));
         setPurchases((prev) => mergeById(prev, res.purchases));
         setSupplierPayments((prev) => mergeById(prev, res.supplierPayments));
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw err;
       } finally {
         setIsSyncing(false);
       }
     },
-    [firebaseUser]
+    [firebaseUser, isDemoMode]
   );
 
   const recordReportExportAudit = useCallback(
@@ -3907,7 +9129,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       );
 
-      if (firebaseUser && currentUser) {
+      if (firebaseUser && !isDemoMode && currentUser) {
         const exportRec: ReportExportAuditRecord = {
           id: `rexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           reportId: params.reportId,
@@ -3923,7 +9145,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await appendReportExportAuditInFirestore(exportRec).catch(() => {});
       }
     },
-    [canPerform, currentUser, firebaseUser, logAccessDenied, logAction]
+    [canPerform, currentUser, firebaseUser, isDemoMode, logAccessDenied, logAction]
   );
 
   // =========================================================================
@@ -3932,36 +9154,43 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshPatientWorkspace = useCallback(async () => {
     if (!isPatientSession) return;
-    if (firebaseUser) {
-      await refreshPatientAccount();
-      if (isPatientActiveLinked && patientAccount?.linkedPatientDocId) {
-        const scoped = await loadPatientScopedWorkspaceFromFirestore({
-          uid: firebaseUser.uid,
-          linkedPatientDocId: patientAccount.linkedPatientDocId,
-          linkedPatientCode: patientAccount.linkedPatientId,
-        });
-        setMyPatientRecord(scoped.patient);
-        setPatientScopedAppointments(scoped.appointments);
-        setPatientScopedConsultations(
-          scoped.consultations.filter((c) =>
-            isConsultationApprovedForPatient(
-              c,
-              patientAccount.linkedPatientDocId,
-              patientAccount.linkedPatientId
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await refreshPatientAccount();
+        if (isPatientActiveLinked && patientAccount?.linkedPatientDocId) {
+          const scoped = await loadPatientScopedWorkspaceFromFirestore({
+            uid: firebaseUser.uid,
+            linkedPatientDocId: patientAccount.linkedPatientDocId,
+            linkedPatientCode: patientAccount.linkedPatientId,
+          });
+          setMyPatientRecord(scoped.patient);
+          setPatientScopedAppointments(scoped.appointments);
+          setPatientScopedConsultations(
+            scoped.consultations.filter((c) =>
+              isConsultationApprovedForPatient(
+                c,
+                patientAccount.linkedPatientDocId,
+                patientAccount.linkedPatientId
+              )
             )
-          )
-        );
-        setPatientScopedInvoices(scoped.invoices);
-        setPatientScopedPayments(scoped.payments);
-        setPatientScopedRefunds(scoped.refunds);
-        setAppointmentSlots(scoped.slotLocks);
-        setPatientCorrectionRequests(scoped.correctionRequests);
-        setPatientScopedNotifications(scoped.notifications);
+          );
+          setPatientScopedInvoices(scoped.invoices);
+          setPatientScopedPayments(scoped.payments);
+          setPatientScopedRefunds(scoped.refunds);
+          setAppointmentSlots(scoped.slotLocks);
+          setPatientCorrectionRequests(scoped.correctionRequests);
+          setPatientScopedNotifications(scoped.notifications);
+        }
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw err;
       }
     }
   }, [
     isPatientSession,
     firebaseUser,
+    isDemoMode,
     refreshPatientAccount,
     isPatientActiveLinked,
     patientAccount?.linkedPatientDocId,
@@ -3975,6 +9204,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     claimedDobOrAge?: string;
     notes?: string;
   }): Promise<PatientLinkRequest> => {
+    assertOnlineForLiveWrite('submit verification request');
     if (!patientAccount) {
       throw new Error('You must sign in with a patient account first.');
     }
@@ -3996,7 +9226,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       createdAt: new Date().toISOString(),
     };
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       const ok = await submitPatientLinkRequestInFirestore(req);
       if (!ok) {
         throw new Error('Unable to submit verification request. Please try again.');
@@ -4039,6 +9269,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     patientDocId: string,
     reviewNotes?: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('approve patient portal link');
     if (!canPerform('patients', 'edit') && currentUser?.role !== 'Admin' && currentUser?.role !== 'Receptionist') {
       await logAccessDenied('patients', 'approve', requestId);
       throw new Error('Only authorized clinic staff (Admin or Receptionist) can approve patient portal links.');
@@ -4062,7 +9293,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
     }
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await approvePatientLinkInFirestore({
         requestId,
         patientUid: req.patientUid,
@@ -4133,6 +9364,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const rejectPatientLinkRequest = async (requestId: string, reason: string): Promise<void> => {
+    assertOnlineForLiveWrite('reject patient portal link');
     if (!canPerform('patients', 'edit') && currentUser?.role !== 'Admin' && currentUser?.role !== 'Receptionist') {
       await logAccessDenied('patients', 'approve', requestId);
       throw new Error('Only authorized clinic staff can reject patient portal link requests.');
@@ -4141,7 +9373,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const req = patientLinkRequests.find((r) => r.id === requestId);
     if (!req) throw new Error('Link request not found.');
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await rejectPatientLinkInFirestore({
         requestId,
         patientUid: req.patientUid,
@@ -4187,13 +9419,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     status: 'active' | 'suspended' | 'unlinked',
     reason?: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('update patient portal access');
     if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Receptionist') {
       await logAccessDenied('patients', 'manage', patientUid);
       throw new Error('Only authorized clinic staff can update patient portal access.');
     }
 
     const acct = patientAccounts.find((a) => a.uid === patientUid);
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await updatePatientPortalAccessStatusInFirestore({
         patientUid,
         linkedPatientDocId: acct?.linkedPatientDocId,
@@ -4239,6 +9472,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     address: string;
     emergencyContact: { name: string; relationship: string; phone: string };
   }): Promise<void> => {
+    assertOnlineForLiveWrite('update contact information');
     if (!isPatientSession || !isPatientActiveLinked || !myPatientRecord) {
       throw new Error('Only verified, linked patients can update their contact profile.');
     }
@@ -4276,6 +9510,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     requestedValue: string;
     reason: string;
   }): Promise<PatientCorrectionRequest> => {
+    assertOnlineForLiveWrite('submit a correction request');
     if (!isPatientActiveLinked || !patientAccount || !myPatientRecord) {
       throw new Error('Verified active patient profile required.');
     }
@@ -4319,6 +9554,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     decision: 'Approved' | 'Rejected',
     reviewNotes: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('review patient correction request');
     if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Receptionist') {
       await logAccessDenied('patients', 'approve', requestId);
       throw new Error('Only authorized clinic staff can review patient correction requests.');
@@ -4358,7 +9594,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    if (firebaseUser) {
+    if (firebaseUser && !isDemoMode) {
       await reviewCorrectionRequestInFirestore({
         requestId,
         decision,
@@ -4421,12 +9657,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     time: string;
     type: Appointment['type'];
     symptoms: string;
+    idempotencyKey?: string;
   }): Promise<Appointment> => {
+    assertOnlineForLiveWrite('book an appointment');
     if (!isPatientActiveLinked || !patientAccount || !myPatientRecord) {
       throw new Error('Only verified, staff-linked patient accounts can book appointments.');
     }
+    if (!isValidClinicDateString(params.date)) {
+      throw new Error('Please choose a valid appointment date.');
+    }
 
-    const doctor = doctors.find((d) => d.name === params.doctorName);
+    const { docSetting: doctor, canonicalDoctorName, doctorId, stableDoctorKey } =
+      resolveDoctorMeta(params.doctorName);
+
     const { slots, closedReason } = computeDoctorAvailableSlots({
       doctor,
       date: params.date,
@@ -4442,13 +9685,205 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Selected slot is no longer available. Please choose another available time.');
     }
 
-    const newApt: Appointment = {
-      id: `apt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      tokenNumber: Math.max(1, patientScopedAppointments.length + 1),
+    const duration = Math.max(
+      5,
+      doctor?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15
+    );
+    const step = doctor?.slotDurationMinutes || clinicSettings.defaultSlotDurationMinutes || 15;
+    const startMins = parseTimeToMinutes(chosenSlot.time);
+    if (startMins === null) {
+      throw new Error('Invalid appointment slot time.');
+    }
+    const endMins = Math.min(1440, startMins + duration);
+    const coveredSlots = getAppointmentCoveredSlots(
+      canonicalDoctorName,
+      params.date,
+      chosenSlot.time,
+      duration,
+      step
+    );
+
+    const recordId = params.idempotencyKey
+      ? sanitizeFirestoreDocId(params.idempotencyKey, 'apt-')
+      : `apt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const nowIso = new Date().toISOString();
+    let assignedToken = Math.max(
+      1,
+      appointments
+        .filter((a) => a.date === params.date && a.doctorName === canonicalDoctorName)
+        .reduce((max, a) => Math.max(max, Number(a.tokenNumber) || 0), 0) + 1
+    );
+    let isRetry = false;
+    let existingAppointment: Appointment | null = null;
+
+    if (firebaseUser && !isDemoPatient) {
+      const aptRef = doc(db, 'appointments', recordId);
+      const slotRefs = coveredSlots.map((s) => doc(db, 'appointmentSlots', s.slotId));
+      const counterId = buildQueueCounterId(stableDoctorKey, params.date);
+      const counterRef = doc(db, 'queueCounters', counterId);
+      const scheduleId = buildDoctorDayScheduleId(stableDoctorKey, params.date);
+      const scheduleRef = doc(db, 'doctorDaySchedules', scheduleId);
+
+      try {
+        await runTransaction(db, async (transaction) => {
+          isRetry = false;
+          existingAppointment = null;
+
+          // --- 1. ALL READS FIRST ---
+          const aptSnap = await transaction.get(aptRef);
+          if (aptSnap.exists()) {
+            const existing = aptSnap.data() as Appointment;
+            const isSameRequest = Boolean(
+              (params.idempotencyKey && existing.idempotencyKey === params.idempotencyKey) ||
+                (existing.patientUid === patientAccount.uid &&
+                  existing.doctorName === canonicalDoctorName &&
+                  existing.date === params.date &&
+                  existing.time === chosenSlot.time)
+            );
+            if (isSameRequest) {
+              isRetry = true;
+              existingAppointment = existing;
+              assignedToken = existing.tokenNumber;
+              return;
+            }
+            throw new Error('Duplicate booking request ID detected. Please refresh and try again.');
+          }
+
+          const scheduleSnap = await transaction.get(scheduleRef);
+          const slotSnaps = await Promise.all(slotRefs.map((r) => transaction.get(r)));
+          const counterSnap = await transaction.get(counterRef);
+
+          // --- 2. VALIDATIONS ---
+          const existingIntervals: DoctorDayScheduleInterval[] = scheduleSnap.exists()
+            ? ((scheduleSnap.data()?.bookedIntervals || []) as DoctorDayScheduleInterval[]).filter(
+                (iv) => iv.status === 'Booked' && iv.appointmentId !== recordId
+              )
+            : [];
+          const overlap = existingIntervals.find(
+            (iv) => Math.max(startMins, iv.startMinutes) < Math.min(endMins, iv.endMinutes)
+          );
+          if (overlap) {
+            throw new Error('This appointment slot was just booked by another patient. Please pick another time.');
+          }
+          for (const sSnap of slotSnaps) {
+            if (sSnap.exists() && (sSnap.data() as AppointmentSlotRecord).status === 'Booked') {
+              throw new Error('This appointment slot was just booked by another patient. Please pick another time.');
+            }
+          }
+
+          const nextSeq = counterSnap.exists()
+            ? Math.max(1, Number(counterSnap.data()?.nextSequence) || 1)
+            : 1;
+          assignedToken = nextSeq;
+
+          // --- 3. ALL WRITES ---
+          transaction.set(
+            counterRef,
+            omitUndefined({
+              id: counterId,
+              doctorId,
+              doctorName: canonicalDoctorName,
+              date: params.date,
+              nextSequence: nextSeq + 1,
+              lastAppointmentId: recordId,
+              updatedAt: nowIso,
+            })
+          );
+
+          transaction.set(
+            scheduleRef,
+            omitUndefined({
+              id: scheduleId,
+              doctorId,
+              doctorName: canonicalDoctorName,
+              date: params.date,
+              bookedIntervals: [
+                ...existingIntervals,
+                {
+                  appointmentId: recordId,
+                  startMinutes: startMins,
+                  endMinutes: endMins,
+                  time: chosenSlot.time,
+                  status: 'Booked' as const,
+                },
+              ],
+              lastAppointmentId: recordId,
+              updatedAt: nowIso,
+            })
+          );
+
+          coveredSlots.forEach((slotObj, idx) => {
+            transaction.set(
+              slotRefs[idx],
+              omitUndefined({
+                id: slotObj.slotId,
+                doctorName: canonicalDoctorName,
+                date: params.date,
+                time: slotObj.time,
+                status: 'Booked' as const,
+                bookedByUid: patientAccount.uid,
+                appointmentId: recordId,
+                updatedAt: nowIso,
+              })
+            );
+          });
+
+          const aptPayload: Appointment = omitUndefined({
+            id: recordId,
+            tokenNumber: assignedToken,
+            patientId: myPatientRecord.id,
+            patientName: myPatientRecord.name,
+            patientPhone: myPatientRecord.phone,
+            doctorId,
+            doctorName: canonicalDoctorName,
+            department: params.department || doctor?.department || 'General Internal Medicine',
+            date: params.date,
+            time: chosenSlot.time,
+            type: params.type,
+            status: 'Scheduled',
+            symptoms: params.symptoms.trim() || 'Online patient portal booking',
+            fee: doctor?.consultationFee ?? clinicSettings.defaultConsultationFee,
+            bookingSource: 'Patient Portal',
+            patientUid: patientAccount.uid,
+            cancellationRequested: false,
+            durationMinutes: duration,
+            idempotencyKey: params.idempotencyKey,
+          });
+          transaction.set(aptRef, aptPayload);
+        });
+
+        reportConnectivitySuccess();
+      } catch (error: any) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Your appointment booking was not saved.');
+        }
+        throw new Error(error?.message || 'Unable to book appointment slot.');
+      }
+
+      if (isRetry && existingAppointment) {
+        const retried = existingAppointment as Appointment;
+        setPatientScopedAppointments((prev) =>
+          prev.some((a) => a.id === retried.id) ? prev : [retried, ...prev]
+        );
+        return retried;
+      }
+    } else if (params.idempotencyKey) {
+      const existing = patientScopedAppointments.find(
+        (a) => a.idempotencyKey === params.idempotencyKey
+      );
+      if (existing) return existing;
+    }
+
+    const newApt: Appointment = omitUndefined({
+      id: recordId,
+      tokenNumber: assignedToken,
       patientId: myPatientRecord.id,
       patientName: myPatientRecord.name,
       patientPhone: myPatientRecord.phone,
-      doctorName: params.doctorName,
+      doctorId,
+      doctorName: canonicalDoctorName,
       department: params.department || doctor?.department || 'General Internal Medicine',
       date: params.date,
       time: chosenSlot.time,
@@ -4459,24 +9894,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       bookingSource: 'Patient Portal',
       patientUid: patientAccount.uid,
       cancellationRequested: false,
-    };
-
-    const slotLock: AppointmentSlotRecord = {
-      id: chosenSlot.slotId,
-      doctorName: newApt.doctorName,
-      date: newApt.date,
-      time: newApt.time,
-      status: 'Booked',
-      bookedByUid: patientAccount.uid,
-      updatedAt: new Date().toISOString(),
-    };
+      durationMinutes: duration,
+      idempotencyKey: params.idempotencyKey,
+    });
 
     if (firebaseUser && !isDemoPatient) {
-      await createPatientSlotAndAppointmentInFirestore(newApt, slotLock);
       const safeStaffNotif = createSafeNotification({
         recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
         title: 'Online Portal Appointment Booked',
-        message: `New Patient Portal appointment scheduled with ${newApt.doctorName} on ${newApt.date} (${newApt.time}).`,
+        message: `New Patient Portal appointment (Token #${assignedToken}) scheduled with ${newApt.doctorName} on ${newApt.date} (${newApt.time}).`,
         type: 'new_appointment',
         category: 'appointments',
         relatedRecordId: newApt.id,
@@ -4485,17 +9911,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await createNotificationInFirestore(safeStaffNotif).catch(() => {});
     }
 
-    setAppointmentSlots((prev) => [
-      ...prev.filter((s) => s.id !== slotLock.id),
-      slotLock,
-    ]);
-    setPatientScopedAppointments((prev) => [newApt, ...prev]);
-    setAppointments((prev) => [newApt, ...prev]);
+    const coveredSet = new Set(coveredSlots.map((s) => s.slotId));
+    const newSlotLocks: AppointmentSlotRecord[] = coveredSlots.map((s) => ({
+      id: s.slotId,
+      doctorName: newApt.doctorName,
+      date: newApt.date,
+      time: s.time,
+      status: 'Booked',
+      bookedByUid: patientAccount.uid,
+      appointmentId: newApt.id,
+      updatedAt: nowIso,
+    }));
+
+    setAppointmentSlots((prev) => [...prev.filter((s) => !coveredSet.has(s.id)), ...newSlotLocks]);
+    setPatientScopedAppointments((prev) =>
+      prev.some((a) => a.id === newApt.id) ? prev : [newApt, ...prev]
+    );
+    setAppointments((prev) =>
+      prev.some((a) => a.id === newApt.id) ? prev : [newApt, ...prev]
+    );
 
     const patientConfirmNotif = createSafeNotification({
       recipientUid: patientAccount.uid,
       title: 'Appointment Request Confirmed',
-      message: `Your appointment with ${newApt.doctorName} on ${newApt.date} at ${newApt.time} is scheduled.`,
+      message: `Your appointment with ${newApt.doctorName} on ${newApt.date} at ${newApt.time} is scheduled (Token #${assignedToken}).`,
       type: 'new_appointment',
       category: 'appointments',
       relatedRecordId: newApt.id,
@@ -4509,6 +9948,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     appointmentId: string,
     reason: string
   ): Promise<void> => {
+    assertOnlineForLiveWrite('request appointment cancellation');
     if (!isPatientActiveLinked || !patientAccount || !myPatientRecord) {
       throw new Error('Verified active patient session required.');
     }
@@ -4555,35 +9995,100 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     consultationId: string,
     status: PrescriptionApprovalStatus
   ): Promise<void> => {
-    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Doctor') {
-      await logAccessDenied('prescriptions', 'approve', consultationId);
-      throw new Error('Only an authorized Doctor or Admin can approve or hold digital prescriptions.');
+    assertOnlineForLiveWrite('update prescription approval status');
+    try {
+      assertDoctorCanApprovePrescription(currentUser);
+    } catch (err: any) {
+      await logAccessDenied('prescriptions', 'approve', consultationId, err?.message);
+      throw err;
     }
 
     const target = consultations.find((c) => c.id === consultationId);
     if (!target) throw new Error('Consultation record not found.');
 
-    const approvedAt = status === 'Approved' ? new Date().toISOString() : undefined;
-    setConsultations((prev) =>
-      prev.map((c) =>
-        c.id === consultationId ? { ...c, prescriptionStatus: status, approvedAt } : c
-      )
-    );
+    const nowIso = new Date().toISOString();
+    const actorUid = currentUser!.id;
+    const actorName = currentUser!.name;
+    const updatedCons: Consultation = {
+      ...target,
+      prescriptionStatus: status,
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+      updatedByName: actorName,
+      ...(status === 'Approved'
+        ? {
+            approvedAt: nowIso,
+            approvedByUid: actorUid,
+            approvedByName: actorName,
+          }
+        : {}),
+    };
 
-    if (firebaseUser) {
-      await updateDoc(doc(db, 'consultations', consultationId), {
-        prescriptionStatus: status,
-        ...(approvedAt ? { approvedAt } : {}),
-      }).catch((err) => {
-        console.warn('Consultation status update notice:', err);
-      });
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await runTransaction(db, async (tx) => {
+          const consRef = doc(db, 'consultations', consultationId);
+          const visitSubRef = doc(db, 'patients', target.patientId, 'visits', consultationId);
+          const rxRef = doc(db, 'prescriptions', consultationId);
+
+          const [consSnap, visitSnap] = await Promise.all([
+            tx.get(consRef),
+            tx.get(visitSubRef),
+          ]);
+          if (!consSnap.exists()) {
+            throw new Error(`Consultation ${consultationId} not found in Firestore.`);
+          }
+
+          const patch: Record<string, unknown> = {
+            prescriptionStatus: status,
+            updatedAt: nowIso,
+            updatedByUid: actorUid,
+            updatedByName: actorName,
+          };
+          if (status === 'Approved') {
+            patch.approvedAt = nowIso;
+            patch.approvedByUid = actorUid;
+            patch.approvedByName = actorName;
+          }
+
+          tx.update(consRef, patch);
+          if (visitSnap.exists()) {
+            tx.update(visitSubRef, patch);
+          }
+          tx.set(
+            rxRef,
+            omitUndefined(
+              buildPrescriptionRecordFromConsultation(updatedCons) as unknown as Record<string, unknown>
+            )
+          );
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        if (isLikelyNetworkError(error)) {
+          throw new Error('Network connection lost. Prescription status was not updated.');
+        }
+        throw error instanceof Error
+          ? error
+          : new Error('Failed to update prescription approval status in Firestore.');
+      }
     }
+
+    setConsultations((prev) =>
+      prev.map((c) => (c.id === consultationId ? updatedCons : c))
+    );
+    const updatedRx = buildPrescriptionRecordFromConsultation(updatedCons);
+    setPrescriptions((prev) =>
+      prev.some((r) => r.id === updatedRx.id)
+        ? prev.map((r) => (r.id === updatedRx.id ? updatedRx : r))
+        : [updatedRx, ...prev]
+    );
 
     await logAction(
       status === 'Approved' ? 'PRESCRIPTION_APPROVED' : 'PRESCRIPTION_HELD_AS_DRAFT',
       'Prescriptions',
-      `Consultation ${consultationId} prescription status set to '${status}' by ${currentUser?.name}.`,
-      currentUser?.name,
+      `Consultation ${consultationId} prescription status set to '${status}' by Dr. ${actorName}.`,
+      actorName,
       { targetId: consultationId }
     );
 
@@ -4646,11 +10151,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         patients,
         medicines,
+        medicineBatches,
+        dispensings,
+        stockMovements,
         invoices,
         payments,
         refunds,
         appointments,
         consultations,
+        prescriptions,
         suppliers,
         purchases,
         purchaseReceipts,
@@ -4679,17 +10188,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authorizePendingUser,
         updateRolePermissions,
         addPatient,
+        updatePatientProfile,
+        archivePatient,
+        reactivatePatient,
         checkDuplicatePatient,
         addPatientVisit,
         addMedicine,
         adjustMedicineStock,
+        dispensePrescription,
         addInvoice,
+        cancelInvoice,
         recordInvoicePayment,
         createBillingRefund,
         reviewBillingRefund,
         bookAppointment,
         updateAppointmentStatus,
+        rescheduleAppointment,
         addConsultation,
+        updateConsultationRecord,
         addExpense,
         updateDraftExpense,
         transitionExpenseStatus,
@@ -4731,6 +10247,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         formatCurrency,
         getClinicToday,
         isFirebaseLive,
+        isDemoMode,
+        isOffline,
         isSyncing,
         refreshFromFirestore,
         syncBoundedAnalyticsWindow,

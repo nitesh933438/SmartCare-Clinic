@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { reportConnectivityFailure } from './connectivity';
 
 export enum OperationType {
   CREATE = 'create',
@@ -31,6 +32,7 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  reportConnectivityFailure(error);
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {

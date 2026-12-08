@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useData } from '../../context/DataContext';
 import { Medicine, MedicineCategory } from '../../types/clinic';
+import { addDaysToIso } from '../../lib/analyticsEngine';
 import { X, Pill, AlertCircle, Plus } from 'lucide-react';
 
 interface AddMedicineModalProps {
@@ -14,14 +15,14 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
   onClose,
 }) => {
   const { t } = useLanguage();
-  const { addMedicine } = useData();
+  const { addMedicine, getClinicToday } = useData();
 
   const [name, setName] = useState('');
   const [genericName, setGenericName] = useState('');
   const [category, setCategory] = useState<MedicineCategory>('Antibiotics');
   const [manufacturer, setManufacturer] = useState('');
   const [batchNumber, setBatchNumber] = useState('');
-  const [expiryDate, setExpiryDate] = useState('2027-12-31');
+  const [expiryDate, setExpiryDate] = useState(addDaysToIso(getClinicToday(), 365));
   const [mrp, setMrp] = useState<number | ''>(150);
   const [sellingPrice, setSellingPrice] = useState<number | ''>(140);
   const [purchasePrice, setPurchasePrice] = useState<number | ''>(100);

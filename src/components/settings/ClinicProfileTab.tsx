@@ -142,6 +142,8 @@ export const ClinicProfileTab: React.FC = () => {
                 <img
                   src={activeLogoSrc}
                   alt="Clinic Logo Preview"
+                  loading="lazy"
+                  decoding="async"
                   className="w-14 h-14 rounded-lg object-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1"
                 />
               ) : (
