@@ -1,0 +1,305 @@
+import React from 'react';
+import { useLanguage } from '../../context/LanguageContext';
+import { useData } from '../../context/DataContext';
+import { Invoice } from '../../types/clinic';
+import { toPaise, fromPaise } from '../../lib/financeMath';
+import { isSafeLogoUrl } from '../../lib/clinicFormatting';
+import {
+  X,
+  Printer,
+  Receipt,
+  CheckCircle2,
+  Activity,
+  Clock,
+} from 'lucide-react';
+
+interface InvoiceModalProps {
+  invoice: Invoice | null;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export const InvoiceModal: React.FC<InvoiceModalProps> = ({
+  invoice,
+  isOpen,
+  onClose,
+}) => {
+  const { t } = useLanguage();
+  const { clinicSettings, formatDate, formatTime, formatCurrency } = useData();
+
+  if (!isOpen || !invoice) return null;
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const grandTotalPaise = toPaise(invoice.grandTotal);
+  const paidPaise =
+    invoice.paidAmount !== undefined
+      ? toPaise(invoice.paidAmount)
+      : invoice.paymentStatus === 'Paid'
+      ? grandTotalPaise
+      : 0;
+  const balanceDuePaise = Math.max(0, grandTotalPaise - paidPaise);
+  const refundedPaise = toPaise(invoice.refundedAmount || 0);
+
+  const profileLabel =
+    invoice.type === 'both'
+      ? 'Unified (Consultation + Pharmacy)'
+      : invoice.type === 'consultation_only'
+      ? 'Doctor Consultation OPD'
+      : invoice.type === 'procedure_service' || invoice.type === 'other_income'
+      ? invoice.serviceCategory || 'Clinical Procedure / Service'
+      : 'Pharmacy Over-The-Counter Dispense';
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden my-6 animate-in fade-in zoom-in-95">
+        {/* Modal Top Actions */}
+        <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between print:hidden">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <Receipt className="w-4 h-4 text-teal-600" />
+            <span>{t.billing.invoicePreview}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="px-3 py-1.5 text-xs font-medium bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{t.billing.printReceipt}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Invoice Container */}
+        <div className="p-6 sm:p-8 space-y-6 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900">
+          {/* Clinic Header */}
+          <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-800 pb-5">
+            <div>
+              <div className="flex items-center gap-2">
+                {clinicSettings.logoUrl && isSafeLogoUrl(clinicSettings.logoUrl) ? (
+                  <img
+                    src={clinicSettings.logoUrl}
+                    alt={clinicSettings.clinicName}
+                    className="w-8 h-8 rounded-lg object-contain border border-slate-200 dark:border-slate-700 bg-white"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-teal-600 text-white flex items-center justify-center font-bold">
+                    <Activity className="w-5 h-5" />
+                  </div>
+                )}
+                <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  {clinicSettings.clinicName}
+                </h2>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                {clinicSettings.tagline}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {clinicSettings.address} · Phone: {clinicSettings.phone}
+              </p>
+              <p className="text-[11px] text-slate-400 font-mono">
+                GSTIN: {clinicSettings.gstin} · Drug License: {clinicSettings.drugLicense}
+              </p>
+            </div>
+
+            <div className="text-right">
+              <span className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400 block">
+                TAX INVOICE
+              </span>
+              <div className="text-sm font-mono font-bold text-slate-900 dark:text-white mt-1">
+                {invoice.invoiceNumber}
+              </div>
+              <div className="text-xs text-slate-500 font-mono mt-0.5">
+                Date: {formatDate(invoice.date)} {formatTime(invoice.time)}
+              </div>
+              <div
+                className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                  invoice.paymentStatus === 'Paid'
+                    ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+                    : invoice.paymentStatus === 'Partial'
+                    ? 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800'
+                    : 'text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+                }`}
+              >
+                {invoice.paymentStatus === 'Paid' ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <Clock className="w-3 h-3" />
+                )}
+                <span>
+                  {invoice.paymentStatus} ({invoice.paymentMode})
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Billed To & Attending Doctor */}
+          <div className="grid grid-cols-2 gap-4 text-xs bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-100 dark:border-slate-800">
+            <div>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                Billed To (Patient)
+              </span>
+              <div className="font-bold text-sm text-slate-900 dark:text-white">
+                {invoice.patientName}
+              </div>
+              <div className="text-slate-500 font-mono mt-0.5">
+                Phone: {invoice.patientPhone}
+              </div>
+              <div className="text-slate-400 font-mono text-[11px]">
+                Patient ID: {invoice.patientId}
+              </div>
+            </div>
+
+            <div>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                Transaction Profile
+              </span>
+              <div className="font-medium text-slate-800 dark:text-slate-200">
+                Type: {profileLabel}
+              </div>
+              {invoice.doctorName && (
+                <div className="text-slate-600 dark:text-slate-400 mt-0.5">
+                  Doctor: {invoice.doctorName}
+                </div>
+              )}
+              <div className="text-slate-400 text-[11px] mt-0.5">
+                Terminal Operator: {invoice.billedBy}
+              </div>
+            </div>
+          </div>
+
+          {/* Itemized Table */}
+          <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 font-semibold">
+                  <th className="py-2.5 px-3">Item Description</th>
+                  <th className="py-2.5 px-3 font-mono">Batch</th>
+                  <th className="py-2.5 px-3 text-center font-mono">Qty</th>
+                  <th className="py-2.5 px-3 text-right font-mono">Rate (₹)</th>
+                  <th className="py-2.5 px-3 text-right font-mono">Tax %</th>
+                  <th className="py-2.5 px-3 text-right font-mono">Total (₹)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {invoice.consultationFee > 0 && (
+                  <tr>
+                    <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                      OPD Doctor Consultation Fee ({invoice.doctorName || 'Attending Physician'})
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-400 font-mono">—</td>
+                    <td className="py-2.5 px-3 text-center font-mono">1</td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {invoice.consultationFee.toFixed(2)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono text-slate-400">0%</td>
+                    <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums text-slate-900 dark:text-white">
+                      {invoice.consultationFee.toFixed(2)}
+                    </td>
+                  </tr>
+                )}
+
+                {invoice.serviceFee && invoice.serviceFee > 0 && (
+                  <tr>
+                    <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                      {invoice.serviceDescription || invoice.serviceCategory || 'Clinical Service'}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-400 font-mono">—</td>
+                    <td className="py-2.5 px-3 text-center font-mono">1</td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {invoice.serviceFee.toFixed(2)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono text-slate-400">0%</td>
+                    <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums text-slate-900 dark:text-white">
+                      {invoice.serviceFee.toFixed(2)}
+                    </td>
+                  </tr>
+                )}
+
+                {invoice.items.map((it, idx) => (
+                  <tr key={idx}>
+                    <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                      {it.medicineName}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-slate-500">{it.batch}</td>
+                    <td className="py-2.5 px-3 text-center font-mono tabular-nums">{it.quantity}</td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      {it.unitPrice.toFixed(2)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">{it.taxPercent}%</td>
+                    <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums text-slate-900 dark:text-white">
+                      {it.total.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Subtotal & Grand Total Breakdown */}
+          <div className="flex justify-end text-xs">
+            <div className="w-72 space-y-1.5 font-mono">
+              <div className="flex justify-between text-slate-500">
+                <span>Subtotal:</span>
+                <span className="tabular-nums">{formatCurrency(invoice.subtotal)}</span>
+              </div>
+              {invoice.discountAmount > 0 && (
+                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                  <span>Discount:</span>
+                  <span className="tabular-nums">-{formatCurrency(invoice.discountAmount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-slate-500">
+                <span>GST Tax:</span>
+                <span className="tabular-nums">+{formatCurrency(invoice.taxAmount)}</span>
+              </div>
+              <div className="border-t border-slate-200 dark:border-slate-800 pt-2 flex justify-between text-sm font-bold text-slate-900 dark:text-white">
+                <span>Grand Total:</span>
+                <span className="tabular-nums text-teal-600 dark:text-teal-400">
+                  {formatCurrency(invoice.grandTotal)}
+                </span>
+              </div>
+              <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                <span>Amount Paid:</span>
+                <span className="tabular-nums">{formatCurrency(fromPaise(paidPaise))}</span>
+              </div>
+              {balanceDuePaise > 0 && (
+                <div className="flex justify-between font-bold text-amber-600 dark:text-amber-400">
+                  <span>Balance Due:</span>
+                  <span className="tabular-nums">{formatCurrency(fromPaise(balanceDuePaise))}</span>
+                </div>
+              )}
+              {refundedPaise > 0 && (
+                <div className="flex justify-between text-rose-600 dark:text-rose-400">
+                  <span>Refunded / Credit Note:</span>
+                  <span className="tabular-nums">-{formatCurrency(fromPaise(refundedPaise))}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Notes & Clinic Footer */}
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div>
+              <span>Notes: {invoice.notes || 'Computer generated tax invoice. No signature required.'}</span>
+            </div>
+            <div className="text-[10px] font-mono text-slate-400">
+              {clinicSettings.clinicName} · {clinicSettings.timezone}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

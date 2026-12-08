@@ -1,0 +1,846 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Clinic staff member authorization, role assignment and account status",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 128 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "role": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended", "rejected"] },
+        "department": { "type": "string", "maxLength": 128 },
+        "clinicId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "lastLogin": { "type": "string", "maxLength": 64 },
+        "phone": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["uid", "name", "email", "role", "status"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Outpatient clinic medical record and demographic details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "age": { "type": "number" },
+        "gender": { "type": "string", "enum": ["Male", "Female", "Other"] },
+        "bloodGroup": { "type": "string", "maxLength": 16 },
+        "registrationDate": { "type": "string" },
+        "lastVisit": { "type": "string" },
+        "allergies": { "type": "array" },
+        "address": { "type": "string", "maxLength": 256 },
+        "chronicConditions": { "type": "array" },
+        "emergencyContact": { "type": "object" },
+        "portalUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["patientId", "name", "phone", "age", "gender"]
+    },
+    "PatientVisit": {
+      "title": "PatientVisit",
+      "description": "Outpatient clinical consultation visit encounters and vitals history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "appointmentId": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "vitals": { "type": "object" },
+        "chiefComplaints": { "type": "string", "maxLength": 512 },
+        "diagnosis": { "type": "string", "maxLength": 256 },
+        "clinicalNotes": { "type": "string", "maxLength": 1024 },
+        "followUpDays": { "type": "number" },
+        "prescriptionStatus": { "type": "string", "enum": ["Draft", "Approved"] },
+        "approvedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["patientId", "doctorName", "date", "diagnosis"]
+    },
+    "Prescription": {
+      "title": "Prescription",
+      "description": "Electronic prescription orders linked to consultation visits",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "rxNumber": { "type": "string", "maxLength": 64 },
+        "visitId": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "diagnosis": { "type": "string", "maxLength": 256 },
+        "items": { "type": "array" },
+        "instructions": { "type": "string", "maxLength": 512 },
+        "followUpDays": { "type": "number" },
+        "prescriptionStatus": { "type": "string", "enum": ["Draft", "Approved"] }
+      },
+      "required": ["rxNumber", "patientName", "doctorName", "items"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "Pharmacy medicine catalogue with lot batch details and stock levels",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string", "maxLength": 128 },
+        "genericName": { "type": "string", "maxLength": 256 },
+        "category": { "type": "string", "maxLength": 64 },
+        "manufacturer": { "type": "string", "maxLength": 128 },
+        "batchNumber": { "type": "string", "maxLength": 64 },
+        "expiryDate": { "type": "string", "maxLength": 32 },
+        "mrp": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "purchasePrice": { "type": "number" },
+        "stock": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 64 },
+        "reorderLevel": { "type": "number" },
+        "rackLocation": { "type": "string", "maxLength": 64 },
+        "prescriptionRequired": { "type": "boolean" }
+      },
+      "required": ["name", "genericName", "batchNumber", "sellingPrice", "stock"]
+    },
+    "MedicineBatch": {
+      "title": "MedicineBatch",
+      "description": "Lot-level physical inventory batches with procurement tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "medicineId": { "type": "string", "maxLength": 64 },
+        "medicineName": { "type": "string", "maxLength": 128 },
+        "batchNumber": { "type": "string", "maxLength": 64 },
+        "expiryDate": { "type": "string", "maxLength": 32 },
+        "mrp": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "purchasePrice": { "type": "number" },
+        "stock": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 64 },
+        "rackLocation": { "type": "string", "maxLength": 64 },
+        "receivedDate": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["medicineId", "batchNumber", "expiryDate", "stock"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Unified OPD consultation fee, procedure/service, and pharmacy medicine dispense invoice",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "time": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["medicine_only", "consultation_only", "both", "procedure_service", "other_income"] },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "patientPhone": { "type": "string", "maxLength": 32 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "consultationFee": { "type": "number" },
+        "serviceCategory": { "type": "string", "maxLength": 64 },
+        "serviceDescription": { "type": "string", "maxLength": 256 },
+        "serviceFee": { "type": "number" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "refundedAmount": { "type": "number" },
+        "paymentMode": { "type": "string", "maxLength": 32 },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Pending", "Partial", "Cancelled"] },
+        "status": { "type": "string", "enum": ["Active", "Cancelled"] },
+        "notes": { "type": "string", "maxLength": 512 },
+        "billedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["invoiceNumber", "patientName", "grandTotal", "paymentStatus"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Receipt payments collected for consultation, procedures, or pharmacy bills with verification status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "paymentId": { "type": "string", "maxLength": 64 },
+        "invoiceId": { "type": "string", "maxLength": 64 },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["Cash", "UPI", "Card", "Bank Transfer"] },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Pending", "Partial"] },
+        "transactionRef": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 32 },
+        "date": { "type": "string", "maxLength": 32 },
+        "collectedBy": { "type": "string", "maxLength": 128 },
+        "verificationStatus": { "type": "string", "enum": ["Recorded", "Verified", "Disputed"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "maxLength": 32 },
+        "bankStatementRef": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 512 }
+      },
+      "required": ["paymentId", "invoiceId", "amount", "paymentMode"]
+    },
+    "BillingRefund": {
+      "title": "BillingRefund",
+      "description": "Credit notes and approved billing refunds linked to finalized invoices without overwriting them",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "refundNumber": { "type": "string", "maxLength": 64 },
+        "invoiceId": { "type": "string", "maxLength": 64 },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "refundMode": { "type": "string", "enum": ["Cash", "UPI", "Card", "Bank Transfer"] },
+        "reason": { "type": "string", "maxLength": 512 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "date": { "type": "string", "maxLength": 32 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "verificationStatus": { "type": "string", "enum": ["Recorded", "Verified", "Disputed"] },
+        "notes": { "type": "string", "maxLength": 512 }
+      },
+      "required": ["refundNumber", "invoiceId", "amount", "refundMode", "status"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Outpatient clinic consultation token appointment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tokenNumber": { "type": "number" },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "patientPhone": { "type": "string", "maxLength": 32 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "time": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Scheduled", "In Consultation", "Completed", "Cancelled"] },
+        "symptoms": { "type": "string", "maxLength": 256 },
+        "fee": { "type": "number" },
+        "bookingSource": { "type": "string", "enum": ["Reception", "Walk-in", "Follow-up", "Patient Portal"] },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "cancellationRequested": { "type": "boolean" },
+        "cancellationReason": { "type": "string", "maxLength": 256 },
+        "cancellationRequestedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["tokenNumber", "patientName", "doctorName", "date", "status"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Pharmaceutical distributor and vendor agency details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "supplierId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 128 },
+        "contactPerson": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 128 },
+        "address": { "type": "string", "maxLength": 256 },
+        "gstin": { "type": "string", "maxLength": 32 },
+        "drugLicenseNo": { "type": "string", "maxLength": 64 },
+        "creditDays": { "type": "number" },
+        "openingBalance": { "type": "number" },
+        "balanceDue": { "type": "number" },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] }
+      },
+      "required": ["name", "phone", "status"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Procurement orders placed with pharmaceutical distributors",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderNumber": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 64 },
+        "supplierName": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "maxLength": 32 },
+        "totalAmount": { "type": "number" },
+        "itemsCount": { "type": "number" },
+        "paymentStatus": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["orderNumber", "supplierName", "totalAmount", "status"]
+    },
+    "PurchaseReceipt": {
+      "title": "PurchaseReceipt",
+      "description": "Goods received notes (GRN) for pharmacy procurement",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "poId": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 64 },
+        "supplierName": { "type": "string", "maxLength": 128 },
+        "supplierInvoiceRef": { "type": "string", "maxLength": 64 },
+        "receivedDate": { "type": "string", "maxLength": 32 },
+        "items": { "type": "array" },
+        "receivedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["receiptNumber", "supplierId", "receivedDate"]
+    },
+    "PurchaseInvoice": {
+      "title": "PurchaseInvoice",
+      "description": "Vendor purchase invoices for Accounts Payable balance tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 64 },
+        "supplierName": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "grandTotal": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "outstandingAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Partial", "Unpaid"] }
+      },
+      "required": ["invoiceNumber", "supplierId", "grandTotal", "paymentStatus"]
+    },
+    "SupplierPayment": {
+      "title": "SupplierPayment",
+      "description": "Vendor settlement disbursements recorded against supplier payables",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "paymentId": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 64 },
+        "supplierName": { "type": "string", "maxLength": 128 },
+        "invoiceId": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "Bank Transfer", "UPI", "Cheque", "Other"] },
+        "paymentRef": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "recordedBy": { "type": "string", "maxLength": 128 },
+        "verificationStatus": { "type": "string", "enum": ["Recorded", "Verified", "Disputed"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["paymentId", "supplierId", "amount", "paymentMethod", "date"]
+    },
+    "PurchaseReturn": {
+      "title": "PurchaseReturn",
+      "description": "Debit notes and stock returns issued back to distributors",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "returnNumber": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 64 },
+        "supplierName": { "type": "string", "maxLength": 128 },
+        "medicineName": { "type": "string", "maxLength": 128 },
+        "returnQty": { "type": "number" },
+        "creditAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "date": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["returnNumber", "supplierId", "creditAmount", "status"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operating disbursements across 12 standard clinic categories with approval workflow",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "expenseId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 256 },
+        "category": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 32 },
+        "paymentMode": { "type": "string", "enum": ["Bank Transfer", "Cash", "UPI", "Card", "Cheque"] },
+        "vendorPayee": { "type": "string", "maxLength": 128 },
+        "recordedBy": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 512 },
+        "attachmentRef": { "type": "string", "maxLength": 256 },
+        "status": { "type": "string", "enum": ["Draft", "Pending Approval", "Approved", "Rejected", "Cancelled"] },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedAt": { "type": "string", "maxLength": 32 },
+        "approvalReason": { "type": "string", "maxLength": 512 },
+        "rejectionReason": { "type": "string", "maxLength": 512 },
+        "verificationStatus": { "type": "string", "enum": ["Recorded", "Verified", "Disputed"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["title", "category", "amount", "date", "status"]
+    },
+    "ExpenseApproval": {
+      "title": "ExpenseApproval",
+      "description": "Append-only governance log recording expense submissions, edits, approvals, and rejections",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "approvalId": { "type": "string", "maxLength": 64 },
+        "expenseId": { "type": "string", "maxLength": 64 },
+        "expenseCode": { "type": "string", "maxLength": 64 },
+        "expenseTitle": { "type": "string", "maxLength": 256 },
+        "amount": { "type": "number" },
+        "action": { "type": "string", "enum": ["Created Draft", "Submitted", "Edited Draft", "Approved", "Rejected", "Cancelled"] },
+        "previousStatus": { "type": "string", "maxLength": 32 },
+        "newStatus": { "type": "string", "maxLength": 32 },
+        "actorName": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 512 },
+        "timestamp": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["approvalId", "expenseId", "action", "newStatus", "actorName"]
+    },
+    "SalaryPayment": {
+      "title": "SalaryPayment",
+      "description": "Strictly restricted staff salary & payroll disbursements accessible only to Admin and Accountant roles",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "paymentId": { "type": "string", "maxLength": 64 },
+        "staffId": { "type": "string", "maxLength": 64 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "staffRole": { "type": "string", "maxLength": 64 },
+        "salaryPeriod": { "type": "string", "maxLength": 64 },
+        "grossAmount": { "type": "number" },
+        "deductions": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "paymentDate": { "type": "string", "maxLength": 32 },
+        "paymentMethod": { "type": "string", "enum": ["Bank Transfer", "UPI", "Cash", "Cheque"] },
+        "paymentRef": { "type": "string", "maxLength": 128 },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Pending", "On Hold"] },
+        "recordedBy": { "type": "string", "maxLength": 128 },
+        "verificationStatus": { "type": "string", "enum": ["Recorded", "Verified", "Disputed"] }
+      },
+      "required": ["paymentId", "staffName", "salaryPeriod", "grossAmount", "netAmount", "paymentStatus"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Permanent clinic staff directory profile linked to Firebase auth UID when onboarded",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "designation": { "type": "string", "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 128 },
+        "qualification": { "type": "string", "maxLength": 128 },
+        "licenseNumber": { "type": "string", "maxLength": 64 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 128 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "shift": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["On Duty", "Off Duty", "On Leave", "Inactive"] },
+        "employmentStatus": { "type": "string", "enum": ["Active", "Inactive", "Pending"] },
+        "joiningDate": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["employeeId", "name", "email", "role", "employmentStatus"]
+    },
+    "StaffInvitation": {
+      "title": "StaffInvitation",
+      "description": "Admin-assisted onboarding invitation records awaiting sign-up and authorization",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "inviteCode": { "type": "string", "maxLength": 64 },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "department": { "type": "string", "maxLength": 128 },
+        "designation": { "type": "string", "maxLength": 128 },
+        "intendedRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "status": { "type": "string", "enum": ["Invited (Awaiting Sign-Up)", "Pending Approval", "Activated", "Revoked"] },
+        "invitedByUid": { "type": "string", "maxLength": 128 },
+        "invitedByName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["inviteCode", "email", "intendedRole", "status"]
+    },
+    "RolePermissions": {
+      "title": "RolePermissions",
+      "description": "Fine-grained RBAC permission matrix document keyed by StaffRole",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "modules": { "type": "object" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["role", "modules"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable compliance, RBAC, authentication, and operational activity trail",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "timestamp": { "type": "string", "maxLength": 32 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "staffId": { "type": "string", "maxLength": 64 },
+        "userName": { "type": "string", "maxLength": 128 },
+        "userRole": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 64 },
+        "module": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "result": { "type": "string", "enum": ["Success", "Failure", "Denied"] },
+        "reason": { "type": "string", "maxLength": 256 },
+        "metadata": { "type": "object" },
+        "details": { "type": "string", "maxLength": 512 },
+        "ipAddress": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["timestamp", "userName", "action", "module", "details"]
+    },
+    "ClinicSettings": {
+      "title": "ClinicSettings",
+      "description": "Clinic facility profile, tax numbers, hours, timezone, currency, invoice prefix, and Rx letterhead",
+      "type": "object",
+      "properties": {
+        "clinicName": { "type": "string", "maxLength": 128 },
+        "tagline": { "type": "string", "maxLength": 256 },
+        "logoUrl": { "type": "string", "maxLength": 512 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "supportPhone": { "type": "string", "maxLength": 32 },
+        "emergencyPhone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 128 },
+        "website": { "type": "string", "maxLength": 256 },
+        "address": { "type": "string", "maxLength": 256 },
+        "registrationNumber": { "type": "string", "maxLength": 64 },
+        "gstin": { "type": "string", "maxLength": 32 },
+        "drugLicense": { "type": "string", "maxLength": 64 },
+        "openingHours": { "type": "string", "maxLength": 16 },
+        "closingHours": { "type": "string", "maxLength": 16 },
+        "weeklyHolidays": { "type": "array" },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "currency": { "type": "string", "maxLength": 16 },
+        "invoicePrefix": { "type": "string", "maxLength": 24 },
+        "prescriptionHeader": { "type": "string", "maxLength": 256 },
+        "prescriptionFooter": { "type": "string", "maxLength": 512 },
+        "defaultSlotDurationMinutes": { "type": "number" },
+        "defaultConsultationFee": { "type": "number" }
+      }
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Individual staff application and notification preferences keyed by UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "defaultLanguage": { "type": "string", "enum": ["en", "hi"] },
+        "defaultTheme": { "type": "string", "enum": ["light", "dark"] },
+        "dateFormat": { "type": "string", "maxLength": 32 },
+        "timeFormat": { "type": "string", "enum": ["12h", "24h"] },
+        "currencyDisplay": { "type": "string", "enum": ["symbol", "code"] },
+        "numberFormat": { "type": "string", "enum": ["en-IN", "en-US"] },
+        "defaultDashboard": { "type": "string", "maxLength": 64 },
+        "tablePageSize": { "type": "number" },
+        "notificationPreferences": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["defaultLanguage", "defaultTheme", "dateFormat", "timeFormat"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Privacy-safe, role- and UID-scoped in-app operational notification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientRoles": { "type": "array" },
+        "title": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 256 },
+        "type": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["appointments", "inventory", "finance", "approvals", "admin", "patient_portal"] },
+        "relatedRecordId": { "type": "string", "maxLength": 128 },
+        "actionModule": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "readByUids": { "type": "array" },
+        "priority": { "type": "string", "enum": ["normal", "high"] }
+      },
+      "required": ["title", "message", "type", "category", "recipientRoles", "readByUids", "createdAt"]
+    },
+    "BackupRecord": {
+      "title": "BackupRecord",
+      "description": "Append-only Admin backup export and restore validation history record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "backupId": { "type": "string", "maxLength": 64 },
+        "exportDate": { "type": "string", "maxLength": 64 },
+        "categories": { "type": "array" },
+        "format": { "type": "string", "enum": ["JSON", "CSV"] },
+        "initiatedByName": { "type": "string", "maxLength": 128 },
+        "initiatedByUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Completed", "Failed", "Restore Validated", "Restore Rejected", "Restore Applied"] },
+        "fileReference": { "type": "string", "maxLength": 256 },
+        "verificationStatus": { "type": "string", "enum": ["Verified Checksum", "Schema Validated", "Validation Failed"] },
+        "checksumSha256": { "type": "string", "maxLength": 128 },
+        "totalRecords": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 512 }
+      },
+      "required": ["backupId", "exportDate", "categories", "format", "initiatedByUid", "status", "verificationStatus"]
+    },
+    "ReportExportAudit": {
+      "title": "ReportExportAudit",
+      "description": "Immutable BI & management report export audit log enforcing role export permissions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "reportId": { "type": "string", "maxLength": 64 },
+        "reportTitle": { "type": "string", "maxLength": 128 },
+        "format": { "type": "string", "enum": ["CSV", "PDF_PRINT"] },
+        "dateRangeLabel": { "type": "string", "maxLength": 128 },
+        "rowCount": { "type": "number" },
+        "exportedByUid": { "type": "string", "maxLength": 128 },
+        "exportedByName": { "type": "string", "maxLength": 128 },
+        "exportedByRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "exportedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["reportId", "reportTitle", "format", "exportedByUid", "exportedByRole", "exportedAt"]
+    },
+    "PatientAccount": {
+      "title": "PatientAccount",
+      "description": "Patient portal authentication & staff-verified patient record link (zero staff privileges)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["unlinked", "pending_verification", "active", "suspended", "rejected"] },
+        "linkedPatientDocId": { "type": "string", "maxLength": 128 },
+        "linkedPatientId": { "type": "string", "maxLength": 64 },
+        "claimedPatientCode": { "type": "string", "maxLength": 64 },
+        "claimedPhone": { "type": "string", "maxLength": 32 },
+        "claimedDobOrAge": { "type": "string", "maxLength": 32 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 128 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "rejectionReason": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "lastLogin": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "name", "status", "createdAt"]
+    },
+    "PatientLinkRequest": {
+      "title": "PatientLinkRequest",
+      "description": "Staff-reviewed request linking a verified patient auth account to an existing clinical patient record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientEmail": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "claimedPatientCode": { "type": "string", "maxLength": 64 },
+        "claimedName": { "type": "string", "maxLength": 128 },
+        "claimedPhone": { "type": "string", "maxLength": 32 },
+        "claimedDobOrAge": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 256 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "resolvedPatientDocId": { "type": "string", "maxLength": 128 },
+        "resolvedPatientId": { "type": "string", "maxLength": 64 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 128 },
+        "reviewNotes": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "patientUid", "patientEmail", "patientName", "claimedName", "claimedPhone", "status", "createdAt"]
+    },
+    "PatientLinkLock": {
+      "title": "PatientLinkLock",
+      "description": "Server-enforced uniqueness lock preventing one clinical patient ID from linking to multiple portal accounts",
+      "type": "object",
+      "properties": {
+        "patientDocId": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "portalUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "unlinked", "suspended"] },
+        "linkedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["patientDocId", "portalUid", "status", "linkedAt"]
+    },
+    "PatientCorrectionRequest": {
+      "title": "PatientCorrectionRequest",
+      "description": "Staff-reviewed demographic or clinical record correction request submitted by a verified patient",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientDocId": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "fieldName": { "type": "string", "enum": ["name", "age", "gender", "bloodGroup", "allergies", "chronicConditions", "clinicalSummary"] },
+        "currentValue": { "type": "string", "maxLength": 256 },
+        "requestedValue": { "type": "string", "maxLength": 256 },
+        "reason": { "type": "string", "maxLength": 512 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "reviewedByName": { "type": "string", "maxLength": 128 },
+        "reviewNotes": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "patientUid", "patientDocId", "patientId", "patientName", "fieldName", "requestedValue", "reason", "status", "createdAt"]
+    },
+    "AppointmentSlotStatus": {
+      "title": "AppointmentSlotStatus",
+      "description": "Zero-PII doctor appointment slot availability lock for conflict-free patient portal booking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "time": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Booked", "Cancelled"] },
+        "bookedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["doctorName", "date", "time", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authorized clinic staff accounts and assigned roles"
+    },
+    "/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/Patient" },
+      "description": "Registered clinic patients directory"
+    },
+    "/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/PatientVisit" },
+      "description": "Clinical encounter visits and vitals history"
+    },
+    "/prescriptions/{prescriptionId}": {
+      "schema": { "$ref": "#/entities/Prescription" },
+      "description": "Doctor prescription orders and medications"
+    },
+    "/medicines/{medicineId}": {
+      "schema": { "$ref": "#/entities/Medicine" },
+      "description": "Pharmacy drug catalogue and lot stock levels"
+    },
+    "/medicineBatches/{batchId}": {
+      "schema": { "$ref": "#/entities/MedicineBatch" },
+      "description": "Physical pharmacy inventory batches and expiry dates"
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "OPD, procedure, and pharmacy billing transactions"
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Financial payment receipts collected for invoices"
+    },
+    "/refunds/{refundId}": {
+      "schema": { "$ref": "#/entities/BillingRefund" },
+      "description": "Patient billing refunds and credit notes"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Daily clinic appointments and queue tokens"
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Drug suppliers and distributor directory"
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseOrder" },
+      "description": "Procurement orders"
+    },
+    "/purchaseReceipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/PurchaseReceipt" },
+      "description": "Goods received notes (GRN)"
+    },
+    "/purchaseInvoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/PurchaseInvoice" },
+      "description": "Supplier purchase invoices"
+    },
+    "/supplierPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SupplierPayment" },
+      "description": "Vendor disbursements against supplier payables"
+    },
+    "/purchaseReturns/{returnId}": {
+      "schema": { "$ref": "#/entities/PurchaseReturn" },
+      "description": "Supplier purchase return debit notes"
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Clinic overhead and operating expenses"
+    },
+    "/expenseApprovals/{approvalId}": {
+      "schema": { "$ref": "#/entities/ExpenseApproval" },
+      "description": "Immutable expense approval & audit trail"
+    },
+    "/salaryPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SalaryPayment" },
+      "description": "Confidential staff salary & payroll ledger (Admin & Accountant only)"
+    },
+    "/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Permanent clinic staff directory profiles (never deleted)"
+    },
+    "/staffInvitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvitation" },
+      "description": "Admin-managed staff onboarding invitations"
+    },
+    "/rolePermissions/{roleId}": {
+      "schema": { "$ref": "#/entities/RolePermissions" },
+      "description": "Role-based access control permissions matrix (5 roles x 15 modules)"
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable operational and security audit log entries"
+    },
+    "/clinicSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/ClinicSettings" },
+      "description": "Clinic facility profile, doctor/department rosters, default preferences, and expense approval policy"
+    },
+    "/userPreferences/{uid}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Per-user language, theme, formatting, and notification preferences"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Privacy-safe, role- and UID-scoped in-app notifications"
+    },
+    "/backupHistory/{backupId}": {
+      "schema": { "$ref": "#/entities/BackupRecord" },
+      "description": "Admin-only manual export and restore validation history"
+    },
+    "/reportExports/{exportId}": {
+      "schema": { "$ref": "#/entities/ReportExportAudit" },
+      "description": "Immutable report export records enforced by role report-export permissions"
+    },
+    "/consultations/{consultationId}": {
+      "schema": { "$ref": "#/entities/PatientVisit" },
+      "description": "Doctor consultations and approved digital prescriptions"
+    },
+    "/patientAccounts/{uid}": {
+      "schema": { "$ref": "#/entities/PatientAccount" },
+      "description": "Patient portal user accounts keyed by UID with staff-approved clinical patient linkage"
+    },
+    "/patientLinkRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PatientLinkRequest" },
+      "description": "Patient portal account-to-patient-record verification requests reviewed by clinic staff"
+    },
+    "/patientLinkLocks/{patientDocId}": {
+      "schema": { "$ref": "#/entities/PatientLinkLock" },
+      "description": "Uniqueness lock preventing duplicate active portal bindings per clinic patient"
+    },
+    "/patientCorrectionRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PatientCorrectionRequest" },
+      "description": "Patient-submitted clinical or identity correction requests requiring staff review"
+    },
+    "/appointmentSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/AppointmentSlotStatus" },
+      "description": "Zero-PII doctor slot availability mirror preventing patient double booking"
+    }
+  }
+}

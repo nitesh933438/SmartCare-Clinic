@@ -1,0 +1,282 @@
+import React, { useState, useEffect } from 'react';
+import { useData } from '../../context/DataContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { NavModule } from './Sidebar';
+import {
+  Search,
+  X,
+  Users,
+  Pill,
+  Receipt,
+  Calendar,
+  ArrowRight,
+} from 'lucide-react';
+
+interface SearchModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onNavigate: (module: NavModule) => void;
+}
+
+export const SearchModal: React.FC<SearchModalProps> = ({
+  isOpen,
+  onClose,
+  onNavigate,
+}) => {
+  const { patients, medicines, invoices, appointments } = useData();
+  const { t } = useLanguage();
+  const [query, setQuery] = useState('');
+
+  // Keyboard shortcut listener for '/' and 'Escape'
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === '/' && !isOpen && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+        e.preventDefault();
+        // open is handled by parent, but let's support escape inside
+      }
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const trimmed = query.trim().toLowerCase();
+
+  const filteredPatients = query
+    ? patients.filter(
+        (p) =>
+          p.name.toLowerCase().includes(trimmed) ||
+          p.patientId.toLowerCase().includes(trimmed) ||
+          p.phone.includes(trimmed)
+      ).slice(0, 4)
+    : [];
+
+  const filteredMedicines = query
+    ? medicines.filter(
+        (m) =>
+          m.name.toLowerCase().includes(trimmed) ||
+          m.genericName.toLowerCase().includes(trimmed) ||
+          m.batchNumber.toLowerCase().includes(trimmed)
+      ).slice(0, 4)
+    : [];
+
+  const filteredInvoices = query
+    ? invoices.filter(
+        (i) =>
+          i.invoiceNumber.toLowerCase().includes(trimmed) ||
+          i.patientName.toLowerCase().includes(trimmed)
+      ).slice(0, 3)
+    : [];
+
+  const filteredAppointments = query
+    ? appointments.filter(
+        (a) =>
+          a.patientName.toLowerCase().includes(trimmed) ||
+          a.doctorName.toLowerCase().includes(trimmed)
+      ).slice(0, 3)
+    : [];
+
+  const hasResults =
+    filteredPatients.length > 0 ||
+    filteredMedicines.length > 0 ||
+    filteredInvoices.length > 0 ||
+    filteredAppointments.length > 0;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden">
+        {/* Search Input Bar */}
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
+          <Search className="w-5 h-5 text-slate-400 shrink-0" />
+          <input
+            type="text"
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Type patient name, phone, medicine name, batch or invoice #..."
+            className="w-full bg-transparent text-sm sm:text-base text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden"
+          />
+          {query && (
+            <button
+              onClick={() => setQuery('')}
+              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            className="px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md"
+          >
+            ESC
+          </button>
+        </div>
+
+        {/* Results Area */}
+        <div className="max-h-96 overflow-y-auto p-4 space-y-4">
+          {!query && (
+            <div className="text-center py-8 text-xs text-slate-400 dark:text-slate-500">
+              <p>Quick lookup across clinical database</p>
+              <p className="mt-1">Try typing &ldquo;Mehta&rdquo;, &ldquo;Augmentin&rdquo;, &ldquo;INV-2026&rdquo;, or &ldquo;Sharma&rdquo;</p>
+            </div>
+          )}
+
+          {query && !hasResults && (
+            <div className="text-center py-8 text-xs text-slate-500">
+              No matching records found for &ldquo;{query}&rdquo;
+            </div>
+          )}
+
+          {/* Patients Section */}
+          {filteredPatients.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.patients} ({filteredPatients.length})
+              </div>
+              <div className="space-y-1">
+                {filteredPatients.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => {
+                      onNavigate('patients');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                        {p.name}{' '}
+                        <span className="text-[11px] font-normal text-slate-400">
+                          ({p.age}y / {p.gender})
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 font-mono">
+                        {p.patientId} · {p.phone}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Medicines Section */}
+          {filteredMedicines.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Pill className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.pharmacy} ({filteredMedicines.length})
+              </div>
+              <div className="space-y-1">
+                {filteredMedicines.map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => {
+                      onNavigate('pharmacy');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                        {m.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {m.genericName} · Batch {m.batchNumber}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200">
+                        ₹{m.sellingPrice.toFixed(2)}
+                      </div>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {m.stock} {m.unit}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Invoices Section */}
+          {filteredInvoices.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Receipt className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.salesBilling} ({filteredInvoices.length})
+              </div>
+              <div className="space-y-1">
+                {filteredInvoices.map((inv) => (
+                  <button
+                    key={inv.id}
+                    onClick={() => {
+                      onNavigate('salesBilling');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono">
+                        {inv.invoiceNumber}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {inv.patientName} · {inv.date}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono text-xs font-semibold text-teal-600 dark:text-teal-400">
+                      ₹{inv.grandTotal.toFixed(2)}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Appointments Section */}
+          {filteredAppointments.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.appointments} ({filteredAppointments.length})
+              </div>
+              <div className="space-y-1">
+                {filteredAppointments.map((a) => (
+                  <button
+                    key={a.id}
+                    onClick={() => {
+                      onNavigate('appointments');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                        Token #{a.tokenNumber}: {a.patientName}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {a.doctorName} · {a.time} ({a.status})
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer shortcuts */}
+        <div className="p-3 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 flex items-center justify-between">
+          <span>Search spans OPD patients, medicines, invoices, and doctors</span>
+          <span>Press ESC to dismiss</span>
+        </div>
+      </div>
+    </div>
+  );
+};

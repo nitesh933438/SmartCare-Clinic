@@ -1,0 +1,712 @@
+import React, { useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
+import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
+import { Invoice, PaymentMode } from '../types/clinic';
+import {
+  toPaise,
+  fromPaise,
+  sumPaise,
+  getInvoicePaidPaise,
+  formatPaiseINR,
+} from '../lib/financeMath';
+import { NewBillingModal } from '../components/billing/NewBillingModal';
+import { InvoiceModal } from '../components/billing/InvoiceModal';
+import {
+  Receipt,
+  Plus,
+  Search,
+  Eye,
+  CreditCard,
+  CheckCircle2,
+  X,
+  RotateCcw,
+  AlertCircle,
+  XCircle,
+} from 'lucide-react';
+
+interface BillingPageProps {
+  initialOpenNewModal?: boolean;
+}
+
+export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = false }) => {
+  const { t } = useLanguage();
+  const {
+    invoices,
+    payments,
+    refunds,
+    recordInvoicePayment,
+    createBillingRefund,
+    reviewBillingRefund,
+  } = useData();
+  const { currentUser } = useAuth();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedType, setSelectedType] = useState<string>('all');
+  const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [isNewModalOpen, setIsNewModalOpen] = useState(initialOpenNewModal);
+  const [viewInvoice, setViewInvoice] = useState<Invoice | null>(null);
+
+  // Collect Payment Modal state
+  const [collectTarget, setCollectTarget] = useState<Invoice | null>(null);
+  const [collectAmount, setCollectAmount] = useState<number>(0);
+  const [collectMode, setCollectMode] = useState<Exclude<PaymentMode, 'Pending'>>('UPI');
+  const [collectRef, setCollectRef] = useState('');
+  const [collectNotes, setCollectNotes] = useState('');
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  // Refund Modal state
+  const [refundTarget, setRefundTarget] = useState<Invoice | null>(null);
+  const [refundAmount, setRefundAmount] = useState<number>(0);
+  const [refundMode, setRefundMode] = useState<Exclude<PaymentMode, 'Pending'>>('UPI');
+  const [refundReason, setRefundReason] = useState('');
+  const [approveNow, setApproveNow] = useState(true);
+
+  const canApproveRefunds =
+    currentUser?.role === 'Admin' || currentUser?.role === 'Accountant';
+
+  // Filter invoices
+  const filteredInvoices = invoices.filter((inv) => {
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      inv.invoiceNumber.toLowerCase().includes(q) ||
+      inv.patientName.toLowerCase().includes(q) ||
+      inv.patientPhone.includes(q);
+
+    const matchesType = selectedType === 'all' || inv.type === selectedType;
+    const matchesStatus = selectedStatus === 'all' || inv.paymentStatus === selectedStatus;
+
+    return matchesSearch && matchesType && matchesStatus;
+  });
+
+  // Integer-paise KPIs
+  const totalBilledPaise = sumPaise(invoices.map((i) => i.grandTotal));
+  const totalCollectedPaise = invoices.reduce(
+    (sum, inv) => sum + getInvoicePaidPaise(inv, payments),
+    0
+  );
+  const pendingReceivablePaise = Math.max(0, totalBilledPaise - totalCollectedPaise);
+  const approvedRefundsPaise = sumPaise(
+    refunds.filter((r) => r.status === 'Approved').map((r) => r.amount)
+  );
+  const pendingRefundRequests = refunds.filter((r) => r.status === 'Pending');
+
+  const openCollectModal = (inv: Invoice) => {
+    const paidP = getInvoicePaidPaise(inv, payments);
+    const dueP = Math.max(0, toPaise(inv.grandTotal) - paidP);
+    setCollectTarget(inv);
+    setCollectAmount(fromPaise(dueP));
+    setCollectMode('UPI');
+    setCollectRef('');
+    setCollectNotes('');
+    setModalError(null);
+  };
+
+  const handleCollectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!collectTarget) return;
+    setModalError(null);
+    try {
+      await recordInvoicePayment(
+        collectTarget.id,
+        collectAmount,
+        collectMode,
+        collectRef,
+        currentUser?.name || 'Clinic Staff',
+        collectNotes
+      );
+      setCollectTarget(null);
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Unable to record payment');
+    }
+  };
+
+  const openRefundModal = (inv: Invoice) => {
+    const paidP = getInvoicePaidPaise(inv, payments);
+    const alreadyRefP = toPaise(inv.refundedAmount || 0);
+    const maxRefP = Math.max(0, paidP - alreadyRefP);
+    setRefundTarget(inv);
+    setRefundAmount(fromPaise(Math.min(maxRefP, paidP)));
+    setRefundMode(inv.paymentMode === 'Pending' ? 'UPI' : inv.paymentMode);
+    setRefundReason('');
+    setApproveNow(canApproveRefunds);
+    setModalError(null);
+  };
+
+  const handleRefundSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundTarget) return;
+    setModalError(null);
+    if (!refundReason.trim()) {
+      setModalError('Please enter a refund / credit note reason.');
+      return;
+    }
+    try {
+      await createBillingRefund(
+        {
+          invoiceId: refundTarget.id,
+          invoiceNumber: refundTarget.invoiceNumber,
+          patientId: refundTarget.patientId,
+          patientName: refundTarget.patientName,
+          amount: refundAmount,
+          refundMode,
+          reason: refundReason.trim(),
+          createdBy: currentUser?.name || 'Clinic Staff',
+        },
+        canApproveRefunds && approveNow
+      );
+      setRefundTarget(null);
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Unable to process refund');
+    }
+  };
+
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+            {t.billing.title}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            {t.billing.subtitle} · Partial Payments, Service Income & Credit Notes
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsNewModalOpen(true)}
+          className="px-4 py-2 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition-colors cursor-pointer self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          <span>{t.billing.createInvoice}</span>
+        </button>
+      </div>
+
+      {/* Summary Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+          <span className="text-xs text-slate-500 font-medium">Gross Billings ({invoices.length})</span>
+          <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
+            {formatPaiseINR(totalBilledPaise)}
+          </div>
+          <span className="text-[11px] text-slate-400 mt-0.5 block">
+            Includes OPD, Pharmacy & Procedures
+          </span>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+          <span className="text-xs text-slate-500 font-medium">Cash Collected (Gross)</span>
+          <div className="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+            {formatPaiseINR(totalCollectedPaise)}
+          </div>
+          <span className="text-[11px] text-teal-600 dark:text-teal-400 mt-0.5 block">
+            {payments.length} receipt entries recorded
+          </span>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+          <span className="text-xs text-slate-500 font-medium">Patient Balance Due</span>
+          <div className="text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-1">
+            {formatPaiseINR(pendingReceivablePaise)}
+          </div>
+          <span className="text-[11px] text-slate-400 mt-0.5 block">
+            Unpaid & partial invoice receivables
+          </span>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+          <span className="text-xs text-slate-500 font-medium">Approved Refunds</span>
+          <div className="text-xl font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 mt-1">
+            {formatPaiseINR(approvedRefundsPaise)}
+          </div>
+          <span className="text-[11px] text-slate-400 mt-0.5 block">
+            {pendingRefundRequests.length} pending review
+          </span>
+        </div>
+      </div>
+
+      {/* Pending Refunds Review Strip (when pending refunds exist) */}
+      {pendingRefundRequests.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/70 rounded-xl p-4 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+              <RotateCcw className="w-4 h-4 text-amber-600" />
+              <span>Pending Refund & Credit Note Approvals ({pendingRefundRequests.length})</span>
+            </div>
+            {!canApproveRefunds && (
+              <span className="text-[11px] text-slate-500">
+                Requires Admin or Accountant approval
+              </span>
+            )}
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {pendingRefundRequests.map((ref) => (
+              <div
+                key={ref.id}
+                className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div>
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    {ref.refundNumber}
+                  </span>{' '}
+                  · <span className="font-medium">{ref.patientName}</span> ({ref.invoiceNumber}) —{' '}
+                  <span className="text-slate-500">{ref.reason}</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                    ₹{ref.amount.toFixed(2)} ({ref.refundMode})
+                  </span>
+                  {canApproveRefunds && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          reviewBillingRefund(
+                            ref.id,
+                            'Approved',
+                            currentUser?.name || 'Admin'
+                          )
+                        }
+                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>Approve</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          reviewBillingRefund(
+                            ref.id,
+                            'Rejected',
+                            currentUser?.name || 'Admin'
+                          )
+                        }
+                        className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                      >
+                        <XCircle className="w-3 h-3" />
+                        <span>Reject</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Search and Filters */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="relative flex-1">
+          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+            <Search className="w-4 h-4" />
+          </div>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by invoice number, patient name or mobile..."
+            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 overflow-x-auto">
+          <select
+            aria-label="Filter by transaction type"
+            value={selectedType}
+            onChange={(e) => setSelectedType(e.target.value)}
+            className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+          >
+            <option value="all">All Profiles</option>
+            <option value="both">Unified (OPD + Meds)</option>
+            <option value="medicine_only">Pharmacy Only</option>
+            <option value="consultation_only">Consultation Only</option>
+            <option value="procedure_service">Procedures / Labs</option>
+            <option value="other_income">Other Income</option>
+          </select>
+
+          <select
+            aria-label="Filter by status"
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+          >
+            <option value="all">All Payment Status</option>
+            <option value="Paid">Paid</option>
+            <option value="Partial">Partial</option>
+            <option value="Pending">Pending</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Invoices Table */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-slate-50/75 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
+                <th className="py-3 px-4 font-semibold">{t.billing.invoiceNumber}</th>
+                <th className="py-3 px-4 font-semibold">{t.common.date}</th>
+                <th className="py-3 px-4 font-semibold">Patient</th>
+                <th className="py-3 px-4 font-semibold">Type</th>
+                <th className="py-3 px-4 font-semibold">{t.common.status}</th>
+                <th className="py-3 px-4 font-semibold text-right">Billed / Paid</th>
+                <th className="py-3 px-4 font-semibold text-right">{t.common.actions}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredInvoices.map((inv) => {
+                const paidPaise = getInvoicePaidPaise(inv, payments);
+                const grandPaise = toPaise(inv.grandTotal);
+                const duePaise = Math.max(0, grandPaise - paidPaise);
+                const refundedPaise = toPaise(inv.refundedAmount || 0);
+                const canRefund = paidPaise - refundedPaise > 0;
+
+                const typeLabel =
+                  inv.type === 'both'
+                    ? 'Unified (OPD + Meds)'
+                    : inv.type === 'consultation_only'
+                    ? 'Consultation'
+                    : inv.type === 'procedure_service' || inv.type === 'other_income'
+                    ? inv.serviceCategory || 'Procedures / Service'
+                    : 'Pharmacy Only';
+
+                return (
+                  <tr
+                    key={inv.id}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
+                  >
+                    <td className="py-3 px-4 font-mono font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      {inv.invoiceNumber}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-slate-500 whitespace-nowrap">
+                      {inv.date} {inv.time}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {inv.patientName}
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono">
+                        {inv.patientPhone}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-400">
+                      <div>{typeLabel}</div>
+                      <div className="text-[11px] text-slate-400">{inv.paymentMode}</div>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium font-mono ${
+                          inv.paymentStatus === 'Paid'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                            : inv.paymentStatus === 'Partial'
+                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                            : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                        }`}
+                      >
+                        {inv.paymentStatus}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        ₹{inv.grandTotal.toFixed(2)}
+                      </div>
+                      {duePaise > 0 && (
+                        <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                          Paid ₹{fromPaise(paidPaise).toFixed(2)} · Due ₹{fromPaise(duePaise).toFixed(2)}
+                        </div>
+                      )}
+                      {refundedPaise > 0 && (
+                        <div className="text-[11px] text-rose-600 dark:text-rose-400">
+                          Refunded -₹{fromPaise(refundedPaise).toFixed(2)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {duePaise > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openCollectModal(inv)}
+                            className="px-2 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 rounded border border-emerald-200 dark:border-emerald-800 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CreditCard className="w-3 h-3" />
+                            <span>Collect</span>
+                          </button>
+                        )}
+                        {canRefund && (
+                          <button
+                            type="button"
+                            onClick={() => openRefundModal(inv)}
+                            className="px-2 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Refund</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setViewInvoice(inv)}
+                          className="px-2.5 py-1 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 rounded border border-teal-200/80 dark:border-teal-800/80 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>{t.common.view}</span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {filteredInvoices.length === 0 && (
+          <div className="py-12 px-4 text-center">
+            <Receipt className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+            <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+              No invoices match your search
+            </h4>
+            <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
+              Create a new invoice for consultation fees, pharmacy dispenses, or procedures.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsNewModalOpen(true)}
+              className="mt-4 px-3 py-1.5 text-xs bg-slate-900 dark:bg-teal-600 text-white rounded-lg font-medium inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{t.billing.createInvoice}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Collect Payment Modal */}
+      {collectTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Collect Payment · {collectTarget.invoiceNumber}
+                </h3>
+                <p className="text-[11px] text-slate-500">{collectTarget.patientName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCollectTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCollectSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Amount Received (₹) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={collectAmount}
+                  onChange={(e) => setCollectAmount(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Payment Mode</label>
+                  <select
+                    value={collectMode}
+                    onChange={(e) =>
+                      setCollectMode(e.target.value as Exclude<PaymentMode, 'Pending'>)
+                    }
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="UPI">UPI / QR</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Card">Card / POS</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Transaction Ref</label>
+                  <input
+                    type="text"
+                    value={collectRef}
+                    onChange={(e) => setCollectRef(e.target.value)}
+                    placeholder="UPI/NEFT Ref #"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Remarks</label>
+                <input
+                  type="text"
+                  value={collectNotes}
+                  onChange={(e) => setCollectNotes(e.target.value)}
+                  placeholder="Optional receipt notes"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setCollectTarget(null)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg"
+                >
+                  Record Receipt
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Issue Refund / Credit Note Modal */}
+      {refundTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Refund / Credit Note · {refundTarget.invoiceNumber}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Original invoice remains immutable; refund adjusts net collection.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRefundTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleRefundSubmit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Refund Amount (₹) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={refundAmount}
+                    onChange={(e) => setRefundAmount(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Refund Channel</label>
+                  <select
+                    value={refundMode}
+                    onChange={(e) =>
+                      setRefundMode(e.target.value as Exclude<PaymentMode, 'Pending'>)
+                    }
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="UPI">UPI</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Card">Card Reversal</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Reason for Credit Note *</label>
+                <input
+                  type="text"
+                  required
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  placeholder="e.g. Returned unopened medicine strip"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+              {canApproveRefunds && (
+                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={approveNow}
+                    onChange={(e) => setApproveNow(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-600"
+                  />
+                  <span>Approve immediately & deduct from net income</span>
+                </label>
+              )}
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setRefundTarget(null)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-lg"
+                >
+                  Submit Credit Note
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* New Invoice Form Modal */}
+      <NewBillingModal
+        isOpen={isNewModalOpen}
+        onClose={() => setIsNewModalOpen(false)}
+        onInvoiceCreated={(newInv) => {
+          setViewInvoice(newInv);
+        }}
+      />
+
+      {/* View & Print Tax Invoice Modal */}
+      <InvoiceModal
+        invoice={viewInvoice}
+        isOpen={!!viewInvoice}
+        onClose={() => setViewInvoice(null)}
+      />
+    </div>
+  );
+};

@@ -1,0 +1,725 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 0. Global Catch-All Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Primary project admin or active Admin role holder
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'nitesh933438@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Admin' &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active')
+      );
+    }
+
+    // Verified and active clinic staff user
+    function isStaffUser() {
+      return isSignedIn() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active')
+      );
+    }
+
+    function userRole() {
+      return isAdmin()
+        ? 'Admin'
+        : get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function hasRole(role) {
+      return isStaffUser() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role)
+      );
+    }
+
+    function isAccountantOrAdmin() {
+      return isAdmin() || hasRole('Accountant');
+    }
+
+    function isPatientLinkingStaff() {
+      return isAdmin() || hasRole('Receptionist');
+    }
+
+    // --- Phase 13: Patient Portal Security Helpers ---
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function hasPatientAccountDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/patientAccounts/$(request.auth.uid));
+    }
+
+    function patientAccountData() {
+      return get(/databases/$(database)/documents/patientAccounts/$(request.auth.uid)).data;
+    }
+
+    function isVerifiedActivePatient() {
+      return isEmailVerified() &&
+        hasPatientAccountDoc() &&
+        patientAccountData().status == 'active' &&
+        patientAccountData().linkedPatientDocId is string &&
+        patientAccountData().linkedPatientDocId.size() > 0;
+    }
+
+    function ownPatientDocId() {
+      return patientAccountData().linkedPatientDocId;
+    }
+
+    function ownPatientCode() {
+      return patientAccountData().linkedPatientId;
+    }
+
+    function matchesOwnPatient(data) {
+      return isVerifiedActivePatient() && (
+        data.patientId == ownPatientDocId() ||
+        ('linkedPatientId' in patientAccountData() &&
+         ownPatientCode() is string &&
+         ownPatientCode().size() > 0 &&
+         data.patientId == ownPatientCode())
+      );
+    }
+
+    // --- Entity Validation Functions ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'status']) &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        data.email is string && data.email.size() <= 128 &&
+        data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.status in ['active', 'pending', 'suspended', 'rejected'];
+    }
+
+    function isValidPatientAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'status', 'createdAt']) &&
+        data.uid is string && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 128 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        data.status in ['unlinked', 'pending_verification', 'active', 'suspended', 'rejected'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        (!('linkedPatientDocId' in data) || (data.linkedPatientDocId is string && data.linkedPatientDocId.size() <= 128)) &&
+        (!('linkedPatientId' in data) || (data.linkedPatientId is string && data.linkedPatientId.size() <= 64));
+    }
+
+    function isValidPatientLinkRequest(data) {
+      return data.keys().hasAll(['id', 'patientUid', 'patientEmail', 'patientName', 'claimedName', 'claimedPhone', 'status', 'createdAt']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.patientUid is string && data.patientUid.size() <= 128 &&
+        data.patientEmail is string && data.patientEmail.size() <= 128 &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.claimedName is string && data.claimedName.size() > 0 && data.claimedName.size() <= 128 &&
+        data.claimedPhone is string && data.claimedPhone.size() <= 32 &&
+        data.status in ['Pending', 'Approved', 'Rejected'] &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCorrectionRequest(data) {
+      return data.keys().hasAll(['id', 'patientUid', 'patientDocId', 'patientId', 'patientName', 'fieldName', 'requestedValue', 'reason', 'status', 'createdAt']) &&
+        data.id is string && data.id.size() <= 128 &&
+        data.patientUid is string && data.patientUid.size() <= 128 &&
+        data.patientDocId is string && data.patientDocId.size() <= 128 &&
+        data.patientId is string && data.patientId.size() <= 64 &&
+        data.patientName is string && data.patientName.size() <= 128 &&
+        data.fieldName in ['name', 'age', 'gender', 'bloodGroup', 'allergies', 'chronicConditions', 'clinicalSummary'] &&
+        data.requestedValue is string && data.requestedValue.size() > 0 && data.requestedValue.size() <= 256 &&
+        data.reason is string && data.reason.size() > 0 && data.reason.size() <= 512 &&
+        data.status in ['Pending', 'Approved', 'Rejected'] &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidPatient(data) {
+      return data.keys().hasAll(['patientId', 'name', 'phone', 'age', 'gender']) &&
+        data.patientId is string && data.patientId.size() <= 64 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        data.phone is string && data.phone.size() <= 32 &&
+        data.age is number && data.age >= 0 && data.age <= 130 &&
+        data.gender in ['Male', 'Female', 'Other'];
+    }
+
+    function isValidMedicine(data) {
+      return data.keys().hasAll(['name', 'genericName', 'batchNumber', 'sellingPrice', 'stock']) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        data.genericName is string && data.genericName.size() <= 256 &&
+        data.batchNumber is string && data.batchNumber.size() <= 64 &&
+        data.sellingPrice is number && data.sellingPrice >= 0 &&
+        data.stock is number && data.stock >= 0;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['invoiceNumber', 'patientName', 'grandTotal', 'paymentStatus']) &&
+        data.invoiceNumber is string && data.invoiceNumber.size() <= 64 &&
+        data.patientName is string && data.patientName.size() <= 128 &&
+        data.grandTotal is number && data.grandTotal >= 0 &&
+        data.paymentStatus in ['Paid', 'Pending', 'Partial', 'Cancelled'] &&
+        (!('status' in data) || data.status in ['Active', 'Cancelled']);
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['paymentId', 'invoiceId', 'amount', 'paymentMode']) &&
+        data.paymentId is string && data.paymentId.size() <= 64 &&
+        data.invoiceId is string && data.invoiceId.size() <= 64 &&
+        data.amount is number && data.amount > 0 &&
+        data.paymentMode in ['Cash', 'UPI', 'Card', 'Bank Transfer'];
+    }
+
+    function isValidBillingRefund(data) {
+      return data.keys().hasAll(['refundNumber', 'invoiceId', 'amount', 'refundMode', 'status']) &&
+        data.refundNumber is string && data.refundNumber.size() <= 64 &&
+        data.invoiceId is string && data.invoiceId.size() <= 64 &&
+        data.amount is number && data.amount > 0 &&
+        data.refundMode in ['Cash', 'UPI', 'Card', 'Bank Transfer'] &&
+        data.status in ['Pending', 'Approved', 'Rejected'];
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['title', 'category', 'amount', 'date']) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 256 &&
+        data.category is string && data.category.size() <= 64 &&
+        data.amount is number && data.amount > 0 &&
+        data.date is string && data.date.size() <= 32 &&
+        (!('status' in data) || data.status in ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Cancelled']);
+    }
+
+    function isValidExpenseApproval(data) {
+      return data.keys().hasAll(['approvalId', 'expenseId', 'action', 'newStatus', 'actorName']) &&
+        data.approvalId is string && data.approvalId.size() <= 64 &&
+        data.expenseId is string && data.expenseId.size() <= 64 &&
+        data.action in ['Created Draft', 'Submitted', 'Edited Draft', 'Approved', 'Rejected', 'Cancelled'] &&
+        data.newStatus is string && data.newStatus.size() <= 32 &&
+        data.actorName is string && data.actorName.size() <= 128;
+    }
+
+    function isValidSalaryPayment(data) {
+      return data.keys().hasAll(['paymentId', 'staffName', 'salaryPeriod', 'grossAmount', 'netAmount', 'paymentStatus']) &&
+        data.paymentId is string && data.paymentId.size() <= 64 &&
+        data.staffName is string && data.staffName.size() <= 128 &&
+        data.salaryPeriod is string && data.salaryPeriod.size() <= 64 &&
+        data.grossAmount is number && data.grossAmount >= 0 &&
+        data.netAmount is number && data.netAmount >= 0 &&
+        data.paymentStatus in ['Paid', 'Pending', 'On Hold'];
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['tokenNumber', 'patientName', 'doctorName', 'date', 'status']) &&
+        data.tokenNumber is number && data.tokenNumber > 0 &&
+        data.patientName is string && data.patientName.size() <= 128 &&
+        data.doctorName is string && data.doctorName.size() <= 128 &&
+        data.date is string && data.date.size() <= 32 &&
+        data.status in ['Scheduled', 'In Consultation', 'Completed', 'Cancelled'];
+    }
+
+    function isValidStaffMember(data) {
+      return data.keys().hasAll(['employeeId', 'name', 'email', 'role', 'employmentStatus']) &&
+        data.employeeId is string && data.employeeId.size() <= 64 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        data.email is string && data.email.size() <= 128 &&
+        data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.employmentStatus in ['Active', 'Inactive', 'Pending'];
+    }
+
+    function isValidStaffInvitation(data) {
+      return data.keys().hasAll(['inviteCode', 'email', 'intendedRole', 'status']) &&
+        data.inviteCode is string && data.inviteCode.size() <= 64 &&
+        data.email is string && data.email.size() <= 128 &&
+        data.intendedRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.status in ['Invited (Awaiting Sign-Up)', 'Pending Approval', 'Activated', 'Revoked'];
+    }
+
+    function isValidRolePermissions(data) {
+      return data.keys().hasAll(['role', 'modules']) &&
+        data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.modules is map;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['timestamp', 'userName', 'action', 'module', 'details']) &&
+        data.timestamp is string && data.timestamp.size() <= 32 &&
+        data.userName is string && data.userName.size() <= 128 &&
+        data.action is string && data.action.size() <= 64 &&
+        data.module is string && data.module.size() <= 64 &&
+        data.details is string && data.details.size() <= 512 &&
+        (!('result' in data) || data.result in ['Success', 'Failure', 'Denied']);
+    }
+
+    function isValidUserPreferences(data) {
+      return data.keys().hasAll(['defaultLanguage', 'defaultTheme', 'dateFormat', 'timeFormat']) &&
+        data.defaultLanguage in ['en', 'hi'] &&
+        data.defaultTheme in ['light', 'dark'] &&
+        data.dateFormat is string && data.dateFormat.size() <= 32 &&
+        data.timeFormat in ['12h', '24h'] &&
+        (!('tablePageSize' in data) || data.tablePageSize in [10, 15, 25, 50]);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['title', 'message', 'type', 'category', 'recipientRoles', 'readByUids', 'createdAt']) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 128 &&
+        data.message is string && data.message.size() > 0 && data.message.size() <= 256 &&
+        data.type is string && data.type.size() <= 64 &&
+        data.category in ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal'] &&
+        data.recipientRoles is list && data.recipientRoles.size() <= 5 &&
+        data.readByUids is list && data.readByUids.size() <= 200 &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidBackupRecord(data) {
+      return data.keys().hasAll(['backupId', 'exportDate', 'categories', 'format', 'initiatedByUid', 'status', 'verificationStatus']) &&
+        data.backupId is string && data.backupId.size() <= 64 &&
+        data.exportDate is string && data.exportDate.size() <= 64 &&
+        data.categories is list && data.categories.size() > 0 && data.categories.size() <= 25 &&
+        data.format in ['JSON', 'CSV'] &&
+        data.initiatedByUid is string && data.initiatedByUid.size() <= 128 &&
+        data.status in ['Completed', 'Failed', 'Restore Validated', 'Restore Rejected', 'Restore Applied'] &&
+        data.verificationStatus in ['Verified Checksum', 'Schema Validated', 'Validation Failed'];
+    }
+
+    function isValidReportExport(data) {
+      return data.keys().hasAll(['reportId', 'reportTitle', 'format', 'exportedByUid', 'exportedByRole', 'exportedAt']) &&
+        data.reportId is string && data.reportId.size() > 0 && data.reportId.size() <= 64 &&
+        data.reportTitle is string && data.reportTitle.size() > 0 && data.reportTitle.size() <= 128 &&
+        data.format in ['CSV', 'PDF_PRINT'] &&
+        data.exportedByUid is string && data.exportedByUid == request.auth.uid &&
+        data.exportedByRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.exportedAt is string && data.exportedAt.size() <= 64;
+    }
+
+    function canExportReportsInFirestore() {
+      return isAccountantOrAdmin() || (
+        isStaffUser() &&
+        exists(/databases/$(database)/documents/rolePermissions/$(userRole())) &&
+        get(/databases/$(database)/documents/rolePermissions/$(userRole())).data.modules.reports.export == true
+      );
+    }
+
+    // --- Collection Rules ---
+
+    // Connection testing
+    match /test/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // 1. Staff User Profiles (Zero-Trust Onboarding & Anti-Escalation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isStaffUser());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && request.auth.uid == userId && isValidUserProfile(incoming()) && (
+        (incoming().status == 'pending' && incoming().role in ['Doctor', 'Receptionist', 'Pharmacist']) ||
+        (request.auth.token.email == 'nitesh933438@gmail.com' && incoming().role == 'Admin' && incoming().status == 'active') ||
+        isAdmin()
+      );
+      allow update: if (
+        isAdmin() &&
+        isValidUserProfile(incoming()) &&
+        !(existing().email == 'nitesh933438@gmail.com' && (incoming().role != 'Admin' || incoming().status != 'active')) &&
+        !(request.auth.uid == userId && (incoming().role != 'Admin' || incoming().status != 'active'))
+      ) || (
+        isSignedIn() && request.auth.uid == userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'phone', 'lastLogin']) &&
+        incoming().role == existing().role &&
+        incoming().status == existing().status
+      );
+      allow delete: if false;
+    }
+
+    // 1a. Phase 13 Patient Portal Accounts (Zero Staff Roles, Staff-Approved Linking Only)
+    match /patientAccounts/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isStaffUser());
+      allow list: if isStaffUser();
+      allow create: if isSignedIn() && request.auth.uid == uid && isValidId(uid) &&
+        isValidPatientAccount(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().status in ['unlinked', 'pending_verification'] &&
+        !('linkedPatientDocId' in incoming()) &&
+        !('linkedPatientId' in incoming()) &&
+        !('approvedByUid' in incoming());
+      allow update: if (
+        isPatientLinkingStaff() && isValidId(uid) && isValidPatientAccount(incoming())
+      ) || (
+        isSignedIn() && request.auth.uid == uid && isValidPatientAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        (
+          (existing().status in ['unlinked', 'rejected', 'pending_verification'] &&
+           incoming().status in ['unlinked', 'pending_verification'] &&
+           !('linkedPatientDocId' in incoming()) &&
+           !('linkedPatientId' in incoming()) &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'lastLogin', 'claimedPatientCode', 'claimedPhone', 'claimedDobOrAge', 'linkRequestedAt', 'status'])) ||
+          (existing().status in ['active', 'suspended'] &&
+           incoming().status == existing().status &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'lastLogin']))
+        )
+      );
+      allow delete: if false;
+    }
+
+    // 1a-ii. Patient Link Requests (Verified Patient Creates Own Request; Staff Approves/Rejects)
+    match /patientLinkRequests/{reqId} {
+      allow get, list: if isStaffUser() || (isSignedIn() && resource.data.patientUid == request.auth.uid);
+      allow create: if isEmailVerified() && isValidId(reqId) &&
+        isValidPatientLinkRequest(incoming()) &&
+        incoming().patientUid == request.auth.uid &&
+        incoming().status == 'Pending' &&
+        !('resolvedPatientDocId' in incoming()) &&
+        !('resolvedPatientId' in incoming());
+      allow update: if isPatientLinkingStaff() && isValidId(reqId) && isValidPatientLinkRequest(incoming());
+      allow delete: if false;
+    }
+
+    // 1a-iii. Uniqueness Lock for Clinical Patient -> Portal Account Binding
+    match /patientLinkLocks/{patientDocId} {
+      allow read: if isStaffUser() || (isSignedIn() && resource.data.portalUid == request.auth.uid);
+      allow create, update: if isPatientLinkingStaff() && isValidId(patientDocId) &&
+        incoming().keys().hasAll(['patientDocId', 'portalUid', 'status', 'linkedAt']) &&
+        incoming().patientDocId == patientDocId &&
+        incoming().status in ['active', 'unlinked', 'suspended'];
+      allow delete: if false;
+    }
+
+    // 1a-iv. Staff-Reviewed Patient Profile/Clinical Correction Requests
+    match /patientCorrectionRequests/{reqId} {
+      allow read: if isStaffUser() || (
+        isVerifiedActivePatient() &&
+        resource.data.patientUid == request.auth.uid &&
+        resource.data.patientDocId == ownPatientDocId()
+      );
+      allow create: if isVerifiedActivePatient() && isValidId(reqId) &&
+        isValidCorrectionRequest(incoming()) &&
+        incoming().patientUid == request.auth.uid &&
+        incoming().patientDocId == ownPatientDocId() &&
+        incoming().status == 'Pending';
+      allow update: if isPatientLinkingStaff() && isValidId(reqId) && isValidCorrectionRequest(incoming());
+      allow delete: if false;
+    }
+
+    // 1b. Permanent Staff Directory Profiles (Never Delete Historical Records)
+    match /staff/{staffId} {
+      allow read: if isStaffUser();
+      allow create: if isAdmin() && isValidId(staffId) && isValidStaffMember(incoming());
+      allow update: if isAdmin() && isValidId(staffId) && isValidStaffMember(incoming()) &&
+        !(existing().email == 'nitesh933438@gmail.com' && (incoming().role != 'Admin' || incoming().employmentStatus != 'Active'));
+      allow delete: if false;
+    }
+
+    // 1c. Staff Onboarding Invitations (Admin Only)
+    match /staffInvitations/{inviteId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(inviteId) && isValidStaffInvitation(incoming());
+      allow delete: if false;
+    }
+
+    // 1d. Role Permissions Matrix (Admin Managed, Readable by Active Staff)
+    match /rolePermissions/{roleId} {
+      allow read: if isStaffUser();
+      allow create, update: if isAdmin() &&
+        roleId in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        isValidRolePermissions(incoming());
+      allow delete: if false;
+    }
+
+    // 2. Patients Directory & Subcollections (Patient Get & Permitted Contact Update Only)
+    match /patients/{patientId} {
+      allow get: if isStaffUser() || (isVerifiedActivePatient() && patientId == ownPatientDocId());
+      allow list: if isStaffUser();
+      allow create: if isStaffUser() && isValidId(patientId) && isValidPatient(incoming());
+      allow update: if (isStaffUser() && isValidId(patientId) && isValidPatient(incoming())) || (
+        isVerifiedActivePatient() &&
+        patientId == ownPatientDocId() &&
+        isValidPatient(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'address', 'emergencyContact']) &&
+        incoming().patientId == existing().patientId &&
+        incoming().name == existing().name &&
+        incoming().age == existing().age &&
+        incoming().gender == existing().gender &&
+        incoming().bloodGroup == existing().bloodGroup &&
+        incoming().registrationDate == existing().registrationDate
+      );
+      allow delete: if isAdmin();
+
+      match /visits/{visitId} {
+        allow read: if isStaffUser();
+        allow create, update: if isStaffUser() && isValidId(visitId);
+        allow delete: if isAdmin();
+      }
+    }
+
+    // 3. Clinical Visits & Consultations (Patients Read Approved Own Consultations Only)
+    match /visits/{visitId} {
+      allow read: if isStaffUser();
+      allow create, update: if isStaffUser() && isValidId(visitId);
+      allow delete: if isAdmin();
+    }
+    match /consultations/{consultationId} {
+      allow read: if isStaffUser() || (
+        matchesOwnPatient(resource.data) &&
+        resource.data.prescriptionStatus == 'Approved'
+      );
+      allow create, update: if isStaffUser() && isValidId(consultationId);
+      allow delete: if isAdmin();
+    }
+
+    // 4. Prescriptions (Patients Read Approved Own Prescriptions Only)
+    match /prescriptions/{prescriptionId} {
+      allow read: if isStaffUser() || (
+        matchesOwnPatient(resource.data) &&
+        resource.data.prescriptionStatus == 'Approved'
+      );
+      allow create, update: if isStaffUser() && (hasRole('Doctor') || isAdmin()) && isValidId(prescriptionId);
+      allow delete: if isAdmin();
+    }
+
+    // 5. Pharmacy Medicines, Batches, Stock Movements & Dispensings (Staff Only)
+    match /medicines/{medicineId} {
+      allow read: if isStaffUser();
+      allow create, update: if isStaffUser() && isValidId(medicineId) && isValidMedicine(incoming());
+      allow delete: if isAdmin();
+    }
+    match /medicineBatches/{batchId} {
+      allow read: if isStaffUser();
+      allow create, update: if isStaffUser() && isValidId(batchId);
+      allow delete: if isAdmin();
+    }
+    match /stockMovements/{movementId} {
+      allow read: if isStaffUser();
+      allow create: if isStaffUser() && (hasRole('Pharmacist') || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+    match /dispensings/{dispensingId} {
+      allow read: if isStaffUser();
+      allow create: if isStaffUser() && (hasRole('Pharmacist') || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    // 6. Invoices, Payments & Billing Refunds (Patient Read-Only Own Records)
+    match /invoices/{invoiceId} {
+      allow read: if isStaffUser() || matchesOwnPatient(resource.data);
+      allow create: if isStaffUser() && isValidId(invoiceId) && isValidInvoice(incoming());
+      allow update: if isStaffUser() && isValidId(invoiceId) && isValidInvoice(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'refundedAmount', 'paymentStatus', 'paymentMode']);
+      allow delete: if false;
+    }
+    match /payments/{paymentId} {
+      allow read: if isStaffUser() || matchesOwnPatient(resource.data);
+      allow create: if isStaffUser() && isValidId(paymentId) && isValidPayment(incoming());
+      allow update: if isAccountantOrAdmin() && isValidId(paymentId) && isValidPayment(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'verifiedAt', 'bankStatementRef']);
+      allow delete: if false;
+    }
+    match /refunds/{refundId} {
+      allow read: if isStaffUser() || matchesOwnPatient(resource.data);
+      allow create: if isStaffUser() && isValidId(refundId) && isValidBillingRefund(incoming());
+      allow update: if isAccountantOrAdmin() && isValidId(refundId) && isValidBillingRefund(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'verificationStatus', 'notes']);
+      allow delete: if false;
+    }
+
+    // 7. Appointments & Zero-PII Slot Availability Locks
+    match /appointments/{appointmentId} {
+      allow read: if isStaffUser() || matchesOwnPatient(resource.data);
+      allow create: if (isStaffUser() && isValidId(appointmentId) && isValidAppointment(incoming())) || (
+        isVerifiedActivePatient() &&
+        isValidId(appointmentId) &&
+        isValidAppointment(incoming()) &&
+        matchesOwnPatient(incoming()) &&
+        incoming().patientUid == request.auth.uid &&
+        incoming().status == 'Scheduled' &&
+        incoming().bookingSource == 'Patient Portal' &&
+        (!('cancellationRequested' in incoming()) || incoming().cancellationRequested == false)
+      );
+      allow update: if (isStaffUser() && isValidId(appointmentId) && isValidAppointment(incoming())) || (
+        isVerifiedActivePatient() &&
+        isValidId(appointmentId) &&
+        isValidAppointment(incoming()) &&
+        matchesOwnPatient(existing()) &&
+        existing().status == 'Scheduled' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['cancellationRequested', 'cancellationReason', 'cancellationRequestedAt']) &&
+        incoming().cancellationRequested == true
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /appointmentSlots/{slotId} {
+      allow read: if isStaffUser() || isVerifiedActivePatient();
+      allow create: if (isStaffUser() && isValidId(slotId)) || (
+        isVerifiedActivePatient() &&
+        isValidId(slotId) &&
+        incoming().keys().hasAll(['doctorName', 'date', 'time', 'status']) &&
+        incoming().status == 'Booked' &&
+        incoming().bookedByUid == request.auth.uid &&
+        !('patientName' in incoming()) &&
+        !('patientPhone' in incoming())
+      );
+      allow update: if (isStaffUser() && isValidId(slotId)) || (
+        isVerifiedActivePatient() &&
+        isValidId(slotId) &&
+        existing().status == 'Cancelled' &&
+        incoming().status == 'Booked' &&
+        incoming().bookedByUid == request.auth.uid &&
+        !('patientName' in incoming()) &&
+        !('patientPhone' in incoming())
+      );
+      allow delete: if isAdmin();
+    }
+
+    // 8. Suppliers & Procurement (Staff Only)
+    match /suppliers/{supplierId} {
+      allow read: if isStaffUser();
+      allow create, update: if isStaffUser() && isValidId(supplierId);
+      allow delete: if isAdmin();
+    }
+    match /purchases/{purchaseId} {
+      allow read: if isStaffUser();
+      allow create, update: if isStaffUser() && isValidId(purchaseId);
+      allow delete: if isAdmin();
+    }
+    match /purchaseReceipts/{receiptId} {
+      allow read: if isStaffUser();
+      allow create, update: if isStaffUser() && isValidId(receiptId);
+      allow delete: if false;
+    }
+    match /purchaseInvoices/{invoiceId} {
+      allow read: if isStaffUser();
+      allow create, update: if isStaffUser() && isValidId(invoiceId);
+      allow delete: if false;
+    }
+    match /supplierPayments/{paymentId} {
+      allow read: if isStaffUser();
+      allow create: if isStaffUser() && isValidId(paymentId);
+      allow update: if isAccountantOrAdmin() && isValidId(paymentId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'verifiedAt']);
+      allow delete: if false;
+    }
+    match /purchaseReturns/{returnId} {
+      allow read: if isStaffUser();
+      allow create, update: if isStaffUser() && isValidId(returnId);
+      allow delete: if false;
+    }
+
+    // 9. Expenses & Immutable Approval History (Staff Only)
+    match /expenses/{expenseId} {
+      allow read: if isStaffUser();
+      allow create: if isStaffUser() && isValidId(expenseId) && isValidExpense(incoming()) &&
+        incoming().status in ['Draft', 'Pending Approval', 'Approved'];
+      allow update: if isStaffUser() && isValidId(expenseId) && isValidExpense(incoming()) && (
+        (existing().status == 'Draft' && incoming().status in ['Draft', 'Pending Approval', 'Cancelled']) ||
+        (existing().status == 'Pending Approval' && incoming().status == 'Cancelled') ||
+        (isAccountantOrAdmin() && existing().status == 'Pending Approval' && incoming().status in ['Approved', 'Rejected', 'Cancelled']) ||
+        (isAccountantOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy']))
+      );
+      allow delete: if false;
+    }
+    match /expenseApprovals/{approvalId} {
+      allow read: if isStaffUser();
+      allow create: if isStaffUser() && isValidId(approvalId) && isValidExpenseApproval(incoming());
+      allow update, delete: if false;
+    }
+
+    // 10. Restricted Staff Payroll (Strictly Admin & Accountant Only)
+    match /salaryPayments/{paymentId} {
+      allow read: if isAccountantOrAdmin();
+      allow create: if isAccountantOrAdmin() && isValidId(paymentId) && isValidSalaryPayment(incoming());
+      allow update: if isAccountantOrAdmin() && isValidId(paymentId) && isValidSalaryPayment(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'verificationStatus', 'notes']);
+      allow delete: if false;
+    }
+
+    // 11. Immutable Append-Only Audit Logs (Strictly Admin & Accountant Read)
+    match /auditLogs/{logId} {
+      allow read: if isAccountantOrAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        (!('actorUid' in incoming()) || incoming().actorUid == request.auth.uid);
+      allow update, delete: if false;
+    }
+    match /audit_logs/{logId} {
+      allow read: if isAccountantOrAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        (!('actorUid' in incoming()) || incoming().actorUid == request.auth.uid);
+      allow update, delete: if false;
+    }
+
+    // 12. Clinic Settings (General & Clinical Config Readable by Active Verified Patients)
+    match /clinicSettings/{settingId} {
+      allow get: if isStaffUser() || (isVerifiedActivePatient() && settingId in ['general', 'clinicalConfig']);
+      allow list: if isStaffUser();
+      allow write: if isAdmin() && isValidId(settingId);
+    }
+
+    // 13. Individual User Preferences (Owner-scoped, never listable across users)
+    match /userPreferences/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid && (isStaffUser() || isVerifiedActivePatient());
+      allow list: if false;
+      allow create, update: if isSignedIn() && request.auth.uid == uid && (isStaffUser() || isVerifiedActivePatient()) &&
+        isValidUserPreferences(incoming());
+      allow delete: if false;
+    }
+
+    // 14. Privacy-Safe Role & UID Scoped Notifications
+    match /notifications/{notificationId} {
+      allow read: if isAdmin() || (
+        isStaffUser() && (
+          resource.data.recipientUid == request.auth.uid ||
+          userRole() in resource.data.recipientRoles
+        )
+      ) || (
+        isVerifiedActivePatient() &&
+        resource.data.recipientUid == request.auth.uid &&
+        resource.data.category in ['appointments', 'finance', 'patient_portal']
+      );
+      allow create: if (
+        isStaffUser() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid) &&
+        (incoming().type != 'admin_alert' || isAdmin())
+      ) || (
+        isVerifiedActivePatient() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().category == 'appointments' &&
+        incoming().type in ['new_appointment', 'appointment_cancelled'] &&
+        !('recipientUid' in incoming())
+      );
+      allow update: if isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']) && (
+          (isStaffUser() && (isAdmin() || existing().recipientUid == request.auth.uid || userRole() in existing().recipientRoles)) ||
+          (isVerifiedActivePatient() && existing().recipientUid == request.auth.uid)
+        );
+      allow delete: if false;
+    }
+
+    // 15. Admin-Only Append-Only Backup & Restore History
+    match /backupHistory/{backupId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidId(backupId) && isValidBackupRecord(incoming()) &&
+        incoming().initiatedByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // 16. Immutable BI Report Export Audit Trail (Permission-Gated)
+    match /reportExports/{exportId} {
+      allow read: if isAccountantOrAdmin() || (isStaffUser() && resource.data.exportedByUid == request.auth.uid);
+      allow create: if canExportReportsInFirestore() && isValidId(exportId) && isValidReportExport(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

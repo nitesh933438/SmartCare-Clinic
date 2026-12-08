@@ -1,0 +1,199 @@
+import {
+  ClinicModuleId,
+  ModulePermissionSet,
+  PermissionAction,
+  RoleModulePermissions,
+  RolePermissionsMatrix,
+  StaffRole,
+} from '../types/clinic';
+
+export const STAFF_ROLES: StaffRole[] = [
+  'Admin',
+  'Doctor',
+  'Receptionist',
+  'Pharmacist',
+  'Accountant',
+];
+
+export const PERMISSION_ACTIONS: PermissionAction[] = [
+  'view',
+  'create',
+  'edit',
+  'approve',
+  'cancel',
+  'export',
+  'manage',
+];
+
+export const CLINIC_MODULES: Array<{
+  id: ClinicModuleId;
+  label: string;
+  supportedActions: PermissionAction[];
+}> = [
+  { id: 'dashboard', label: 'Dashboard', supportedActions: ['view'] },
+  { id: 'patients', label: 'Patients', supportedActions: ['view', 'create', 'edit', 'export'] },
+  { id: 'appointments', label: 'Appointments', supportedActions: ['view', 'create', 'edit', 'cancel'] },
+  { id: 'consultations', label: 'Consultations', supportedActions: ['view', 'create', 'edit'] },
+  { id: 'prescriptions', label: 'Prescriptions', supportedActions: ['view', 'create', 'approve', 'cancel', 'export'] },
+  { id: 'pharmacy', label: 'Pharmacy', supportedActions: ['view', 'create', 'edit', 'approve'] },
+  { id: 'medicineInventory', label: 'Inventory', supportedActions: ['view', 'create', 'edit', 'approve', 'export'] },
+  { id: 'salesBilling', label: 'Billing', supportedActions: ['view', 'create', 'approve', 'cancel', 'export'] },
+  { id: 'purchases', label: 'Purchases', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel'] },
+  { id: 'suppliers', label: 'Suppliers', supportedActions: ['view', 'create', 'edit', 'manage'] },
+  { id: 'expenses', label: 'Expenses', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'reports', label: 'Reports', supportedActions: ['view', 'export'] },
+  { id: 'staffRoles', label: 'Staff & Roles', supportedActions: ['view', 'create', 'edit', 'approve', 'manage'] },
+  { id: 'auditLogs', label: 'Audit Logs', supportedActions: ['view', 'export'] },
+  { id: 'settings', label: 'Settings', supportedActions: ['view', 'edit', 'manage'] },
+];
+
+const emptySet = (): ModulePermissionSet => ({
+  view: false,
+  create: false,
+  edit: false,
+  approve: false,
+  cancel: false,
+  export: false,
+  manage: false,
+});
+
+const perms = (overrides: Partial<ModulePermissionSet>): ModulePermissionSet => ({
+  ...emptySet(),
+  ...overrides,
+});
+
+const allPerms = (): ModulePermissionSet => ({
+  view: true,
+  create: true,
+  edit: true,
+  approve: true,
+  cancel: true,
+  export: true,
+  manage: true,
+});
+
+export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
+  Admin: {
+    dashboard: perms({ view: true }),
+    patients: allPerms(),
+    appointments: allPerms(),
+    consultations: allPerms(),
+    prescriptions: allPerms(),
+    pharmacy: allPerms(),
+    medicineInventory: allPerms(),
+    salesBilling: allPerms(),
+    purchases: allPerms(),
+    suppliers: allPerms(),
+    expenses: allPerms(),
+    reports: allPerms(),
+    staffRoles: allPerms(),
+    auditLogs: perms({ view: true, export: true }),
+    settings: allPerms(),
+  },
+  Doctor: {
+    dashboard: perms({ view: true }),
+    patients: perms({ view: true, create: true, edit: true }),
+    appointments: perms({ view: true, edit: true }),
+    consultations: perms({ view: true, create: true, edit: true }),
+    prescriptions: perms({ view: true, create: true, approve: true, cancel: true }),
+    pharmacy: perms({ view: true }),
+    medicineInventory: perms({ view: true }),
+    salesBilling: perms({ view: false }),
+    purchases: perms({ view: false }),
+    suppliers: perms({ view: false }),
+    expenses: perms({ view: true, create: true }),
+    reports: perms({ view: true }),
+    staffRoles: perms({ view: true }),
+    auditLogs: perms({ view: false }),
+    settings: perms({ view: false }),
+  },
+  Receptionist: {
+    dashboard: perms({ view: true }),
+    patients: perms({ view: true, create: true, edit: true }),
+    appointments: perms({ view: true, create: true, edit: true, cancel: true }),
+    consultations: perms({ view: false }),
+    prescriptions: perms({ view: true }),
+    pharmacy: perms({ view: false }),
+    medicineInventory: perms({ view: false }),
+    salesBilling: perms({ view: true, create: true, export: true }),
+    purchases: perms({ view: false }),
+    suppliers: perms({ view: false }),
+    expenses: perms({ view: true, create: true }),
+    reports: perms({ view: true }),
+    staffRoles: perms({ view: false }),
+    auditLogs: perms({ view: false }),
+    settings: perms({ view: false }),
+  },
+  Pharmacist: {
+    dashboard: perms({ view: true }),
+    patients: perms({ view: true }),
+    appointments: perms({ view: false }),
+    consultations: perms({ view: false }),
+    prescriptions: perms({ view: true }),
+    pharmacy: perms({ view: true, create: true, edit: true, approve: true }),
+    medicineInventory: perms({ view: true, create: true, edit: true, export: true }),
+    salesBilling: perms({ view: true, create: true }),
+    purchases: perms({ view: true, create: true, edit: true }),
+    suppliers: perms({ view: true, create: true, edit: true }),
+    expenses: perms({ view: true, create: true }),
+    reports: perms({ view: true }),
+    staffRoles: perms({ view: false }),
+    auditLogs: perms({ view: false }),
+    settings: perms({ view: false }),
+  },
+  Accountant: {
+    dashboard: perms({ view: true }),
+    patients: perms({ view: true }),
+    appointments: perms({ view: false }),
+    consultations: perms({ view: false }),
+    prescriptions: perms({ view: false }),
+    pharmacy: perms({ view: true }),
+    medicineInventory: perms({ view: true, export: true }),
+    salesBilling: perms({ view: true, approve: true, cancel: true, export: true }),
+    purchases: perms({ view: true, approve: true }),
+    suppliers: perms({ view: true, edit: true, manage: true }),
+    expenses: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
+    reports: perms({ view: true, export: true }),
+    staffRoles: perms({ view: true }),
+    auditLogs: perms({ view: true }),
+    settings: perms({ view: true }),
+  },
+};
+
+export function cloneDefaultRolePermissions(): RolePermissionsMatrix {
+  return JSON.parse(JSON.stringify(DEFAULT_ROLE_PERMISSIONS)) as RolePermissionsMatrix;
+}
+
+export function normalizeRolePermissions(
+  role: StaffRole,
+  partial?: Partial<RoleModulePermissions> | null
+): RoleModulePermissions {
+  const base = cloneDefaultRolePermissions()[role];
+  if (!partial) return base;
+  const result = { ...base };
+  for (const mod of CLINIC_MODULES) {
+    if (partial[mod.id]) {
+      result[mod.id] = { ...base[mod.id], ...partial[mod.id] };
+    }
+  }
+  return result;
+}
+
+export function hasModulePermission(
+  matrix: RolePermissionsMatrix,
+  role: StaffRole | undefined,
+  module: ClinicModuleId,
+  action: PermissionAction = 'view'
+): boolean {
+  if (!role) return false;
+  if (role === 'Admin') {
+    // Admin retains critical administrative governance safety floor
+    if (module === 'staffRoles' || module === 'settings' || module === 'auditLogs') {
+      if (action === 'view' || action === 'manage') return true;
+    }
+  }
+  const roleMap = matrix[role] || DEFAULT_ROLE_PERMISSIONS[role];
+  const modPerms = roleMap?.[module];
+  if (!modPerms) return false;
+  return Boolean(modPerms[action]);
+}

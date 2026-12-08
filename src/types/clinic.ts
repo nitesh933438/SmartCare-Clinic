@@ -1,0 +1,909 @@
+export type StaffRole = 'Admin' | 'Doctor' | 'Receptionist' | 'Pharmacist' | 'Accountant';
+export type UserRole = StaffRole | 'Chief Doctor' | 'Consultant Doctor' | 'Receptionist / Billing';
+export type AccountStatus = 'active' | 'pending' | 'suspended' | 'rejected';
+
+export interface UserProfile {
+  uid: string;
+  name: string;
+  email: string;
+  photoURL?: string;
+  role: StaffRole;
+  status: AccountStatus;
+  department: string;
+  clinicId: string;
+  createdAt: string;
+  lastLogin?: string;
+  phone?: string;
+}
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: StaffRole;
+  status: AccountStatus;
+  avatarUrl?: string;
+  department: string;
+  clinicId: string;
+}
+
+export type Gender = 'Male' | 'Female' | 'Other';
+export type BloodGroup = 'A+' | 'A-' | 'B+' | 'B-' | 'AB+' | 'AB-' | 'O+' | 'O-' | 'Unknown';
+
+export interface Patient {
+  id: string;
+  patientId: string; // e.g. SC-2026-1042
+  name: string;
+  phone: string;
+  age: number;
+  gender: Gender;
+  bloodGroup: BloodGroup;
+  registrationDate: string;
+  lastVisit: string;
+  allergies: string[];
+  address: string;
+  emergencyContact: {
+    name: string;
+    relationship: string;
+    phone: string;
+  };
+  chronicConditions?: string[];
+  portalUid?: string;
+}
+
+export type AppointmentStatus = 'Scheduled' | 'In Consultation' | 'Completed' | 'Cancelled';
+export type AppointmentType = 'General Checkup' | 'Follow-up' | 'Emergency' | 'Vaccination' | 'Consultation';
+
+export interface Appointment {
+  id: string;
+  tokenNumber: number;
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  doctorName: string;
+  department: string;
+  date: string;
+  time: string;
+  type: AppointmentType;
+  status: AppointmentStatus;
+  symptoms: string;
+  fee: number;
+  bookingSource?: 'Reception' | 'Walk-in' | 'Follow-up' | 'Patient Portal';
+  patientUid?: string;
+  cancellationRequested?: boolean;
+  cancellationReason?: string;
+  cancellationRequestedAt?: string;
+}
+
+export type PrescriptionApprovalStatus = 'Draft' | 'Approved';
+
+export interface PatientVisit {
+  id: string;
+  appointmentId?: string;
+  patientId: string;
+  patientName: string;
+  doctorName: string;
+  doctorId?: string;
+  date: string;
+  vitals: {
+    bloodPressure: string;
+    pulse: number;
+    temperature: number;
+    weight: number;
+    spo2: number;
+  };
+  chiefComplaints: string;
+  diagnosis: string;
+  clinicalNotes: string;
+  followUpDays: number;
+  prescriptionStatus?: PrescriptionApprovalStatus;
+  approvedAt?: string;
+}
+
+export type Consultation = PatientVisit & {
+  prescriptions: {
+    medicineName: string;
+    dosage: string;
+    frequency: string;
+    duration: string;
+    instructions: string;
+  }[];
+};
+
+export interface PrescriptionItem {
+  medicineName: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  instructions: string;
+}
+
+export interface PrescriptionRecord {
+  id: string;
+  rxNumber: string;
+  visitId?: string;
+  patientId: string;
+  patientName: string;
+  doctorName: string;
+  date: string;
+  diagnosis: string;
+  items: PrescriptionItem[];
+  instructions?: string;
+  followUpDays?: number;
+  prescriptionStatus?: PrescriptionApprovalStatus;
+}
+
+export type MedicineCategory = 
+  | 'Antibiotics'
+  | 'Analgesics & Pain'
+  | 'Cardiovascular'
+  | 'Diabetes'
+  | 'Antacids & GI'
+  | 'Respiratory & Allergy'
+  | 'Vitamins & Minerals'
+  | 'Dermatology'
+  | 'Pediatric Drops';
+
+export interface Medicine {
+  id: string;
+  name: string;
+  genericName: string;
+  category: MedicineCategory;
+  manufacturer: string;
+  batchNumber: string;
+  expiryDate: string; // YYYY-MM-DD
+  mrp: number; // INR
+  sellingPrice: number; // INR
+  purchasePrice: number; // INR
+  stock: number;
+  unit: 'Tablet' | 'Capsule' | 'Syrup (100ml)' | 'Injection' | 'Ointment' | 'Strip (10 tabs)' | 'Drops';
+  reorderLevel: number;
+  rackLocation: string;
+  prescriptionRequired: boolean;
+}
+
+export interface MedicineBatch {
+  id: string;
+  medicineId: string;
+  medicineName: string;
+  batchNumber: string;
+  expiryDate: string;
+  mrp: number;
+  sellingPrice: number;
+  purchasePrice: number;
+  stock: number;
+  unit: string;
+  rackLocation: string;
+  receivedDate: string;
+}
+
+export type BillingType = 'medicine_only' | 'consultation_only' | 'both' | 'procedure_service' | 'other_income';
+export type PaymentMode = 'Cash' | 'UPI' | 'Card' | 'Bank Transfer' | 'Pending';
+export type PaymentStatus = 'Paid' | 'Pending' | 'Partial' | 'Cancelled';
+export type ServiceIncomeCategory = 'Procedures' | 'Diagnostic/Service Charges' | 'Other Clinic Income';
+export type VerificationStatus = 'Recorded' | 'Verified' | 'Disputed';
+
+export interface InvoiceItem {
+  medicineId: string;
+  medicineName: string;
+  batch: string;
+  quantity: number;
+  unitPrice: number;
+  taxPercent: number;
+  total: number;
+}
+
+export interface Invoice {
+  id: string;
+  invoiceNumber: string; // e.g. INV-2026-0891
+  date: string; // YYYY-MM-DD
+  time: string;
+  type: BillingType;
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  doctorName?: string;
+  consultationFee: number;
+  serviceCategory?: ServiceIncomeCategory;
+  serviceDescription?: string;
+  serviceFee?: number;
+  items: InvoiceItem[];
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  grandTotal: number;
+  paidAmount?: number;
+  refundedAmount?: number;
+  paymentMode: PaymentMode;
+  paymentStatus: PaymentStatus;
+  status?: 'Active' | 'Cancelled';
+  notes?: string;
+  billedBy: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  paymentId: string;
+  invoiceId: string;
+  invoiceNumber?: string;
+  patientId: string;
+  patientName: string;
+  amount: number;
+  paymentMode: Exclude<PaymentMode, 'Pending'>;
+  paymentStatus: PaymentStatus;
+  status?: 'Success' | 'Failed' | 'Reversed';
+  transactionRef?: string;
+  timestamp: string;
+  date?: string;
+  collectedBy: string;
+  verificationStatus?: VerificationStatus;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  bankStatementRef?: string;
+  notes?: string;
+}
+
+export interface BillingRefund {
+  id: string;
+  refundNumber: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  patientId: string;
+  patientName: string;
+  amount: number;
+  refundMode: Exclude<PaymentMode, 'Pending'>;
+  reason: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  date: string;
+  createdBy: string;
+  approvedBy?: string;
+  verificationStatus?: VerificationStatus;
+  notes?: string;
+}
+
+export interface Supplier {
+  id: string;
+  supplierId: string;
+  name: string;
+  contactPerson: string;
+  phone: string;
+  email: string;
+  address: string;
+  gstin: string;
+  drugLicenseNo: string;
+  creditDays: number;
+  openingBalance: number;
+  balanceDue: number;
+  notes?: string;
+  status: 'Active' | 'Inactive';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PurchaseItem {
+  medicineId: string;
+  medicineName: string;
+  quantity: number;
+  estimatedPrice: number;
+  receivedQuantity: number;
+}
+
+export type POStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Partially Received' | 'Received' | 'Cancelled';
+
+export interface PurchaseOrder {
+  id: string;
+  orderNumber: string;
+  supplierId: string;
+  supplierName: string;
+  date: string;
+  expectedDeliveryDate: string;
+  items: PurchaseItem[];
+  discount: number;
+  tax: number;
+  totalAmount: number;
+  itemsCount: number;
+  paymentStatus: 'Paid' | 'Credit' | 'Partial';
+  status: POStatus;
+  createdBy: string;
+  receiptRef?: string;
+}
+
+export interface ReceiptItem {
+  medicineId: string;
+  medicineName: string;
+  batchNumber: string;
+  mfgDate: string;
+  expiryDate: string;
+  receivedQty: number;
+  freeQty: number;
+  purchaseRate: number;
+  mrp: number;
+  sellingPrice: number;
+  taxPercent: number;
+}
+
+export interface PurchaseReceipt {
+  id: string;
+  receiptNumber: string;
+  poId: string;
+  supplierId: string;
+  supplierName: string;
+  supplierInvoiceRef: string;
+  receivedDate: string;
+  items: ReceiptItem[];
+  receivedBy: string;
+}
+
+export interface PurchaseInvoice {
+  id: string;
+  invoiceNumber: string;
+  supplierId: string;
+  supplierName: string;
+  poRef?: string;
+  receiptRef?: string;
+  date: string;
+  items: any[];
+  subtotal: number;
+  discount: number;
+  taxAmount: number;
+  freight: number;
+  grandTotal: number;
+  paidAmount: number;
+  outstandingAmount: number;
+  paymentStatus: 'Paid' | 'Partial' | 'Unpaid';
+}
+
+export interface SupplierPayment {
+  id: string;
+  paymentId: string;
+  supplierId: string;
+  supplierName: string;
+  invoiceId?: string;
+  amount: number;
+  paymentMethod: 'Cash' | 'Bank Transfer' | 'UPI' | 'Cheque' | 'Other';
+  paymentRef?: string;
+  date: string;
+  recordedBy: string;
+  notes?: string;
+  verificationStatus?: VerificationStatus;
+  verifiedBy?: string;
+  verifiedAt?: string;
+}
+
+export interface PurchaseReturn {
+  id: string;
+  returnNumber: string;
+  supplierId: string;
+  supplierName: string;
+  purchaseRef: string;
+  medicineName: string;
+  batchNumber: string;
+  returnQty: number;
+  reason: string;
+  date: string;
+  creditAmount: number;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  debitNoteRef?: string;
+}
+
+export interface SupplierLedgerEntry {
+  id: string;
+  supplierId: string;
+  date: string;
+  type: 'Opening Balance' | 'Purchase Invoice' | 'Payment Made' | 'Purchase Return' | 'Adjustment';
+  referenceNumber: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  notes: string;
+}
+
+export type ExpenseCategory =
+  | 'Rent'
+  | 'Electricity'
+  | 'Water'
+  | 'Internet'
+  | 'Staff Salary'
+  | 'Medical Supplies'
+  | 'Office Supplies'
+  | 'Maintenance'
+  | 'Equipment'
+  | 'Transportation'
+  | 'Marketing'
+  | 'Other Expenses'
+  | 'Clinic Rent'
+  | 'Electricity & Water'
+  | 'Medical Consumables'
+  | 'Staff Advance'
+  | 'Equipment Maintenance'
+  | 'Sanitization'
+  | 'Other';
+
+export type ExpenseStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Rejected' | 'Cancelled';
+
+export interface Expense {
+  id: string;
+  expenseId?: string;
+  title: string;
+  category: ExpenseCategory;
+  amount: number;
+  date: string;
+  paymentMode: 'Bank Transfer' | 'Cash' | 'UPI' | 'Card' | 'Cheque';
+  vendorPayee?: string;
+  recordedBy: string;
+  createdByUid?: string;
+  receiptNumber?: string;
+  description?: string;
+  attachmentRef?: string;
+  status?: ExpenseStatus;
+  approvedBy?: string;
+  approvedAt?: string;
+  approvalReason?: string;
+  rejectionReason?: string;
+  verificationStatus?: VerificationStatus;
+  verifiedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ExpenseApproval {
+  id: string;
+  approvalId: string;
+  expenseId: string;
+  expenseCode: string;
+  expenseTitle: string;
+  amount: number;
+  action: 'Created Draft' | 'Submitted' | 'Edited Draft' | 'Approved' | 'Rejected' | 'Cancelled';
+  previousStatus: ExpenseStatus | 'New';
+  newStatus: ExpenseStatus;
+  actorName: string;
+  actorRole: string;
+  reason?: string;
+  timestamp: string;
+}
+
+export interface ExpenseApprovalPolicy {
+  autoApproveLimit: number;
+  accountantLimit: number;
+  allowReceptionistSubmit: boolean;
+  allowPharmacistSubmit: boolean;
+  allowDoctorSubmit: boolean;
+}
+
+export interface SalaryPayment {
+  id: string;
+  paymentId: string;
+  staffId: string;
+  staffName: string;
+  staffRole: string;
+  salaryPeriod: string;
+  grossAmount: number;
+  deductions: number;
+  netAmount: number;
+  paymentDate: string;
+  paymentMethod: 'Bank Transfer' | 'UPI' | 'Cash' | 'Cheque';
+  paymentRef: string;
+  paymentStatus: 'Paid' | 'Pending' | 'On Hold';
+  recordedBy: string;
+  notes?: string;
+  verificationStatus?: VerificationStatus;
+  createdAt: string;
+}
+
+export type AuditResult = 'Success' | 'Failure' | 'Denied';
+
+export interface AuditLog {
+  id: string;
+  timestamp: string;
+  actorUid?: string;
+  staffId?: string;
+  userName: string;
+  userRole: StaffRole | UserRole;
+  action: string;
+  module: string;
+  targetId?: string;
+  result?: AuditResult;
+  reason?: string;
+  metadata?: Record<string, string | number | boolean>;
+  details: string;
+  ipAddress: string;
+}
+
+export type EmploymentStatus = 'Active' | 'Inactive' | 'Pending';
+
+export interface StaffMember {
+  id: string;
+  employeeId: string;
+  uid?: string;
+  name: string;
+  role: StaffRole;
+  designation: string;
+  department: string;
+  qualification?: string;
+  licenseNumber?: string;
+  phone: string;
+  email: string;
+  photoURL?: string;
+  shift: 'Morning (8 AM - 2 PM)' | 'Evening (2 PM - 8 PM)' | 'Full Day';
+  status: 'On Duty' | 'Off Duty' | 'On Leave' | 'Inactive';
+  employmentStatus: EmploymentStatus;
+  joiningDate: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type InvitationStatus =
+  | 'Invited (Awaiting Sign-Up)'
+  | 'Pending Approval'
+  | 'Activated'
+  | 'Revoked';
+
+export interface StaffInvitation {
+  id: string;
+  inviteCode: string;
+  employeeId: string;
+  name: string;
+  email: string;
+  phone: string;
+  department: string;
+  designation: string;
+  intendedRole: StaffRole;
+  status: InvitationStatus;
+  invitedByUid: string;
+  invitedByName: string;
+  createdAt: string;
+  updatedAt: string;
+  notes?: string;
+}
+
+export type ClinicModuleId =
+  | 'dashboard'
+  | 'patients'
+  | 'appointments'
+  | 'consultations'
+  | 'prescriptions'
+  | 'pharmacy'
+  | 'medicineInventory'
+  | 'salesBilling'
+  | 'purchases'
+  | 'suppliers'
+  | 'expenses'
+  | 'reports'
+  | 'staffRoles'
+  | 'auditLogs'
+  | 'settings';
+
+export type PermissionAction =
+  | 'view'
+  | 'create'
+  | 'edit'
+  | 'approve'
+  | 'cancel'
+  | 'export'
+  | 'manage';
+
+export type ModulePermissionSet = Record<PermissionAction, boolean>;
+export type RoleModulePermissions = Record<ClinicModuleId, ModulePermissionSet>;
+export type RolePermissionsMatrix = Record<StaffRole, RoleModulePermissions>;
+
+export type ClinicDateFormat = 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'YYYY-MM-DD' | 'DD MMM YYYY';
+export type ClinicTimeFormat = '12h' | '24h';
+export type CurrencyDisplayMode = 'symbol' | 'code';
+export type NumberFormatLocale = 'en-IN' | 'en-US';
+export type CurrencyCode = 'INR' | 'USD' | 'EUR' | 'GBP' | 'AED';
+
+export interface ClinicSettings {
+  id?: string;
+  clinicName: string;
+  tagline: string;
+  logoUrl?: string;
+  phone: string;
+  supportPhone?: string;
+  emergencyPhone?: string;
+  email: string;
+  website?: string;
+  address: string;
+  registrationNumber?: string;
+  gstin: string;
+  drugLicense: string;
+  openingHours: string;
+  closingHours: string;
+  weeklyHolidays: string[];
+  timezone: string;
+  currency: CurrencyCode;
+  invoicePrefix: string;
+  prescriptionHeader: string;
+  prescriptionFooter: string;
+  defaultSlotDurationMinutes: number;
+  defaultConsultationFee: number;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface DepartmentSetting {
+  id: string;
+  name: string;
+  code: string;
+  headDoctor?: string;
+  roomRange?: string;
+  description?: string;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface DoctorSetting {
+  id: string;
+  staffId?: string;
+  name: string;
+  qualification: string;
+  registrationNumber: string;
+  specialization: string;
+  department: string;
+  consultationFee: number;
+  workingDays: string[];
+  workingHours: string;
+  breakTime?: string;
+  slotDurationMinutes: number;
+  maxDailyCapacity: number;
+  roomNumber?: string;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface NotificationPreferences {
+  appointments: boolean;
+  inventory: boolean;
+  finance: boolean;
+  approvals: boolean;
+  adminAlerts: boolean;
+  desktopBadge: boolean;
+}
+
+export interface AppPreferences {
+  uid?: string;
+  defaultLanguage: 'en' | 'hi';
+  defaultTheme: 'light' | 'dark';
+  dateFormat: ClinicDateFormat;
+  timeFormat: ClinicTimeFormat;
+  currencyDisplay: CurrencyDisplayMode;
+  numberFormat: NumberFormatLocale;
+  defaultDashboard: ClinicModuleId;
+  tablePageSize: 10 | 15 | 25 | 50;
+  notificationPreferences: NotificationPreferences;
+  updatedAt?: string;
+}
+
+export type NotificationType =
+  | 'new_appointment'
+  | 'appointment_cancelled'
+  | 'upcoming_appointment'
+  | 'patient_checked_in'
+  | 'patient_waiting'
+  | 'follow_up_reminder'
+  | 'low_stock'
+  | 'medicine_expiry'
+  | 'pending_supplier_payment'
+  | 'outstanding_invoice'
+  | 'pending_expense_approval'
+  | 'pending_staff_approval'
+  | 'admin_alert'
+  | 'patient_link_approved'
+  | 'patient_prescription_ready'
+  | 'patient_invoice_issued'
+  | 'patient_payment_updated'
+  | 'patient_announcement';
+
+export type NotificationCategory =
+  | 'appointments'
+  | 'inventory'
+  | 'finance'
+  | 'approvals'
+  | 'admin'
+  | 'patient_portal';
+
+export interface AppNotification {
+  id: string;
+  recipientUid?: string;
+  recipientPatientId?: string;
+  recipientRoles: StaffRole[];
+  title: string;
+  message: string;
+  type: NotificationType;
+  category: NotificationCategory;
+  relatedRecordId?: string;
+  actionModule?: ClinicModuleId;
+  createdAt: string;
+  createdByUid?: string;
+  readByUids: string[];
+  priority?: 'normal' | 'high';
+}
+
+export type BackupFileFormat = 'JSON' | 'CSV';
+export type BackupStatus =
+  | 'Completed'
+  | 'Failed'
+  | 'Restore Validated'
+  | 'Restore Rejected'
+  | 'Restore Applied';
+export type BackupVerificationStatus =
+  | 'Verified Checksum'
+  | 'Schema Validated'
+  | 'Validation Failed';
+
+export type BackupCategory =
+  | 'patients'
+  | 'visits'
+  | 'appointments'
+  | 'consultations'
+  | 'prescriptions'
+  | 'medicines'
+  | 'medicineBatches'
+  | 'stockMovements'
+  | 'invoices'
+  | 'payments'
+  | 'refunds'
+  | 'suppliers'
+  | 'purchases'
+  | 'expenses'
+  | 'staff'
+  | 'auditLogs'
+  | 'settings';
+
+export interface BackupRecord {
+  id: string;
+  backupId: string;
+  exportDate: string;
+  categories: BackupCategory[];
+  format: BackupFileFormat;
+  initiatedByName: string;
+  initiatedByUid: string;
+  status: BackupStatus;
+  fileReference: string;
+  verificationStatus: BackupVerificationStatus;
+  checksumSha256: string;
+  totalRecords: number;
+  notes?: string;
+}
+
+export type DatePresetId =
+  | 'today'
+  | 'yesterday'
+  | 'last_7_days'
+  | 'last_30_days'
+  | 'this_month'
+  | 'previous_month'
+  | 'custom';
+
+export type BiReportId =
+  | 'patient_registration'
+  | 'patient_visit'
+  | 'appointment'
+  | 'consultation'
+  | 'prescription'
+  | 'medicine_sales'
+  | 'medicine_stock'
+  | 'expiry'
+  | 'purchase'
+  | 'supplier'
+  | 'invoice'
+  | 'payment'
+  | 'refund'
+  | 'expense'
+  | 'cash_flow'
+  | 'financial_summary';
+
+export interface ReportExportAuditRecord {
+  id: string;
+  reportId: BiReportId;
+  reportTitle: string;
+  format: 'CSV' | 'PDF_PRINT';
+  dateRangeLabel: string;
+  rowCount: number;
+  exportedByUid: string;
+  exportedByName: string;
+  exportedByRole: StaffRole;
+  exportedAt: string;
+}
+
+// --- Phase 13: Patient Portal Types ---
+
+export type PortalAccountType = 'staff' | 'patient';
+
+export type PatientPortalStatus =
+  | 'unlinked'
+  | 'pending_verification'
+  | 'active'
+  | 'suspended'
+  | 'rejected';
+
+export interface PatientAccount {
+  uid: string;
+  email: string;
+  name: string;
+  status: PatientPortalStatus;
+  linkedPatientDocId?: string;
+  linkedPatientId?: string;
+  claimedPatientCode?: string;
+  claimedPhone?: string;
+  claimedDobOrAge?: string;
+  linkRequestedAt?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  rejectionReason?: string;
+  createdAt: string;
+  lastLogin?: string;
+}
+
+export interface PatientLinkRequest {
+  id: string;
+  patientUid: string;
+  patientEmail: string;
+  patientName: string;
+  claimedPatientCode?: string;
+  claimedName: string;
+  claimedPhone: string;
+  claimedDobOrAge?: string;
+  notes?: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  resolvedPatientDocId?: string;
+  resolvedPatientId?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewNotes?: string;
+  createdAt: string;
+  reviewedAt?: string;
+}
+
+export interface PatientLinkLock {
+  patientDocId: string;
+  patientId: string;
+  portalUid: string;
+  status: 'active' | 'unlinked' | 'suspended';
+  linkedAt: string;
+}
+
+export type CorrectionField =
+  | 'name'
+  | 'age'
+  | 'gender'
+  | 'bloodGroup'
+  | 'allergies'
+  | 'chronicConditions'
+  | 'clinicalSummary';
+
+export interface PatientCorrectionRequest {
+  id: string;
+  patientUid: string;
+  patientDocId: string;
+  patientId: string;
+  patientName: string;
+  fieldName: CorrectionField;
+  currentValue?: string;
+  requestedValue: string;
+  reason: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  reviewedByName?: string;
+  reviewNotes?: string;
+  createdAt: string;
+  reviewedAt?: string;
+}
+
+export interface AppointmentSlotRecord {
+  id: string;
+  doctorName: string;
+  date: string;
+  time: string;
+  status: 'Booked' | 'Cancelled';
+  bookedByUid?: string;
+  updatedAt: string;
+}
+
+export type PatientPortalNavTab =
+  | 'dashboard'
+  | 'appointments'
+  | 'prescriptions'
+  | 'billing'
+  | 'profile'
+  | 'notifications';
+

@@ -1,0 +1,6 @@
+{
+  "name": "SmartCare Clinic",
+  "description": "A premium Clinic and Pharmacy Management System for outpatient consultations, patient health records, pharmacy inventory, and point-of-sale billing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
