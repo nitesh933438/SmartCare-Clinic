@@ -54,6 +54,12 @@ const PrescriptionsPage = lazy(() =>
 const LaboratoryPage = lazy(() =>
   import('./pages/LaboratoryPage').then((m) => ({ default: m.LaboratoryPage }))
 );
+const RadiologyPage = lazy(() =>
+  import('./pages/RadiologyPage').then((m) => ({ default: m.RadiologyPage }))
+);
+const TelemedicinePage = lazy(() =>
+  import('./pages/TelemedicinePage').then((m) => ({ default: m.TelemedicinePage }))
+);
 const PharmacyPage = lazy(() =>
   import('./pages/PharmacyPage').then((m) => ({ default: m.PharmacyPage }))
 );
@@ -331,6 +337,10 @@ const ClinicPortal: React.FC = () => {
         return <PrescriptionsPage />;
       case 'laboratory':
         return <LaboratoryPage />;
+      case 'radiology':
+        return <RadiologyPage />;
+      case 'telemedicine':
+        return <TelemedicinePage />;
       case 'pharmacy':
         return <PharmacyPage onNewBill={() => handleOpenNewBill(null)} />;
       case 'medicineInventory':

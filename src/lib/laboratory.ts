@@ -5,10 +5,17 @@
 
 import {
   Consultation,
+  CriticalAlertHistoryEvent,
+  CriticalBasis,
+  CriticalEscalationPolicy,
+  CriticalResultAlert,
   DiagnosticOrder,
   DiagnosticOrderPriority,
   DiagnosticOrderedTestLine,
   DiagnosticParameterConfig,
+  DiagnosticQcAuditEntry,
+  DiagnosticQcConfig,
+  DiagnosticQcRecord,
   DiagnosticResultEntry,
   DiagnosticResultRecord,
   DiagnosticResultRevision,
@@ -21,6 +28,7 @@ import {
   LabAbnormalFlag,
   LabProcessingStatus,
   Patient,
+  QcReviewStatus,
   StaffMember,
   StaffRole,
 } from '../types/clinic';
@@ -166,6 +174,144 @@ export function canActorVerifyDiagnosticResult(
   return { allowed: true };
 }
 
+export function assertNotModifyingOwnLabPermissions(
+  actorUid: string | undefined,
+  targetUid: string | undefined,
+  targetEmail?: string,
+  actorEmail?: string
+): void {
+  if (actorUid && targetUid && actorUid === targetUid) {
+    throw new Error(
+      'Security guard: laboratory and clinical staff cannot modify their own permissions or lab authorization.'
+    );
+  }
+  if (
+    actorEmail &&
+    targetEmail &&
+    actorEmail.trim().toLowerCase() === targetEmail.trim().toLowerCase()
+  ) {
+    throw new Error(
+      'Security guard: laboratory and clinical staff cannot modify their own permissions or lab authorization.'
+    );
+  }
+}
+
+export function canActorConfigureLabQc(actor?: LabActorContext | null): {
+  allowed: boolean;
+  reason?: string;
+} {
+  if (!isActiveStaffActor(actor) || !actor) {
+    return { allowed: false, reason: 'Active authenticated staff session is required.' };
+  }
+  if (
+    actor.role === 'Admin' ||
+    actor.role === 'Doctor' ||
+    actor.labAuthorized === true
+  ) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    reason:
+      'Only an authorized Laboratory Administrator, Doctor, or Admin can configure QC limits and procedures.',
+  };
+}
+
+export function canActorRecordLabQc(actor?: LabActorContext | null): {
+  allowed: boolean;
+  reason?: string;
+} {
+  return canActorProcessLabResults(actor);
+}
+
+export function canActorReviewLabQc(
+  actor?: LabActorContext | null,
+  record?: Pick<DiagnosticQcRecord, 'recordedByUid' | 'reviewStatus'> | null
+): { allowed: boolean; reason?: string } {
+  if (!isActiveStaffActor(actor) || !actor) {
+    return { allowed: false, reason: 'Active authenticated staff session is required.' };
+  }
+  const authorizedRole =
+    actor.role === 'Admin' ||
+    actor.role === 'Doctor' ||
+    actor.labAuthorized === true;
+  if (!authorizedRole) {
+    return {
+      allowed: false,
+      reason: 'Only Admin, Doctor, or lab-authorized personnel can review QC runs.',
+    };
+  }
+  if (
+    record &&
+    record.recordedByUid === actor.uid &&
+    actor.role !== 'Admin' &&
+    actor.role !== 'Doctor'
+  ) {
+    return {
+      allowed: false,
+      reason:
+        'Segregation of duties: the technician who recorded a QC run cannot self-review or self-clear it; supervisor/Doctor/Admin review is required.',
+    };
+  }
+  return { allowed: true };
+}
+
+export function canActorFlagCriticalResult(actor?: LabActorContext | null): {
+  allowed: boolean;
+  reason?: string;
+} {
+  if (!isActiveStaffActor(actor) || !actor) {
+    return { allowed: false, reason: 'Active authenticated staff session is required.' };
+  }
+  if (actor.role === 'Doctor' || actor.role === 'Admin') {
+    return { allowed: true };
+  }
+  return canActorProcessLabResults(actor);
+}
+
+export function canActorAcknowledgeCriticalResult(
+  actor?: LabActorContext | null,
+  alert?: Pick<CriticalResultAlert, 'orderingBranchId' | 'performingBranchId'> | null
+): { allowed: boolean; reason?: string } {
+  if (!isActiveStaffActor(actor) || !actor) {
+    return { allowed: false, reason: 'Active authenticated staff session is required.' };
+  }
+  if (actor.role !== 'Doctor') {
+    return {
+      allowed: false,
+      reason:
+        'Only an active responsible Doctor can record clinical acknowledgement of a critical laboratory result.',
+    };
+  }
+  if (
+    alert &&
+    !canStaffAccessBranch(actor, resolveRecordBranchId(alert.orderingBranchId)) &&
+    !canStaffAccessBranch(actor, resolveRecordBranchId(alert.performingBranchId))
+  ) {
+    return {
+      allowed: false,
+      reason: `Doctor ${actor.name} does not have branch access for critical alert (${alert.orderingBranchId} / ${alert.performingBranchId}).`,
+    };
+  }
+  return { allowed: true };
+}
+
+export function canActorEscalateCriticalAlert(actor?: LabActorContext | null): {
+  allowed: boolean;
+  reason?: string;
+} {
+  if (!isActiveStaffActor(actor) || !actor) {
+    return { allowed: false, reason: 'Active authenticated staff session is required.' };
+  }
+  if (actor.role !== 'Doctor' && actor.role !== 'Admin') {
+    return {
+      allowed: false,
+      reason: 'Only an authorized Doctor or Clinic Admin can escalate unacknowledged critical alerts.',
+    };
+  }
+  return { allowed: true };
+}
+
 export function canActorViewInternalLabNotes(actor?: LabActorContext | null): boolean {
   if (!isActiveStaffActor(actor) || !actor) return false;
   if (actor.role === 'Admin' || actor.role === 'Doctor' || actor.role === 'Pharmacist') {
@@ -190,12 +336,14 @@ export function redactDiagnosticResultForRole(
       internalLabNotes: undefined,
       reportSummaryNotes: undefined,
       revisionHistory: [],
+      criticalFlaggedByUid: undefined,
     };
   }
   if (!canActorViewInternalLabNotes(actor)) {
     return {
       ...result,
       internalLabNotes: undefined,
+      criticalFlaggedByUid: undefined,
     };
   }
   return result;
@@ -214,12 +362,55 @@ export function normalizeParameterConfig(
     throw new Error('Every diagnostic test parameter must have a valid name.');
   }
 
+  let criticalRuleFields: Pick<
+    DiagnosticParameterConfig,
+    'criticalRuleConfigured' | 'criticalMin' | 'criticalMax' | 'criticalRuleDescription'
+  > = { criticalRuleConfigured: false };
+
+  if (raw.criticalRuleConfigured) {
+    const hasCritMin =
+      raw.criticalMin !== undefined &&
+      raw.criticalMin !== null &&
+      Number.isFinite(Number(raw.criticalMin));
+    const hasCritMax =
+      raw.criticalMax !== undefined &&
+      raw.criticalMax !== null &&
+      Number.isFinite(Number(raw.criticalMax));
+    const critDesc = raw.criticalRuleDescription?.trim() || undefined;
+    if (!hasCritMin && !hasCritMax && !critDesc) {
+      throw new Error(
+        `Parameter "${cleanName}" has critical rule enabled, so you must explicitly configure criticalMin, criticalMax, or rule description.`
+      );
+    }
+    const cMin = hasCritMin ? Number(raw.criticalMin) : undefined;
+    const cMax = hasCritMax ? Number(raw.criticalMax) : undefined;
+    if (cMin !== undefined && cMax !== undefined && cMin >= cMax) {
+      throw new Error(
+        `Invalid configured critical thresholds for "${cleanName}": critical low (${cMin}) must be strictly below critical high (${cMax}).`
+      );
+    }
+    criticalRuleFields = {
+      criticalRuleConfigured: true,
+      ...(cMin !== undefined ? { criticalMin: cMin } : {}),
+      ...(cMax !== undefined ? { criticalMax: cMax } : {}),
+      ...(critDesc ? { criticalRuleDescription: critDesc } : {}),
+    };
+  }
+
   if (!raw.referenceRangeConfigured) {
     return {
       parameterId: raw.parameterId || `param_${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
       name: cleanName,
       unit: raw.unit?.trim() || undefined,
       referenceRangeConfigured: false,
+      ...criticalRuleFields,
+      ...(raw.criticalRuleConfigured
+        ? {
+            configuredByUid: raw.configuredByUid || actor?.uid,
+            configuredByName: raw.configuredByName || actor?.name,
+            configuredAt: raw.configuredAt || nowIso,
+          }
+        : {}),
     };
   }
 
@@ -249,6 +440,7 @@ export function normalizeParameterConfig(
     ...(minVal !== undefined ? { refMin: minVal } : {}),
     ...(maxVal !== undefined ? { refMax: maxVal } : {}),
     ...(cleanText ? { refText: cleanText } : {}),
+    ...criticalRuleFields,
     configuredByUid: raw.configuredByUid || actor?.uid,
     configuredByName: raw.configuredByName || actor?.name,
     configuredAt: raw.configuredAt || nowIso,
@@ -505,6 +697,9 @@ export function buildSampleCollectionRecord(params: {
   sampleCode: string;
   collectionStatus?: DiagnosticSampleStatus;
   notes?: string;
+  sampleWindowHours?: number;
+  expiresAt?: string;
+  recollectionOfSampleId?: string;
   id?: string;
   idempotencyKey?: string;
 }): DiagnosticSample {
@@ -522,6 +717,14 @@ export function buildSampleCollectionRecord(params: {
     );
   }
 
+  // Validate specimen type against configured tests on the diagnostic order
+  const requiredSampleTypes = Array.from(new Set(params.order.tests.map((t) => t.sampleType)));
+  if (requiredSampleTypes.length > 0 && !requiredSampleTypes.includes(params.sampleType)) {
+    throw new Error(
+      `Invalid sample type "${params.sampleType}" for order ${params.order.orderNumber}. Required specimen type(s): ${requiredSampleTypes.join(', ')}.`
+    );
+  }
+
   // Prevent duplicate collection for same order + sampleType unless prior sample was Rejected/Recollection Required
   const activeExisting = params.existingSamples.find(
     (s) =>
@@ -535,10 +738,18 @@ export function buildSampleCollectionRecord(params: {
     );
   }
 
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
   const status: DiagnosticSampleStatus = params.collectionStatus || 'Collected';
   const sampleId = params.sampleCode;
   const barcodeValue = generateSampleBarcode(sampleId, params.order.orderNumber);
+
+  let computedExpiresAt = params.expiresAt;
+  if (!computedExpiresAt && params.sampleWindowHours && params.sampleWindowHours > 0) {
+    computedExpiresAt = new Date(
+      now.getTime() + params.sampleWindowHours * 3600 * 1000
+    ).toISOString();
+  }
 
   return {
     id: params.id || `labsmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -559,6 +770,11 @@ export function buildSampleCollectionRecord(params: {
           collectedByName: params.actor.name,
         }
       : {}),
+    ...(params.sampleWindowHours ? { sampleWindowHours: params.sampleWindowHours } : {}),
+    ...(computedExpiresAt ? { expiresAt: computedExpiresAt } : {}),
+    ...(params.recollectionOfSampleId
+      ? { recollectionOfSampleId: params.recollectionOfSampleId }
+      : {}),
     trackingHistory: [
       {
         timestamp: nowIso,
@@ -572,6 +788,127 @@ export function buildSampleCollectionRecord(params: {
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+}
+
+export type SampleValidationFailureCode =
+  | 'sample_missing'
+  | 'order_cancelled'
+  | 'sample_order_mismatch'
+  | 'patient_order_mismatch'
+  | 'invalid_sample_type'
+  | 'sample_not_collected'
+  | 'sample_rejected'
+  | 'sample_expired'
+  | 'duplicate_sample_processing'
+  | 'branch_unauthorized';
+
+export function validateSampleForOrderProcessing(params: {
+  actor: LabActorContext;
+  order: DiagnosticOrder;
+  sample?: DiagnosticSample | null;
+  existingResultsForOrder?: DiagnosticResultRecord[];
+  nowIso?: string;
+}): {
+  valid: boolean;
+  code?: SampleValidationFailureCode;
+  requiresRecollection?: boolean;
+  reason?: string;
+} {
+  const { actor, order, sample, existingResultsForOrder = [], nowIso = new Date().toISOString() } =
+    params;
+
+  if (!sample) {
+    return {
+      valid: false,
+      code: 'sample_missing',
+      requiresRecollection: true,
+      reason: `No specimen record supplied for diagnostic order ${order.orderNumber}.`,
+    };
+  }
+  if (order.status === 'Cancelled') {
+    return {
+      valid: false,
+      code: 'order_cancelled',
+      reason: `Cannot process laboratory results for cancelled diagnostic order ${order.orderNumber}.`,
+    };
+  }
+  if (sample.orderId !== order.id) {
+    return {
+      valid: false,
+      code: 'sample_order_mismatch',
+      reason: `Sample mismatch blocked: specimen ${sample.sampleId} is linked to order ${sample.orderNumber} (${sample.orderId}), not ${order.orderNumber} (${order.id}).`,
+    };
+  }
+  if (sample.patientId !== order.patientId) {
+    return {
+      valid: false,
+      code: 'patient_order_mismatch',
+      reason: `Patient identity mismatch blocked: specimen ${sample.sampleId} belongs to patient ${sample.patientName} (${sample.patientId}), not ${order.patientName} (${order.patientId}).`,
+    };
+  }
+
+  const requiredTypes = Array.from(new Set(order.tests.map((t) => t.sampleType)));
+  if (requiredTypes.length > 0 && !requiredTypes.includes(sample.sampleType)) {
+    return {
+      valid: false,
+      code: 'invalid_sample_type',
+      requiresRecollection: true,
+      reason: `Invalid sample type "${sample.sampleType}" for order ${order.orderNumber}; configured tests require: ${requiredTypes.join(', ')}. Documented recollection is required.`,
+    };
+  }
+
+  if (
+    sample.collectionStatus === 'Rejected' ||
+    sample.collectionStatus === 'Recollection Required'
+  ) {
+    return {
+      valid: false,
+      code: 'sample_rejected',
+      requiresRecollection: true,
+      reason: `Sample ${sample.sampleId} is marked "${sample.collectionStatus}"${sample.rejectionReason ? ` (${sample.rejectionReason})` : ''}. Documented recollection is required before testing.`,
+    };
+  }
+  if (sample.collectionStatus !== 'Collected') {
+    return {
+      valid: false,
+      code: 'sample_not_collected',
+      reason: `Sample ${sample.sampleId} must be in "Collected" status before entering lab results (current: ${sample.collectionStatus}).`,
+    };
+  }
+
+  if (sample.expiresAt && new Date(sample.expiresAt).getTime() < new Date(nowIso).getTime()) {
+    return {
+      valid: false,
+      code: 'sample_expired',
+      requiresRecollection: true,
+      reason: `Sample ${sample.sampleId} expired at ${sample.expiresAt}. Documented specimen recollection is required before processing.`,
+    };
+  }
+
+  const duplicateOtherSampleResult = existingResultsForOrder.find(
+    (r) =>
+      r.orderId === order.id &&
+      r.sampleId !== sample.id &&
+      r.processingStatus !== 'Rejected'
+  );
+  if (duplicateOtherSampleResult) {
+    return {
+      valid: false,
+      code: 'duplicate_sample_processing',
+      reason: `Duplicate sample processing blocked: order ${order.orderNumber} already has an active result (${duplicateOtherSampleResult.reportNumber}) linked to sample ${duplicateOtherSampleResult.sampleId}.`,
+    };
+  }
+
+  const performingBranchId = resolveRecordBranchId(order.performingBranchId);
+  if (!canStaffAccessBranch(actor, performingBranchId)) {
+    return {
+      valid: false,
+      code: 'branch_unauthorized',
+      reason: `Lab staff ${actor.name} is not assigned to performing branch (${performingBranchId}).`,
+    };
+  }
+
+  return { valid: true };
 }
 
 /**
@@ -650,6 +987,8 @@ export function buildOrUpdateDiagnosticResultRecord(params: {
   sample: DiagnosticSample;
   testsCatalog: DiagnosticTestCatalogItem[];
   existingResult?: DiagnosticResultRecord | null;
+  allResultsForOrder?: DiagnosticResultRecord[];
+  qcRecords?: DiagnosticQcRecord[];
   processingStatus: LabProcessingStatus;
   rawEntries: Array<{
     testId: string;
@@ -663,26 +1002,27 @@ export function buildOrUpdateDiagnosticResultRecord(params: {
   internalLabNotes?: string;
   reportSummaryNotes?: string;
   reportNumber: string;
+  nowIso?: string;
   id?: string;
 }): DiagnosticResultRecord {
   const procAuth = canActorProcessLabResults(params.actor);
   if (!procAuth.allowed) {
     throw new Error(procAuth.reason || 'Unauthorized to process laboratory results.');
   }
-  if (params.order.status === 'Cancelled') {
-    throw new Error('Cannot process laboratory results for a cancelled diagnostic order.');
+
+  const nowIso = params.nowIso || new Date().toISOString();
+  const sampleCheck = validateSampleForOrderProcessing({
+    actor: params.actor,
+    order: params.order,
+    sample: params.sample,
+    existingResultsForOrder: params.allResultsForOrder,
+    nowIso,
+  });
+  if (!sampleCheck.valid) {
+    throw new Error(sampleCheck.reason || 'Sample verification failed before laboratory result processing.');
   }
-  if (params.sample.collectionStatus !== 'Collected') {
-    throw new Error(
-      `Sample ${params.sample.sampleId} must be in "Collected" status before entering lab results (current: ${params.sample.collectionStatus}).`
-    );
-  }
+
   const performingBranchId = resolveRecordBranchId(params.order.performingBranchId);
-  if (!canStaffAccessBranch(params.actor, performingBranchId)) {
-    throw new Error(
-      `Lab staff ${params.actor.name} is not assigned to performing branch (${performingBranchId}).`
-    );
-  }
   if (
     params.order.orderingBranchId !== performingBranchId &&
     !params.order.crossBranchAuthorized
@@ -692,16 +1032,27 @@ export function buildOrUpdateDiagnosticResultRecord(params: {
     );
   }
 
+  if (params.qcRecords && params.qcRecords.length > 0) {
+    const qcSafety = checkActiveQcSafetyForOrder({
+      order: params.order,
+      qcRecords: params.qcRecords,
+      performingBranchId,
+    });
+    if (qcSafety.blocked) {
+      throw new Error(qcSafety.reason || 'Quality control hold blocks processing for this test.');
+    }
+  }
+
   if (
     params.existingResult &&
-    params.existingResult.verificationStatus === 'Verified'
+    (params.existingResult.verificationStatus === 'Verified' ||
+      params.existingResult.verificationStatus === 'Amended')
   ) {
     throw new Error(
       'Verified diagnostic results are locked. A licensed Doctor must create a documented revision to amend verified results.'
     );
   }
 
-  const nowIso = new Date().toISOString();
   const entries = buildDiagnosticResultEntries(params.rawEntries, params.testsCatalog);
   if (params.processingStatus === 'Completed' && entries.length === 0) {
     throw new Error('At least one measured parameter entry is required to mark processing Completed.');
@@ -753,6 +1104,20 @@ export function buildOrUpdateDiagnosticResultRecord(params: {
     processingHistory: history,
     verificationStatus: 'Unverified',
     releasedToPatient: false,
+    ...(prev?.isCritical
+      ? {
+          isCritical: prev.isCritical,
+          criticalBasis: prev.criticalBasis,
+          criticalFlaggedByUid: prev.criticalFlaggedByUid,
+          criticalFlaggedByName: prev.criticalFlaggedByName,
+          criticalFlaggedAt: prev.criticalFlaggedAt,
+          criticalAlertId: prev.criticalAlertId,
+          criticalAckStatus: prev.criticalAckStatus,
+          criticalAcknowledgedByName: prev.criticalAcknowledgedByName,
+          criticalAcknowledgedAt: prev.criticalAcknowledgedAt,
+          criticalEscalatedAt: prev.criticalEscalatedAt,
+        }
+      : {}),
     revisionNumber: prev?.revisionNumber || 1,
     revisionHistory: prev?.revisionHistory || [],
     createdAt: prev?.createdAt || nowIso,
@@ -772,6 +1137,16 @@ export function verifyDiagnosticResultByDoctor(params: {
   if (!auth.allowed) {
     throw new Error(auth.reason || 'Unauthorized to verify laboratory results.');
   }
+  const branchId = resolveRecordBranchId(params.result.performingBranchId);
+  const ordBranchId = resolveRecordBranchId(params.result.orderingBranchId);
+  if (
+    !canStaffAccessBranch(params.actor, branchId) &&
+    !canStaffAccessBranch(params.actor, ordBranchId)
+  ) {
+    throw new Error(
+      `Doctor ${params.actor.name} does not have branch access to verify results for branch (${branchId}).`
+    );
+  }
 
   const nowIso = new Date().toISOString();
   const shouldRelease = Boolean(params.releaseToPatient);
@@ -782,6 +1157,8 @@ export function verifyDiagnosticResultByDoctor(params: {
     verifiedByUid: params.actor.uid,
     verifiedByName: params.actor.name,
     verifiedAt: nowIso,
+    originalVerifiedByName: params.result.originalVerifiedByName || params.actor.name,
+    originalVerifiedAt: params.result.originalVerifiedAt || nowIso,
     releasedToPatient: shouldRelease,
     ...(shouldRelease
       ? {
@@ -814,26 +1191,43 @@ export function amendVerifiedDiagnosticResult(params: {
   if (!isActiveStaffActor(params.actor) || params.actor.role !== 'Doctor') {
     throw new Error('Only an authorized Doctor can amend verified diagnostic results.');
   }
+  if (
+    !canStaffAccessBranch(params.actor, resolveRecordBranchId(params.result.performingBranchId)) &&
+    !canStaffAccessBranch(params.actor, resolveRecordBranchId(params.result.orderingBranchId))
+  ) {
+    throw new Error(
+      `Doctor ${params.actor.name} does not have branch access to amend results for branch (${params.result.performingBranchId}).`
+    );
+  }
   const cleanReason = (params.reason || '').trim();
   if (cleanReason.length < 5) {
     throw new Error('Amendment reason (minimum 5 characters) is mandatory for clinical audit history.');
   }
 
   const nowIso = new Date().toISOString();
+  const reverify = Boolean(params.reverifyImmediately);
+
   const snapshot: DiagnosticResultRevision = {
     revisionNumber: params.result.revisionNumber || 1,
     revisedAt: nowIso,
     revisedByUid: params.actor.uid,
     revisedByName: params.actor.name,
+    reviewerUid: reverify ? params.actor.uid : undefined,
+    reviewerName: reverify ? params.actor.name : undefined,
+    reviewedAt: reverify ? nowIso : undefined,
     reason: cleanReason,
     previousEntries: params.result.entries,
+    previousReportSummaryNotes: params.result.reportSummaryNotes,
     previousVerificationStatus: params.result.verificationStatus,
+    previousVerifiedByUid: params.result.verifiedByUid,
     previousVerifiedByName: params.result.verifiedByName,
     previousVerifiedAt: params.result.verifiedAt,
   };
 
   const nextEntries = buildDiagnosticResultEntries(params.updatedEntries, params.testsCatalog);
-  const reverify = Boolean(params.reverifyImmediately);
+  const origVerifiedName =
+    params.result.originalVerifiedByName || params.result.verifiedByName;
+  const origVerifiedAt = params.result.originalVerifiedAt || params.result.verifiedAt;
 
   return {
     ...params.result,
@@ -841,10 +1235,17 @@ export function amendVerifiedDiagnosticResult(params: {
     ...(params.reportSummaryNotes !== undefined
       ? { reportSummaryNotes: params.reportSummaryNotes.trim() || undefined }
       : {}),
-    verificationStatus: reverify ? 'Verified' : 'Unverified',
+    verificationStatus: reverify ? 'Verified' : 'Amended',
     verifiedByUid: reverify ? params.actor.uid : undefined,
     verifiedByName: reverify ? params.actor.name : undefined,
     verifiedAt: reverify ? nowIso : undefined,
+    originalVerifiedByName: origVerifiedName,
+    originalVerifiedAt: origVerifiedAt,
+    isAmended: true,
+    amendedByUid: params.actor.uid,
+    amendedByName: params.actor.name,
+    amendedAt: nowIso,
+    lastAmendmentReason: cleanReason,
     releasedToPatient: reverify ? params.result.releasedToPatient : false,
     revisionNumber: (params.result.revisionNumber || 1) + 1,
     revisionHistory: [...(params.result.revisionHistory || []), snapshot],
@@ -853,7 +1254,7 @@ export function amendVerifiedDiagnosticResult(params: {
 }
 
 /**
- * 7. Patient Portal Release Filter (Strictly Verified & Released, No Internal Lab Notes)
+ * 7. Patient Portal Release Filter (Strictly Verified & Released, No Internal Lab Notes or QC Data)
  */
 export function sanitizeDiagnosticResultForPatient(
   result: DiagnosticResultRecord
@@ -863,6 +1264,7 @@ export function sanitizeDiagnosticResultForPatient(
     internalLabNotes: undefined,
     assignedLabStaffUid: undefined,
     enteredByUid: undefined,
+    criticalFlaggedByUid: undefined,
   };
 }
 
@@ -885,6 +1287,561 @@ export function filterReleasedLabResultsForPatient(
     })
     .map(sanitizeDiagnosticResultForPatient)
     .sort((a, b) => (b.verifiedAt || b.updatedAt).localeCompare(a.verifiedAt || a.updatedAt));
+}
+
+/**
+ * 9. Phase 35: Laboratory Quality Control (Clinic-Configured Limits Only — Zero Invented Thresholds)
+ */
+export function normalizeQcConfigInput(
+  input: Omit<
+    DiagnosticQcConfig,
+    'id' | 'configuredByUid' | 'configuredByName' | 'configuredByRole' | 'configuredAt' | 'updatedAt'
+  > & { id?: string },
+  actor: LabActorContext,
+  nowIso: string = new Date().toISOString()
+): DiagnosticQcConfig {
+  const auth = canActorConfigureLabQc(actor);
+  if (!auth.allowed) {
+    throw new Error(auth.reason || 'Unauthorized to configure laboratory QC rules.');
+  }
+
+  const controlTestName = (input.controlTestName || '').trim();
+  if (controlTestName.length < 2) {
+    throw new Error('Control test name is required (minimum 2 characters).');
+  }
+  if (!input.diagnosticTestId || !input.diagnosticTestCode || !input.diagnosticTestName) {
+    throw new Error('Associated diagnostic test is required for QC configuration.');
+  }
+
+  const branchIds = Array.from(
+    new Set((input.branchIds || [DEFAULT_BRANCH_ID]).map((b) => b.trim()).filter(Boolean))
+  );
+  if (branchIds.length === 0) {
+    throw new Error('At least one clinic branch must be assigned to the QC configuration.');
+  }
+
+  if (!input.qcLimitsConfigured) {
+    return {
+      id: input.id || `qc_cfg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      controlTestName,
+      diagnosticTestId: input.diagnosticTestId,
+      diagnosticTestCode: input.diagnosticTestCode,
+      diagnosticTestName: input.diagnosticTestName,
+      ...(input.unit?.trim() ? { unit: input.unit.trim() } : {}),
+      qcLimitsConfigured: false,
+      ...(input.procedureNotes?.trim() ? { procedureNotes: input.procedureNotes.trim() } : {}),
+      active: Boolean(input.active),
+      branchIds,
+      configuredByUid: actor.uid,
+      configuredByName: actor.name,
+      configuredByRole: actor.role!,
+      configuredAt: nowIso,
+      updatedAt: nowIso,
+    };
+  }
+
+  const hasMin =
+    input.minLimit !== undefined && input.minLimit !== null && Number.isFinite(Number(input.minLimit));
+  const hasMax =
+    input.maxLimit !== undefined && input.maxLimit !== null && Number.isFinite(Number(input.maxLimit));
+  const expectedText = input.expectedText?.trim() || undefined;
+
+  if (!hasMin && !hasMax && !expectedText) {
+    throw new Error(
+      `QC configuration "${controlTestName}" has QC limits enabled, so clinic-defined minLimit, maxLimit, or expectedText must be entered explicitly.`
+    );
+  }
+
+  const minVal = hasMin ? Number(input.minLimit) : undefined;
+  const maxVal = hasMax ? Number(input.maxLimit) : undefined;
+  if (minVal !== undefined && maxVal !== undefined && minVal > maxVal) {
+    throw new Error(
+      `Invalid QC limits for "${controlTestName}": minimum (${minVal}) cannot exceed maximum (${maxVal}).`
+    );
+  }
+
+  return {
+    id: input.id || `qc_cfg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    controlTestName,
+    diagnosticTestId: input.diagnosticTestId,
+    diagnosticTestCode: input.diagnosticTestCode,
+    diagnosticTestName: input.diagnosticTestName,
+    ...(input.unit?.trim() ? { unit: input.unit.trim() } : {}),
+    qcLimitsConfigured: true,
+    ...(minVal !== undefined ? { minLimit: minVal } : {}),
+    ...(maxVal !== undefined ? { maxLimit: maxVal } : {}),
+    ...(expectedText ? { expectedText } : {}),
+    ...(input.procedureNotes?.trim() ? { procedureNotes: input.procedureNotes.trim() } : {}),
+    active: Boolean(input.active),
+    branchIds,
+    configuredByUid: actor.uid,
+    configuredByName: actor.name,
+    configuredByRole: actor.role!,
+    configuredAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export function evaluateQcMeasurement(
+  rawValue: string,
+  config: Pick<DiagnosticQcConfig, 'qcLimitsConfigured' | 'minLimit' | 'maxLimit' | 'expectedText'>
+): { suggestedStatus: QcReviewStatus; numericValue?: number } {
+  const trimmed = String(rawValue ?? '').trim();
+  const num = trimmed !== '' ? Number(trimmed) : NaN;
+  const numericValue = Number.isFinite(num) ? num : undefined;
+
+  if (!config.qcLimitsConfigured) {
+    return { suggestedStatus: 'Pending Review', numericValue };
+  }
+
+  if (numericValue !== undefined && (config.minLimit !== undefined || config.maxLimit !== undefined)) {
+    if (config.minLimit !== undefined && numericValue < config.minLimit) {
+      return { suggestedStatus: 'Failed', numericValue };
+    }
+    if (config.maxLimit !== undefined && numericValue > config.maxLimit) {
+      return { suggestedStatus: 'Failed', numericValue };
+    }
+    return { suggestedStatus: 'Passed', numericValue };
+  }
+
+  if (config.expectedText) {
+    const matched = trimmed.toLowerCase() === config.expectedText.trim().toLowerCase();
+    return { suggestedStatus: matched ? 'Passed' : 'Failed', numericValue };
+  }
+
+  return { suggestedStatus: 'Pending Review', numericValue };
+}
+
+export function buildDiagnosticQcRecord(params: {
+  actor: LabActorContext;
+  config: DiagnosticQcConfig;
+  qcNumber: string;
+  branchId: string;
+  qcResult: string;
+  unit?: string;
+  timestamp?: string;
+  manualStatus?: QcReviewStatus;
+  failureReason?: string;
+  correctiveAction?: string;
+  blocksTestProcessing?: boolean;
+  id?: string;
+}): DiagnosticQcRecord {
+  const auth = canActorRecordLabQc(params.actor);
+  if (!auth.allowed) {
+    throw new Error(auth.reason || 'Unauthorized to record QC measurements.');
+  }
+  const branchId = resolveRecordBranchId(params.branchId);
+  if (!canStaffAccessBranch(params.actor, branchId)) {
+    throw new Error(
+      `Staff member ${params.actor.name} is not authorized to record QC for branch (${branchId}).`
+    );
+  }
+  if (!params.config.branchIds.includes(branchId)) {
+    throw new Error(
+      `QC configuration "${params.config.controlTestName}" is not enabled for branch (${branchId}).`
+    );
+  }
+
+  const cleanResult = String(params.qcResult ?? '').trim();
+  if (!cleanResult) {
+    throw new Error('QC result measurement is required.');
+  }
+
+  const evalRes = evaluateQcMeasurement(cleanResult, params.config);
+  const reviewStatus: QcReviewStatus = params.manualStatus || evalRes.suggestedStatus;
+  const cleanFailure = (params.failureReason || '').trim();
+  const cleanCorrective = (params.correctiveAction || '').trim();
+
+  if (
+    (reviewStatus === 'Failed' || reviewStatus === 'Corrective Action Required') &&
+    (!cleanFailure || !cleanCorrective)
+  ) {
+    throw new Error(
+      'QC failure reason and documented corrective action are mandatory when a QC run fails or requires corrective action.'
+    );
+  }
+
+  const nowIso = params.timestamp || new Date().toISOString();
+  const auditEntry: DiagnosticQcAuditEntry = {
+    timestamp: nowIso,
+    action: 'QC_RECORDED',
+    actorUid: params.actor.uid,
+    actorName: params.actor.name,
+    actorRole: params.actor.role!,
+    newStatus: reviewStatus,
+    notes:
+      reviewStatus === 'Failed' || reviewStatus === 'Corrective Action Required'
+        ? `Failure: ${cleanFailure} | Corrective action: ${cleanCorrective}`
+        : `QC recorded (${cleanResult}${params.unit || params.config.unit ? ` ${params.unit || params.config.unit}` : ''})`,
+  };
+
+  return {
+    id: params.id || `labqc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    qcNumber: params.qcNumber,
+    qcConfigId: params.config.id,
+    controlTestName: params.config.controlTestName,
+    diagnosticTestId: params.config.diagnosticTestId,
+    diagnosticTestCode: params.config.diagnosticTestCode,
+    diagnosticTestName: params.config.diagnosticTestName,
+    branchId,
+    qcResult: cleanResult,
+    ...(evalRes.numericValue !== undefined ? { numericValue: evalRes.numericValue } : {}),
+    ...(params.unit?.trim() || params.config.unit
+      ? { unit: (params.unit || params.config.unit)?.trim() }
+      : {}),
+    timestamp: nowIso,
+    recordedByUid: params.actor.uid,
+    recordedByName: params.actor.name,
+    reviewStatus,
+    ...(cleanFailure ? { failureReason: cleanFailure } : {}),
+    ...(cleanCorrective ? { correctiveAction: cleanCorrective } : {}),
+    blocksTestProcessing:
+      params.blocksTestProcessing ??
+      (reviewStatus === 'Failed' || reviewStatus === 'Corrective Action Required'),
+    qcHistory: [auditEntry],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export function reviewDiagnosticQcRecord(params: {
+  actor: LabActorContext;
+  record: DiagnosticQcRecord;
+  newStatus: QcReviewStatus;
+  failureReason?: string;
+  correctiveAction?: string;
+  blocksTestProcessing?: boolean;
+  notes?: string;
+  nowIso?: string;
+}): DiagnosticQcRecord {
+  const auth = canActorReviewLabQc(params.actor, params.record);
+  if (!auth.allowed) {
+    throw new Error(auth.reason || 'Unauthorized to review QC record.');
+  }
+  const branchId = resolveRecordBranchId(params.record.branchId);
+  if (!canStaffAccessBranch(params.actor, branchId)) {
+    throw new Error(
+      `Reviewer ${params.actor.name} does not have access to branch (${branchId}) QC records.`
+    );
+  }
+
+  const nextFailure = (params.failureReason ?? params.record.failureReason ?? '').trim();
+  const nextCorrective = (params.correctiveAction ?? params.record.correctiveAction ?? '').trim();
+
+  if (
+    (params.newStatus === 'Failed' || params.newStatus === 'Corrective Action Required') &&
+    (!nextFailure || !nextCorrective)
+  ) {
+    throw new Error(
+      'QC failure reason and corrective action are mandatory for Failed or Corrective Action Required QC status.'
+    );
+  }
+  if (params.newStatus === 'Cleared' && params.record.reviewStatus === 'Failed' && !nextCorrective) {
+    throw new Error('Documented corrective action is required before clearing a failed QC run.');
+  }
+
+  const nowIso = params.nowIso || new Date().toISOString();
+  const nextHold =
+    params.blocksTestProcessing !== undefined
+      ? params.blocksTestProcessing
+      : params.newStatus === 'Failed' || params.newStatus === 'Corrective Action Required';
+
+  const auditEntry: DiagnosticQcAuditEntry = {
+    timestamp: nowIso,
+    action: 'QC_REVIEWED',
+    actorUid: params.actor.uid,
+    actorName: params.actor.name,
+    actorRole: params.actor.role!,
+    previousStatus: params.record.reviewStatus,
+    newStatus: params.newStatus,
+    notes: params.notes?.trim() || nextCorrective || `QC status updated to ${params.newStatus}`,
+  };
+
+  return {
+    ...params.record,
+    reviewStatus: params.newStatus,
+    reviewedByUid: params.actor.uid,
+    reviewedByName: params.actor.name,
+    reviewedAt: nowIso,
+    ...(nextFailure ? { failureReason: nextFailure } : {}),
+    ...(nextCorrective ? { correctiveAction: nextCorrective } : {}),
+    blocksTestProcessing: nextHold,
+    qcHistory: [...(params.record.qcHistory || []), auditEntry],
+    updatedAt: nowIso,
+  };
+}
+
+export function checkActiveQcSafetyForOrder(params: {
+  order: DiagnosticOrder;
+  qcRecords: DiagnosticQcRecord[];
+  performingBranchId?: string;
+}): {
+  blocked: boolean;
+  failingQcRecords: DiagnosticQcRecord[];
+  reason?: string;
+} {
+  const branchId = resolveRecordBranchId(
+    params.performingBranchId || params.order.performingBranchId
+  );
+  const orderTestIds = new Set(params.order.tests.map((t) => t.testId));
+
+  // Evaluate latest QC state per qcConfigId on matching test & branch
+  const latestByConfig = new Map<string, DiagnosticQcRecord>();
+  const sorted = [...params.qcRecords].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  for (const rec of sorted) {
+    if (rec.branchId !== branchId) continue;
+    if (!orderTestIds.has(rec.diagnosticTestId)) continue;
+    if (!latestByConfig.has(rec.qcConfigId)) {
+      latestByConfig.set(rec.qcConfigId, rec);
+    }
+  }
+
+  const failing = Array.from(latestByConfig.values()).filter(
+    (rec) =>
+      rec.blocksTestProcessing === true &&
+      (rec.reviewStatus === 'Failed' || rec.reviewStatus === 'Corrective Action Required')
+  );
+
+  if (failing.length > 0) {
+    const names = failing.map((f) => `${f.controlTestName} (${f.qcNumber})`).join(', ');
+    return {
+      blocked: true,
+      failingQcRecords: failing,
+      reason: `QC Safety Hold at branch ${branchId}: latest control run(s) failed/on-hold (${names}). Resolve and clear QC corrective action before processing results.`,
+    };
+  }
+  return { blocked: false, failingQcRecords: [] };
+}
+
+/**
+ * 10. Phase 35: Critical Result Workflow, Doctor Acknowledgement & Supervisor Escalation
+ */
+export function evaluateConfiguredCriticalRules(
+  entries: DiagnosticResultEntry[],
+  testsCatalog: DiagnosticTestCatalogItem[]
+): {
+  triggered: boolean;
+  matchedParameters: string[];
+  ruleSummary?: string;
+} {
+  const matched: string[] = [];
+  for (const entry of entries) {
+    if (entry.numericValue === undefined) continue;
+    const test = testsCatalog.find((t) => t.id === entry.testId);
+    const param = test?.parameters.find((p) => p.parameterId === entry.parameterId);
+    if (!param || param.criticalRuleConfigured !== true) continue;
+
+    if (param.criticalMin !== undefined && entry.numericValue <= param.criticalMin) {
+      matched.push(`${entry.parameterName} <= ${param.criticalMin} ${entry.unit || ''}`.trim());
+    } else if (param.criticalMax !== undefined && entry.numericValue >= param.criticalMax) {
+      matched.push(`${entry.parameterName} >= ${param.criticalMax} ${entry.unit || ''}`.trim());
+    }
+  }
+  return {
+    triggered: matched.length > 0,
+    matchedParameters: matched,
+    ruleSummary: matched.length > 0 ? matched.join('; ') : undefined,
+  };
+}
+
+export function buildCriticalResultAlert(params: {
+  actor: LabActorContext;
+  result: DiagnosticResultRecord;
+  order: DiagnosticOrder;
+  alertNumber: string;
+  criticalBasis: CriticalBasis;
+  clinicalJustification: string;
+  configuredRuleSummary?: string;
+  policy?: CriticalEscalationPolicy | null;
+  nowIso?: string;
+  id?: string;
+}): CriticalResultAlert {
+  const auth = canActorFlagCriticalResult(params.actor);
+  if (!auth.allowed) {
+    throw new Error(auth.reason || 'Unauthorized to raise critical result alerts.');
+  }
+  const branchId = resolveRecordBranchId(params.result.performingBranchId);
+  const orderingBranchId = resolveRecordBranchId(params.result.orderingBranchId);
+  if (
+    !canStaffAccessBranch(params.actor, branchId) &&
+    !canStaffAccessBranch(params.actor, orderingBranchId)
+  ) {
+    throw new Error(
+      `Actor ${params.actor.name} lacks branch permission for order ${params.order.orderNumber}.`
+    );
+  }
+
+  const justification = (params.clinicalJustification || '').trim();
+  if (justification.length < 5) {
+    throw new Error(
+      'Documented professional assessment or configured rule basis (min 5 chars) is required to flag a critical result.'
+    );
+  }
+  if (
+    params.criticalBasis === 'Configured Clinical Rule' &&
+    !(params.configuredRuleSummary || '').trim()
+  ) {
+    throw new Error(
+      'Configured Clinical Rule basis requires an explicit clinic-configured rule match; critical thresholds cannot be inferred automatically.'
+    );
+  }
+
+  const nowIso = params.nowIso || new Date().toISOString();
+  const escalationDueAt =
+    params.policy?.enabled && params.policy.escalationWindowMinutes > 0
+      ? new Date(
+          new Date(nowIso).getTime() + params.policy.escalationWindowMinutes * 60 * 1000
+        ).toISOString()
+      : undefined;
+
+  const history: CriticalAlertHistoryEvent[] = [
+    {
+      timestamp: nowIso,
+      event: 'Created',
+      actorUid: params.actor.uid,
+      actorName: params.actor.name,
+      actorRole: params.actor.role,
+      notes: `${params.criticalBasis}: ${justification}`,
+    },
+    {
+      timestamp: nowIso,
+      event: 'Notified',
+      actorUid: params.actor.uid,
+      actorName: params.actor.name,
+      actorRole: params.actor.role,
+      notes: `Attending physician ${params.order.doctorName} alerted via clinic notification queue.`,
+    },
+  ];
+
+  return {
+    id: params.id || `crit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    alertNumber: params.alertNumber,
+    resultId: params.result.id,
+    reportNumber: params.result.reportNumber,
+    orderId: params.order.id,
+    orderNumber: params.order.orderNumber,
+    sampleId: params.result.sampleId,
+    patientId: params.result.patientId,
+    patientCode: params.result.patientCode,
+    patientName: params.result.patientName,
+    orderingBranchId,
+    performingBranchId: branchId,
+    doctorId: params.order.doctorId,
+    doctorName: params.order.doctorName,
+    criticalBasis: params.criticalBasis,
+    ...(params.configuredRuleSummary?.trim()
+      ? { configuredRuleSummary: params.configuredRuleSummary.trim() }
+      : {}),
+    clinicalJustification: justification,
+    flaggedByUid: params.actor.uid,
+    flaggedByName: params.actor.name,
+    flaggedByRole: params.actor.role!,
+    flaggedAt: nowIso,
+    status: 'Pending Acknowledgement',
+    ...(escalationDueAt ? { escalationDueAt } : {}),
+    alertHistory: history,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export function acknowledgeCriticalResultAlert(params: {
+  actor: LabActorContext;
+  alert: CriticalResultAlert;
+  acknowledgementNotes?: string;
+  nowIso?: string;
+}): CriticalResultAlert {
+  const auth = canActorAcknowledgeCriticalResult(params.actor, params.alert);
+  if (!auth.allowed) {
+    throw new Error(auth.reason || 'Unauthorized to acknowledge critical result.');
+  }
+  if (params.alert.status === 'Acknowledged') {
+    throw new Error(`Critical alert ${params.alert.alertNumber} has already been acknowledged.`);
+  }
+
+  const nowIso = params.nowIso || new Date().toISOString();
+  const cleanNotes = (params.acknowledgementNotes || '').trim() || 'Doctor acknowledged critical laboratory notification.';
+
+  const ackEvent: CriticalAlertHistoryEvent = {
+    timestamp: nowIso,
+    event: 'Acknowledged',
+    actorUid: params.actor.uid,
+    actorName: params.actor.name,
+    actorRole: params.actor.role,
+    notes: cleanNotes,
+  };
+
+  return {
+    ...params.alert,
+    status: 'Acknowledged',
+    acknowledgedByUid: params.actor.uid,
+    acknowledgedByName: params.actor.name,
+    acknowledgedAt: nowIso,
+    acknowledgementNotes: cleanNotes,
+    alertHistory: [...(params.alert.alertHistory || []), ackEvent],
+    updatedAt: nowIso,
+  };
+}
+
+export function evaluateAndEscalateCriticalAlert(params: {
+  actor: LabActorContext;
+  alert: CriticalResultAlert;
+  policy: CriticalEscalationPolicy;
+  forceManualEscalation?: boolean;
+  escalationReason?: string;
+  nowIso?: string;
+}): CriticalResultAlert {
+  const auth = canActorEscalateCriticalAlert(params.actor);
+  if (!auth.allowed) {
+    throw new Error(auth.reason || 'Unauthorized to escalate critical alerts.');
+  }
+  if (params.alert.status !== 'Pending Acknowledgement') {
+    throw new Error(
+      `Critical alert ${params.alert.alertNumber} cannot be escalated from status "${params.alert.status}".`
+    );
+  }
+  if (!params.policy.enabled || !params.policy.escalationSupervisorUid) {
+    throw new Error(
+      'Critical result escalation policy is not configured or disabled by clinic leadership.'
+    );
+  }
+
+  const nowIso = params.nowIso || new Date().toISOString();
+  if (!params.forceManualEscalation) {
+    const dueMs = params.alert.escalationDueAt
+      ? new Date(params.alert.escalationDueAt).getTime()
+      : new Date(params.alert.flaggedAt).getTime() +
+        params.policy.escalationWindowMinutes * 60 * 1000;
+    if (new Date(nowIso).getTime() < dueMs) {
+      throw new Error(
+        `Escalation window (${params.policy.escalationWindowMinutes} mins) has not elapsed yet for alert ${params.alert.alertNumber}.`
+      );
+    }
+  }
+
+  const reason =
+    (params.escalationReason || '').trim() ||
+    `Unacknowledged within configured ${params.policy.escalationWindowMinutes}-minute escalation window; escalated to ${params.policy.escalationSupervisorName}.`;
+
+  const escEvent: CriticalAlertHistoryEvent = {
+    timestamp: nowIso,
+    event: 'Escalated',
+    actorUid: params.actor.uid,
+    actorName: params.actor.name,
+    actorRole: params.actor.role,
+    notes: reason,
+  };
+
+  return {
+    ...params.alert,
+    status: 'Escalated',
+    escalatedAt: nowIso,
+    escalatedToUid: params.policy.escalationSupervisorUid,
+    escalatedToName: params.policy.escalationSupervisorName,
+    escalationReason: reason,
+    alertHistory: [...(params.alert.alertHistory || []), escEvent],
+    updatedAt: nowIso,
+  };
 }
 
 /**

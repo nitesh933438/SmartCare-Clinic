@@ -25,7 +25,14 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   onClose,
 }) => {
   const { t } = useLanguage();
-  const { clinicSettings, diagnosticOrders, formatDate, formatTime, formatCurrency } = useData();
+  const {
+    clinicSettings,
+    diagnosticOrders,
+    imagingOrders,
+    formatDate,
+    formatTime,
+    formatCurrency,
+  } = useData();
 
   if (!isOpen || !invoice) return null;
 
@@ -46,6 +53,9 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const linkedDiagnosticOrder = invoice.diagnosticOrderId
     ? diagnosticOrders.find((o) => o.id === invoice.diagnosticOrderId)
     : undefined;
+  const linkedImagingOrder = invoice.imagingOrderId
+    ? imagingOrders.find((o) => o.id === invoice.imagingOrderId)
+    : undefined;
 
   const profileLabel =
     invoice.type === 'both'
@@ -54,6 +64,10 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       ? 'Doctor Consultation OPD'
       : invoice.type === 'diagnostic_only'
       ? 'Diagnostic & Laboratory Tests'
+      : invoice.type === 'imaging_only'
+      ? 'Radiology & Imaging'
+      : invoice.type === 'consultation_plus_imaging'
+      ? 'Consultation + Imaging'
       : invoice.type === 'procedure_service' || invoice.type === 'other_income'
       ? invoice.serviceCategory || 'Clinical Procedure / Service'
       : 'Pharmacy Over-The-Counter Dispense';
@@ -233,6 +247,25 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums text-slate-900 dark:text-white">
                         {testLine.unitPrice.toFixed(2)}
+                      </td>
+                    </tr>
+                  ))
+                ) : linkedImagingOrder && linkedImagingOrder.studies.length > 0 ? (
+                  linkedImagingOrder.studies.map((studyLine, idx) => (
+                    <tr key={`${studyLine.testId}-${idx}`}>
+                      <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">
+                        {studyLine.testName} · {studyLine.modality} ({linkedImagingOrder.orderNumber})
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-500 font-mono">{studyLine.testCode}</td>
+                      <td className="py-2.5 px-3 text-center font-mono">1</td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                        {studyLine.unitPrice.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                        {studyLine.taxPercent}%
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-medium tabular-nums text-slate-900 dark:text-white">
+                        {studyLine.unitPrice.toFixed(2)}
                       </td>
                     </tr>
                   ))

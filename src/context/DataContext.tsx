@@ -114,6 +114,28 @@ import {
   DiagnosticSampleStatus,
   DiagnosticResultRecord,
   LabProcessingStatus,
+  DiagnosticQcConfig,
+  DiagnosticQcRecord,
+  QcReviewStatus,
+  CriticalBasis,
+  CriticalResultAlert,
+  CriticalEscalationPolicy,
+  ImagingModality,
+  ImagingOrderPriority,
+  ImagingWorkflowStatus,
+  ImagingTestCatalogItem,
+  ImagingOrder,
+  ImagingAppointment,
+  ImagingReportRecord,
+  TelemedicineSessionRecord,
+  TelemedicineConsentRecord,
+  SpecialistDirectoryEntry,
+  ClinicalReferralRecord,
+  ReferralPriority,
+  ReferralStatus,
+  ReferralDocumentAttachment,
+  ReferralWorkflowEvent,
+  ReferralOutcomeRecord,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -149,6 +171,16 @@ import {
   INITIAL_DIAGNOSTIC_ORDERS,
   INITIAL_DIAGNOSTIC_SAMPLES,
   INITIAL_DIAGNOSTIC_RESULTS,
+  INITIAL_DIAGNOSTIC_QC_CONFIGS,
+  INITIAL_DIAGNOSTIC_QC_RECORDS,
+  INITIAL_CRITICAL_RESULT_ALERTS,
+  INITIAL_CRITICAL_ESCALATION_POLICY,
+  INITIAL_IMAGING_TESTS,
+  INITIAL_IMAGING_ORDERS,
+  INITIAL_IMAGING_APPOINTMENTS,
+  INITIAL_IMAGING_REPORTS,
+  INITIAL_SPECIALIST_DIRECTORY,
+  INITIAL_CLINICAL_REFERRALS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -240,8 +272,43 @@ import {
   upsertDiagnosticSampleWithOrderSyncInFirestore,
   listDiagnosticResultsFromFirestore,
   saveDiagnosticResultWithOrderSyncInFirestore,
+  listDiagnosticQcConfigsFromFirestore,
+  upsertDiagnosticQcConfigInFirestore,
+  listDiagnosticQcRecordsFromFirestore,
+  upsertDiagnosticQcRecordInFirestore,
+  listCriticalResultAlertsFromFirestore,
+  upsertCriticalResultAlertWithResultSyncInFirestore,
+  loadLabSafetyPolicyFromFirestore,
+  saveLabSafetyPolicyInFirestore,
+  listImagingTestsFromFirestore,
+  upsertImagingTestInFirestore,
+  listImagingOrdersFromFirestore,
+  createImagingOrderInFirestore,
+  updateImagingOrderInFirestore,
+  listImagingAppointmentsFromFirestore,
+  upsertImagingAppointmentWithOrderSyncInFirestore,
+  listImagingReportsFromFirestore,
+  saveImagingReportWithOrderSyncInFirestore,
+  listSpecialistDirectoryFromFirestore,
+  upsertSpecialistDirectoryEntryInFirestore,
+  listClinicalReferralsFromFirestore,
+  createClinicalReferralInFirestore,
+  updateClinicalReferralInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
+import {
+  validateReferralCreation,
+  validateSpecialistDirectoryEntry,
+  buildReferralRecord,
+  transitionReferralStatus,
+  recordReferralOutcomeInDomain,
+  attachDocumentToReferral,
+  linkAppointmentToReferral,
+  unlinkAppointmentFromReferral,
+  redactReferralForRole,
+  filterReferralsForPatient,
+  filterApprovedAttachmentsForPatient,
+} from '../lib/referrals';
 import {
   buildDemoSamplePdfBytes,
   buildDocumentAuditEvent,
@@ -390,16 +457,52 @@ import {
   canActorCreateClinicalDiagnosticOrder,
   canActorProcessLabResults,
   canActorVerifyDiagnosticResult,
+  assertNotModifyingOwnLabPermissions,
+  canActorConfigureLabQc,
+  canActorRecordLabQc,
+  canActorReviewLabQc,
+  canActorFlagCriticalResult,
+  canActorAcknowledgeCriticalResult,
+  canActorEscalateCriticalAlert,
   redactDiagnosticResultForRole,
   validateDiagnosticTestInput,
   buildDiagnosticOrderRecord,
   buildSampleCollectionRecord,
+  validateSampleForOrderProcessing,
   buildOrUpdateDiagnosticResultRecord,
   verifyDiagnosticResultByDoctor,
   amendVerifiedDiagnosticResult,
   filterReleasedLabResultsForPatient,
   validateDiagnosticOrderForBilling,
+  normalizeQcConfigInput,
+  buildDiagnosticQcRecord,
+  reviewDiagnosticQcRecord,
+  checkActiveQcSafetyForOrder,
+  evaluateConfiguredCriticalRules,
+  buildCriticalResultAlert,
+  acknowledgeCriticalResultAlert,
+  evaluateAndEscalateCriticalAlert,
 } from '../lib/laboratory';
+import {
+  RadiologyActor,
+  canManageImagingCatalog,
+  validateImagingTestInput,
+  buildImagingOrderRecord,
+  cancelImagingOrder as cancelImagingOrderDomain,
+  buildImagingAppointmentRecord,
+  rescheduleImagingAppointment as rescheduleImagingAppointmentDomain,
+  updateImagingAppointmentStatus as updateImagingAppointmentStatusDomain,
+  transitionImagingOrderWorkflow,
+  buildOrUpdateImagingReportDraft,
+  verifyImagingReportByDoctor,
+  amendVerifiedImagingReport,
+  attachDocumentToImagingReport,
+  filterImagingAppointmentsForPatient,
+  filterReleasedImagingReportsForPatient,
+  redactImagingOrderForRole,
+  redactImagingReportForRole,
+  validateImagingOrderForBilling,
+} from '../lib/radiology';
 import { useLanguage } from './LanguageContext';
 import { useTheme } from './ThemeContext';
 
@@ -1161,6 +1264,11 @@ interface DataContextType {
   diagnosticSamples: DiagnosticSample[];
   diagnosticResults: DiagnosticResultRecord[];
   patientScopedLabResults: DiagnosticResultRecord[];
+  // Phase 35: Lab Quality Control, Critical Results & Diagnostic Safety
+  diagnosticQcConfigs: DiagnosticQcConfig[];
+  diagnosticQcRecords: DiagnosticQcRecord[];
+  diagnosticCriticalAlerts: CriticalResultAlert[];
+  criticalEscalationPolicy: CriticalEscalationPolicy;
   saveDiagnosticTest: (
     data: Omit<DiagnosticTestCatalogItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
   ) => Promise<DiagnosticTestCatalogItem>;
@@ -1185,6 +1293,9 @@ interface DataContextType {
     sampleType: DiagnosticSampleType;
     collectionStatus?: DiagnosticSampleStatus;
     notes?: string;
+    sampleWindowHours?: number;
+    expiresAt?: string;
+    recollectionOfSampleId?: string;
     idempotencyKey?: string;
   }) => Promise<DiagnosticSample>;
   updateDiagnosticSampleStatus: (params: {
@@ -1207,6 +1318,10 @@ interface DataContextType {
     }>;
     internalLabNotes?: string;
     reportSummaryNotes?: string;
+    criticalFlag?: {
+      criticalBasis: CriticalBasis;
+      clinicalJustification: string;
+    };
   }) => Promise<DiagnosticResultRecord>;
   verifyDiagnosticResult: (params: {
     resultId: string;
@@ -1231,6 +1346,176 @@ interface DataContextType {
     resultId: string;
     released: boolean;
   }) => Promise<DiagnosticResultRecord>;
+  saveDiagnosticQcConfig: (
+    data: Omit<
+      DiagnosticQcConfig,
+      'id' | 'configuredByUid' | 'configuredByName' | 'configuredByRole' | 'configuredAt' | 'updatedAt'
+    > & { id?: string }
+  ) => Promise<DiagnosticQcConfig>;
+  recordDiagnosticQc: (params: {
+    qcConfigId: string;
+    branchId: string;
+    qcResult: string;
+    unit?: string;
+    manualStatus?: QcReviewStatus;
+    failureReason?: string;
+    correctiveAction?: string;
+    blocksTestProcessing?: boolean;
+  }) => Promise<DiagnosticQcRecord>;
+  reviewDiagnosticQc: (params: {
+    qcRecordId: string;
+    newStatus: QcReviewStatus;
+    failureReason?: string;
+    correctiveAction?: string;
+    blocksTestProcessing?: boolean;
+    notes?: string;
+  }) => Promise<DiagnosticQcRecord>;
+  flagCriticalDiagnosticResult: (params: {
+    resultId: string;
+    criticalBasis: CriticalBasis;
+    clinicalJustification: string;
+  }) => Promise<CriticalResultAlert>;
+  acknowledgeCriticalResult: (params: {
+    alertId: string;
+    acknowledgementNotes?: string;
+  }) => Promise<CriticalResultAlert>;
+  escalateCriticalResult: (params: {
+    alertId: string;
+    forceManualEscalation?: boolean;
+    escalationReason?: string;
+  }) => Promise<CriticalResultAlert>;
+  saveCriticalEscalationPolicy: (
+    policy: Omit<
+      CriticalEscalationPolicy,
+      'configuredByUid' | 'configuredByName' | 'configuredAt' | 'updatedAt'
+    >
+  ) => Promise<CriticalEscalationPolicy>;
+  // Phase 36: Radiology & Imaging Management
+  imagingTests: ImagingTestCatalogItem[];
+  imagingOrders: ImagingOrder[];
+  imagingAppointments: ImagingAppointment[];
+  imagingReports: ImagingReportRecord[];
+  patientScopedImagingAppointments: ImagingAppointment[];
+  patientScopedImagingReports: ImagingReportRecord[];
+  // Phase 37: Telemedicine & Virtual Consultation Management
+  telemedicineSessions: TelemedicineSessionRecord[];
+  telemedicineConsents: TelemedicineConsentRecord[];
+  addTelemedicineConsent: (record: TelemedicineConsentRecord) => void;
+  addTelemedicineSession: (session: TelemedicineSessionRecord) => void;
+  updateTelemedicineSession: (session: TelemedicineSessionRecord) => void;
+  saveImagingTest: (
+    data: Omit<ImagingTestCatalogItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => Promise<ImagingTestCatalogItem>;
+  createImagingOrder: (params: {
+    patientId: string;
+    consultationId: string;
+    selectedTestIds: string[];
+    clinicalIndication: string;
+    priority: ImagingOrderPriority;
+    orderingBranchId?: string;
+    performingBranchId?: string;
+    assignedFacility?: string;
+    crossBranchAuthorized?: boolean;
+    idempotencyKey?: string;
+  }) => Promise<ImagingOrder>;
+  cancelImagingOrder: (params: { orderId: string; reason: string }) => Promise<ImagingOrder>;
+  scheduleImagingAppointment: (params: {
+    orderId: string;
+    scheduledDate: string;
+    scheduledTime: string;
+    durationMinutes?: number;
+    roomOrUnit?: string;
+    confirmImmediately?: boolean;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<ImagingAppointment>;
+  rescheduleImagingAppointment: (params: {
+    appointmentId: string;
+    newDate: string;
+    newTime: string;
+    durationMinutes?: number;
+    roomOrUnit?: string;
+    reason: string;
+  }) => Promise<ImagingAppointment>;
+  updateImagingAppointmentStatus: (params: {
+    appointmentId: string;
+    nextStatus: 'Confirmed' | 'Cancelled';
+    reason?: string;
+  }) => Promise<ImagingAppointment>;
+  advanceImagingWorkflow: (params: {
+    orderId: string;
+    nextStatus: ImagingWorkflowStatus;
+    notes?: string;
+  }) => Promise<ImagingOrder>;
+  saveImagingReportDraft: (params: {
+    orderId: string;
+    findings: string;
+    impression: string;
+    internalTechnologistNotes?: string;
+  }) => Promise<ImagingReportRecord>;
+  verifyImagingReport: (params: {
+    reportId: string;
+    releaseToPatient: boolean;
+  }) => Promise<ImagingReportRecord>;
+  amendImagingReport: (params: {
+    reportId: string;
+    findings: string;
+    impression: string;
+    amendmentReason: string;
+    reverifyAndKeepRelease?: boolean;
+  }) => Promise<ImagingReportRecord>;
+  attachImagingReportDocument: (params: {
+    reportId: string;
+    file: File;
+    patientApproved?: boolean;
+    notes?: string;
+  }) => Promise<ImagingReportRecord>;
+  // Phase 38: Clinical Referrals & Specialist Directory
+  specialists: SpecialistDirectoryEntry[];
+  referrals: ClinicalReferralRecord[];
+  patientScopedReferrals: ClinicalReferralRecord[];
+  saveSpecialistDirectoryEntry: (
+    entry: Omit<SpecialistDirectoryEntry, 'createdAt' | 'updatedAt' | 'createdByUid' | 'createdByName'> & {
+      id?: string;
+    }
+  ) => Promise<SpecialistDirectoryEntry>;
+  createReferral: (params: {
+    patientId: string;
+    consultationId?: string;
+    specialistId?: string;
+    destinationDepartment: string;
+    destinationFacility: string;
+    destinationBranchId?: string;
+    clinicalReason: string;
+    priority: ReferralPriority;
+    requestedService: string;
+    followUpInstructions?: string;
+    idempotencyKey?: string;
+    autoApprove?: boolean;
+  }) => Promise<ClinicalReferralRecord>;
+  updateReferralStatus: (params: {
+    referralId: string;
+    nextStatus: ReferralStatus;
+    reason?: string;
+  }) => Promise<ClinicalReferralRecord>;
+  attachReferralDocument: (params: {
+    referralId: string;
+    documentId: string;
+    isApprovedForSharing: boolean;
+  }) => Promise<ClinicalReferralRecord>;
+  linkReferralAppointment: (params: {
+    referralId: string;
+    appointmentId: string;
+    scheduledDate: string;
+    scheduledTime: string;
+  }) => Promise<ClinicalReferralRecord>;
+  recordReferralOutcome: (params: {
+    referralId: string;
+    summary: string;
+    recommendations: string;
+    followUpPlan?: string;
+    attendingSpecialistName?: string;
+  }) => Promise<ClinicalReferralRecord>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -1503,6 +1788,46 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [patientScopedLabResults, setPatientScopedLabResults] = useState<DiagnosticResultRecord[]>(
     []
   );
+  const [diagnosticQcConfigs, setDiagnosticQcConfigs] = useState<DiagnosticQcConfig[]>([]);
+  const [diagnosticQcRecords, setDiagnosticQcRecords] = useState<DiagnosticQcRecord[]>([]);
+  const [diagnosticCriticalAlerts, setDiagnosticCriticalAlerts] = useState<CriticalResultAlert[]>(
+    []
+  );
+  const [criticalEscalationPolicy, setCriticalEscalationPolicy] =
+    useState<CriticalEscalationPolicy>(INITIAL_CRITICAL_ESCALATION_POLICY);
+  const [imagingTests, setImagingTests] = useState<ImagingTestCatalogItem[]>([]);
+  const [imagingOrders, setImagingOrders] = useState<ImagingOrder[]>([]);
+  const [imagingAppointments, setImagingAppointments] = useState<ImagingAppointment[]>([]);
+  const [imagingReports, setImagingReports] = useState<ImagingReportRecord[]>([]);
+  const [patientScopedImagingAppointments, setPatientScopedImagingAppointments] = useState<
+    ImagingAppointment[]
+  >([]);
+  const [patientScopedImagingReports, setPatientScopedImagingReports] = useState<
+    ImagingReportRecord[]
+  >([]);
+  const [telemedicineSessions, setTelemedicineSessions] = useState<TelemedicineSessionRecord[]>([]);
+  const [telemedicineConsents, setTelemedicineConsents] = useState<TelemedicineConsentRecord[]>([]);
+
+  const addTelemedicineConsent = (record: TelemedicineConsentRecord) => {
+    setTelemedicineConsents((prev) => [record, ...prev]);
+  };
+
+  const addTelemedicineSession = (session: TelemedicineSessionRecord) => {
+    setTelemedicineSessions((prev) => [session, ...prev]);
+  };
+
+  const updateTelemedicineSession = (session: TelemedicineSessionRecord) => {
+    setTelemedicineSessions((prev) => prev.map((s) => (s.id === session.id ? session : s)));
+  };
+  const [specialists, setSpecialists] = useState<SpecialistDirectoryEntry[]>([]);
+  const [referrals, setReferrals] = useState<ClinicalReferralRecord[]>([]);
+
+  const patientScopedReferrals = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = patientAccount?.patientId || '';
+    return filterReferralsForPatient(referrals, pid);
+  }, [isPatientSession, patientAccount?.patientId, referrals]);
+
   const [patientLoading, setPatientLoading] = useState<boolean>(false);
 
   const demoDocumentStorageRef = useRef<DemoMemoryDocumentStorageAdapter | null>(null);
@@ -1609,6 +1934,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setDiagnosticSamples([]);
       setDiagnosticResults([]);
       setPatientScopedLabResults([]);
+      setDiagnosticQcConfigs([]);
+      setDiagnosticQcRecords([]);
+      setDiagnosticCriticalAlerts([]);
+      setCriticalEscalationPolicy(INITIAL_CRITICAL_ESCALATION_POLICY);
       return;
     }
 
@@ -1811,6 +2140,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   patientAccount.linkedPatientId
                 )
               );
+              setPatientScopedImagingAppointments(
+                filterImagingAppointmentsForPatient(
+                  scoped.imagingAppointments,
+                  patientAccount.linkedPatientDocId
+                )
+              );
+              setPatientScopedImagingReports(
+                filterReleasedImagingReportsForPatient(
+                  scoped.imagingReports,
+                  patientAccount.linkedPatientDocId
+                )
+              );
             } else {
               setMyPatientRecord(null);
               setPatientScopedAppointments([]);
@@ -1832,6 +2173,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setPatientDocumentEventsRaw([]);
               setPatientScopedDocumentsRaw([]);
               setPatientScopedLabResults([]);
+              setPatientScopedImagingAppointments([]);
+              setPatientScopedImagingReports([]);
             }
             reportConnectivitySuccess();
           }
@@ -1956,7 +2299,48 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (r): r is DiagnosticResultRecord => Boolean(r)
         )
       );
+      setDiagnosticQcConfigs(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_DIAGNOSTIC_QC_CONFIGS
+      );
+      setDiagnosticQcRecords(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_DIAGNOSTIC_QC_RECORDS
+      );
+      setDiagnosticCriticalAlerts(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_CRITICAL_RESULT_ALERTS
+      );
+      setCriticalEscalationPolicy(INITIAL_CRITICAL_ESCALATION_POLICY);
       setPatientScopedLabResults([]);
+      const demoRadiologyActor: RadiologyActor = {
+        uid: currentUser?.uid || currentUser?.id || 'demo-staff',
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role || 'Receptionist',
+        status: currentUser?.status || 'active',
+        labAuthorized: currentUser?.labAuthorized,
+        branchId: currentUser?.branchId,
+        branchIds: currentUser?.branchIds,
+      };
+      setImagingTests(INITIAL_IMAGING_TESTS);
+      setImagingOrders(
+        INITIAL_IMAGING_ORDERS.map((o) => redactImagingOrderForRole(o, demoRadiologyActor)).filter(
+          (o): o is ImagingOrder => Boolean(o)
+        )
+      );
+      setImagingAppointments(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_IMAGING_APPOINTMENTS
+      );
+      setImagingReports(
+        INITIAL_IMAGING_REPORTS.map((r) => redactImagingReportForRole(r, demoRadiologyActor)).filter(
+          (r): r is ImagingReportRecord => Boolean(r)
+        )
+      );
+      setPatientScopedImagingAppointments([]);
+      setPatientScopedImagingReports([]);
+      setSpecialists(INITIAL_SPECIALIST_DIRECTORY);
+      setReferrals(
+        INITIAL_CLINICAL_REFERRALS.map((r) => redactReferralForRole(r, currentUser?.role)).filter(
+          (r): r is ClinicalReferralRecord => Boolean(r)
+        )
+      );
       return;
     }
 
@@ -2010,6 +2394,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setDiagnosticSamples([]);
       setDiagnosticResults([]);
       setPatientScopedLabResults([]);
+      setDiagnosticQcConfigs([]);
+      setDiagnosticQcRecords([]);
+      setDiagnosticCriticalAlerts([]);
+      setImagingTests([]);
+      setImagingOrders([]);
+      setImagingAppointments([]);
+      setImagingReports([]);
+      setPatientScopedImagingAppointments([]);
+      setPatientScopedImagingReports([]);
 
       try {
         await testConnection();
@@ -2187,17 +2580,51 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : Promise.resolve([]),
         ]);
 
-        const [diagCatalog, remoteDiagOrders, remoteDiagSamples, remoteDiagResults] =
-          await Promise.all([
-            listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
-            listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
-            listDiagnosticSamplesFromFirestore(role, 200).catch(() => []),
-            listDiagnosticResultsFromFirestore({
-              role,
-              labAuthorized: currentUser?.labAuthorized,
-              maxResults: 150,
-            }).catch(() => []),
-          ]);
+        const [
+          diagCatalog,
+          remoteDiagOrders,
+          remoteDiagSamples,
+          remoteDiagResults,
+          remoteQcConfigs,
+          remoteQcRecords,
+          remoteCriticalAlerts,
+          remoteLabSafetyPolicy,
+          remoteImagingTests,
+          remoteImagingOrders,
+          remoteImagingAppointments,
+          remoteImagingReports,
+          remoteSpecialists,
+          remoteReferrals,
+        ] = await Promise.all([
+          listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
+          listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
+          listDiagnosticSamplesFromFirestore(role, 200).catch(() => []),
+          listDiagnosticResultsFromFirestore({
+            role,
+            labAuthorized: currentUser?.labAuthorized,
+            maxResults: 150,
+          }).catch(() => []),
+          listDiagnosticQcConfigsFromFirestore(role, currentUser?.labAuthorized, 100).catch(
+            () => []
+          ),
+          listDiagnosticQcRecordsFromFirestore(role, currentUser?.labAuthorized, 200).catch(
+            () => []
+          ),
+          listCriticalResultAlertsFromFirestore(role, currentUser?.labAuthorized, 150).catch(
+            () => []
+          ),
+          loadLabSafetyPolicyFromFirestore().catch(() => null),
+          listImagingTestsFromFirestore(role, 150).catch(() => []),
+          listImagingOrdersFromFirestore(role, 150).catch(() => []),
+          listImagingAppointmentsFromFirestore(role, 200).catch(() => []),
+          listImagingReportsFromFirestore({
+            role,
+            labAuthorized: currentUser?.labAuthorized,
+            maxResults: 150,
+          }).catch(() => []),
+          listSpecialistDirectoryFromFirestore(100).catch(() => []),
+          listClinicalReferralsFromFirestore(role, 150).catch(() => []),
+        ]);
 
         const liveLabActor: LabActorContext = {
           uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system',
@@ -2207,6 +2634,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           labAuthorized: currentUser?.labAuthorized,
           branchId: currentUser?.branchId,
           branchIds: currentUser?.branchIds,
+        };
+        const liveRadiologyActor: RadiologyActor = {
+          uid: liveLabActor.uid,
+          name: liveLabActor.name,
+          role: liveLabActor.role || 'Receptionist',
+          status: liveLabActor.status || 'active',
+          labAuthorized: liveLabActor.labAuthorized,
+          branchId: liveLabActor.branchId,
+          branchIds: liveLabActor.branchIds,
         };
 
         if (isMounted) {
@@ -2234,6 +2670,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             remoteDiagResults
               .map((r) => redactDiagnosticResultForRole(r, liveLabActor))
               .filter((r): r is DiagnosticResultRecord => Boolean(r))
+          );
+          setDiagnosticQcConfigs(remoteQcConfigs);
+          setDiagnosticQcRecords(remoteQcRecords);
+          setDiagnosticCriticalAlerts(remoteCriticalAlerts);
+          if (remoteLabSafetyPolicy) {
+            setCriticalEscalationPolicy(remoteLabSafetyPolicy);
+          }
+          setImagingTests(remoteImagingTests);
+          setImagingOrders(
+            remoteImagingOrders
+              .map((o) => redactImagingOrderForRole(o, liveRadiologyActor))
+              .filter((o): o is ImagingOrder => Boolean(o))
+          );
+          setImagingAppointments(remoteImagingAppointments);
+          setImagingReports(
+            remoteImagingReports
+              .map((r) => redactImagingReportForRole(r, liveRadiologyActor))
+              .filter((r): r is ImagingReportRecord => Boolean(r))
+          );
+          setSpecialists(remoteSpecialists);
+          setReferrals(
+            remoteReferrals
+              .map((r) => redactReferralForRole(r, role))
+              .filter((r): r is ClinicalReferralRecord => Boolean(r))
           );
         }
 
@@ -2626,17 +3086,47 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? listDocumentAuditEventsForStaffFromFirestore(role, 200).catch(() => [])
           : Promise.resolve([]),
       ]);
-      const [diagCatalog, remoteDiagOrders, remoteDiagSamples, remoteDiagResults] =
-        await Promise.all([
-          listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
-          listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
-          listDiagnosticSamplesFromFirestore(role, 200).catch(() => []),
-          listDiagnosticResultsFromFirestore({
-            role,
-            labAuthorized: currentUser?.labAuthorized,
-            maxResults: 150,
-          }).catch(() => []),
-        ]);
+      const [
+        diagCatalog,
+        remoteDiagOrders,
+        remoteDiagSamples,
+        remoteDiagResults,
+        remoteQcConfigs,
+        remoteQcRecords,
+        remoteCriticalAlerts,
+        remoteLabSafetyPolicy,
+        remoteImagingTests,
+        remoteImagingOrders,
+        remoteImagingAppointments,
+        remoteImagingReports,
+        remoteSpecialists,
+        remoteReferrals,
+      ] = await Promise.all([
+        listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
+        listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
+        listDiagnosticSamplesFromFirestore(role, 200).catch(() => []),
+        listDiagnosticResultsFromFirestore({
+          role,
+          labAuthorized: currentUser?.labAuthorized,
+          maxResults: 150,
+        }).catch(() => []),
+        listDiagnosticQcConfigsFromFirestore(role, currentUser?.labAuthorized, 100).catch(() => []),
+        listDiagnosticQcRecordsFromFirestore(role, currentUser?.labAuthorized, 200).catch(() => []),
+        listCriticalResultAlertsFromFirestore(role, currentUser?.labAuthorized, 150).catch(
+          () => []
+        ),
+        loadLabSafetyPolicyFromFirestore().catch(() => null),
+        listImagingTestsFromFirestore(role, 150).catch(() => []),
+        listImagingOrdersFromFirestore(role, 150).catch(() => []),
+        listImagingAppointmentsFromFirestore(role, 200).catch(() => []),
+        listImagingReportsFromFirestore({
+          role,
+          labAuthorized: currentUser?.labAuthorized,
+          maxResults: 150,
+        }).catch(() => []),
+        listSpecialistDirectoryFromFirestore(100).catch(() => []),
+        listClinicalReferralsFromFirestore(role, 150).catch(() => []),
+      ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
         name: currentUser?.name || 'Clinic Staff',
@@ -2645,6 +3135,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         labAuthorized: currentUser?.labAuthorized,
         branchId: currentUser?.branchId,
         branchIds: currentUser?.branchIds,
+      };
+      const refreshRadiologyActor: RadiologyActor = {
+        uid: refreshLabActor.uid,
+        name: refreshLabActor.name,
+        role: refreshLabActor.role || 'Receptionist',
+        status: refreshLabActor.status || 'active',
+        labAuthorized: refreshLabActor.labAuthorized,
+        branchId: refreshLabActor.branchId,
+        branchIds: refreshLabActor.branchIds,
       };
       setStaff(remoteStaff);
       setPatientAccounts(remotePatAccts);
@@ -2672,6 +3171,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteDiagResults
           .map((r) => redactDiagnosticResultForRole(r, refreshLabActor))
           .filter((r): r is DiagnosticResultRecord => Boolean(r))
+      );
+      setDiagnosticQcConfigs(remoteQcConfigs);
+      setDiagnosticQcRecords(remoteQcRecords);
+      setDiagnosticCriticalAlerts(remoteCriticalAlerts);
+      if (remoteLabSafetyPolicy) {
+        setCriticalEscalationPolicy(remoteLabSafetyPolicy);
+      }
+      setImagingTests(remoteImagingTests);
+      setImagingOrders(
+        remoteImagingOrders
+          .map((o) => redactImagingOrderForRole(o, refreshRadiologyActor))
+          .filter((o): o is ImagingOrder => Boolean(o))
+      );
+      setImagingAppointments(remoteImagingAppointments);
+      setImagingReports(
+        remoteImagingReports
+          .map((r) => redactImagingReportForRole(r, refreshRadiologyActor))
+          .filter((r): r is ImagingReportRecord => Boolean(r))
+      );
+      setSpecialists(remoteSpecialists);
+      setReferrals(
+        remoteReferrals
+          .map((r) => redactReferralForRole(r, role))
+          .filter((r): r is ClinicalReferralRecord => Boolean(r))
       );
 
       if (canAccessPayroll) {
@@ -2963,6 +3486,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const existing = staff.find((s) => s.id === id);
     if (!existing) throw new Error('Staff record not found.');
+
+    if (updates.labAuthorized !== undefined || updates.role !== undefined) {
+      assertNotModifyingOwnLabPermissions(
+        currentUser?.uid || currentUser?.id,
+        existing.uid,
+        existing.email,
+        currentUser?.email
+      );
+    }
 
     const nextRole = updates.role || existing.role;
     const nextEmploymentStatus = updates.employmentStatus || existing.employmentStatus;
@@ -7642,6 +8174,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
+    if (
+      (rawInvoiceData.type === 'imaging_only' ||
+        rawInvoiceData.type === 'consultation_plus_imaging') &&
+      !rawInvoiceData.imagingOrderId
+    ) {
+      throw new Error('Select an imaging order before generating a radiology invoice.');
+    }
+
+    if (rawInvoiceData.imagingOrderId) {
+      const linkedImgOrder = imagingOrders.find(
+        (o) => o.id === rawInvoiceData.imagingOrderId
+      );
+      if (linkedImgOrder) {
+        const imgCheck = validateImagingOrderForBilling({
+          order: linkedImgOrder,
+          existingInvoices: invoices,
+          billingBranchId: targetBranchId,
+          allowCrossBranch: canCrossBranchBill,
+        });
+        if (!imgCheck.valid) {
+          throw new Error(imgCheck.reason || 'Imaging order cannot be billed.');
+        }
+      }
+    }
+
     const now = new Date();
     const nowIso = now.toISOString();
     const today = getClinicToday();
@@ -8083,6 +8640,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           )
         );
       }
+      if (rawInvoiceData.imagingOrderId) {
+        const linkedImgOrder = imagingOrders.find(
+          (o) => o.id === rawInvoiceData.imagingOrderId
+        );
+        if (!linkedImgOrder) {
+          throw new Error('Referenced imaging order was not found.');
+        }
+        setImagingOrders((prev) =>
+          prev.map((o) =>
+            o.id === linkedImgOrder.id
+              ? {
+                  ...o,
+                  billingStatus: 'Billed',
+                  billedInvoiceId: bundle.invoiceDoc.id,
+                  billedInvoiceNumber: bundle.invoiceDoc.invoiceNumber,
+                  updatedAt: nowIso,
+                }
+              : o
+          )
+        );
+      }
 
       await logAction(
         'INVOICE_GENERATED',
@@ -8222,7 +8800,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
-        // Case B: Direct sale, diagnostic_only, or Rx-linked billing with atomic FEFO stock deduction
+        // Case B: Direct sale, diagnostic_only, imaging_only, or Rx-linked billing with atomic FEFO stock deduction
         let liveDiagOrder: DiagnosticOrder | undefined;
         if (rawInvoiceData.diagnosticOrderId) {
           const diagSnap = await tx.get(
@@ -8240,6 +8818,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
           if (!liveDiagCheck.valid) {
             throw new Error(liveDiagCheck.reason || 'Diagnostic order cannot be billed.');
+          }
+        }
+
+        let liveImgOrder: ImagingOrder | undefined;
+        if (rawInvoiceData.imagingOrderId) {
+          const imgSnap = await tx.get(
+            doc(db, 'imagingOrders', rawInvoiceData.imagingOrderId)
+          );
+          if (!imgSnap.exists()) {
+            throw new Error('Referenced imaging order was not found in Firestore.');
+          }
+          liveImgOrder = imgSnap.data() as ImagingOrder;
+          const liveImgCheck = validateImagingOrderForBilling({
+            order: liveImgOrder,
+            existingInvoices: invoices,
+            billingBranchId: targetBranchId,
+            allowCrossBranch: canCrossBranchBill,
+          });
+          if (!liveImgCheck.valid) {
+            throw new Error(liveImgCheck.reason || 'Imaging order cannot be billed.');
           }
         }
 
@@ -8309,6 +8907,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         if (liveDiagOrder) {
           tx.update(doc(db, 'diagnosticOrders', liveDiagOrder.id), {
+            billingStatus: 'Billed',
+            billedInvoiceId: bundle.invoiceDoc.id,
+            billedInvoiceNumber: bundle.invoiceDoc.invoiceNumber,
+            updatedAt: nowIso,
+          });
+        }
+        if (liveImgOrder) {
+          tx.update(doc(db, 'imagingOrders', liveImgOrder.id), {
             billingStatus: 'Billed',
             billedInvoiceId: bundle.invoiceDoc.id,
             billedInvoiceNumber: bundle.invoiceDoc.invoiceNumber,
@@ -8393,6 +8999,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setDiagnosticOrders((prev) =>
           prev.map((o) =>
             o.id === finalInv.diagnosticOrderId
+              ? {
+                  ...o,
+                  billingStatus: 'Billed',
+                  billedInvoiceId: finalInv.id,
+                  billedInvoiceNumber: finalInv.invoiceNumber,
+                  updatedAt: nowIso,
+                }
+              : o
+          )
+        );
+      }
+      if (finalInv.imagingOrderId) {
+        setImagingOrders((prev) =>
+          prev.map((o) =>
+            o.id === finalInv.imagingOrderId
               ? {
                   ...o,
                   billingStatus: 'Billed',
@@ -8635,6 +9256,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           )
         );
       }
+      if (target.imagingOrderId) {
+        setImagingOrders((prev) =>
+          prev.map((o) =>
+            o.id === target.imagingOrderId
+              ? {
+                  ...o,
+                  billingStatus: 'Unbilled',
+                  billedInvoiceId: undefined,
+                  billedInvoiceNumber: undefined,
+                  updatedAt: nowIso,
+                }
+              : o
+          )
+        );
+      }
       if (res.updatedMeds.length > 0) {
         const upMedMap = new Map(res.updatedMeds.map((m) => [m.id, m]));
         setMedicines((prev) => prev.map((m) => upMedMap.get(m.id) || m));
@@ -8675,6 +9311,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let committedMovements: StockMovementRecord[] = [];
     let linkedDispensingId: string | undefined;
     let linkedDiagnosticOrderId: string | undefined;
+    let linkedImagingOrderId: string | undefined;
 
     try {
       await runTransaction(db, async (tx) => {
@@ -8683,6 +9320,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         committedMovements = [];
         linkedDispensingId = undefined;
         linkedDiagnosticOrderId = undefined;
+        linkedImagingOrderId = undefined;
 
         const invRef = doc(db, 'invoices', invoiceId);
         const invSnap = await tx.get(invRef);
@@ -8697,6 +9335,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let liveDiagOrdSnap: any = null;
         if (liveInv.diagnosticOrderId) {
           liveDiagOrdSnap = await tx.get(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId));
+        }
+
+        let liveImgOrdSnap: any = null;
+        if (liveInv.imagingOrderId) {
+          liveImgOrdSnap = await tx.get(doc(db, 'imagingOrders', liveInv.imagingOrderId));
         }
 
         const medSnaps = await Promise.all(medIds.map((id) => tx.get(doc(db, 'medicines', id))));
@@ -8732,6 +9375,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: nowIso,
           });
           linkedDiagnosticOrderId = liveInv.diagnosticOrderId;
+        }
+        if (liveInv.imagingOrderId && liveImgOrdSnap?.exists()) {
+          tx.update(doc(db, 'imagingOrders', liveInv.imagingOrderId), {
+            billingStatus: 'Unbilled',
+            billedInvoiceId: '',
+            billedInvoiceNumber: '',
+            updatedAt: nowIso,
+          });
+          linkedImagingOrderId = liveInv.imagingOrderId;
         }
         for (const b of res.updatedBatches) {
           tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
@@ -8770,6 +9422,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setDiagnosticOrders((prev) =>
         prev.map((o) =>
           o.id === linkedDiagnosticOrderId
+            ? {
+                ...o,
+                billingStatus: 'Unbilled',
+                billedInvoiceId: undefined,
+                billedInvoiceNumber: undefined,
+                updatedAt: nowIso,
+              }
+            : o
+        )
+      );
+    }
+    if (linkedImagingOrderId) {
+      setImagingOrders((prev) =>
+        prev.map((o) =>
+          o.id === linkedImagingOrderId
             ? {
                 ...o,
                 billingStatus: 'Unbilled',
@@ -9239,6 +9906,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             )
           );
         }
+        if (inv.imagingOrderId && toPaise(updatedRefunded) >= toPaise(inv.grandTotal)) {
+          setImagingOrders((prev) =>
+            prev.map((o) =>
+              o.id === inv.imagingOrderId
+                ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
+                : o
+            )
+          );
+        }
         if (retVal.normalizedReturnItems.length > 0) {
           const medMap = new Map(medicines.map((m) => [m.id, m]));
           const batchMap = new Map(medicineBatches.map((b) => [b.id, b]));
@@ -9312,6 +9988,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let committedBatches: MedicineBatch[] = [];
     let committedMovements: StockMovementRecord[] = [];
     let committedRefundedDiagOrderId: string | undefined;
+    let committedRefundedImgOrderId: string | undefined;
     let wasIdempotentHit = false;
 
     try {
@@ -9323,6 +10000,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         committedBatches = [];
         committedMovements = [];
         committedRefundedDiagOrderId = undefined;
+        committedRefundedImgOrderId = undefined;
         wasIdempotentHit = false;
 
         // 1. Idempotency check FIRST
@@ -9350,6 +10028,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let liveDiagOrdSnap: any = null;
         if (canAutoApprove && liveInv.diagnosticOrderId) {
           liveDiagOrdSnap = await tx.get(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId));
+        }
+        let liveImgOrdSnap: any = null;
+        if (canAutoApprove && liveInv.imagingOrderId) {
+          liveImgOrdSnap = await tx.get(doc(db, 'imagingOrders', liveInv.imagingOrderId));
         }
 
         const existingRefundSnaps = await Promise.all(
@@ -9439,6 +10121,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
             committedRefundedDiagOrderId = liveInv.diagnosticOrderId;
           }
+          if (
+            liveInv.imagingOrderId &&
+            liveImgOrdSnap?.exists() &&
+            updatedRefundedPaise >= toPaise(liveInv.grandTotal)
+          ) {
+            tx.update(doc(db, 'imagingOrders', liveInv.imagingOrderId), {
+              billingStatus: 'Refunded',
+              updatedAt: nowIso,
+            });
+            committedRefundedImgOrderId = liveInv.imagingOrderId;
+          }
 
           if (retVal.normalizedReturnItems.length > 0) {
             const stockRes = applyApprovedReturnStock({
@@ -9501,6 +10194,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setDiagnosticOrders((prev) =>
           prev.map((o) =>
             o.id === committedRefundedDiagOrderId
+              ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
+              : o
+          )
+        );
+      }
+      if (committedRefundedImgOrderId) {
+        setImagingOrders((prev) =>
+          prev.map((o) =>
+            o.id === committedRefundedImgOrderId
               ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
               : o
           )
@@ -9720,6 +10422,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             )
           );
         }
+        if (inv.imagingOrderId && toPaise(updatedRefunded) >= toPaise(inv.grandTotal)) {
+          setImagingOrders((prev) =>
+            prev.map((o) =>
+              o.id === inv.imagingOrderId
+                ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
+                : o
+            )
+          );
+        }
         if (stockRes.updatedMeds.length > 0) {
           const mMap = new Map(stockRes.updatedMeds.map((m) => [m.id, m]));
           setMedicines((prev) => prev.map((m) => mMap.get(m.id) || m));
@@ -9776,6 +10487,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let committedMovements: StockMovementRecord[] = [];
     let committedRestockApplied = false;
     let committedReviewedDiagOrderId: string | undefined;
+    let committedReviewedImgOrderId: string | undefined;
 
     try {
       await runTransaction(db, async (tx) => {
@@ -9786,6 +10498,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         committedMovements = [];
         committedRestockApplied = false;
         committedReviewedDiagOrderId = undefined;
+        committedReviewedImgOrderId = undefined;
 
         const refRef = doc(db, 'refunds', refundId);
         const refSnap = await tx.get(refRef);
@@ -9815,6 +10528,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let liveDiagOrdSnap: any = null;
         if (liveInv.diagnosticOrderId) {
           liveDiagOrdSnap = await tx.get(doc(db, 'diagnosticOrders', liveInv.diagnosticOrderId));
+        }
+        let liveImgOrdSnap: any = null;
+        if (liveInv.imagingOrderId) {
+          liveImgOrdSnap = await tx.get(doc(db, 'imagingOrders', liveInv.imagingOrderId));
         }
 
         const paidPaise = toPaise(liveInv.paidAmount || 0);
@@ -9870,6 +10587,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: nowIso,
           });
           committedReviewedDiagOrderId = liveInv.diagnosticOrderId;
+        }
+        if (
+          liveInv.imagingOrderId &&
+          liveImgOrdSnap?.exists() &&
+          updatedRefundedPaise >= toPaise(liveInv.grandTotal)
+        ) {
+          tx.update(doc(db, 'imagingOrders', liveInv.imagingOrderId), {
+            billingStatus: 'Refunded',
+            updatedAt: nowIso,
+          });
+          committedReviewedImgOrderId = liveInv.imagingOrderId;
         }
 
         for (const b of stockRes.updatedBatches) {
@@ -9930,6 +10658,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setDiagnosticOrders((prev) =>
         prev.map((o) =>
           o.id === committedReviewedDiagOrderId
+            ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
+            : o
+        )
+      );
+    }
+    if (committedReviewedImgOrderId) {
+      setImagingOrders((prev) =>
+        prev.map((o) =>
+          o.id === committedReviewedImgOrderId
             ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
             : o
         )
@@ -15256,6 +15993,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       sampleCode,
       collectionStatus: params.collectionStatus,
       notes: params.notes,
+      sampleWindowHours: params.sampleWindowHours,
+      expiresAt: params.expiresAt,
+      recollectionOfSampleId: params.recollectionOfSampleId,
       id: params.idempotencyKey
         ? buildDeterministicPharmacyDocId(params.idempotencyKey, 'labsmp')
         : undefined,
@@ -15291,9 +16031,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logAction(
       'LAB_SAMPLE_COLLECTED',
       'Laboratory',
-      `Sample ${sample.sampleId} (${sample.sampleType}) marked "${sample.collectionStatus}" for order ${order.orderNumber}`,
+      `Sample ${sample.sampleId} (${sample.sampleType}) marked "${sample.collectionStatus}" for order ${order.orderNumber}${sample.recollectionOfSampleId ? ` (recollection of ${sample.recollectionOfSampleId})` : ''}`,
       actor.name,
-      { targetId: sample.id, metadata: { barcodeValue: sample.barcodeValue } }
+      { targetId: sample.id, metadata: { barcodeValue: sample.barcodeValue, expiresAt: sample.expiresAt } }
     );
 
     if (
@@ -15424,7 +16164,81 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const order = diagnosticOrders.find((o) => o.id === params.orderId);
     if (!order) throw new Error('Referenced diagnostic order not found.');
     const sample = diagnosticSamples.find((s) => s.id === params.sampleId);
-    if (!sample) throw new Error('Referenced sample record not found.');
+    if (!sample) {
+      createNotification({
+        recipientRoles: ['Admin', 'Pharmacist', 'Doctor'],
+        title: 'Missing Sample Blocked Result Entry',
+        message: `Lab result entry blocked for order ${order.orderNumber}: missing sample record.`,
+        type: 'lab_sample_mismatch',
+        category: 'laboratory',
+        relatedRecordId: order.id,
+        actionModule: 'laboratory',
+        priority: 'high',
+      }).catch(() => {});
+      throw new Error('Referenced sample record not found.');
+    }
+
+    const sampleValidation = validateSampleForOrderProcessing({
+      actor,
+      order,
+      sample,
+      existingResultsForOrder: diagnosticResults,
+    });
+    if (!sampleValidation.valid) {
+      await logAction(
+        'LAB_SAMPLE_SAFETY_BLOCKED',
+        'Laboratory',
+        sampleValidation.reason || 'Sample safety check blocked result processing.',
+        actor.name,
+        {
+          targetId: order.id,
+          result: 'Denied',
+          reason: sampleValidation.reason,
+          metadata: { code: sampleValidation.code, sampleId: sample.id },
+        }
+      );
+      if (sampleValidation.requiresRecollection) {
+        createNotification({
+          recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+          title: 'Sample Recollection Required',
+          message: `Order ${order.orderNumber} / Sample ${sample.sampleId} requires recollection before testing.`,
+          type: 'sample_recollection_required',
+          category: 'laboratory',
+          relatedRecordId: sample.id,
+          actionModule: 'laboratory',
+          priority: 'high',
+        }).catch(() => {});
+      } else {
+        createNotification({
+          recipientRoles: ['Admin', 'Doctor', 'Pharmacist'],
+          title: 'Sample Verification Mismatch Blocked',
+          message: `Order ${order.orderNumber} blocked sample ${sample.sampleId} (${sampleValidation.code}).`,
+          type: 'lab_sample_mismatch',
+          category: 'laboratory',
+          relatedRecordId: sample.id,
+          actionModule: 'laboratory',
+          priority: 'high',
+        }).catch(() => {});
+      }
+      throw new Error(sampleValidation.reason || 'Sample verification failed.');
+    }
+
+    const qcSafety = checkActiveQcSafetyForOrder({
+      order,
+      qcRecords: diagnosticQcRecords,
+      performingBranchId: order.performingBranchId,
+    });
+    if (qcSafety.blocked) {
+      await logAction(
+        'LAB_QC_HOLD_BLOCKED',
+        'Laboratory',
+        qcSafety.reason || 'Active QC failure blocked patient result entry.',
+        actor.name,
+        { targetId: order.id, result: 'Denied', reason: qcSafety.reason }
+      );
+      throw new Error(qcSafety.reason || 'Active laboratory QC hold blocks test processing.');
+    }
+
     const existingResult = diagnosticResults.find(
       (r) => r.orderId === order.id && r.sampleId === sample.id
     );
@@ -15432,18 +16246,59 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const reportNumber =
       existingResult?.reportNumber ||
       `RPT-LAB-2026-${String(diagnosticResults.length + 1).padStart(4, '0')}`;
-    const resultRecord = buildOrUpdateDiagnosticResultRecord({
+    let resultRecord = buildOrUpdateDiagnosticResultRecord({
       actor,
       order,
       sample,
       testsCatalog: diagnosticTests,
       existingResult,
+      allResultsForOrder: diagnosticResults,
+      qcRecords: diagnosticQcRecords,
       processingStatus: params.processingStatus,
       rawEntries: params.rawEntries,
       internalLabNotes: params.internalLabNotes,
       reportSummaryNotes: params.reportSummaryNotes,
       reportNumber,
     });
+
+    const configuredRuleCheck = evaluateConfiguredCriticalRules(
+      resultRecord.entries,
+      diagnosticTests
+    );
+    const shouldFlagCritical =
+      Boolean(params.criticalFlag) ||
+      (configuredRuleCheck.triggered && resultRecord.processingStatus === 'Completed');
+
+    let newCriticalAlert: CriticalResultAlert | null = null;
+    if (shouldFlagCritical && !resultRecord.criticalAlertId) {
+      const basis: CriticalBasis = params.criticalFlag
+        ? params.criticalFlag.criticalBasis
+        : 'Configured Clinical Rule';
+      const justification = params.criticalFlag
+        ? params.criticalFlag.clinicalJustification
+        : `Matched clinic-configured critical rule(s): ${configuredRuleCheck.ruleSummary}`;
+      const alertNumber = `CRIT-LAB-2026-${String(diagnosticCriticalAlerts.length + 1).padStart(4, '0')}`;
+      newCriticalAlert = buildCriticalResultAlert({
+        actor,
+        result: resultRecord,
+        order,
+        alertNumber,
+        criticalBasis: basis,
+        clinicalJustification: justification,
+        configuredRuleSummary: configuredRuleCheck.ruleSummary,
+        policy: criticalEscalationPolicy,
+      });
+      resultRecord = {
+        ...resultRecord,
+        isCritical: true,
+        criticalBasis: newCriticalAlert.criticalBasis,
+        criticalFlaggedByUid: newCriticalAlert.flaggedByUid,
+        criticalFlaggedByName: newCriticalAlert.flaggedByName,
+        criticalFlaggedAt: newCriticalAlert.flaggedAt,
+        criticalAlertId: newCriticalAlert.id,
+        criticalAckStatus: newCriticalAlert.status,
+      };
+    }
 
     const nextOrderStatus: DiagnosticOrder['status'] =
       resultRecord.processingStatus === 'Completed'
@@ -15458,6 +16313,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         nextOrderStatus,
       });
       if (!ok) throw new Error('Unable to save laboratory result record.');
+      if (newCriticalAlert) {
+        await upsertCriticalResultAlertWithResultSyncInFirestore({
+          alert: newCriticalAlert,
+        });
+      }
     }
 
     const visibleResult = redactDiagnosticResultForRole(resultRecord, actor) || resultRecord;
@@ -15473,6 +16333,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : o
       )
     );
+    if (newCriticalAlert) {
+      setDiagnosticCriticalAlerts((prev) => [newCriticalAlert!, ...prev]);
+    }
 
     await logAction(
       'LAB_RESULT_SAVED',
@@ -15482,7 +16345,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: resultRecord.id }
     );
 
-    if (resultRecord.processingStatus === 'Completed') {
+    if (newCriticalAlert) {
+      await logAction(
+        'LAB_CRITICAL_ALERT_CREATED',
+        'Laboratory',
+        `Critical alert ${newCriticalAlert.alertNumber} raised for report ${resultRecord.reportNumber} (${order.orderNumber}) [${newCriticalAlert.criticalBasis}]`,
+        actor.name,
+        {
+          targetId: newCriticalAlert.id,
+          metadata: { resultId: resultRecord.id, basis: newCriticalAlert.criticalBasis },
+        }
+      );
+      createNotification({
+        recipientUid: order.doctorId || undefined,
+        recipientRoles: ['Doctor', 'Admin'],
+        title: 'Critical Lab Result Requires Doctor Acknowledgement',
+        message: `Alert ${newCriticalAlert.alertNumber}: report ${resultRecord.reportNumber} for order ${order.orderNumber} flagged critical and awaits Doctor acknowledgement.`,
+        type: 'lab_critical_result',
+        category: 'laboratory',
+        relatedRecordId: newCriticalAlert.id,
+        actionModule: 'laboratory',
+        priority: 'high',
+      }).catch(() => {});
+    } else if (resultRecord.processingStatus === 'Completed') {
       createNotification({
         recipientRoles: ['Doctor', 'Admin'],
         title: 'Lab Results Ready for Doctor Verification',
@@ -15603,8 +16488,45 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       'Laboratory',
       `Dr. ${actor.name} amended ${amended.reportNumber} (Rev ${amended.revisionNumber}). Reason: ${params.reason.trim()}`,
       actor.name,
-      { targetId: amended.id, reason: params.reason.trim() }
+      {
+        targetId: amended.id,
+        reason: params.reason.trim(),
+        metadata: {
+          revisionNumber: amended.revisionNumber,
+          reverified: amended.verificationStatus === 'Verified',
+        },
+      }
     );
+
+    // Re-notify the responsible doctor when a verified result is amended
+    createNotification({
+      recipientUid: existing.doctorId || undefined,
+      recipientRoles: ['Doctor', 'Admin'],
+      title: `Verified Lab Result Amended (Rev ${amended.revisionNumber})`,
+      message: `Report ${amended.reportNumber} (${amended.orderNumber}) was amended by ${actor.name}. Status: ${amended.verificationStatus}.`,
+      type: 'lab_result_amended',
+      category: 'laboratory',
+      relatedRecordId: `${amended.id}_rev_${amended.revisionNumber}`,
+      actionModule: 'laboratory',
+      priority: 'high',
+    }).catch(() => {});
+
+    // Notify patient portal only if re-verified & released
+    if (amended.verificationStatus === 'Verified' && amended.releasedToPatient) {
+      const pat = patients.find((p) => p.id === amended.patientId);
+      if (pat?.portalUid) {
+        createNotification({
+          recipientUid: pat.portalUid,
+          recipientPatientId: pat.id,
+          title: 'Updated Verified Lab Report Available',
+          message: `An updated doctor-verified revision (Rev ${amended.revisionNumber}) of report ${amended.reportNumber} is available in your Patient Portal.`,
+          type: 'lab_report_released',
+          category: 'laboratory',
+          relatedRecordId: `${amended.id}_rev_${amended.revisionNumber}`,
+        }).catch(() => {});
+      }
+    }
+
     return amended;
   };
 
@@ -15666,6 +16588,1530 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }).catch(() => {});
       }
     }
+    return updated;
+  };
+
+  // =========================================================================
+  // PHASE 35: LAB QC MANAGEMENT, CRITICAL ALERTS & ESCALATION WORKFLOW
+  // =========================================================================
+
+  const saveDiagnosticQcConfig: DataContextType['saveDiagnosticQcConfig'] = async (data) => {
+    assertOnlineForLiveWrite('configure laboratory QC settings');
+    const actor = buildLabActorContext();
+    const auth = canActorConfigureLabQc(actor);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'manage', data.controlTestName, auth.reason);
+      throw new Error(auth.reason || 'Unauthorized to modify laboratory QC configuration.');
+    }
+
+    const normalized = normalizeQcConfigInput(data, actor);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertDiagnosticQcConfigInFirestore(normalized);
+      if (!ok) throw new Error('Unable to save laboratory QC configuration.');
+    }
+
+    setDiagnosticQcConfigs((prev) =>
+      prev.some((c) => c.id === normalized.id)
+        ? prev.map((c) => (c.id === normalized.id ? normalized : c))
+        : [normalized, ...prev]
+    );
+
+    await logAction(
+      'LAB_QC_CONFIG_SAVED',
+      'Laboratory',
+      `Configured QC protocol "${normalized.controlTestName}" for ${normalized.diagnosticTestCode} (limits configured: ${normalized.qcLimitsConfigured ? 'Yes' : 'No'})`,
+      actor.name,
+      {
+        targetId: normalized.id,
+        metadata: {
+          diagnosticTestId: normalized.diagnosticTestId,
+          qcLimitsConfigured: normalized.qcLimitsConfigured,
+          branchIds: normalized.branchIds,
+        },
+      }
+    );
+    return normalized;
+  };
+
+  const recordDiagnosticQc: DataContextType['recordDiagnosticQc'] = async (params) => {
+    assertOnlineForLiveWrite('record laboratory QC measurement');
+    const actor = buildLabActorContext();
+    const auth = canActorRecordLabQc(actor);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'create', params.qcConfigId, auth.reason);
+      throw new Error(auth.reason || 'Unauthorized to record laboratory QC results.');
+    }
+
+    const cfg = diagnosticQcConfigs.find((c) => c.id === params.qcConfigId);
+    if (!cfg) throw new Error('Referenced QC configuration not found.');
+
+    const qcNumber = `QC-2026-${String(diagnosticQcRecords.length + 1).padStart(4, '0')}`;
+    const qcRecord = buildDiagnosticQcRecord({
+      actor,
+      config: cfg,
+      qcNumber,
+      branchId: params.branchId,
+      qcResult: params.qcResult,
+      unit: params.unit,
+      manualStatus: params.manualStatus,
+      failureReason: params.failureReason,
+      correctiveAction: params.correctiveAction,
+      blocksTestProcessing: params.blocksTestProcessing,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertDiagnosticQcRecordInFirestore(qcRecord);
+      if (!ok) throw new Error('Unable to save laboratory QC record.');
+    }
+
+    setDiagnosticQcRecords((prev) => [qcRecord, ...prev]);
+
+    await logAction(
+      'LAB_QC_RECORDED',
+      'Laboratory',
+      `Recorded QC ${qcRecord.qcNumber} (${qcRecord.controlTestName}): ${qcRecord.qcResult}${qcRecord.unit ? ` ${qcRecord.unit}` : ''} -> ${qcRecord.reviewStatus}`,
+      actor.name,
+      {
+        targetId: qcRecord.id,
+        metadata: {
+          diagnosticTestCode: qcRecord.diagnosticTestCode,
+          reviewStatus: qcRecord.reviewStatus,
+          blocksTestProcessing: qcRecord.blocksTestProcessing,
+        },
+      }
+    );
+
+    if (
+      qcRecord.reviewStatus === 'Failed' ||
+      qcRecord.reviewStatus === 'Corrective Action Required'
+    ) {
+      createNotification({
+        recipientRoles: ['Admin', 'Doctor', 'Pharmacist'],
+        title: `Laboratory QC ${qcRecord.reviewStatus}`,
+        message: `QC ${qcRecord.qcNumber} (${qcRecord.controlTestName}) for ${qcRecord.diagnosticTestCode} reported ${qcRecord.reviewStatus} at branch ${qcRecord.branchId}.`,
+        type: 'lab_qc_failure',
+        category: 'laboratory',
+        relatedRecordId: qcRecord.id,
+        actionModule: 'laboratory',
+        priority: 'high',
+      }).catch(() => {});
+    }
+    return qcRecord;
+  };
+
+  const reviewDiagnosticQc: DataContextType['reviewDiagnosticQc'] = async (params) => {
+    assertOnlineForLiveWrite('review laboratory QC record');
+    const actor = buildLabActorContext();
+    const existing = diagnosticQcRecords.find((r) => r.id === params.qcRecordId);
+    if (!existing) throw new Error('Laboratory QC record not found.');
+
+    const auth = canActorReviewLabQc(actor, existing);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'approve', params.qcRecordId, auth.reason);
+      throw new Error(auth.reason || 'Unauthorized to review laboratory QC record.');
+    }
+
+    const updated = reviewDiagnosticQcRecord({
+      actor,
+      record: existing,
+      newStatus: params.newStatus,
+      failureReason: params.failureReason,
+      correctiveAction: params.correctiveAction,
+      blocksTestProcessing: params.blocksTestProcessing,
+      notes: params.notes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertDiagnosticQcRecordInFirestore(updated);
+      if (!ok) throw new Error('Unable to update laboratory QC review.');
+    }
+
+    setDiagnosticQcRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'LAB_QC_REVIEWED',
+      'Laboratory',
+      `Reviewed QC ${updated.qcNumber}: ${existing.reviewStatus} -> ${updated.reviewStatus}`,
+      actor.name,
+      {
+        targetId: updated.id,
+        reason: updated.correctiveAction || updated.failureReason || params.notes,
+        metadata: {
+          previousStatus: existing.reviewStatus,
+          newStatus: updated.reviewStatus,
+          blocksTestProcessing: updated.blocksTestProcessing,
+        },
+      }
+    );
+
+    if (
+      updated.reviewStatus === 'Failed' ||
+      updated.reviewStatus === 'Corrective Action Required'
+    ) {
+      createNotification({
+        recipientRoles: ['Admin', 'Doctor', 'Pharmacist'],
+        title: `Laboratory QC ${updated.reviewStatus}`,
+        message: `QC ${updated.qcNumber} (${updated.controlTestName}) reviewed as ${updated.reviewStatus}.`,
+        type: 'lab_qc_failure',
+        category: 'laboratory',
+        relatedRecordId: updated.id,
+        actionModule: 'laboratory',
+        priority: 'high',
+      }).catch(() => {});
+    }
+    return updated;
+  };
+
+  const flagCriticalDiagnosticResult: DataContextType['flagCriticalDiagnosticResult'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('flag critical laboratory result');
+    const actor = buildLabActorContext();
+    const auth = canActorFlagCriticalResult(actor);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'edit', params.resultId, auth.reason);
+      throw new Error(auth.reason || 'Unauthorized to flag critical diagnostic results.');
+    }
+
+    const result = diagnosticResults.find((r) => r.id === params.resultId);
+    if (!result) throw new Error('Diagnostic result record not found.');
+    if (result.criticalAlertId) {
+      const existingAlert = diagnosticCriticalAlerts.find((a) => a.id === result.criticalAlertId);
+      if (existingAlert) return existingAlert;
+    }
+
+    const order = diagnosticOrders.find((o) => o.id === result.orderId);
+    if (!order) throw new Error('Associated diagnostic order not found.');
+
+    const ruleEval = evaluateConfiguredCriticalRules(result.entries, diagnosticTests);
+    const alertNumber = `CRIT-LAB-2026-${String(diagnosticCriticalAlerts.length + 1).padStart(4, '0')}`;
+    const alert = buildCriticalResultAlert({
+      actor,
+      result,
+      order,
+      alertNumber,
+      criticalBasis: params.criticalBasis,
+      clinicalJustification: params.clinicalJustification,
+      configuredRuleSummary: ruleEval.ruleSummary,
+      policy: criticalEscalationPolicy,
+    });
+
+    const resultSync: Partial<DiagnosticResultRecord> = {
+      isCritical: true,
+      criticalBasis: alert.criticalBasis,
+      criticalFlaggedByUid: alert.flaggedByUid,
+      criticalFlaggedByName: alert.flaggedByName,
+      criticalFlaggedAt: alert.flaggedAt,
+      criticalAlertId: alert.id,
+      criticalAckStatus: alert.status,
+      updatedAt: alert.updatedAt,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertCriticalResultAlertWithResultSyncInFirestore({
+        alert,
+        resultSync,
+      });
+      if (!ok) throw new Error('Unable to record critical laboratory result alert.');
+    }
+
+    setDiagnosticCriticalAlerts((prev) => [alert, ...prev]);
+    setDiagnosticResults((prev) =>
+      prev.map((r) => (r.id === result.id ? { ...r, ...resultSync } : r))
+    );
+
+    await logAction(
+      'LAB_CRITICAL_ALERT_CREATED',
+      'Laboratory',
+      `Critical alert ${alert.alertNumber} flagged on report ${result.reportNumber} (${order.orderNumber}) by ${actor.name}`,
+      actor.name,
+      { targetId: alert.id, metadata: { basis: alert.criticalBasis } }
+    );
+
+    createNotification({
+      recipientUid: order.doctorId || undefined,
+      recipientRoles: ['Doctor', 'Admin'],
+      title: 'Critical Lab Result Requires Doctor Acknowledgement',
+      message: `Alert ${alert.alertNumber}: report ${result.reportNumber} (${order.orderNumber}) requires Doctor acknowledgement.`,
+      type: 'lab_critical_result',
+      category: 'laboratory',
+      relatedRecordId: alert.id,
+      actionModule: 'laboratory',
+      priority: 'high',
+    }).catch(() => {});
+
+    return alert;
+  };
+
+  const acknowledgeCriticalResult: DataContextType['acknowledgeCriticalResult'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('acknowledge critical laboratory result');
+    const actor = buildLabActorContext();
+    const existingAlert = diagnosticCriticalAlerts.find((a) => a.id === params.alertId);
+    if (!existingAlert) throw new Error('Critical laboratory alert not found.');
+
+    const auth = canActorAcknowledgeCriticalResult(actor, existingAlert);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'approve', params.alertId, auth.reason);
+      throw new Error(auth.reason || 'Only an authorized Doctor can acknowledge critical results.');
+    }
+
+    const acked = acknowledgeCriticalResultAlert({
+      actor,
+      alert: existingAlert,
+      acknowledgementNotes: params.acknowledgementNotes,
+    });
+
+    const resultSync: Partial<DiagnosticResultRecord> = {
+      criticalAckStatus: 'Acknowledged',
+      criticalAcknowledgedByName: acked.acknowledgedByName,
+      criticalAcknowledgedAt: acked.acknowledgedAt,
+      updatedAt: acked.updatedAt,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertCriticalResultAlertWithResultSyncInFirestore({
+        alert: acked,
+        resultSync,
+      });
+      if (!ok) throw new Error('Unable to record critical result acknowledgement.');
+    }
+
+    setDiagnosticCriticalAlerts((prev) =>
+      prev.map((a) => (a.id === acked.id ? acked : a))
+    );
+    setDiagnosticResults((prev) =>
+      prev.map((r) => (r.id === acked.resultId ? { ...r, ...resultSync } : r))
+    );
+
+    await logAction(
+      'LAB_CRITICAL_ACKNOWLEDGED',
+      'Laboratory',
+      `Dr. ${actor.name} acknowledged critical alert ${acked.alertNumber} for report ${acked.reportNumber}`,
+      actor.name,
+      { targetId: acked.id, reason: acked.acknowledgementNotes }
+    );
+
+    return acked;
+  };
+
+  const escalateCriticalResult: DataContextType['escalateCriticalResult'] = async (params) => {
+    assertOnlineForLiveWrite('escalate critical laboratory alert');
+    const actor = buildLabActorContext();
+    const existingAlert = diagnosticCriticalAlerts.find((a) => a.id === params.alertId);
+    if (!existingAlert) throw new Error('Critical laboratory alert not found.');
+
+    const auth = canActorEscalateCriticalAlert(actor);
+    if (isPatientSession || !auth.allowed) {
+      await logAccessDenied('laboratory', 'approve', params.alertId, auth.reason);
+      throw new Error(auth.reason || 'Unauthorized to escalate critical laboratory alerts.');
+    }
+
+    const escalated = evaluateAndEscalateCriticalAlert({
+      actor,
+      alert: existingAlert,
+      policy: criticalEscalationPolicy,
+      forceManualEscalation: params.forceManualEscalation,
+      escalationReason: params.escalationReason,
+    });
+
+    const resultSync: Partial<DiagnosticResultRecord> = {
+      criticalAckStatus: 'Escalated',
+      criticalEscalatedAt: escalated.escalatedAt,
+      updatedAt: escalated.updatedAt,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertCriticalResultAlertWithResultSyncInFirestore({
+        alert: escalated,
+        resultSync,
+      });
+      if (!ok) throw new Error('Unable to escalate critical laboratory alert.');
+    }
+
+    setDiagnosticCriticalAlerts((prev) =>
+      prev.map((a) => (a.id === escalated.id ? escalated : a))
+    );
+    setDiagnosticResults((prev) =>
+      prev.map((r) => (r.id === escalated.resultId ? { ...r, ...resultSync } : r))
+    );
+
+    await logAction(
+      'LAB_CRITICAL_ESCALATED',
+      'Laboratory',
+      `Escalated critical alert ${escalated.alertNumber} (${escalated.reportNumber}) to ${escalated.escalatedToName}`,
+      actor.name,
+      { targetId: escalated.id, reason: escalated.escalationReason }
+    );
+
+    createNotification({
+      recipientUid: escalated.escalatedToUid || undefined,
+      recipientRoles: ['Admin', 'Doctor'],
+      title: 'Critical Result Escalated to Clinical Supervisor',
+      message: `Unacknowledged critical alert ${escalated.alertNumber} (${escalated.reportNumber}) escalated to ${escalated.escalatedToName}.`,
+      type: 'lab_critical_escalated',
+      category: 'laboratory',
+      relatedRecordId: escalated.id,
+      actionModule: 'laboratory',
+      priority: 'high',
+    }).catch(() => {});
+
+    return escalated;
+  };
+
+  const saveCriticalEscalationPolicy: DataContextType['saveCriticalEscalationPolicy'] = async (
+    policyInput
+  ) => {
+    assertOnlineForLiveWrite('update critical alert escalation policy');
+    const actor = buildLabActorContext();
+    if (isPatientSession || actor.role !== 'Admin') {
+      await logAccessDenied('laboratory', 'manage', 'labSafetyPolicy');
+      throw new Error('Only an Administrator can configure critical alert escalation policy.');
+    }
+    if (policyInput.enabled && (!policyInput.escalationSupervisorUid || policyInput.escalationWindowMinutes <= 0)) {
+      throw new Error('Select a clinical supervisor and specify a positive escalation window in minutes.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const saved: CriticalEscalationPolicy = {
+      enabled: Boolean(policyInput.enabled),
+      escalationWindowMinutes: Math.max(1, Number(policyInput.escalationWindowMinutes) || 30),
+      escalationSupervisorUid: (policyInput.escalationSupervisorUid || '').trim(),
+      escalationSupervisorName: (policyInput.escalationSupervisorName || '').trim(),
+      escalationSupervisorRole: policyInput.escalationSupervisorRole === 'Doctor' ? 'Doctor' : 'Admin',
+      ...(policyInput.branchId ? { branchId: policyInput.branchId } : {}),
+      configuredByUid: criticalEscalationPolicy.configuredByUid || actor.uid,
+      configuredByName: criticalEscalationPolicy.configuredByName || actor.name,
+      configuredAt: criticalEscalationPolicy.configuredAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveLabSafetyPolicyInFirestore(saved);
+      if (!ok) throw new Error('Unable to save critical alert escalation policy.');
+    }
+
+    setCriticalEscalationPolicy(saved);
+    await logAction(
+      'LAB_ESCALATION_POLICY_SAVED',
+      'Laboratory',
+      `Updated critical alert escalation policy (${saved.enabled ? `enabled, ${saved.escalationWindowMinutes}m -> ${saved.escalationSupervisorName}` : 'disabled'})`,
+      actor.name,
+      { targetId: 'labSafetyPolicy' }
+    );
+    return saved;
+  };
+
+  // ============================================================================
+  // PHASE 36: RADIOLOGY & IMAGING MANAGEMENT ACTIONS
+  // ============================================================================
+
+  const buildRadiologyActorContext = (): RadiologyActor => ({
+    uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser?.uid || currentUser?.id || 'system',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role || 'Receptionist',
+    status: currentUser?.status || 'active',
+    labAuthorized: currentUser?.labAuthorized,
+    branchId: currentUser?.branchId,
+    branchIds: currentUser?.branchIds,
+  });
+
+  const findLinkedPatientAccountUid = (patientId: string): string | undefined =>
+    patientAccounts.find((pa) => pa.linkedPatientDocId === patientId && pa.status === 'active')?.uid;
+
+  const saveImagingTest: DataContextType['saveImagingTest'] = async (data) => {
+    assertOnlineForLiveWrite('save imaging catalogue procedure');
+    const actor = buildRadiologyActorContext();
+    if (isPatientSession || !canManageImagingCatalog(actor)) {
+      await logAccessDenied('radiology', 'manage', data.id || data.testCode);
+      throw new Error('Only Admin, Doctor, or authorized Imaging Staff can modify the imaging catalogue.');
+    }
+
+    const validated = validateImagingTestInput({
+      input: data,
+      existingTests: imagingTests,
+      editingId: data.id,
+    });
+    const record: ImagingTestCatalogItem = {
+      ...validated,
+      updatedByName: actor.name,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertImagingTestInFirestore(record);
+      if (!ok) throw new Error('Failed to save imaging procedure in Firestore.');
+    }
+
+    setImagingTests((prev) =>
+      prev.some((t) => t.id === record.id)
+        ? prev.map((t) => (t.id === record.id ? record : t))
+        : [...prev, record]
+    );
+
+    await logAction(
+      'IMAGING_CATALOG_SAVED',
+      'Radiology',
+      `${record.testCode} (${record.name}, ${record.modality}) saved for branches [${record.branchIds.join(', ')}]`,
+      actor.name,
+      { targetId: record.id }
+    );
+    return record;
+  };
+
+  const createImagingOrder: DataContextType['createImagingOrder'] = async (params) => {
+    assertOnlineForLiveWrite('create imaging order');
+    const actor = buildRadiologyActorContext();
+    if (isPatientSession || actor.role !== 'Doctor' || actor.status !== 'active') {
+      await logAccessDenied('radiology', 'create', params.patientId);
+      throw new Error('Only an active Doctor can create radiology and imaging orders.');
+    }
+
+    const patient = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+    if (!patient) throw new Error('Selected patient record not found.');
+    const consultation = consultations.find((c) => c.id === params.consultationId);
+    if (!consultation) throw new Error('Referenced consultation record not found.');
+
+    const ordBranch = resolveRecordBranchId(params.orderingBranchId || consultation.branchId || activeBranchId || DEFAULT_BRANCH_ID);
+    const perfBranch = resolveRecordBranchId(params.performingBranchId || ordBranch);
+    const orderNumber = `RAD-2026-${String(imagingOrders.length + 1).padStart(4, '0')}`;
+
+    const { order, wasIdempotentHit } = buildImagingOrderRecord({
+      actor,
+      orderNumber,
+      patient,
+      consultation,
+      catalog: imagingTests,
+      selectedTestIds: params.selectedTestIds,
+      clinicalIndication: params.clinicalIndication,
+      priority: params.priority,
+      orderingBranchId: ordBranch,
+      performingBranchId: perfBranch,
+      assignedFacility: params.assignedFacility,
+      crossBranchAuthorized: params.crossBranchAuthorized,
+      existingOrders: imagingOrders,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (wasIdempotentHit) return order;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createImagingOrderInFirestore(order);
+      if (!ok) throw new Error('Failed to create imaging order in Firestore.');
+    }
+
+    setImagingOrders((prev) => [order, ...prev]);
+
+    await logAction(
+      'IMAGING_ORDER_CREATED',
+      'Radiology',
+      `Created imaging order ${order.orderNumber} (${order.studies.map((s) => s.testCode).join(', ')}) for ${patient.name} (${patient.patientId})`,
+      actor.name,
+      { targetId: order.id, metadata: { priority: order.priority, branch: order.performingBranchId } }
+    );
+
+    createNotification({
+      recipientRoles: ['Admin', 'Receptionist', 'Pharmacist'],
+      title: 'New Radiology / Imaging Order',
+      message: `Imaging order ${order.orderNumber} (${order.priority}) ordered for ${patient.patientId} at branch ${order.performingBranchId}.`,
+      type: 'imaging_order_created',
+      category: 'radiology',
+      relatedRecordId: order.id,
+      actionModule: 'radiology',
+      priority: order.priority === 'STAT' || order.priority === 'Urgent' ? 'high' : 'normal',
+    }).catch(() => {});
+
+    return order;
+  };
+
+  const cancelImagingOrder: DataContextType['cancelImagingOrder'] = async (params) => {
+    assertOnlineForLiveWrite('cancel imaging order');
+    const actor = buildRadiologyActorContext();
+    const existing = imagingOrders.find((o) => o.id === params.orderId);
+    if (!existing) throw new Error('Imaging order not found.');
+
+    if (isPatientSession || (actor.role !== 'Doctor' && actor.role !== 'Admin')) {
+      await logAccessDenied('radiology', 'delete', existing.id);
+      throw new Error('Only an active Doctor or Clinic Admin can cancel an imaging order.');
+    }
+
+    const cancelled = cancelImagingOrderDomain({
+      actor,
+      order: existing,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateImagingOrderInFirestore(cancelled);
+      if (!ok) throw new Error('Failed to cancel imaging order in Firestore.');
+    }
+
+    setImagingOrders((prev) => prev.map((o) => (o.id === cancelled.id ? cancelled : o)));
+
+    await logAction(
+      'IMAGING_ORDER_CANCELLED',
+      'Radiology',
+      `Cancelled imaging order ${cancelled.orderNumber}. Reason: ${cancelled.cancellationReason}`,
+      actor.name,
+      { targetId: cancelled.id, reason: cancelled.cancellationReason }
+    );
+
+    createNotification({
+      recipientRoles: ['Doctor', 'Receptionist', 'Admin'],
+      title: 'Imaging Order Cancelled',
+      message: `Imaging order ${cancelled.orderNumber} was cancelled (${cancelled.cancellationReason}).`,
+      type: 'imaging_order_created',
+      category: 'radiology',
+      relatedRecordId: cancelled.id,
+      actionModule: 'radiology',
+      priority: 'normal',
+    }).catch(() => {});
+
+    return cancelled;
+  };
+
+  const scheduleImagingAppointment: DataContextType['scheduleImagingAppointment'] = async (params) => {
+    assertOnlineForLiveWrite('schedule imaging appointment');
+    const actor = buildRadiologyActorContext();
+    const order = imagingOrders.find((o) => o.id === params.orderId);
+    if (!order) throw new Error('Imaging order not found.');
+
+    const appointmentNumber = `IAPT-2026-${String(imagingAppointments.length + 1).padStart(4, '0')}`;
+    const { appointment, updatedOrder, wasIdempotentHit } = buildImagingAppointmentRecord({
+      actor,
+      appointmentNumber,
+      order,
+      catalog: imagingTests,
+      existingAppointments: imagingAppointments,
+      scheduledDate: params.scheduledDate,
+      scheduledTime: params.scheduledTime,
+      durationMinutes: params.durationMinutes,
+      roomOrUnit: params.roomOrUnit,
+      confirmImmediately: params.confirmImmediately,
+      notes: params.notes,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (wasIdempotentHit) return appointment;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertImagingAppointmentWithOrderSyncInFirestore({
+        appointment,
+        orderUpdate: {
+          status: updatedOrder.status,
+          appointmentId: updatedOrder.appointmentId,
+          workflowHistory: updatedOrder.workflowHistory,
+          updatedAt: updatedOrder.updatedAt,
+        },
+      });
+      if (!ok) throw new Error('Failed to save imaging appointment in Firestore.');
+    }
+
+    setImagingAppointments((prev) => [appointment, ...prev]);
+    setImagingOrders((prev) =>
+      prev.map((o) =>
+        o.id === updatedOrder.id
+          ? redactImagingOrderForRole(updatedOrder, actor) || updatedOrder
+          : o
+      )
+    );
+
+    await logAction(
+      'IMAGING_APPOINTMENT_SCHEDULED',
+      'Radiology',
+      `Scheduled ${appointment.appointmentNumber} (${appointment.modality}) for ${order.orderNumber} on ${appointment.scheduledDate} ${appointment.scheduledTime}`,
+      actor.name,
+      { targetId: appointment.id }
+    );
+
+    const patUid = findLinkedPatientAccountUid(order.patientId);
+    if (patUid) {
+      createNotification({
+        recipientUid: patUid,
+        recipientRoles: ['Admin'],
+        title: 'Imaging Appointment Scheduled',
+        message: `${appointment.modality} appointment ${appointment.appointmentNumber} is scheduled for ${appointment.scheduledDate} at ${appointment.scheduledTime}. Review preparation instructions in Radiology.`,
+        type: 'imaging_appointment_scheduled',
+        category: 'radiology',
+        relatedRecordId: appointment.id,
+        actionModule: 'radiology',
+        priority: 'normal',
+      }).catch(() => {});
+    }
+
+    return appointment;
+  };
+
+  const rescheduleImagingAppointment: DataContextType['rescheduleImagingAppointment'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('reschedule imaging appointment');
+    const actor = buildRadiologyActorContext();
+    const existing = imagingAppointments.find((a) => a.id === params.appointmentId);
+    if (!existing) throw new Error('Imaging appointment not found.');
+
+    const updatedApt = rescheduleImagingAppointmentDomain({
+      actor,
+      appointment: existing,
+      existingAppointments: imagingAppointments,
+      newDate: params.newDate,
+      newTime: params.newTime,
+      durationMinutes: params.durationMinutes,
+      roomOrUnit: params.roomOrUnit,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertImagingAppointmentWithOrderSyncInFirestore({
+        appointment: updatedApt,
+      });
+      if (!ok) throw new Error('Failed to reschedule imaging appointment in Firestore.');
+    }
+
+    setImagingAppointments((prev) =>
+      prev.map((a) => (a.id === updatedApt.id ? updatedApt : a))
+    );
+
+    await logAction(
+      'IMAGING_APPOINTMENT_RESCHEDULED',
+      'Radiology',
+      `Rescheduled ${updatedApt.appointmentNumber} from ${existing.scheduledDate} ${existing.scheduledTime} to ${updatedApt.scheduledDate} ${updatedApt.scheduledTime}. Reason: ${params.reason}`,
+      actor.name,
+      { targetId: updatedApt.id, reason: params.reason }
+    );
+
+    const patUid = findLinkedPatientAccountUid(updatedApt.patientId);
+    if (patUid) {
+      createNotification({
+        recipientUid: patUid,
+        recipientRoles: ['Admin'],
+        title: 'Imaging Appointment Rescheduled',
+        message: `${updatedApt.modality} appointment ${updatedApt.appointmentNumber} moved to ${updatedApt.scheduledDate} at ${updatedApt.scheduledTime}.`,
+        type: 'imaging_appointment_rescheduled',
+        category: 'radiology',
+        relatedRecordId: updatedApt.id,
+        actionModule: 'radiology',
+        priority: 'normal',
+      }).catch(() => {});
+    }
+
+    return updatedApt;
+  };
+
+  const updateImagingAppointmentStatus: DataContextType['updateImagingAppointmentStatus'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update imaging appointment status');
+    const actor = buildRadiologyActorContext();
+    const existing = imagingAppointments.find((a) => a.id === params.appointmentId);
+    if (!existing) throw new Error('Imaging appointment not found.');
+
+    const updatedApt = updateImagingAppointmentStatusDomain({
+      actor,
+      appointment: existing,
+      nextStatus: params.nextStatus,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertImagingAppointmentWithOrderSyncInFirestore({
+        appointment: updatedApt,
+      });
+      if (!ok) throw new Error('Failed to update imaging appointment status in Firestore.');
+    }
+
+    setImagingAppointments((prev) =>
+      prev.map((a) => (a.id === updatedApt.id ? updatedApt : a))
+    );
+
+    await logAction(
+      params.nextStatus === 'Confirmed'
+        ? 'IMAGING_APPOINTMENT_CONFIRMED'
+        : 'IMAGING_APPOINTMENT_CANCELLED',
+      'Radiology',
+      `Imaging appointment ${updatedApt.appointmentNumber} updated to ${updatedApt.status}${params.reason ? `: ${params.reason}` : ''}`,
+      actor.name,
+      { targetId: updatedApt.id, reason: params.reason }
+    );
+
+    if (params.nextStatus === 'Cancelled') {
+      const patUid = findLinkedPatientAccountUid(updatedApt.patientId);
+      if (patUid) {
+        createNotification({
+          recipientUid: patUid,
+          recipientRoles: ['Admin'],
+          title: 'Imaging Appointment Cancelled',
+          message: `Appointment ${updatedApt.appointmentNumber} (${updatedApt.modality}) has been cancelled.`,
+          type: 'imaging_appointment_cancelled',
+          category: 'radiology',
+          relatedRecordId: updatedApt.id,
+          actionModule: 'radiology',
+          priority: 'normal',
+        }).catch(() => {});
+      }
+    }
+
+    return updatedApt;
+  };
+
+  const advanceImagingWorkflow: DataContextType['advanceImagingWorkflow'] = async (params) => {
+    assertOnlineForLiveWrite('update imaging workflow');
+    const actor = buildRadiologyActorContext();
+    const order = imagingOrders.find((o) => o.id === params.orderId);
+    if (!order) throw new Error('Imaging order not found.');
+
+    const linkedApt = order.appointmentId
+      ? imagingAppointments.find((a) => a.id === order.appointmentId) || null
+      : null;
+
+    const { updatedOrder, updatedAppointment } = transitionImagingOrderWorkflow({
+      actor,
+      order,
+      nextStatus: params.nextStatus,
+      notes: params.notes,
+      appointment: linkedApt,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      if (updatedAppointment) {
+        const ok = await upsertImagingAppointmentWithOrderSyncInFirestore({
+          appointment: updatedAppointment,
+          orderUpdate: {
+            status: updatedOrder.status,
+            workflowHistory: updatedOrder.workflowHistory,
+            updatedAt: updatedOrder.updatedAt,
+          },
+        });
+        if (!ok) throw new Error('Failed to synchronize imaging workflow & appointment.');
+      } else {
+        const ok = await updateImagingOrderInFirestore(updatedOrder);
+        if (!ok) throw new Error('Failed to update imaging workflow status.');
+      }
+    }
+
+    setImagingOrders((prev) =>
+      prev.map((o) =>
+        o.id === updatedOrder.id
+          ? redactImagingOrderForRole(updatedOrder, actor) || updatedOrder
+          : o
+      )
+    );
+    if (updatedAppointment) {
+      setImagingAppointments((prev) =>
+        prev.map((a) => (a.id === updatedAppointment.id ? updatedAppointment : a))
+      );
+    }
+
+    await logAction(
+      'IMAGING_WORKFLOW_UPDATED',
+      'Radiology',
+      `Order ${updatedOrder.orderNumber} transitioned to "${updatedOrder.status}" by ${actor.name}`,
+      actor.name,
+      { targetId: updatedOrder.id, metadata: { status: updatedOrder.status } }
+    );
+
+    if (updatedOrder.status === 'Images Acquired' || updatedOrder.status === 'Reporting Pending') {
+      createNotification({
+        recipientUid: updatedOrder.doctorId || undefined,
+        recipientRoles: ['Doctor', 'Admin'],
+        title: 'Imaging Acquisition Completed — Ready for Reporting',
+        message: `${updatedOrder.orderNumber} is now "${updatedOrder.status}" and ready for clinical report review.`,
+        type: 'imaging_procedure_updated',
+        category: 'radiology',
+        relatedRecordId: updatedOrder.id,
+        actionModule: 'radiology',
+        priority: updatedOrder.priority === 'STAT' ? 'high' : 'normal',
+      }).catch(() => {});
+    }
+
+    return updatedOrder;
+  };
+
+  const saveImagingReportDraft: DataContextType['saveImagingReportDraft'] = async (params) => {
+    assertOnlineForLiveWrite('save imaging report draft');
+    const actor = buildRadiologyActorContext();
+    const order = imagingOrders.find((o) => o.id === params.orderId);
+    if (!order) throw new Error('Imaging order not found.');
+
+    const existingReport = imagingReports.find((r) => r.orderId === order.id) || null;
+    const reportNumber = `RPT-RAD-2026-${String(imagingReports.length + 1).padStart(4, '0')}`;
+
+    const { report, updatedOrder } = buildOrUpdateImagingReportDraft({
+      actor,
+      order,
+      existingReport,
+      reportNumber,
+      findings: params.findings,
+      impression: params.impression,
+      internalTechnologistNotes: params.internalTechnologistNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveImagingReportWithOrderSyncInFirestore({
+        report,
+        orderUpdate: {
+          status: updatedOrder.status,
+          reportId: updatedOrder.reportId,
+          workflowHistory: updatedOrder.workflowHistory,
+          updatedAt: updatedOrder.updatedAt,
+        },
+      });
+      if (!ok) throw new Error('Failed to save imaging report draft.');
+    }
+
+    setImagingReports((prev) =>
+      prev.some((r) => r.id === report.id)
+        ? prev.map((r) => (r.id === report.id ? report : r))
+        : [report, ...prev]
+    );
+    setImagingOrders((prev) =>
+      prev.map((o) =>
+        o.id === updatedOrder.id
+          ? redactImagingOrderForRole(updatedOrder, actor) || updatedOrder
+          : o
+      )
+    );
+
+    await logAction(
+      'IMAGING_REPORT_DRAFTED',
+      'Radiology',
+      `Saved imaging report draft ${report.reportNumber} for order ${order.orderNumber}`,
+      actor.name,
+      { targetId: report.id }
+    );
+
+    return report;
+  };
+
+  const verifyImagingReport: DataContextType['verifyImagingReport'] = async (params) => {
+    assertOnlineForLiveWrite('verify imaging report');
+    const actor = buildRadiologyActorContext();
+    const existingReport = imagingReports.find((r) => r.id === params.reportId);
+    if (!existingReport) throw new Error('Imaging report not found.');
+    const order = imagingOrders.find((o) => o.id === existingReport.orderId);
+    if (!order) throw new Error('Associated imaging order not found.');
+
+    const { report, updatedOrder } = verifyImagingReportByDoctor({
+      actor,
+      report: existingReport,
+      order,
+      releaseToPatient: params.releaseToPatient,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveImagingReportWithOrderSyncInFirestore({
+        report,
+        orderUpdate: {
+          status: updatedOrder.status,
+          reportId: updatedOrder.reportId,
+          workflowHistory: updatedOrder.workflowHistory,
+          updatedAt: updatedOrder.updatedAt,
+        },
+      });
+      if (!ok) throw new Error('Failed to verify imaging report in Firestore.');
+    }
+
+    setImagingReports((prev) => prev.map((r) => (r.id === report.id ? report : r)));
+    setImagingOrders((prev) =>
+      prev.map((o) =>
+        o.id === updatedOrder.id
+          ? redactImagingOrderForRole(updatedOrder, actor) || updatedOrder
+          : o
+      )
+    );
+
+    await logAction(
+      report.releasedToPatient ? 'IMAGING_REPORT_RELEASED' : 'IMAGING_REPORT_VERIFIED',
+      'Radiology',
+      `Dr. ${actor.name} verified report ${report.reportNumber} (${order.orderNumber})${report.releasedToPatient ? ' and released to Patient Portal' : ''}`,
+      actor.name,
+      { targetId: report.id }
+    );
+
+    createNotification({
+      recipientRoles: ['Doctor', 'Admin', 'Receptionist'],
+      title: report.releasedToPatient ? 'Imaging Report Verified & Released' : 'Imaging Report Verified',
+      message: `Radiology report ${report.reportNumber} (${order.orderNumber}) has been verified by ${actor.name}.`,
+      type: report.releasedToPatient ? 'imaging_report_released' : 'imaging_report_verified',
+      category: 'radiology',
+      relatedRecordId: report.id,
+      actionModule: 'radiology',
+      priority: 'normal',
+    }).catch(() => {});
+
+    if (report.releasedToPatient) {
+      const patUid = findLinkedPatientAccountUid(report.patientId);
+      if (patUid) {
+        createNotification({
+          recipientUid: patUid,
+          recipientRoles: ['Admin'],
+          title: 'Imaging Report Ready',
+          message: `Your verified imaging report ${report.reportNumber} is now available in the Radiology section of your portal.`,
+          type: 'imaging_report_released',
+          category: 'radiology',
+          relatedRecordId: report.id,
+          actionModule: 'radiology',
+          priority: 'normal',
+        }).catch(() => {});
+      }
+    }
+
+    return report;
+  };
+
+  const amendImagingReport: DataContextType['amendImagingReport'] = async (params) => {
+    assertOnlineForLiveWrite('amend verified imaging report');
+    const actor = buildRadiologyActorContext();
+    const existingReport = imagingReports.find((r) => r.id === params.reportId);
+    if (!existingReport) throw new Error('Imaging report not found.');
+    const order = imagingOrders.find((o) => o.id === existingReport.orderId);
+    if (!order) throw new Error('Associated imaging order not found.');
+
+    const { report, updatedOrder } = amendVerifiedImagingReport({
+      actor,
+      report: existingReport,
+      order,
+      findings: params.findings,
+      impression: params.impression,
+      amendmentReason: params.amendmentReason,
+      reverifyAndKeepRelease: params.reverifyAndKeepRelease,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveImagingReportWithOrderSyncInFirestore({
+        report,
+        orderUpdate: {
+          status: updatedOrder.status,
+          workflowHistory: updatedOrder.workflowHistory,
+          updatedAt: updatedOrder.updatedAt,
+        },
+      });
+      if (!ok) throw new Error('Failed to save amended imaging report.');
+    }
+
+    setImagingReports((prev) => prev.map((r) => (r.id === report.id ? report : r)));
+    setImagingOrders((prev) =>
+      prev.map((o) =>
+        o.id === updatedOrder.id
+          ? redactImagingOrderForRole(updatedOrder, actor) || updatedOrder
+          : o
+      )
+    );
+
+    await logAction(
+      'IMAGING_REPORT_AMENDED',
+      'Radiology',
+      `Amended imaging report ${report.reportNumber} (Rev #${report.revisionNumber}). Reason: ${report.lastAmendmentReason}`,
+      actor.name,
+      { targetId: report.id, reason: report.lastAmendmentReason }
+    );
+
+    createNotification({
+      recipientUid: order.doctorId || undefined,
+      recipientRoles: ['Doctor', 'Admin'],
+      title: 'Imaging Report Amended',
+      message: `Imaging report ${report.reportNumber} (${order.orderNumber}) was amended to Revision #${report.revisionNumber}.`,
+      type: 'imaging_report_amended',
+      category: 'radiology',
+      relatedRecordId: report.id,
+      actionModule: 'radiology',
+      priority: 'high',
+    }).catch(() => {});
+
+    return report;
+  };
+
+  const attachImagingReportDocument: DataContextType['attachImagingReportDocument'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('attach imaging report file');
+    const actor = buildRadiologyActorContext();
+    const existingReport = imagingReports.find((r) => r.id === params.reportId);
+    if (!existingReport) throw new Error('Imaging report not found.');
+    const order = imagingOrders.find((o) => o.id === existingReport.orderId);
+    if (!order) throw new Error('Associated imaging order not found.');
+
+    const canPatientPortalApprove =
+      Boolean(params.patientApproved) && actor.role === 'Doctor';
+
+    const { document: uploadedDoc } = await uploadPatientDocument({
+      patientId: existingReport.patientId,
+      consultationId: existingReport.consultationId,
+      category: 'Diagnostic Report',
+      accessClassification: canPatientPortalApprove
+        ? 'Patient Portal Approved'
+        : 'Clinical Staff Only',
+      patientApproved: canPatientPortalApprove,
+      file: params.file,
+      notes:
+        params.notes?.trim() ||
+        `Radiology report attachment for ${existingReport.reportNumber} (${order.orderNumber})`,
+    });
+
+    const updatedReport = attachDocumentToImagingReport({
+      actor,
+      report: existingReport,
+      attachment: {
+        documentId: uploadedDoc.id,
+        originalFilename: uploadedDoc.originalFilename,
+        mimeType: uploadedDoc.mimeType,
+        fileSizeBytes: uploadedDoc.fileSizeBytes,
+        sha256Checksum: uploadedDoc.sha256Checksum,
+        storageProvider: uploadedDoc.storageProvider,
+        uploadedAt: uploadedDoc.uploadedAt,
+        uploadedByName: actor.name,
+        patientApproved: uploadedDoc.patientApproved,
+      },
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveImagingReportWithOrderSyncInFirestore({
+        report: updatedReport,
+      });
+      if (!ok) throw new Error('Failed to link uploaded attachment metadata to imaging report.');
+    }
+
+    setImagingReports((prev) =>
+      prev.map((r) => (r.id === updatedReport.id ? updatedReport : r))
+    );
+
+    await logAction(
+      'IMAGING_ATTACHMENT_LINKED',
+      'Radiology',
+      `Linked attachment "${uploadedDoc.originalFilename}" (SHA-256 ${uploadedDoc.sha256Checksum.slice(0, 12)}…) to report ${updatedReport.reportNumber}`,
+      actor.name,
+      { targetId: updatedReport.id }
+    );
+
+    return updatedReport;
+  };
+
+  // ==========================================
+  // Phase 38: Clinical Referrals & Specialist Directory Methods
+  // ==========================================
+
+  const saveSpecialistDirectoryEntry = async (
+    entryInput: Omit<SpecialistDirectoryEntry, 'createdAt' | 'updatedAt' | 'createdByUid' | 'createdByName'> & {
+      id?: string;
+    }
+  ): Promise<SpecialistDirectoryEntry> => {
+    if (currentUser?.role !== 'Admin') {
+      await logAccessDenied('Specialist Directory', 'Only Administrator can manage the specialist directory');
+      throw new Error('Unauthorized: Only administrators can create or update specialist directory entries.');
+    }
+
+    const validation = validateSpecialistDirectoryEntry(entryInput);
+    if (!validation.isValid) {
+      throw new Error(`Invalid specialist directory entry: ${validation.errors.join(', ')}`);
+    }
+
+    const now = new Date().toISOString();
+    const entryId = entryInput.id || `spec-${Date.now()}`;
+    const entryRecord: SpecialistDirectoryEntry = {
+      ...entryInput,
+      id: entryId,
+      status: entryInput.status || 'Active',
+      acceptanceAvailability: entryInput.acceptanceAvailability ?? true,
+      availableDays: entryInput.availableDays || [],
+      availableTimeSlots: entryInput.availableTimeSlots || [],
+      createdAt: (entryInput as unknown as { createdAt?: string }).createdAt || now,
+      updatedAt: now,
+      createdByUid: currentUser?.uid || currentUser?.id || 'admin',
+      createdByName: currentUser?.name || 'Administrator',
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await upsertSpecialistDirectoryEntryInFirestore(entryRecord);
+      if (!ok) throw new Error('Failed to save specialist directory entry in Firestore.');
+    }
+
+    setSpecialists((prev) => {
+      const exists = prev.some((s) => s.id === entryRecord.id);
+      return exists ? prev.map((s) => (s.id === entryRecord.id ? entryRecord : s)) : [entryRecord, ...prev];
+    });
+
+    await logAction(
+      'SPECIALIST_DIRECTORY_SAVED',
+      'Clinical Referrals',
+      `Saved specialist directory entry: ${entryRecord.name} (${entryRecord.department} - ${entryRecord.facilityName})`,
+      currentUser?.name || 'Administrator',
+      { targetId: entryRecord.id }
+    );
+
+    return entryRecord;
+  };
+
+  const createReferral = async (params: {
+    patientId: string;
+    consultationId?: string;
+    specialistId?: string;
+    destinationDepartment: string;
+    destinationFacility: string;
+    destinationBranchId?: string;
+    clinicalReason: string;
+    priority: ReferralPriority;
+    requestedService: string;
+    followUpInstructions?: string;
+    idempotencyKey?: string;
+    autoApprove?: boolean;
+  }): Promise<ClinicalReferralRecord> => {
+    if (currentUser?.role !== 'Doctor' && currentUser?.role !== 'Admin') {
+      await logAccessDenied('Clinical Referrals', 'Only doctors or administrators can create clinical referrals');
+      throw new Error('Unauthorized: Only authorized doctors can create clinical referrals.');
+    }
+
+    const patient = patients.find((p) => p.id === params.patientId);
+    if (!patient) {
+      throw new Error(`Referral patient not found: ${params.patientId}`);
+    }
+
+    const referringBranch = branches.find((b) => b.id === (currentUser?.branchId || activeBranchId)) || branches[0];
+    const destinationBranch = params.destinationBranchId ? branches.find((b) => b.id === params.destinationBranchId) : undefined;
+    const specialist = params.specialistId ? specialists.find((s) => s.id === params.specialistId) : undefined;
+
+    const validation = validateReferralCreation({
+      patientId: params.patientId,
+      clinicalReason: params.clinicalReason,
+      requestedService: params.requestedService,
+      priority: params.priority,
+      destinationDepartment: params.destinationDepartment,
+      destinationFacility: params.destinationFacility,
+      referringDoctorId: currentUser?.uid || currentUser?.id || '',
+    });
+    if (!validation.isValid) {
+      throw new Error(`Invalid referral creation parameters: ${validation.errors.join(', ')}`);
+    }
+
+    // Guard duplicate submissions
+    if (params.idempotencyKey) {
+      const existing = referrals.find((r) => r.idempotencyKey === params.idempotencyKey);
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const referralNumber = `REF-2026-${String(referrals.length + 1).padStart(4, '0')}`;
+    const referralId = `ref-${Date.now()}`;
+    const todayStr = getClinicToday();
+
+    let record = buildReferralRecord({
+      id: referralId,
+      referralNumber,
+      patientId: patient.id,
+      patientCode: patient.patientCode,
+      patientName: patient.name,
+      patientAge: patient.age,
+      patientGender: patient.gender,
+      patientPhone: patient.phone,
+      consultationId: params.consultationId,
+      referringDoctorId: currentUser?.uid || currentUser?.id || 'doc-1',
+      referringDoctorName: currentUser?.name || 'Dr. Sneha Kulkarni',
+      referringBranchId: referringBranch?.id || 'branch-main',
+      referringBranchName: referringBranch?.name || 'SmartCare Main Campus',
+      specialistId: specialist?.id,
+      specialistName: specialist?.name,
+      destinationDepartment: params.destinationDepartment,
+      destinationFacility: params.destinationFacility,
+      destinationBranchId: destinationBranch?.id,
+      destinationBranchName: destinationBranch?.name,
+      referralDate: todayStr,
+      clinicalReason: params.clinicalReason,
+      priority: params.priority,
+      requestedService: params.requestedService,
+      followUpInstructions: params.followUpInstructions,
+      actor: {
+        uid: currentUser?.uid || currentUser?.id || 'user',
+        name: currentUser?.name || 'Doctor',
+        role: currentUser?.role || 'Doctor',
+      },
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (params.autoApprove) {
+      record = transitionReferralStatus({
+        referral: record,
+        nextStatus: 'Approved',
+        actor: {
+          uid: currentUser?.uid || currentUser?.id || 'user',
+          name: currentUser?.name || 'Doctor',
+          role: currentUser?.role || 'Doctor',
+        },
+        notes: 'Referral clinically approved upon creation.',
+      });
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createClinicalReferralInFirestore(record);
+      if (!ok) throw new Error('Failed to create clinical referral in Firestore.');
+    }
+
+    setReferrals((prev) => [record, ...prev]);
+
+    await logAction(
+      'REFERRAL_CREATED',
+      'Clinical Referrals',
+      `Created clinical referral ${record.referralNumber} for ${record.patientName} (${record.priority} to ${record.destinationDepartment})`,
+      currentUser?.name || 'Doctor',
+      { targetId: record.id }
+    );
+
+    createNotification({
+      recipientRole: 'Receptionist',
+      title: `New Referral: ${record.referralNumber}`,
+      message: `Referral created for ${record.patientName} (${record.destinationDepartment} - ${record.priority}).`,
+      type: 'referral_created',
+      category: 'Clinical',
+      linkUrl: '/referrals',
+      priority: record.priority === 'Emergency' ? 'Critical' : record.priority === 'Urgent' ? 'High' : 'Normal',
+    });
+
+    return record;
+  };
+
+  const updateReferralStatus = async (params: {
+    referralId: string;
+    nextStatus: ReferralStatus;
+    reason?: string;
+  }): Promise<ClinicalReferralRecord> => {
+    const existing = referrals.find((r) => r.id === params.referralId);
+    if (!existing) {
+      throw new Error(`Referral not found: ${params.referralId}`);
+    }
+
+    const actor = {
+      uid: currentUser?.uid || currentUser?.id || 'user',
+      name: currentUser?.name || 'Staff Member',
+      role: currentUser?.role || 'Receptionist',
+    };
+
+    const updated = transitionReferralStatus({
+      referral: existing,
+      nextStatus: params.nextStatus,
+      actor,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalReferralInFirestore(updated.id, {
+        status: updated.status,
+        statusReason: updated.statusReason,
+        releasedToPatient: updated.releasedToPatient,
+        releasedAt: updated.releasedAt,
+        releasedByUid: updated.releasedByUid,
+        workflowHistory: updated.workflowHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update clinical referral in Firestore.');
+    }
+
+    setReferrals((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'REFERRAL_STATUS_UPDATED',
+      'Clinical Referrals',
+      `Referral ${updated.referralNumber} transitioned to ${updated.status}${params.reason ? ` (Reason: ${params.reason})` : ''}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    // Notification emission
+    const notifType: NotificationType =
+      params.nextStatus === 'Approved'
+        ? 'referral_approved'
+        : params.nextStatus === 'Accepted'
+        ? 'referral_accepted'
+        : params.nextStatus === 'Declined'
+        ? 'referral_declined'
+        : 'referral_created';
+
+    createNotification({
+      recipientUid: updated.referringDoctorId,
+      title: `Referral ${updated.referralNumber} Updated`,
+      message: `Referral for ${updated.patientName} transitioned to ${updated.status}.`,
+      type: notifType,
+      category: 'Clinical',
+      linkUrl: '/referrals',
+      priority: updated.priority === 'Emergency' ? 'Critical' : 'Normal',
+    });
+
+    return updated;
+  };
+
+  const attachReferralDocument = async (params: {
+    referralId: string;
+    documentId: string;
+    isApprovedForSharing: boolean;
+  }): Promise<ClinicalReferralRecord> => {
+    const existing = referrals.find((r) => r.id === params.referralId);
+    if (!existing) {
+      throw new Error(`Referral not found: ${params.referralId}`);
+    }
+
+    const docRecord = patientDocuments.find((d) => d.id === params.documentId);
+    if (!docRecord) {
+      throw new Error(`Patient document not found: ${params.documentId}`);
+    }
+
+    const actor = {
+      uid: currentUser?.uid || currentUser?.id || 'user',
+      name: currentUser?.name || 'Doctor',
+      role: currentUser?.role || 'Doctor',
+    };
+
+    const attachment: ReferralDocumentAttachment = {
+      documentId: docRecord.id,
+      title: docRecord.title,
+      fileType: docRecord.mimeType,
+      fileUrl: docRecord.storageObjectKey,
+      category: docRecord.category,
+      attachedAt: new Date().toISOString(),
+      attachedByUid: actor.uid,
+      attachedByName: actor.name,
+      isApprovedForSharing: params.isApprovedForSharing,
+    };
+
+    const updated = attachDocumentToReferral({
+      referral: existing,
+      actor,
+      attachment,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalReferralInFirestore(updated.id, {
+        attachments: updated.attachments,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to attach document to referral in Firestore.');
+    }
+
+    setReferrals((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'REFERRAL_DOCUMENT_ATTACHED',
+      'Clinical Referrals',
+      `Attached document "${docRecord.title}" to referral ${updated.referralNumber}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    return updated;
+  };
+
+  const linkReferralAppointment = async (params: {
+    referralId: string;
+    appointmentId: string;
+    scheduledDate: string;
+    scheduledTime: string;
+  }): Promise<ClinicalReferralRecord> => {
+    const existing = referrals.find((r) => r.id === params.referralId);
+    if (!existing) {
+      throw new Error(`Referral not found: ${params.referralId}`);
+    }
+
+    const actor = {
+      uid: currentUser?.uid || currentUser?.id || 'user',
+      name: currentUser?.name || 'Staff Member',
+      role: currentUser?.role || 'Receptionist',
+    };
+
+    const updated = linkAppointmentToReferral({
+      referral: existing,
+      actor,
+      appointmentId: params.appointmentId,
+      appointmentDate: params.scheduledDate,
+      appointmentTime: params.scheduledTime,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalReferralInFirestore(updated.id, {
+        linkedAppointmentId: updated.linkedAppointmentId,
+        linkedAppointmentDate: updated.linkedAppointmentDate,
+        linkedAppointmentTime: updated.linkedAppointmentTime,
+        status: updated.status,
+        workflowHistory: updated.workflowHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to link appointment to referral in Firestore.');
+    }
+
+    setReferrals((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'REFERRAL_APPOINTMENT_LINKED',
+      'Clinical Referrals',
+      `Linked appointment ${params.appointmentId} on ${params.scheduledDate} ${params.scheduledTime} to referral ${updated.referralNumber}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientUid: updated.referringDoctorId,
+      title: `Appointment Scheduled: ${updated.referralNumber}`,
+      message: `Appointment scheduled for ${updated.patientName} on ${params.scheduledDate} at ${params.scheduledTime}.`,
+      type: 'referral_appointment_scheduled',
+      category: 'Clinical',
+      linkUrl: '/referrals',
+    });
+
+    return updated;
+  };
+
+  const recordReferralOutcome = async (params: {
+    referralId: string;
+    summary: string;
+    recommendations: string;
+    followUpPlan?: string;
+    attendingSpecialistName?: string;
+  }): Promise<ClinicalReferralRecord> => {
+    const existing = referrals.find((r) => r.id === params.referralId);
+    if (!existing) {
+      throw new Error(`Referral not found: ${params.referralId}`);
+    }
+
+    const actor = {
+      uid: currentUser?.uid || currentUser?.id || 'user',
+      name: currentUser?.name || 'Doctor',
+      role: currentUser?.role || 'Doctor',
+    };
+
+    const updated = recordReferralOutcomeInDomain({
+      referral: existing,
+      actor,
+      summary: params.summary,
+      recommendations: params.recommendations,
+      followUpPlan: params.followUpPlan,
+      attendingSpecialistName: params.attendingSpecialistName,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalReferralInFirestore(updated.id, {
+        outcome: updated.outcome,
+        status: updated.status,
+        workflowHistory: updated.workflowHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to record referral outcome in Firestore.');
+    }
+
+    setReferrals((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'REFERRAL_OUTCOME_RECORDED',
+      'Clinical Referrals',
+      `Recorded specialist consultation outcome for referral ${updated.referralNumber}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientUid: updated.referringDoctorId,
+      title: `Referral Outcome Recorded: ${updated.referralNumber}`,
+      message: `Specialist feedback recorded for ${updated.patientName}. Status is now Completed.`,
+      type: 'referral_outcome_recorded',
+      category: 'Clinical',
+      linkUrl: '/referrals',
+    });
+
     return updated;
   };
 
@@ -15858,6 +18304,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         diagnosticSamples,
         diagnosticResults,
         patientScopedLabResults,
+        diagnosticQcConfigs,
+        diagnosticQcRecords,
+        diagnosticCriticalAlerts,
+        criticalEscalationPolicy,
         saveDiagnosticTest,
         saveDiagnosticPackage,
         createDiagnosticOrder,
@@ -15868,6 +18318,44 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         verifyDiagnosticResult,
         amendDiagnosticResult,
         releaseDiagnosticResultToPatient,
+        saveDiagnosticQcConfig,
+        recordDiagnosticQc,
+        reviewDiagnosticQc,
+        flagCriticalDiagnosticResult,
+        acknowledgeCriticalResult,
+        escalateCriticalResult,
+        saveCriticalEscalationPolicy,
+        imagingTests,
+        imagingOrders,
+        imagingAppointments,
+        imagingReports,
+        patientScopedImagingAppointments,
+        patientScopedImagingReports,
+        saveImagingTest,
+        createImagingOrder,
+        cancelImagingOrder,
+        scheduleImagingAppointment,
+        rescheduleImagingAppointment,
+        updateImagingAppointmentStatus,
+        advanceImagingWorkflow,
+        saveImagingReportDraft,
+        verifyImagingReport,
+        amendImagingReport,
+        attachImagingReportDocument,
+        telemedicineSessions,
+        telemedicineConsents,
+        addTelemedicineConsent,
+        addTelemedicineSession,
+        updateTelemedicineSession,
+        specialists,
+        referrals,
+        patientScopedReferrals,
+        saveSpecialistDirectoryEntry,
+        createReferral,
+        updateReferralStatus,
+        attachReferralDocument,
+        linkReferralAppointment,
+        recordReferralOutcome,
       }}
     >
       {children}

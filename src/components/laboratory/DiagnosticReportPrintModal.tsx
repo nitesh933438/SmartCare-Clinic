@@ -28,6 +28,19 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
 
   const isVerified =
     result.verificationStatus === 'Verified' && result.processingStatus === 'Completed';
+  const isAmendedPending = result.verificationStatus === 'Amended';
+  const isDraftProcessing =
+    result.processingStatus !== 'Completed' && !isVerified && !isAmendedPending;
+
+  const statusBadgeText = isVerified
+    ? result.isAmended
+      ? 'DOCTOR VERIFIED (AMENDED)'
+      : 'DOCTOR VERIFIED'
+    : isAmendedPending
+    ? 'AMENDED — PENDING RE-VERIFICATION'
+    : isDraftProcessing
+    ? `DRAFT (${result.processingStatus.toUpperCase()})`
+    : 'UNVERIFIED — PRELIMINARY';
 
   const canSeeInternalNotes =
     !hideInternalNotes &&
@@ -44,6 +57,8 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
           }
         : null
     );
+
+  const canSeeClinicalCriticalStatus = !hideInternalNotes && !isPatientSession;
 
   const linkedSample = diagnosticSamples.find(
     (s) => s.id === result.sampleId || s.sampleId === result.sampleId
@@ -70,10 +85,12 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
               className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
                 isVerified
                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  : isAmendedPending
+                  ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
                   : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
               }`}
             >
-              {isVerified ? 'DOCTOR VERIFIED' : 'UNVERIFIED — PRELIMINARY'}
+              {statusBadgeText}
             </span>
             {(result.revisionNumber || 1) > 1 && (
               <>
@@ -112,23 +129,79 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
             <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-semibold">
                 <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span>DOCTOR VERIFIED LABORATORY REPORT</span>
+                <span>
+                  {result.isAmended
+                    ? `DOCTOR VERIFIED AMENDED REPORT (REV #${result.revisionNumber})`
+                    : 'DOCTOR VERIFIED LABORATORY REPORT'}
+                </span>
               </div>
               <div className="font-mono text-[11px]">
                 Verified by {result.verifiedByName || 'Attending Physician'} ·{' '}
                 {result.verifiedAt ? formatDateTime(result.verifiedAt) : 'Timestamp on file'}
               </div>
             </div>
+          ) : isAmendedPending ? (
+            <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-300 text-indigo-900 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold">
+                  AMENDED REPORT (REV #{result.revisionNumber}) — AWAITING RE-VERIFICATION
+                </div>
+                <p className="text-[11px] mt-0.5">
+                  This verified report was amended by {result.amendedByName || 'a clinician'} and is
+                  currently withheld from the Patient Portal until explicit re-verification.
+                </p>
+              </div>
+            </div>
           ) : (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold">UNVERIFIED — PENDING DOCTOR VERIFICATION</div>
+                <div className="font-bold">
+                  {isDraftProcessing
+                    ? `DRAFT LABORATORY REPORT — STATUS: ${result.processingStatus.toUpperCase()}`
+                    : 'UNVERIFIED — PENDING DOCTOR VERIFICATION'}
+                </div>
                 <p className="text-[11px] mt-0.5">
                   This laboratory report is preliminary ({result.processingStatus}) and has not been
                   verified by an authorized physician. It is withheld from the Patient Portal until
                   doctor sign-off.
                 </p>
+              </div>
+            </div>
+          )}
+
+          {/* Critical Result Acknowledgement Status (Authorized Clinical Staff Only — Never Exposed to Patients) */}
+          {canSeeClinicalCriticalStatus && result.isCritical && (
+            <div
+              className={`p-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                result.criticalAckStatus === 'Acknowledged'
+                  ? 'bg-slate-50 border-rose-300 text-slate-900'
+                  : 'bg-rose-50 border-rose-400 text-rose-900'
+              }`}
+            >
+              <div>
+                <div className="font-bold uppercase tracking-wider text-[11px] text-rose-800">
+                  Critical Result Alert · {result.criticalBasis || 'Clinical Review'}
+                </div>
+                <div className="text-[11px] mt-0.5">
+                  Flagged by {result.criticalFlaggedByName || 'Laboratory Staff'}
+                  {result.criticalFlaggedAt ? ` on ${formatDateTime(result.criticalFlaggedAt)}` : ''}
+                </div>
+              </div>
+              <div className="text-right font-mono text-[11px]">
+                <div className="font-bold">
+                  Ack Status: {result.criticalAckStatus || 'Pending Acknowledgement'}
+                </div>
+                {result.criticalAcknowledgedAt && (
+                  <div>
+                    Ack by {result.criticalAcknowledgedByName} ·{' '}
+                    {formatDateTime(result.criticalAcknowledgedAt)}
+                  </div>
+                )}
+                {result.criticalEscalatedAt && !result.criticalAcknowledgedAt && (
+                  <div>Escalated: {formatDateTime(result.criticalEscalatedAt)}</div>
+                )}
               </div>
             </div>
           )}
@@ -163,7 +236,8 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
             </div>
 
             <div className="text-right text-xs text-slate-700 space-y-0.5 font-mono">
-              <div className="font-bold text-slate-900">Order: {result.orderNumber}</div>
+              <div className="font-bold text-slate-900">Report: {result.reportNumber}</div>
+              <div>Order: {result.orderNumber}</div>
               <div>Sample ID: {linkedSample?.sampleId || result.sampleId}</div>
               <div>Barcode: {linkedSample?.barcodeValue || result.sampleId}</div>
               <div>Updated: {formatDate(result.updatedAt)}</div>
@@ -183,7 +257,15 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
               </div>
               <div>
                 <strong className="text-slate-700">Ordering Physician:</strong>{' '}
-                <span className="font-semibold">{order?.doctorName || 'Authorized Physician'}</span>
+                <span className="font-semibold">
+                  {order?.doctorName || result.doctorName || 'Authorized Physician'}
+                </span>
+              </div>
+              <div>
+                <strong className="text-slate-700">Sample Collected At:</strong>{' '}
+                <span className="font-mono">
+                  {linkedSample?.collectedAt ? formatDateTime(linkedSample.collectedAt) : 'On record'}
+                </span>
               </div>
               {order?.clinicalReason && (
                 <div>
@@ -206,9 +288,15 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
                 <span>{result.assignedLabStaffName || result.enteredByName || 'Laboratory Bench'}</span>
               </div>
               <div>
-                <strong className="text-slate-700">Revision Status:</strong>{' '}
+                <strong className="text-slate-700">Result Entered At:</strong>{' '}
                 <span className="font-mono">
-                  Rev #{result.revisionNumber || 1} · {result.processingStatus}
+                  {result.enteredAt ? formatDateTime(result.enteredAt) : 'Pending'}
+                </span>
+              </div>
+              <div>
+                <strong className="text-slate-700">Report Status:</strong>{' '}
+                <span className="font-mono">
+                  Rev #{result.revisionNumber || 1} · {result.verificationStatus} ({result.processingStatus})
                 </span>
               </div>
             </div>
@@ -321,11 +409,18 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
                 <History className="w-3.5 h-3.5" />
                 <span>Amendment History ({result.revisionHistory.length})</span>
               </div>
+              {result.originalVerifiedAt && (
+                <div className="text-[11px] text-slate-600 font-mono">
+                  Original verification: {result.originalVerifiedByName || 'Attending Physician'} ·{' '}
+                  {formatDateTime(result.originalVerifiedAt)}
+                </div>
+              )}
               {result.revisionHistory.map((rev, idx) => (
                 <div key={`${rev.revisionNumber}-${idx}`} className="text-[11px] text-slate-700">
-                  Rev #{rev.revisionNumber} amended by {rev.revisedByName} on{' '}
+                  Prior Rev #{rev.revisionNumber} archived by {rev.revisedByName} on{' '}
                   <span className="font-mono">{formatDateTime(rev.revisedAt)}</span> · Reason:{' '}
                   <strong>{rev.reason}</strong>
+                  {rev.reviewerName ? ` · Reviewed by ${rev.reviewerName}` : ''}
                 </div>
               ))}
             </div>
@@ -363,3 +458,4 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
     </div>
   );
 };
+

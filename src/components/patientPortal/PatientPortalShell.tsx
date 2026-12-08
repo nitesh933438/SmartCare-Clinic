@@ -11,6 +11,7 @@ import {
   Consultation,
   CorrectionField,
   DiagnosticResultRecord,
+  ImagingReportRecord,
   Invoice,
   PatientCommunicationPreferences,
   PatientPortalNavTab,
@@ -29,6 +30,7 @@ import {
 import { PatientPortalFollowUpView } from '../../lib/followUpCare';
 import { PrescriptionPrintModal } from '../consultations/PrescriptionPrintModal';
 import { DiagnosticReportPrintModal } from '../laboratory/DiagnosticReportPrintModal';
+import { ImagingReportPrintModal } from '../radiology/ImagingReportPrintModal';
 import { InvoiceModal } from '../billing/InvoiceModal';
 import { useNetwork } from '../../context/NetworkContext';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
@@ -72,6 +74,7 @@ import {
   Download,
   FileCheck2,
   FlaskConical,
+  Scan,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -80,6 +83,7 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'consultations', label: 'Consultations', icon: Stethoscope },
   { id: 'prescriptions', label: 'Prescriptions', icon: FileText },
   { id: 'lab_reports', label: 'Lab Reports', icon: FlaskConical },
+  { id: 'radiology', label: 'Radiology & Imaging', icon: Scan },
   { id: 'documents', label: 'Documents', icon: FolderOpen },
   { id: 'billing', label: 'Invoices & Payments', icon: Receipt },
   { id: 'profile', label: 'Profile & Corrections', icon: User },
@@ -95,6 +99,7 @@ export const PatientPortalShell: React.FC = () => {
   } = useAuth();
   const {
     clinicSettings,
+    branches,
     doctors,
     appointments,
     appointmentSlots,
@@ -121,6 +126,8 @@ export const PatientPortalShell: React.FC = () => {
     patientConsentHistory,
     patientScopedDocuments,
     patientScopedLabResults,
+    patientScopedImagingAppointments,
+    patientScopedImagingReports,
     documentStorageStatus,
     downloadPatientDocument,
     recordDocumentViewEvent,
@@ -138,6 +145,7 @@ export const PatientPortalShell: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<PatientPortalNavTab>('dashboard');
   const [selectedLabResult, setSelectedLabResult] = useState<DiagnosticResultRecord | null>(null);
+  const [selectedImagingReport, setSelectedImagingReport] = useState<ImagingReportRecord | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Modals
@@ -1426,7 +1434,7 @@ export const PatientPortalShell: React.FC = () => {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="font-mono text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
-                            {res.orderNumber} · Sample {res.sampleId}
+                            {res.reportNumber} · {res.orderNumber} · Sample {res.sampleId}
                           </div>
                           <h3 className="font-bold text-sm text-slate-900 dark:text-white">
                             Doctor-Verified Laboratory Report
@@ -1434,10 +1442,11 @@ export const PatientPortalShell: React.FC = () => {
                           <div className="text-[11px] text-slate-500">
                             Verified by {res.verifiedByName || 'Attending Physician'} ·{' '}
                             {res.verifiedAt ? formatDateTime(res.verifiedAt) : formatDate(res.updatedAt)}
+                            {res.isAmended ? ` · Amended Rev #${res.revisionNumber}` : ''}
                           </div>
                         </div>
                         <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0">
-                          Verified
+                          {res.isAmended ? `Verified (Rev #${res.revisionNumber})` : 'Verified'}
                         </span>
                       </div>
 
@@ -1479,6 +1488,217 @@ export const PatientPortalShell: React.FC = () => {
                   No verified diagnostic reports have been released to your portal yet.
                 </div>
               )}
+            </div>
+          )}
+
+          {/* RADIOLOGY & IMAGING TAB (Own Scheduled Appointments + Verified & Released Reports Only) */}
+          {activeTab === 'radiology' && (
+            <div className="space-y-5">
+              {/* Scheduled Imaging Appointments & Prep Instructions */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-teal-600" />
+                    <span>My Scheduled Imaging Appointments ({patientScopedImagingAppointments.length})</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Review your scheduled scan times, imaging locations, and patient preparation instructions.
+                  </p>
+                </div>
+
+                {patientScopedImagingAppointments.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    {patientScopedImagingAppointments.map((apt) => (
+                      <div
+                        key={apt.id}
+                        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-mono font-bold text-slate-900 dark:text-white">
+                              {apt.appointmentNumber} · {apt.modality}
+                            </div>
+                            <div className="font-semibold text-slate-700 dark:text-slate-200">
+                              {apt.studySummary}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {branches.find((b) => b.id === apt.branchId)?.name || apt.branchId}
+                              {apt.assignedFacility ? ` · ${apt.assignedFacility}` : ''}
+                              {apt.roomOrUnit ? ` · ${apt.roomOrUnit}` : ''}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[10px] font-semibold">
+                            {apt.status}
+                          </span>
+                        </div>
+
+                        <div className="font-mono text-[11px] font-semibold text-teal-700 dark:text-teal-400">
+                          {formatDate(apt.scheduledDate)} · {apt.scheduledTime} ({apt.durationMinutes} min)
+                        </div>
+
+                        <div className="p-2.5 rounded-lg bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200/80 dark:border-teal-800/60">
+                          <div className="text-[10px] font-bold uppercase text-teal-700 dark:text-teal-400">
+                            Preparation Instructions
+                          </div>
+                          <p className="text-slate-700 dark:text-slate-200 mt-0.5">
+                            {apt.preparationInstructions}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500 py-4 text-center">
+                    No active imaging appointments scheduled for your profile.
+                  </p>
+                )}
+              </div>
+
+              {/* Doctor-Verified & Released Imaging Reports */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Scan className="w-4 h-4 text-teal-600" />
+                    <span>Released Radiology &amp; Imaging Reports ({patientScopedImagingReports.length})</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Only verified imaging reports explicitly released by your physician appear here. Drafts and internal staff notes remain hidden.
+                  </p>
+                </div>
+
+                {docDownloadNotice && (
+                  <div
+                    className={`p-3 rounded-lg text-xs border flex items-center justify-between ${
+                      docDownloadNotice.type === 'ok'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                    }`}
+                  >
+                    <span>{docDownloadNotice.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => setDocDownloadNotice(null)}
+                      className="opacity-70 hover:opacity-100 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {patientScopedImagingReports.map((rpt) => (
+                    <div
+                      key={rpt.id}
+                      className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs flex flex-col justify-between"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-mono text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                              {rpt.reportNumber} · {rpt.orderNumber} · {rpt.modality}
+                            </div>
+                            <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                              {rpt.studySummary}
+                            </h3>
+                            <div className="text-[11px] text-slate-500">
+                              Verified by {rpt.verifiedByName || 'Attending Physician'} ·{' '}
+                              {rpt.verifiedAt ? formatDateTime(rpt.verifiedAt) : formatDate(rpt.updatedAt)}
+                              {rpt.isAmended ? ` · Amended Rev #${rpt.revisionNumber}` : ''}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0">
+                            {rpt.isAmended ? `Verified (Rev #${rpt.revisionNumber})` : 'Verified'}
+                          </span>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                          <div>
+                            <strong className="text-slate-600 dark:text-slate-300">Findings:</strong>{' '}
+                            <span>{rpt.findings}</span>
+                          </div>
+                          <div>
+                            <strong className="text-slate-600 dark:text-slate-300">Impression:</strong>{' '}
+                            <span className="font-semibold text-slate-900 dark:text-white">
+                              {rpt.impression}
+                            </span>
+                          </div>
+                        </div>
+
+                        {(rpt.attachments?.length || 0) > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase text-slate-400">
+                              Approved Report Attachments
+                            </div>
+                            {(rpt.attachments || []).map((att) => (
+                              <div
+                                key={att.documentId}
+                                className="flex items-center justify-between gap-2 p-2 rounded border border-slate-200 dark:border-slate-700"
+                              >
+                                <span className="truncate font-mono text-[11px]">
+                                  {att.originalFilename} ({formatBytesCompact(att.fileSizeBytes)})
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={docDownloadBusyId === att.documentId}
+                                  onClick={async () => {
+                                    setDocDownloadNotice(null);
+                                    setDocDownloadBusyId(att.documentId);
+                                    try {
+                                      await recordDocumentViewEvent(att.documentId);
+                                      const result = await downloadPatientDocument(att.documentId);
+                                      const copyBytes = new Uint8Array(result.bytes.byteLength);
+                                      copyBytes.set(result.bytes);
+                                      const blob = new Blob([copyBytes], { type: result.mimeType });
+                                      const url = URL.createObjectURL(blob);
+                                      const a = document.createElement('a');
+                                      a.href = url;
+                                      a.download = result.filename;
+                                      document.body.appendChild(a);
+                                      a.click();
+                                      a.remove();
+                                      URL.revokeObjectURL(url);
+                                      setDocDownloadNotice({
+                                        type: 'ok',
+                                        text: `Verified SHA-256 integrity & downloaded "${result.filename}".`,
+                                      });
+                                    } catch (err: any) {
+                                      setDocDownloadNotice({
+                                        type: 'err',
+                                        text: err?.message || 'Unable to download imaging attachment.',
+                                      });
+                                    } finally {
+                                      setDocDownloadBusyId(null);
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded bg-slate-900 dark:bg-teal-600 text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>Download</span>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setSelectedImagingReport(rpt)}
+                        className="w-full py-2 px-3 rounded-lg bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>Preview &amp; Print Imaging Report (A4)</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {patientScopedImagingReports.length === 0 && (
+                  <p className="text-xs text-slate-500 py-4 text-center">
+                    No verified radiology reports have been released to your portal yet.
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
@@ -2719,6 +2939,14 @@ export const PatientPortalShell: React.FC = () => {
         isOpen={!!selectedLabResult}
         onClose={() => setSelectedLabResult(null)}
         hideInternalNotes
+      />
+
+      {/* Read-only Printable A4 Doctor-Verified Radiology Report Modal */}
+      <ImagingReportPrintModal
+        report={selectedImagingReport}
+        isOpen={!!selectedImagingReport}
+        onClose={() => setSelectedImagingReport(null)}
+        isPatientView
       />
 
       {/* Read-only Printable Tax Invoice Modal */}

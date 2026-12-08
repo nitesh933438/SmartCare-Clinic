@@ -31,6 +31,8 @@ const DASHBOARD_MODULES: Array<{ id: ClinicModuleId; label: string }> = [
   { id: 'patients', label: 'Patients Directory' },
   { id: 'appointments', label: 'Appointments & OPD Queue' },
   { id: 'consultations', label: 'Consultations' },
+  { id: 'laboratory', label: 'Laboratory & Diagnostics' },
+  { id: 'radiology', label: 'Radiology & Imaging' },
   { id: 'pharmacy', label: 'Pharmacy POS' },
   { id: 'medicineInventory', label: 'Medicine Inventory' },
   { id: 'salesBilling', label: 'Sales & Billing' },
@@ -306,6 +308,7 @@ export const PreferencesTab: React.FC<{ compact?: boolean }> = ({ compact = fals
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           {[
             { key: 'appointments', label: 'Appointment & OPD Queue Alerts', cat: 'appointments' },
+            { key: 'radiology', label: 'Radiology & Imaging Alerts', cat: 'radiology' },
             { key: 'inventory', label: 'Pharmacy Stock & Expiry Alerts', cat: 'inventory' },
             { key: 'finance', label: 'Invoices & Supplier Payables', cat: 'finance' },
             { key: 'approvals', label: 'Staff & Expense Approvals', cat: 'approvals' },

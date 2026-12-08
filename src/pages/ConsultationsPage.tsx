@@ -6,11 +6,14 @@ import {
   Consultation,
   DiagnosticOrderPriority,
   DiagnosticResultRecord,
+  ImagingOrderPriority,
+  ImagingReportRecord,
   PrescriptionApprovalStatus,
   PrescriptionItem,
 } from '../types/clinic';
 import { PrescriptionPrintModal } from '../components/consultations/PrescriptionPrintModal';
 import { DiagnosticReportPrintModal } from '../components/laboratory/DiagnosticReportPrintModal';
+import { ImagingReportPrintModal } from '../components/radiology/ImagingReportPrintModal';
 import {
   Stethoscope,
   Plus,
@@ -29,6 +32,7 @@ import {
   CalendarCheck2,
   FolderOpen,
   FlaskConical,
+  Scan,
 } from 'lucide-react';
 import {
   canRoleCreateOrApproveFollowUp,
@@ -37,6 +41,7 @@ import {
 import { PatientDocumentsPanel } from '../components/patients/PatientDocumentsPanel';
 import { canRoleOpenPatientDocuments } from '../lib/patientDocuments';
 import { DEFAULT_BRANCH_ID, resolveRecordBranchId } from '../lib/branchIsolation';
+import { isImagingTestAvailableAtBranch } from '../lib/radiology';
 
 interface ConsultationsPageProps {
   onPrescribe?: (consultation: Consultation) => void;
@@ -55,11 +60,15 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     diagnosticPackages,
     diagnosticOrders,
     diagnosticResults,
+    imagingTests,
+    imagingOrders,
+    imagingReports,
     addConsultation,
     updateConsultationRecord,
     setConsultationApprovalStatus,
     createFollowUpRecommendation,
     createDiagnosticOrder,
+    createImagingOrder,
     getClinicToday,
     formatCurrency,
   } = useData();
@@ -153,6 +162,25 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   );
   const [labReportModalTarget, setLabReportModalTarget] = useState<{
     result: DiagnosticResultRecord;
+    orderId: string;
+  } | null>(null);
+
+  // Doctor Radiology / Imaging Order modal state
+  const [isImgOrderModalOpen, setIsImgOrderModalOpen] = useState(false);
+  const [imgSelectedTestIds, setImgSelectedTestIds] = useState<string[]>([]);
+  const [imgClinicalIndication, setImgClinicalIndication] = useState('');
+  const [imgPriority, setImgPriority] = useState<ImagingOrderPriority>('Routine');
+  const [imgPerformingBranchId, setImgPerformingBranchId] = useState<string>(DEFAULT_BRANCH_ID);
+  const [imgAssignedFacility, setImgAssignedFacility] = useState('');
+  const [imgCrossBranchAuthorized, setImgCrossBranchAuth] = useState(false);
+  const [imgOrderError, setImgOrderError] = useState<string | null>(null);
+  const [imgOrderSuccess, setImgOrderSuccess] = useState<string | null>(null);
+  const [imgOrderSaving, setImgOrderSaving] = useState(false);
+  const imgOrderIdemRef = useRef<string>(
+    `img_ord_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  );
+  const [imgReportModalTarget, setImgReportModalTarget] = useState<{
+    report: ImagingReportRecord;
     orderId: string;
   } | null>(null);
 
@@ -584,6 +612,31 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                       <span>Order Diagnostic Tests</span>
                     </button>
                   )}
+                  {isDoctor && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImgOrderError(null);
+                        setImgOrderSuccess(null);
+                        setImgSelectedTestIds([]);
+                        setImgClinicalIndication('');
+                        setImgPriority('Routine');
+                        setImgAssignedFacility('');
+                        setImgPerformingBranchId(
+                          resolveRecordBranchId(activeConsultation.branchId) ||
+                            branches[0]?.id ||
+                            DEFAULT_BRANCH_ID
+                        );
+                        setImgCrossBranchAuth(false);
+                        imgOrderIdemRef.current = `img_ord_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                        setIsImgOrderModalOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-cyan-300 dark:border-cyan-700 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Scan className="w-3.5 h-3.5" />
+                      <span>Order Imaging Study</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -763,6 +816,62 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                               <FlaskConical className="w-3 h-3 text-teal-600" />
                               <span>
                                 Lab Report ({linkedRes.verificationStatus})
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* Linked Radiology & Imaging Orders */}
+              {(() => {
+                const linkedImaging = imagingOrders.filter(
+                  (ord) => ord.consultationId === activeConsultation.id
+                );
+                if (linkedImaging.length === 0 && !imgOrderSuccess) return null;
+                return (
+                  <div className="pt-2 space-y-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
+                      Linked Radiology &amp; Imaging Orders ({linkedImaging.length})
+                    </span>
+                    {imgOrderSuccess && (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300">
+                        {imgOrderSuccess}
+                      </div>
+                    )}
+                    {linkedImaging.map((ord) => {
+                      const linkedRpt = imagingReports.find((r) => r.orderId === ord.id);
+                      return (
+                        <div
+                          key={ord.id}
+                          className="p-3 rounded-lg border border-cyan-200 dark:border-cyan-900/50 bg-cyan-50/40 dark:bg-cyan-950/20 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <div className="font-mono font-semibold text-slate-900 dark:text-white">
+                              {ord.orderNumber} · {ord.priority} · {ord.status}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                              Studies: {ord.studies.map((s) => `${s.testCode} (${s.testName})`).join(', ')}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Indication: {ord.clinicalIndication} · Billing: {ord.billingStatus}
+                              {ord.assignedFacility ? ` · Facility: ${ord.assignedFacility}` : ''}
+                            </div>
+                          </div>
+                          {linkedRpt && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setImgReportModalTarget({ report: linkedRpt, orderId: ord.id })
+                              }
+                              className="px-2.5 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Scan className="w-3 h-3 text-teal-600" />
+                              <span>
+                                Imaging Report ({linkedRpt.verificationStatus})
                               </span>
                             </button>
                           )}
@@ -1810,6 +1919,210 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
         </div>
       )}
 
+      {/* Doctor Radiology & Imaging Order Modal */}
+      {isImgOrderModalOpen && activeConsultation && isDoctor && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden text-xs my-6">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Scan className="w-4 h-4 text-teal-600" />
+                  <span>Order Radiology &amp; Imaging Study</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {activeConsultation.patientName} · Consultation #{activeConsultation.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !imgOrderSaving && setIsImgOrderModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (imgOrderSaving) return;
+                setImgOrderError(null);
+                setImgOrderSaving(true);
+                try {
+                  const created = await createImagingOrder({
+                    patientId: activeConsultation.patientId,
+                    consultationId: activeConsultation.id,
+                    selectedTestIds: imgSelectedTestIds,
+                    clinicalIndication: imgClinicalIndication,
+                    priority: imgPriority,
+                    orderingBranchId: resolveRecordBranchId(activeConsultation.branchId),
+                    performingBranchId: imgPerformingBranchId,
+                    assignedFacility: imgAssignedFacility || undefined,
+                    crossBranchAuthorized: imgCrossBranchAuthorized,
+                    idempotencyKey: imgOrderIdemRef.current,
+                  });
+                  setIsImgOrderModalOpen(false);
+                  setImgOrderSuccess(
+                    `Imaging Order ${created.orderNumber} (${created.studies.length} ${created.studies.length === 1 ? 'study' : 'studies'}) submitted for scheduling.`
+                  );
+                } catch (err: any) {
+                  setImgOrderError(err?.message || 'Unable to create imaging order.');
+                } finally {
+                  setImgOrderSaving(false);
+                }
+              }}
+              className="p-5 space-y-3.5 max-h-[75vh] overflow-y-auto"
+            >
+              {imgOrderError && (
+                <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center gap-2 text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{imgOrderError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Performing Imaging Branch *</label>
+                  <select
+                    value={imgPerformingBranchId}
+                    onChange={(e) => {
+                      setImgPerformingBranchId(e.target.value);
+                      setImgSelectedTestIds([]);
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    {branches
+                      .filter((b) => b.active)
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name} ({b.code})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Order Priority *</label>
+                  <select
+                    value={imgPriority}
+                    onChange={(e) => setImgPriority(e.target.value as ImagingOrderPriority)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="Routine">Routine</option>
+                    <option value="Urgent">Urgent</option>
+                    <option value="STAT">STAT (Immediate)</option>
+                  </select>
+                </div>
+              </div>
+
+              {resolveRecordBranchId(activeConsultation.branchId) !== imgPerformingBranchId && (
+                <label className="flex items-center gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={imgCrossBranchAuthorized}
+                    onChange={(e) => setImgCrossBranchAuth(e.target.checked)}
+                  />
+                  <span>
+                    Explicitly authorize cross-branch imaging referral from ordering branch
+                  </span>
+                </label>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Clinical Indication *</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    value={imgClinicalIndication}
+                    onChange={(e) => setImgClinicalIndication(e.target.value)}
+                    placeholder="Clinical indication for imaging study"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Assigned Imaging Facility (Optional)</label>
+                  <input
+                    type="text"
+                    value={imgAssignedFacility}
+                    onChange={(e) => setImgAssignedFacility(e.target.value)}
+                    placeholder="e.g. Main Wing X-Ray Suite"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block font-semibold">
+                  Configured Imaging Procedures Available at Selected Branch *
+                </label>
+                <div className="max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                  {imagingTests
+                    .filter((item) => isImagingTestAvailableAtBranch(item, imgPerformingBranchId))
+                    .map((item) => {
+                      const checked = imgSelectedTestIds.includes(item.id);
+                      return (
+                        <label
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 p-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) =>
+                                setImgSelectedTestIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, item.id]
+                                    : prev.filter((id) => id !== item.id)
+                                )
+                              }
+                            />
+                            <div>
+                              <span className="font-mono font-semibold">{item.testCode}</span> ·{' '}
+                              <span className="font-medium">{item.name}</span>
+                              <div className="text-[10px] text-slate-500">
+                                {item.modality} · {item.bodyRegion} · {item.turnaroundHours}h TAT
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                            {formatCurrency(item.price)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  {imagingTests.filter((item) =>
+                    isImagingTestAvailableAtBranch(item, imgPerformingBranchId)
+                  ).length === 0 && (
+                    <div className="p-4 text-center text-slate-500">
+                      No imaging modalities are configured as available at this branch.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsImgOrderModalOpen(false)}
+                  className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={imgOrderSaving || imgSelectedTestIds.length === 0}
+                  className="px-4 py-2 bg-slate-900 dark:bg-teal-600 text-white font-semibold rounded-lg cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {imgOrderSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Issue Imaging Order</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Diagnostic Report Preview Modal */}
       <DiagnosticReportPrintModal
         result={labReportModalTarget?.result || null}
@@ -1820,6 +2133,18 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
         }
         isOpen={Boolean(labReportModalTarget)}
         onClose={() => setLabReportModalTarget(null)}
+      />
+
+      {/* Radiology Imaging Report Preview Modal */}
+      <ImagingReportPrintModal
+        report={imgReportModalTarget?.report || null}
+        order={
+          imgReportModalTarget
+            ? imagingOrders.find((o) => o.id === imgReportModalTarget.orderId) || null
+            : null
+        }
+        isOpen={Boolean(imgReportModalTarget)}
+        onClose={() => setImgReportModalTarget(null)}
       />
 
       {/* Printable Prescription Modal */}

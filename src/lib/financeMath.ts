@@ -131,17 +131,24 @@ function allocateInvoiceCategoriesPaise(
   const medsBase = sumPaise(inv.items.map((it) => it.total));
   const isPureDiagnostic =
     inv.type === 'diagnostic_only' ||
+    inv.type === 'imaging_only' ||
     (inv.items.length === 0 && inv.serviceCategory === 'Diagnostic/Service Charges');
+  const isConsultPlusImaging = inv.type === 'consultation_plus_imaging';
   const medsTax =
-    inv.type === 'consultation_only' || isPureDiagnostic ? 0 : toPaise(inv.taxAmount);
+    inv.type === 'consultation_only' || isPureDiagnostic || isConsultPlusImaging
+      ? 0
+      : toPaise(inv.taxAmount);
   const pharmacyWeight = medsBase + medsTax;
 
   const serviceWeight = toPaise(inv.serviceFee || 0);
   let procWeight = 0;
-  let diagWeight = isPureDiagnostic ? serviceWeight + toPaise(inv.taxAmount) : 0;
+  let diagWeight =
+    isPureDiagnostic || isConsultPlusImaging
+      ? serviceWeight + toPaise(inv.taxAmount)
+      : 0;
   let otherWeight = 0;
 
-  if (serviceWeight > 0 && !isPureDiagnostic) {
+  if (serviceWeight > 0 && !isPureDiagnostic && !isConsultPlusImaging) {
     if (inv.serviceCategory === 'Procedures') procWeight = serviceWeight;
     else if (inv.serviceCategory === 'Diagnostic/Service Charges') diagWeight = serviceWeight;
     else otherWeight = serviceWeight;
@@ -268,6 +275,8 @@ export function computeIncomeSummary(
       if (inv.type === 'both') categoryLabel = 'Consultation + Pharmacy';
       else if (inv.type === 'consultation_only') categoryLabel = 'Consultation Fees';
       else if (inv.type === 'medicine_only') categoryLabel = 'Medicine Sales';
+      else if (inv.type === 'imaging_only') categoryLabel = 'Radiology & Imaging';
+      else if (inv.type === 'consultation_plus_imaging') categoryLabel = 'Consultation + Imaging';
       else if (inv.serviceCategory) categoryLabel = inv.serviceCategory;
 
       rows.push({

@@ -253,6 +253,8 @@ export type BillingType =
   | 'both'
   | 'procedure_service'
   | 'diagnostic_only'
+  | 'imaging_only'
+  | 'consultation_plus_imaging'
   | 'other_income';
 export type PaymentMode = 'Cash' | 'UPI' | 'Card' | 'Bank Transfer' | 'Pending';
 export type PaymentStatus = 'Paid' | 'Pending' | 'Partial' | 'Cancelled';
@@ -311,6 +313,7 @@ export interface Invoice {
   consultationId?: string;
   dispensingId?: string;
   diagnosticOrderId?: string;
+  imagingOrderId?: string;
   idempotencyKey?: string;
   returnedQtyByItem?: Record<string, number>;
   branchId?: string;
@@ -801,6 +804,9 @@ export type ClinicModuleId =
   | 'consultations'
   | 'prescriptions'
   | 'laboratory'
+  | 'radiology'
+  | 'telemedicine'
+  | 'referrals'
   | 'pharmacy'
   | 'medicineInventory'
   | 'salesBilling'
@@ -921,6 +927,7 @@ export interface NotificationPreferences {
   approvals: boolean;
   adminAlerts: boolean;
   laboratory?: boolean;
+  radiology?: boolean;
   desktopBadge: boolean;
 }
 
@@ -962,7 +969,33 @@ export type NotificationType =
   | 'lab_processing_completed'
   | 'lab_result_awaiting_verification'
   | 'lab_report_released'
-  | 'sample_recollection_required';
+  | 'sample_recollection_required'
+  | 'lab_qc_failure'
+  | 'lab_sample_mismatch'
+  | 'lab_critical_result'
+  | 'lab_critical_ack_pending'
+  | 'lab_critical_escalated'
+  | 'lab_result_amended'
+  | 'imaging_order_created'
+  | 'imaging_appointment_scheduled'
+  | 'imaging_appointment_rescheduled'
+  | 'imaging_appointment_cancelled'
+  | 'imaging_procedure_updated'
+  | 'imaging_report_verified'
+  | 'imaging_report_released'
+  | 'imaging_report_amended'
+  | 'telemedicine_session_scheduled'
+  | 'telemedicine_session_waiting'
+  | 'telemedicine_session_joined'
+  | 'telemedicine_session_completed'
+  | 'telemedicine_consent_granted'
+  | 'referral_created'
+  | 'referral_approved'
+  | 'referral_accepted'
+  | 'referral_declined'
+  | 'referral_appointment_scheduled'
+  | 'referral_outcome_recorded'
+  | 'referral_follow_up_due';
 
 export type NotificationCategory =
   | 'appointments'
@@ -971,7 +1004,10 @@ export type NotificationCategory =
   | 'approvals'
   | 'admin'
   | 'patient_portal'
-  | 'laboratory';
+  | 'laboratory'
+  | 'radiology'
+  | 'telemedicine'
+  | 'referrals';
 
 export interface AppNotification {
   id: string;
@@ -1206,6 +1242,8 @@ export type PatientPortalNavTab =
   | 'consultations'
   | 'prescriptions'
   | 'lab_reports'
+  | 'radiology'
+  | 'referrals'
   | 'documents'
   | 'billing'
   | 'profile'
@@ -1645,7 +1683,7 @@ export type DiagnosticSampleStatus =
 
 export type LabProcessingStatus = 'Received' | 'Processing' | 'Completed' | 'Rejected';
 
-export type LabVerificationStatus = 'Unverified' | 'Verified';
+export type LabVerificationStatus = 'Unverified' | 'Verified' | 'Amended';
 
 export type LabAbnormalFlag = 'Normal' | 'Low' | 'High' | 'Unspecified';
 
@@ -1657,6 +1695,10 @@ export interface DiagnosticParameterConfig {
   refMin?: number;
   refMax?: number;
   refText?: string;
+  criticalRuleConfigured?: boolean;
+  criticalMin?: number;
+  criticalMax?: number;
+  criticalRuleDescription?: string;
   configuredByUid?: string;
   configuredByName?: string;
   configuredAt?: string;
@@ -1741,6 +1783,117 @@ export interface DiagnosticOrder {
   updatedAt: string;
 }
 
+// --- Phase 38: Clinical Referral & Specialist Coordination Management ---
+
+export type ReferralPriority = 'Routine' | 'Urgent' | 'Emergency';
+
+export type ReferralStatus =
+  | 'Draft'
+  | 'Approved'
+  | 'Sent'
+  | 'Accepted'
+  | 'Appointment Scheduled'
+  | 'In Progress'
+  | 'Completed'
+  | 'Declined'
+  | 'Cancelled';
+
+export interface SpecialistDirectoryEntry {
+  id: string;
+  name: string;
+  department: string;
+  designation: string;
+  qualification?: string;
+  branchId: string;
+  branchIds?: string[];
+  workingDays: string[];
+  workingHours: string;
+  slotDurationMinutes: number;
+  active: boolean;
+  acceptingReferrals: boolean;
+  contactPhone?: string;
+  contactEmail?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReferralDocumentAttachment {
+  documentId: string;
+  title: string;
+  category: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  patientApproved: boolean;
+  attachedAt: string;
+  attachedByName: string;
+}
+
+export interface ReferralWorkflowEvent {
+  timestamp: string;
+  status: ReferralStatus;
+  actorUid: string;
+  actorName: string;
+  actorRole: string;
+  reason?: string;
+  notes?: string;
+}
+
+export interface ReferralOutcomeRecord {
+  recordedAt: string;
+  recordedByUid: string;
+  recordedByName: string;
+  specialistResponse: string;
+  assessmentSummary: string;
+  recommendations: string;
+  followUpPlan: string;
+  completionNotes?: string;
+}
+
+export interface ClinicalReferralRecord {
+  id: string;
+  referralNumber: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone: string;
+  consultationId: string;
+  referringDoctorId: string;
+  referringDoctorName: string;
+  referringBranchId: string;
+  destinationType: 'Internal Specialist' | 'External Specialist' | 'Department' | 'External Facility';
+  destinationSpecialistId?: string;
+  destinationSpecialistName?: string;
+  destinationDepartment: string;
+  destinationBranchId?: string;
+  destinationFacilityName?: string;
+  referralDate: string;
+  priority: ReferralPriority;
+  clinicalReason: string;
+  requestedService: string;
+  followUpInstructions?: string;
+  status: ReferralStatus;
+  workflowHistory: ReferralWorkflowEvent[];
+  attachments: ReferralDocumentAttachment[];
+  appointmentId?: string;
+  appointmentNumber?: string;
+  appointmentDate?: string;
+  appointmentTime?: string;
+  outcome?: ReferralOutcomeRecord;
+  cancellationReason?: string;
+  declineReason?: string;
+  releasedToPatient: boolean;
+  releasedAt?: string;
+  releasedByUid?: string;
+  releasedByName?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
+
 export interface SampleTrackingEvent {
   timestamp: string;
   status: DiagnosticSampleStatus;
@@ -1764,6 +1917,9 @@ export interface DiagnosticSample {
   collectedAt?: string;
   collectedByUid?: string;
   collectedByName?: string;
+  expiresAt?: string;
+  sampleWindowHours?: number;
+  recollectionOfSampleId?: string;
   rejectionReason?: string;
   trackingHistory: SampleTrackingEvent[];
   idempotencyKey?: string;
@@ -1800,12 +1956,26 @@ export interface DiagnosticResultRevision {
   revisedAt: string;
   revisedByUid: string;
   revisedByName: string;
+  reviewerUid?: string;
+  reviewerName?: string;
+  reviewedAt?: string;
   reason: string;
   previousEntries: DiagnosticResultEntry[];
+  previousReportSummaryNotes?: string;
   previousVerificationStatus: LabVerificationStatus;
+  previousVerifiedByUid?: string;
   previousVerifiedByName?: string;
   previousVerifiedAt?: string;
 }
+
+export type CriticalBasis =
+  | 'Configured Clinical Rule'
+  | 'Authorized Professional Assessment';
+
+export type CriticalAlertStatus =
+  | 'Pending Acknowledgement'
+  | 'Acknowledged'
+  | 'Escalated';
 
 export interface DiagnosticResultRecord {
   id: string;
@@ -1837,6 +2007,23 @@ export interface DiagnosticResultRecord {
   verifiedByUid?: string;
   verifiedByName?: string;
   verifiedAt?: string;
+  originalVerifiedByName?: string;
+  originalVerifiedAt?: string;
+  isAmended?: boolean;
+  amendedByUid?: string;
+  amendedByName?: string;
+  amendedAt?: string;
+  lastAmendmentReason?: string;
+  isCritical?: boolean;
+  criticalBasis?: CriticalBasis;
+  criticalFlaggedByUid?: string;
+  criticalFlaggedByName?: string;
+  criticalFlaggedAt?: string;
+  criticalAlertId?: string;
+  criticalAckStatus?: CriticalAlertStatus;
+  criticalAcknowledgedByName?: string;
+  criticalAcknowledgedAt?: string;
+  criticalEscalatedAt?: string;
   releasedToPatient: boolean;
   releasedAt?: string;
   releasedByUid?: string;
@@ -1848,3 +2035,429 @@ export interface DiagnosticResultRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+// --- Phase 35: Laboratory Quality Control, Critical Results & Diagnostic Safety ---
+
+export type QcReviewStatus =
+  | 'Pending Review'
+  | 'Passed'
+  | 'Failed'
+  | 'Corrective Action Required'
+  | 'Cleared';
+
+export interface DiagnosticQcAuditEntry {
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  previousStatus?: QcReviewStatus;
+  newStatus?: QcReviewStatus;
+  notes?: string;
+}
+
+export interface DiagnosticQcConfig {
+  id: string;
+  controlTestName: string;
+  diagnosticTestId: string;
+  diagnosticTestCode: string;
+  diagnosticTestName: string;
+  unit?: string;
+  qcLimitsConfigured: boolean;
+  minLimit?: number;
+  maxLimit?: number;
+  expectedText?: string;
+  procedureNotes?: string;
+  active: boolean;
+  branchIds: string[];
+  configuredByUid: string;
+  configuredByName: string;
+  configuredByRole: StaffRole;
+  configuredAt: string;
+  updatedAt: string;
+}
+
+export interface DiagnosticQcRecord {
+  id: string;
+  qcNumber: string;
+  qcConfigId: string;
+  controlTestName: string;
+  diagnosticTestId: string;
+  diagnosticTestCode: string;
+  diagnosticTestName: string;
+  branchId: string;
+  qcResult: string;
+  numericValue?: number;
+  unit?: string;
+  timestamp: string;
+  recordedByUid: string;
+  recordedByName: string;
+  reviewStatus: QcReviewStatus;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  failureReason?: string;
+  correctiveAction?: string;
+  blocksTestProcessing?: boolean;
+  qcHistory: DiagnosticQcAuditEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CriticalEscalationPolicy {
+  enabled: boolean;
+  escalationWindowMinutes: number;
+  escalationSupervisorUid: string;
+  escalationSupervisorName: string;
+  escalationSupervisorRole: 'Doctor' | 'Admin';
+  branchId?: string;
+  configuredByUid: string;
+  configuredByName: string;
+  configuredAt: string;
+  updatedAt: string;
+}
+
+export interface CriticalAlertHistoryEvent {
+  timestamp: string;
+  event: 'Created' | 'Notified' | 'Acknowledged' | 'Escalated' | 'Resolved';
+  actorUid: string;
+  actorName: string;
+  actorRole?: StaffRole;
+  notes?: string;
+}
+
+export interface CriticalResultAlert {
+  id: string;
+  alertNumber: string;
+  resultId: string;
+  reportNumber: string;
+  orderId: string;
+  orderNumber: string;
+  sampleId: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  orderingBranchId: string;
+  performingBranchId: string;
+  doctorId?: string;
+  doctorName: string;
+  criticalBasis: CriticalBasis;
+  configuredRuleSummary?: string;
+  clinicalJustification: string;
+  flaggedByUid: string;
+  flaggedByName: string;
+  flaggedByRole: StaffRole;
+  flaggedAt: string;
+  status: CriticalAlertStatus;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  acknowledgedAt?: string;
+  acknowledgementNotes?: string;
+  escalationDueAt?: string;
+  escalatedAt?: string;
+  escalatedToUid?: string;
+  escalatedToName?: string;
+  escalationReason?: string;
+  alertHistory: CriticalAlertHistoryEvent[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- Phase 36: Radiology & Imaging Management ---
+
+export type ImagingModality = 'X-Ray' | 'Ultrasound' | 'CT' | 'MRI' | 'Other';
+
+export type ImagingOrderPriority = 'Routine' | 'Urgent' | 'STAT';
+
+export type ImagingWorkflowStatus =
+  | 'Ordered'
+  | 'Scheduled'
+  | 'Patient Checked In'
+  | 'Procedure In Progress'
+  | 'Images Acquired'
+  | 'Reporting Pending'
+  | 'Report Drafted'
+  | 'Report Verified'
+  | 'Released to Patient'
+  | 'Cancelled';
+
+export type ImagingAppointmentStatus =
+  | 'Scheduled'
+  | 'Confirmed'
+  | 'Checked In'
+  | 'Completed'
+  | 'Rescheduled'
+  | 'Cancelled';
+
+export type ImagingReportVerificationStatus = 'Draft' | 'Verified';
+
+export interface ImagingTestCatalogItem {
+  id: string;
+  testCode: string;
+  name: string;
+  modality: ImagingModality;
+  customCategory?: string;
+  bodyRegion: string;
+  preparationInstructions: string;
+  turnaroundHours: number;
+  price: number;
+  taxPercent: number;
+  branchIds: string[];
+  active: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+  updatedByName?: string;
+}
+
+export interface ImagingOrderedStudyLine {
+  testId: string;
+  testCode: string;
+  testName: string;
+  modality: ImagingModality;
+  customCategory?: string;
+  bodyRegion: string;
+  preparationInstructions: string;
+  turnaroundHours: number;
+  unitPrice: number;
+  taxPercent: number;
+}
+
+export interface ImagingWorkflowEvent {
+  timestamp: string;
+  status: ImagingWorkflowStatus;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  notes?: string;
+}
+
+export interface ImagingOrder {
+  id: string;
+  orderNumber: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone?: string;
+  consultationId: string;
+  doctorId?: string;
+  doctorName: string;
+  orderingBranchId: string;
+  performingBranchId: string;
+  assignedFacility?: string;
+  crossBranchAuthorized?: boolean;
+  crossBranchAuthorizedByUid?: string;
+  crossBranchAuthorizedByName?: string;
+  studies: ImagingOrderedStudyLine[];
+  clinicalIndication: string;
+  priority: ImagingOrderPriority;
+  status: ImagingWorkflowStatus;
+  workflowHistory: ImagingWorkflowEvent[];
+  appointmentId?: string;
+  reportId?: string;
+  billingStatus: 'Unbilled' | 'Billed' | 'Refunded' | 'Cancelled';
+  billedInvoiceId?: string;
+  billedInvoiceNumber?: string;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  cancelledByUid?: string;
+  cancelledByName?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
+export interface ImagingAppointment {
+  id: string;
+  appointmentNumber: string;
+  orderId: string;
+  orderNumber: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone?: string;
+  modality: ImagingModality;
+  studySummary: string;
+  branchId: string;
+  assignedFacility?: string;
+  roomOrUnit?: string;
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime: string; // HH:mm
+  durationMinutes: number;
+  preparationInstructions: string;
+  status: ImagingAppointmentStatus;
+  confirmedAt?: string;
+  confirmedByUid?: string;
+  confirmedByName?: string;
+  checkedInAt?: string;
+  checkedInByUid?: string;
+  checkedInByName?: string;
+  rescheduledFromDate?: string;
+  rescheduledFromTime?: string;
+  rescheduleReason?: string;
+  rescheduledAt?: string;
+  rescheduledByUid?: string;
+  rescheduledByName?: string;
+  cancellationReason?: string;
+  cancelledAt?: string;
+  cancelledByUid?: string;
+  cancelledByName?: string;
+  notes?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
+export interface ImagingReportRevision {
+  revisionNumber: number;
+  amendedAt: string;
+  amendedByUid: string;
+  amendedByName: string;
+  reviewerUid?: string;
+  reviewerName?: string;
+  reviewedAt?: string;
+  reason: string;
+  previousFindings: string;
+  previousImpression: string;
+  previousVerificationStatus: ImagingReportVerificationStatus;
+  previousVerifiedByUid?: string;
+  previousVerifiedByName?: string;
+  previousVerifiedAt?: string;
+}
+
+export interface ImagingReportAttachmentRef {
+  documentId: string;
+  originalFilename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  sha256Checksum: string;
+  storageProvider: DocumentStorageProvider;
+  uploadedAt: string;
+  uploadedByName: string;
+  patientApproved: boolean;
+}
+
+export interface ImagingReportRecord {
+  id: string;
+  reportNumber: string;
+  orderId: string;
+  orderNumber: string;
+  appointmentId?: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  consultationId: string;
+  doctorId?: string;
+  doctorName: string;
+  modality: ImagingModality;
+  studySummary: string;
+  bodyRegion: string;
+  orderingBranchId: string;
+  performingBranchId: string;
+  assignedFacility?: string;
+  findings: string;
+  impression: string;
+  internalTechnologistNotes?: string;
+  verificationStatus: ImagingReportVerificationStatus;
+  authoredByUid: string;
+  authoredByName: string;
+  authoredByRole: StaffRole;
+  authoredAt: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  originalVerifiedByName?: string;
+  originalVerifiedAt?: string;
+  isAmended?: boolean;
+  amendedByUid?: string;
+  amendedByName?: string;
+  amendedAt?: string;
+  lastAmendmentReason?: string;
+  releasedToPatient: boolean;
+  releasedAt?: string;
+  releasedByUid?: string;
+  releasedByName?: string;
+  attachments?: ImagingReportAttachmentRef[];
+  revisionNumber: number;
+  revisionHistory: ImagingReportRevision[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TelemedicineSessionStatus =
+  | 'Scheduled'
+  | 'Waiting for Doctor'
+  | 'Doctor Joined'
+  | 'Patient Joined'
+  | 'In Progress'
+  | 'Completed'
+  | 'Cancelled'
+  | 'No-Show';
+
+export interface TelemedicineConsentRecord {
+  id: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  purpose: string;
+  status: 'Granted' | 'Withdrawn';
+  grantedAt?: string;
+  withdrawnAt?: string;
+  limitationsAcknowledged: boolean;
+  recordingConsentGranted: false;
+  responsibleUid: string;
+  responsibleName: string;
+  branchId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TelemedicineWorkflowEvent {
+  timestamp: string;
+  status: TelemedicineSessionStatus;
+  actorUid: string;
+  actorName: string;
+  actorRole: string;
+  notes?: string;
+}
+
+export interface TelemedicineSessionRecord {
+  id: string;
+  sessionNumber: string;
+  appointmentId?: string;
+  appointmentNumber?: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientPhone: string;
+  doctorId: string;
+  doctorName: string;
+  branchId: string;
+  scheduledDate: string;
+  scheduledTime: string;
+  durationMinutes: number;
+  status: TelemedicineSessionStatus;
+  consentId: string;
+  videoProviderNotice: string;
+  participants: {
+    patientJoinedAt?: string;
+    doctorJoinedAt?: string;
+    completedAt?: string;
+  };
+  consultationId?: string;
+  billingStatus: 'Unbilled' | 'Billed' | 'Cancelled' | 'Refunded';
+  billedInvoiceId?: string;
+  billedInvoiceNumber?: string;
+  workflowHistory: TelemedicineWorkflowEvent[];
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+}
+
+

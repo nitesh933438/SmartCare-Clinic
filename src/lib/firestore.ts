@@ -67,8 +67,22 @@ import {
   DiagnosticOrder,
   DiagnosticSample,
   DiagnosticResultRecord,
+  DiagnosticQcConfig,
+  DiagnosticQcRecord,
+  CriticalResultAlert,
+  CriticalEscalationPolicy,
+  ImagingTestCatalogItem,
+  ImagingOrder,
+  ImagingAppointment,
+  ImagingReportRecord,
+  SpecialistDirectoryEntry,
+  ClinicalReferralRecord,
 } from '../types/clinic';
 import { sanitizeDiagnosticResultForPatient } from './laboratory';
+import {
+  filterImagingAppointmentsForPatient,
+  filterReleasedImagingReportsForPatient,
+} from './radiology';
 import { handleFirestoreError, OperationType } from './errorHandling';
 import { STAFF_ROLES, normalizeRolePermissions } from './permissions';
 import { normalizePatientCommunicationPreferences } from './communicationConsent';
@@ -590,6 +604,8 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   consentHistory: PatientConsentHistoryEntry[];
   documents: PatientDocumentRecord[];
   labResults: DiagnosticResultRecord[];
+  imagingAppointments: ImagingAppointment[];
+  imagingReports: ImagingReportRecord[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
 
@@ -609,6 +625,8 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     patConsentHistSnap,
     patDocsSnap,
     patLabResultsSnap,
+    patImagingAppointmentsSnap,
+    patImagingReportsSnap,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch((err) => {
       handleFirestoreError(err, OperationType.GET, `patients/${linkedPatientDocId}`);
@@ -668,7 +686,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       query(
         collection(db, 'notifications'),
         where('recipientUid', '==', uid),
-        where('category', 'in', ['appointments', 'finance', 'patient_portal', 'laboratory']),
+        where('category', 'in', ['appointments', 'finance', 'patient_portal', 'laboratory', 'radiology']),
         limit(50)
       )
     ).catch((err) => {
@@ -716,6 +734,23 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
         collection(db, 'diagnosticResults'),
         where('patientId', '==', linkedPatientDocId),
         where('processingStatus', '==', 'Completed'),
+        where('verificationStatus', '==', 'Verified'),
+        where('releasedToPatient', '==', true),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'imagingAppointments'),
+        where('patientId', '==', linkedPatientDocId),
+        where('status', 'in', ['Scheduled', 'Confirmed', 'Checked In', 'Rescheduled', 'Completed']),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'imagingReports'),
+        where('patientId', '==', linkedPatientDocId),
         where('verificationStatus', '==', 'Verified'),
         where('releasedToPatient', '==', true),
         limit(100)
@@ -791,6 +826,18 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       ? patLabResultsSnap.docs
           .map((d) => sanitizeDiagnosticResultForPatient(d.data() as DiagnosticResultRecord))
           .sort((a, b) => (b.verifiedAt || b.updatedAt).localeCompare(a.verifiedAt || a.updatedAt))
+      : [],
+    imagingAppointments: patImagingAppointmentsSnap
+      ? filterImagingAppointmentsForPatient(
+          patImagingAppointmentsSnap.docs.map((d) => d.data() as ImagingAppointment),
+          linkedPatientDocId
+        )
+      : [],
+    imagingReports: patImagingReportsSnap
+      ? filterReleasedImagingReportsForPatient(
+          patImagingReportsSnap.docs.map((d) => d.data() as ImagingReportRecord),
+          linkedPatientDocId
+        )
       : [],
   };
 }
@@ -2650,4 +2697,384 @@ export async function saveDiagnosticResultWithOrderSyncInFirestore(params: {
   }
 }
 
+// ============================================================================
+// PHASE 35: LABORATORY QC, CRITICAL RESULTS & ESCALATION POLICY FIRESTORE OPS
+// ============================================================================
 
+export async function listDiagnosticQcConfigsFromFirestore(
+  role: StaffRole | undefined,
+  labAuthorized?: boolean,
+  maxResults: number = 100
+): Promise<DiagnosticQcConfig[]> {
+  if (!role || role === 'Accountant' || (role === 'Receptionist' && !labAuthorized)) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'diagnosticQcConfigs'),
+        orderBy('updatedAt', 'desc'),
+        limit(maxResults)
+      )
+    );
+    return snap.docs.map((d) => d.data() as DiagnosticQcConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'diagnosticQcConfigs');
+    return [];
+  }
+}
+
+export async function upsertDiagnosticQcConfigInFirestore(
+  config: DiagnosticQcConfig
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'diagnosticQcConfigs', config.id), stripUndefinedFields(config));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticQcConfigs/${config.id}`);
+    return false;
+  }
+}
+
+export async function listDiagnosticQcRecordsFromFirestore(
+  role: StaffRole | undefined,
+  labAuthorized?: boolean,
+  maxResults: number = 200
+): Promise<DiagnosticQcRecord[]> {
+  if (!role || role === 'Accountant' || (role === 'Receptionist' && !labAuthorized)) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'diagnosticQcRecords'),
+        orderBy('timestamp', 'desc'),
+        limit(maxResults)
+      )
+    );
+    return snap.docs.map((d) => d.data() as DiagnosticQcRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'diagnosticQcRecords');
+    return [];
+  }
+}
+
+export async function upsertDiagnosticQcRecordInFirestore(
+  record: DiagnosticQcRecord
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'diagnosticQcRecords', record.id), stripUndefinedFields(record), {
+      merge: true,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticQcRecords/${record.id}`);
+    return false;
+  }
+}
+
+export async function listCriticalResultAlertsFromFirestore(
+  role: StaffRole | undefined,
+  labAuthorized?: boolean,
+  maxResults: number = 150
+): Promise<CriticalResultAlert[]> {
+  if (!role || role === 'Accountant' || (role === 'Receptionist' && !labAuthorized)) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'diagnosticCriticalAlerts'),
+        orderBy('flaggedAt', 'desc'),
+        limit(maxResults)
+      )
+    );
+    return snap.docs.map((d) => d.data() as CriticalResultAlert);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'diagnosticCriticalAlerts');
+    return [];
+  }
+}
+
+export async function upsertCriticalResultAlertWithResultSyncInFirestore(params: {
+  alert: CriticalResultAlert;
+  resultSync?: Partial<DiagnosticResultRecord>;
+}): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const alertRef = doc(db, 'diagnosticCriticalAlerts', params.alert.id);
+      const resRef = doc(db, 'diagnosticResults', params.alert.resultId);
+      const resSnap = await tx.get(resRef);
+      tx.set(alertRef, stripUndefinedFields(params.alert), { merge: true });
+      if (resSnap.exists() && params.resultSync) {
+        tx.update(resRef, stripUndefinedFields(params.resultSync));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `diagnosticCriticalAlerts/${params.alert.id}`
+    );
+    return false;
+  }
+}
+
+export async function loadLabSafetyPolicyFromFirestore(): Promise<CriticalEscalationPolicy | null> {
+  try {
+    const snap = await getDoc(doc(db, 'clinicSettings', 'labSafetyPolicy'));
+    return snap.exists() ? (snap.data() as CriticalEscalationPolicy) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'clinicSettings/labSafetyPolicy');
+    return null;
+  }
+}
+
+export async function saveLabSafetyPolicyInFirestore(
+  policy: CriticalEscalationPolicy
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'clinicSettings', 'labSafetyPolicy'), stripUndefinedFields(policy));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'clinicSettings/labSafetyPolicy');
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 36: RADIOLOGY & IMAGING MANAGEMENT FIRESTORE OPS
+// ============================================================================
+
+export async function listImagingTestsFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 150
+): Promise<ImagingTestCatalogItem[]> {
+  if (!role) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'imagingTests'), orderBy('name', 'asc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as ImagingTestCatalogItem);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'imagingTests');
+    return [];
+  }
+}
+
+export async function upsertImagingTestInFirestore(
+  test: ImagingTestCatalogItem
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'imagingTests', test.id), stripUndefinedFields(test), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `imagingTests/${test.id}`);
+    return false;
+  }
+}
+
+export async function listImagingOrdersFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 150
+): Promise<ImagingOrder[]> {
+  if (!role || role === 'Accountant') return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'imagingOrders'), orderBy('createdAt', 'desc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as ImagingOrder);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'imagingOrders');
+    return [];
+  }
+}
+
+export async function createImagingOrderInFirestore(order: ImagingOrder): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'imagingOrders', order.id), stripUndefinedFields(order));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `imagingOrders/${order.id}`);
+    return false;
+  }
+}
+
+export async function updateImagingOrderInFirestore(order: ImagingOrder): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'imagingOrders', order.id), stripUndefinedFields(order), {
+      merge: true,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `imagingOrders/${order.id}`);
+    return false;
+  }
+}
+
+export async function listImagingAppointmentsFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 200
+): Promise<ImagingAppointment[]> {
+  if (!role || role === 'Accountant') return [];
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'imagingAppointments'),
+        orderBy('scheduledDate', 'desc'),
+        limit(maxResults)
+      )
+    );
+    return snap.docs.map((d) => d.data() as ImagingAppointment);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'imagingAppointments');
+    return [];
+  }
+}
+
+export async function upsertImagingAppointmentWithOrderSyncInFirestore(params: {
+  appointment: ImagingAppointment;
+  orderUpdate?: Partial<ImagingOrder>;
+}): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const aptRef = doc(db, 'imagingAppointments', params.appointment.id);
+      const orderRef = doc(db, 'imagingOrders', params.appointment.orderId);
+      const orderSnap = await tx.get(orderRef);
+      tx.set(aptRef, stripUndefinedFields(params.appointment), { merge: true });
+      if (orderSnap.exists() && params.orderUpdate) {
+        tx.update(orderRef, stripUndefinedFields(params.orderUpdate));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `imagingAppointments/${params.appointment.id}`
+    );
+    return false;
+  }
+}
+
+export async function listImagingReportsFromFirestore(params: {
+  role: StaffRole | undefined;
+  labAuthorized?: boolean;
+  maxResults?: number;
+}): Promise<ImagingReportRecord[]> {
+  if (
+    !params.role ||
+    params.role === 'Accountant' ||
+    (params.role === 'Receptionist' && !params.labAuthorized)
+  ) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'imagingReports'),
+        orderBy('updatedAt', 'desc'),
+        limit(params.maxResults ?? 150)
+      )
+    );
+    return snap.docs.map((d) => d.data() as ImagingReportRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'imagingReports');
+    return [];
+  }
+}
+
+export async function saveImagingReportWithOrderSyncInFirestore(params: {
+  report: ImagingReportRecord;
+  orderUpdate?: Partial<ImagingOrder>;
+}): Promise<boolean> {
+  try {
+    await runTransaction(db, async (tx) => {
+      const repRef = doc(db, 'imagingReports', params.report.id);
+      const orderRef = doc(db, 'imagingOrders', params.report.orderId);
+      const orderSnap = await tx.get(orderRef);
+      tx.set(repRef, stripUndefinedFields(params.report), { merge: true });
+      if (orderSnap.exists() && params.orderUpdate) {
+        tx.update(orderRef, stripUndefinedFields(params.orderUpdate));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `imagingReports/${params.report.id}`);
+    return false;
+  }
+}
+
+// ==========================================
+// Phase 38: Clinical Referrals & Specialist Directory
+// ==========================================
+
+export async function listSpecialistDirectoryFromFirestore(
+  maxResults: number = 100
+): Promise<SpecialistDirectoryEntry[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'specialistDirectory'), orderBy('name', 'asc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as SpecialistDirectoryEntry);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'specialistDirectory');
+    return [];
+  }
+}
+
+export async function upsertSpecialistDirectoryEntryInFirestore(
+  entry: SpecialistDirectoryEntry
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'specialistDirectory', entry.id), stripUndefinedFields(entry), {
+      merge: true,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `specialistDirectory/${entry.id}`);
+    return false;
+  }
+}
+
+export async function listClinicalReferralsFromFirestore(
+  role: StaffRole | undefined,
+  maxResults: number = 150
+): Promise<ClinicalReferralRecord[]> {
+  if (!role || role === 'Accountant') return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'clinicalReferrals'), orderBy('createdAt', 'desc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as ClinicalReferralRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalReferrals');
+    return [];
+  }
+}
+
+export async function createClinicalReferralInFirestore(
+  referral: ClinicalReferralRecord
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'clinicalReferrals', referral.id), stripUndefinedFields(referral));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `clinicalReferrals/${referral.id}`);
+    return false;
+  }
+}
+
+export async function updateClinicalReferralInFirestore(
+  referralId: string,
+  updates: Partial<ClinicalReferralRecord>
+): Promise<boolean> {
+  try {
+    await updateDoc(doc(db, 'clinicalReferrals', referralId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `clinicalReferrals/${referralId}`);
+    return false;
+  }
+}

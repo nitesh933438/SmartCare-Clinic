@@ -1598,5 +1598,1007 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       );
     });
   });
+
+  describe('J. Phase 35: Laboratory QC, Critical Result Safety & Permission Hardening', () => {
+    const adminCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+    const doctorCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+    const recepCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.receptionist.uid, {
+          email: TEST_USERS.receptionist.email,
+          email_verified: true,
+        })
+      );
+    const pharmaCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+    const acctCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+    const patient1Ctx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient1.uid, {
+          email: TEST_USERS.patient1.email,
+          email_verified: true,
+        })
+      );
+
+    it('blocks staff from modifying own labAuthorized field and blocks cross-order/rejected sample result writes', async () => {
+      const admin = adminCtx();
+      const pharma = pharmaCtx();
+      const doctor = doctorCtx();
+
+      // Even Admin cannot modify own labAuthorized field in /users/{uid}
+      await assertFails(
+        updateDoc(doc(admin, 'users', TEST_USERS.admin.uid), {
+          labAuthorized: true,
+        })
+      );
+
+      // Seed orders A & B plus a Collected sample for Order A and a Rejected sample for Order B
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        const makeOrder = (id: string, patId: string, patName: string) => ({
+          id,
+          orderNumber: `LAB-35-${id}`,
+          patientId: patId,
+          patientName: patName,
+          consultationId: 'cons-35-sec',
+          doctorName: TEST_USERS.doctor.name,
+          orderingBranchId: 'branch-main',
+          performingBranchId: 'branch-main',
+          tests: [
+            {
+              testId: 'test-cbc',
+              testCode: 'CBC01',
+              testName: 'Complete Blood Count',
+              category: 'Hematology',
+              sampleType: 'Blood',
+              unitPrice: 450,
+              taxPercent: 0,
+            },
+          ],
+          clinicalReason: 'CBC follow-up',
+          priority: 'Urgent',
+          status: 'Sample Collected',
+          billingStatus: 'Unbilled',
+          createdAt: '2026-06-20T09:00:00Z',
+          createdByUid: TEST_USERS.doctor.uid,
+          createdByName: TEST_USERS.doctor.name,
+          updatedAt: '2026-06-20T09:00:00Z',
+        });
+
+        await setDoc(
+          doc(db, 'diagnosticOrders', 'ord-35-sec-a'),
+          makeOrder('ord-35-sec-a', TEST_USERS.patient1.patientDocId, TEST_USERS.patient1.name)
+        );
+        await setDoc(
+          doc(db, 'diagnosticOrders', 'ord-35-sec-b'),
+          makeOrder('ord-35-sec-b', TEST_USERS.patient2.patientDocId, TEST_USERS.patient2.name)
+        );
+
+        await setDoc(doc(db, 'diagnosticSamples', 'smp-35-sec-a'), {
+          id: 'smp-35-sec-a',
+          sampleId: 'SMP-35-A',
+          barcodeValue: 'SC-LAB-35-A',
+          orderId: 'ord-35-sec-a',
+          orderNumber: 'LAB-35-ord-35-sec-a',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          branchId: 'branch-main',
+          sampleType: 'Blood',
+          collectionStatus: 'Collected',
+          trackingHistory: [
+            {
+              timestamp: '2026-06-20T09:10:00Z',
+              status: 'Collected',
+              actorUid: TEST_USERS.pharmacist.uid,
+              actorName: 'Vikram Pharma',
+            },
+          ],
+          createdAt: '2026-06-20T09:10:00Z',
+          updatedAt: '2026-06-20T09:10:00Z',
+        });
+
+        await setDoc(doc(db, 'diagnosticSamples', 'smp-35-sec-b-rej'), {
+          id: 'smp-35-sec-b-rej',
+          sampleId: 'SMP-35-B',
+          barcodeValue: 'SC-LAB-35-B',
+          orderId: 'ord-35-sec-b',
+          orderNumber: 'LAB-35-ord-35-sec-b',
+          patientId: TEST_USERS.patient2.patientDocId,
+          patientName: TEST_USERS.patient2.name,
+          branchId: 'branch-main',
+          sampleType: 'Blood',
+          collectionStatus: 'Rejected',
+          trackingHistory: [
+            {
+              timestamp: '2026-06-20T09:10:00Z',
+              status: 'Rejected',
+              actorUid: TEST_USERS.pharmacist.uid,
+              actorName: 'Vikram Pharma',
+            },
+          ],
+          createdAt: '2026-06-20T09:10:00Z',
+          updatedAt: '2026-06-20T09:10:00Z',
+        });
+      });
+
+      const validResPayload = {
+        id: 'labres-35-sec-1',
+        reportNumber: 'RPT-35-SEC-1',
+        orderId: 'ord-35-sec-a',
+        orderNumber: 'LAB-35-ord-35-sec-a',
+        sampleId: 'smp-35-sec-a',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        consultationId: 'cons-35-sec',
+        doctorName: TEST_USERS.doctor.name,
+        orderingBranchId: 'branch-main',
+        performingBranchId: 'branch-main',
+        processingStatus: 'Completed',
+        enteredByUid: TEST_USERS.pharmacist.uid,
+        enteredByName: 'Vikram Pharma',
+        enteredAt: '2026-06-20T10:00:00Z',
+        entries: [],
+        processingHistory: [
+          {
+            timestamp: '2026-06-20T10:00:00Z',
+            status: 'Completed',
+            actorUid: TEST_USERS.pharmacist.uid,
+            actorName: 'Vikram Pharma',
+          },
+        ],
+        verificationStatus: 'Unverified',
+        releasedToPatient: false,
+        revisionNumber: 1,
+        revisionHistory: [],
+        createdAt: '2026-06-20T10:00:00Z',
+        updatedAt: '2026-06-20T10:00:00Z',
+      };
+
+      // Mismatched sample -> order fails at Firestore rule level
+      await assertFails(
+        setDoc(doc(pharma, 'diagnosticResults', 'labres-35-mismatch'), {
+          ...validResPayload,
+          id: 'labres-35-mismatch',
+          orderId: 'ord-35-sec-b',
+          patientId: TEST_USERS.patient2.patientDocId,
+          sampleId: 'smp-35-sec-a',
+        })
+      );
+
+      // Rejected sample cannot accept new lab result
+      await assertFails(
+        setDoc(doc(pharma, 'diagnosticResults', 'labres-35-rejected'), {
+          ...validResPayload,
+          id: 'labres-35-rejected',
+          orderId: 'ord-35-sec-b',
+          patientId: TEST_USERS.patient2.patientDocId,
+          sampleId: 'smp-35-sec-b-rej',
+        })
+      );
+
+      // Matching order + active Collected sample succeeds
+      await assertSucceeds(setDoc(doc(pharma, 'diagnosticResults', 'labres-35-sec-1'), validResPayload));
+      expect(doctor).toBeTruthy();
+    });
+
+    it('enforces QC segregation of duties, Accountant/Patient isolation, and Doctor-only critical acknowledgement', async () => {
+      const admin = adminCtx();
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const pharma = pharmaCtx();
+      const acct = acctCtx();
+      const pat1 = patient1Ctx();
+
+      const qcCfg = {
+        id: 'qccfg-35-1',
+        controlTestName: 'Hematology Tri-Level QC',
+        diagnosticTestId: 'test-cbc',
+        diagnosticTestCode: 'CBC01',
+        diagnosticTestName: 'Complete Blood Count',
+        unit: 'g/dL',
+        qcLimitsConfigured: true,
+        minLimit: 11.5,
+        maxLimit: 13.5,
+        active: true,
+        branchIds: ['branch-main'],
+        configuredByUid: TEST_USERS.admin.uid,
+        configuredByName: 'Dr. Admin',
+        configuredByRole: 'Admin',
+        configuredAt: '2026-06-20T08:00:00Z',
+        updatedAt: '2026-06-20T08:00:00Z',
+      };
+
+      // Non-lab Receptionist & Accountant cannot write QC config
+      await assertFails(setDoc(doc(recep, 'diagnosticQcConfigs', 'qccfg-35-1'), qcCfg));
+      await assertFails(setDoc(doc(acct, 'diagnosticQcConfigs', 'qccfg-35-1'), qcCfg));
+      await assertSucceeds(setDoc(doc(admin, 'diagnosticQcConfigs', 'qccfg-35-1'), qcCfg));
+
+      const qcRecFailed = {
+        id: 'qcrec-35-1',
+        qcNumber: 'QC-35-100',
+        qcConfigId: 'qccfg-35-1',
+        controlTestName: 'Hematology Tri-Level QC',
+        diagnosticTestId: 'test-cbc',
+        diagnosticTestCode: 'CBC01',
+        diagnosticTestName: 'Complete Blood Count',
+        branchId: 'branch-main',
+        qcResult: '15.0',
+        numericValue: 15.0,
+        unit: 'g/dL',
+        timestamp: '2026-06-20T09:00:00Z',
+        recordedByUid: TEST_USERS.pharmacist.uid,
+        recordedByName: 'Vikram Pharma',
+        reviewStatus: 'Failed',
+        failureReason: 'Exceeded upper QC limit',
+        correctiveAction: 'Analyzer recalibration triggered',
+        blocksTestProcessing: true,
+        qcHistory: [
+          {
+            timestamp: '2026-06-20T09:00:00Z',
+            action: 'QC_RECORDED',
+            actorUid: TEST_USERS.pharmacist.uid,
+            actorName: 'Vikram Pharma',
+            actorRole: 'Pharmacist',
+            newStatus: 'Failed',
+            notes: 'Out of limits',
+          },
+        ],
+        createdAt: '2026-06-20T09:00:00Z',
+        updatedAt: '2026-06-20T09:00:00Z',
+      };
+
+      await assertSucceeds(setDoc(doc(pharma, 'diagnosticQcRecords', 'qcrec-35-1'), qcRecFailed));
+
+      // Patient & Accountant cannot read QC records
+      await assertFails(getDoc(doc(pat1, 'diagnosticQcRecords', 'qcrec-35-1')));
+      await assertFails(getDoc(doc(acct, 'diagnosticQcRecords', 'qcrec-35-1')));
+
+      // Lab technician CANNOT self-clear their own failed QC record (segregation of duties)
+      await assertFails(
+        updateDoc(doc(pharma, 'diagnosticQcRecords', 'qcrec-35-1'), {
+          reviewStatus: 'Cleared',
+          blocksTestProcessing: false,
+          qcHistory: [
+            ...qcRecFailed.qcHistory,
+            {
+              timestamp: '2026-06-20T09:05:00Z',
+              action: 'QC_REVIEWED',
+              actorUid: TEST_USERS.pharmacist.uid,
+              actorName: 'Vikram Pharma',
+              actorRole: 'Pharmacist',
+              previousStatus: 'Failed',
+              newStatus: 'Cleared',
+            },
+          ],
+          updatedAt: '2026-06-20T09:05:00Z',
+        })
+      );
+
+      // Admin CAN clear QC record with append-only history
+      await assertSucceeds(
+        updateDoc(doc(admin, 'diagnosticQcRecords', 'qcrec-35-1'), {
+          reviewStatus: 'Cleared',
+          reviewedByUid: TEST_USERS.admin.uid,
+          reviewedByName: 'Dr. Admin',
+          reviewedAt: '2026-06-20T09:10:00Z',
+          blocksTestProcessing: false,
+          qcHistory: [
+            ...qcRecFailed.qcHistory,
+            {
+              timestamp: '2026-06-20T09:10:00Z',
+              action: 'QC_REVIEWED',
+              actorUid: TEST_USERS.admin.uid,
+              actorName: 'Dr. Admin',
+              actorRole: 'Admin',
+              previousStatus: 'Failed',
+              newStatus: 'Cleared',
+              notes: 'Supervisor verified repeat QC run',
+            },
+          ],
+          updatedAt: '2026-06-20T09:10:00Z',
+        })
+      );
+
+      // Seed linked diagnostic result for critical alert test
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'diagnosticResults', 'labres-crit-35'), {
+          id: 'labres-crit-35',
+          reportNumber: 'RPT-CRIT-35',
+          orderId: 'ord-crit-35',
+          orderNumber: 'LAB-CRIT-35',
+          sampleId: 'smp-crit-35',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          consultationId: 'cons-crit-35',
+          doctorName: TEST_USERS.doctor.name,
+          orderingBranchId: 'branch-main',
+          performingBranchId: 'branch-main',
+          processingStatus: 'Completed',
+          entries: [],
+          processingHistory: [
+            {
+              timestamp: '2026-06-20T09:30:00Z',
+              status: 'Completed',
+              actorUid: TEST_USERS.pharmacist.uid,
+              actorName: 'Vikram Pharma',
+            },
+          ],
+          verificationStatus: 'Unverified',
+          releasedToPatient: false,
+          revisionNumber: 1,
+          revisionHistory: [],
+          createdAt: '2026-06-20T09:30:00Z',
+          updatedAt: '2026-06-20T09:30:00Z',
+        });
+      });
+
+      const critAlert = {
+        id: 'crit-35-sec',
+        alertNumber: 'CRIT-SEC-01',
+        resultId: 'labres-crit-35',
+        reportNumber: 'RPT-CRIT-35',
+        orderId: 'ord-crit-35',
+        orderNumber: 'LAB-CRIT-35',
+        sampleId: 'smp-crit-35',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        orderingBranchId: 'branch-main',
+        performingBranchId: 'branch-main',
+        doctorName: TEST_USERS.doctor.name,
+        criticalBasis: 'Configured Clinical Rule',
+        clinicalJustification: 'Configured Hemoglobin critical rule matched (6.4 g/dL)',
+        flaggedByUid: TEST_USERS.pharmacist.uid,
+        flaggedByName: 'Vikram Pharma',
+        flaggedByRole: 'Pharmacist',
+        flaggedAt: '2026-06-20T09:35:00Z',
+        status: 'Pending Acknowledgement',
+        alertHistory: [
+          {
+            timestamp: '2026-06-20T09:35:00Z',
+            event: 'Created',
+            actorUid: TEST_USERS.pharmacist.uid,
+            actorName: 'Vikram Pharma',
+            actorRole: 'Pharmacist',
+            notes: 'Critical rule triggered',
+          },
+        ],
+        createdAt: '2026-06-20T09:35:00Z',
+        updatedAt: '2026-06-20T09:35:00Z',
+      };
+
+      await assertSucceeds(setDoc(doc(pharma, 'diagnosticCriticalAlerts', 'crit-35-sec'), critAlert));
+
+      // Patient & Accountant cannot read critical alerts
+      await assertFails(getDoc(doc(pat1, 'diagnosticCriticalAlerts', 'crit-35-sec')));
+      await assertFails(getDoc(doc(acct, 'diagnosticCriticalAlerts', 'crit-35-sec')));
+
+      // Admin CANNOT falsely mark Doctor acknowledgement
+      await assertFails(
+        updateDoc(doc(admin, 'diagnosticCriticalAlerts', 'crit-35-sec'), {
+          status: 'Acknowledged',
+          acknowledgedByUid: TEST_USERS.admin.uid,
+          acknowledgedByName: 'Dr. Admin',
+          acknowledgedAt: '2026-06-20T09:40:00Z',
+          alertHistory: [
+            ...critAlert.alertHistory,
+            {
+              timestamp: '2026-06-20T09:40:00Z',
+              event: 'Acknowledged',
+              actorUid: TEST_USERS.admin.uid,
+              actorName: 'Dr. Admin',
+              actorRole: 'Admin',
+            },
+          ],
+          updatedAt: '2026-06-20T09:40:00Z',
+        })
+      );
+
+      // Active Doctor CAN acknowledge critical alert with append-only history
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'diagnosticCriticalAlerts', 'crit-35-sec'), {
+          status: 'Acknowledged',
+          acknowledgedByUid: TEST_USERS.doctor.uid,
+          acknowledgedByName: TEST_USERS.doctor.name,
+          acknowledgedAt: '2026-06-20T09:45:00Z',
+          alertHistory: [
+            ...critAlert.alertHistory,
+            {
+              timestamp: '2026-06-20T09:45:00Z',
+              event: 'Acknowledged',
+              actorUid: TEST_USERS.doctor.uid,
+              actorName: TEST_USERS.doctor.name,
+              actorRole: 'Doctor',
+              notes: 'Doctor reviewed critical report.',
+            },
+          ],
+          updatedAt: '2026-06-20T09:45:00Z',
+        })
+      );
+    });
+  });
+
+  describe('K. Phase 36: Radiology & Imaging Security Rules', () => {
+    const adminCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+    const doctorCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+    const recepCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.receptionist.uid, {
+          email: TEST_USERS.receptionist.email,
+          email_verified: true,
+        })
+      );
+    const pharmaCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+    const acctCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+
+    it('restricts imagingTests catalogue mutations to Admin/Doctor/labAuthorized staff while allowing verified reads', async () => {
+      const admin = adminCtx();
+      const recep = recepCtx();
+      const acct = acctCtx();
+      const pat1 = patient1Ctx();
+
+      const studyPayload = {
+        id: 'img-test-xr1',
+        testCode: 'XR-CHEST',
+        name: 'X-Ray Chest PA',
+        modality: 'X-Ray',
+        bodyRegion: 'Chest',
+        preparationInstructions: 'Remove metal jewelry',
+        turnaroundHours: 4,
+        price: 650,
+        taxPercent: 5,
+        branchIds: ['branch-main'],
+        active: true,
+        createdAt: '2026-06-25T09:00:00Z',
+        updatedAt: '2026-06-25T09:00:00Z',
+      };
+
+      // Receptionist, Accountant, and Patient cannot create catalogue items
+      await assertFails(setDoc(doc(recep, 'imagingTests', 'img-test-xr1'), studyPayload));
+      await assertFails(setDoc(doc(acct, 'imagingTests', 'img-test-xr1'), studyPayload));
+      await assertFails(setDoc(doc(pat1, 'imagingTests', 'img-test-xr1'), studyPayload));
+
+      // Admin can create; active staff and verified patient can read
+      await assertSucceeds(setDoc(doc(admin, 'imagingTests', 'img-test-xr1'), studyPayload));
+      await assertSucceeds(getDoc(doc(recep, 'imagingTests', 'img-test-xr1')));
+      await assertSucceeds(getDoc(doc(pat1, 'imagingTests', 'img-test-xr1')));
+    });
+
+    it('enforces Doctor-only imagingOrders creation, Doctor-only verification status sync, and blocks Accountant reads/writes', async () => {
+      const admin = adminCtx();
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const acct = acctCtx();
+      const pat1 = patient1Ctx();
+
+      const validOrder = {
+        id: 'img-ord-36-1',
+        orderNumber: 'IMG-2026-0001',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        consultationId: 'cons-36-1',
+        doctorId: TEST_USERS.doctor.uid,
+        doctorName: TEST_USERS.doctor.name,
+        orderingBranchId: 'branch-main',
+        performingBranchId: 'branch-main',
+        studies: [
+          {
+            testId: 'img-test-xr1',
+            testCode: 'XR-CHEST',
+            testName: 'X-Ray Chest PA',
+            modality: 'X-Ray',
+            bodyRegion: 'Chest',
+            preparationInstructions: 'Remove metal jewelry',
+            turnaroundHours: 4,
+            unitPrice: 650,
+            taxPercent: 5,
+          },
+        ],
+        clinicalIndication: 'Persistent cough > 14 days',
+        priority: 'Routine',
+        status: 'Ordered',
+        billingStatus: 'Unbilled',
+        workflowHistory: [
+          {
+            timestamp: '2026-06-25T10:00:00Z',
+            status: 'Ordered',
+            actorUid: TEST_USERS.doctor.uid,
+            actorName: TEST_USERS.doctor.name,
+            actorRole: 'Doctor',
+          },
+        ],
+        createdAt: '2026-06-25T10:00:00Z',
+        createdByUid: TEST_USERS.doctor.uid,
+        createdByName: TEST_USERS.doctor.name,
+        updatedAt: '2026-06-25T10:00:00Z',
+      };
+
+      // Admin, Receptionist, Accountant, Patient cannot create imagingOrders
+      await assertFails(
+        setDoc(doc(admin, 'imagingOrders', 'img-ord-36-1'), {
+          ...validOrder,
+          createdByUid: TEST_USERS.admin.uid,
+        })
+      );
+      await assertFails(
+        setDoc(doc(recep, 'imagingOrders', 'img-ord-36-1'), {
+          ...validOrder,
+          createdByUid: TEST_USERS.receptionist.uid,
+        })
+      );
+      await assertFails(setDoc(doc(acct, 'imagingOrders', 'img-ord-36-1'), validOrder));
+      await assertFails(setDoc(doc(pat1, 'imagingOrders', 'img-ord-36-1'), validOrder));
+
+      // Doctor creates valid imagingOrder
+      await assertSucceeds(setDoc(doc(doctor, 'imagingOrders', 'img-ord-36-1'), validOrder));
+
+      // Receptionist can advance check-in workflow status with workflowHistory growth
+      await assertSucceeds(
+        updateDoc(doc(recep, 'imagingOrders', 'img-ord-36-1'), {
+          status: 'Patient Checked In',
+          workflowHistory: [
+            ...validOrder.workflowHistory,
+            {
+              timestamp: '2026-06-25T10:20:00Z',
+              status: 'Patient Checked In',
+              actorUid: TEST_USERS.receptionist.uid,
+              actorName: 'Anita Desk',
+              actorRole: 'Receptionist',
+            },
+          ],
+          updatedAt: '2026-06-25T10:20:00Z',
+        })
+      );
+
+      // Non-Doctor CANNOT advance order to Report Verified or Released to Patient
+      await assertFails(
+        updateDoc(doc(admin, 'imagingOrders', 'img-ord-36-1'), {
+          status: 'Report Verified',
+          workflowHistory: [
+            ...validOrder.workflowHistory,
+            {
+              timestamp: '2026-06-25T10:25:00Z',
+              status: 'Report Verified',
+              actorUid: TEST_USERS.admin.uid,
+              actorName: 'Dr. Admin',
+              actorRole: 'Admin',
+            },
+          ],
+          updatedAt: '2026-06-25T10:25:00Z',
+        })
+      );
+
+      // Accountant can read single order for invoice reconciliation via getDoc, NOT list orders or mutate workflow
+      await assertFails(
+        updateDoc(doc(acct, 'imagingOrders', 'img-ord-36-1'), {
+          status: 'Scheduled',
+          workflowHistory: [
+            ...validOrder.workflowHistory,
+            {
+              timestamp: '2026-06-25T10:30:00Z',
+              status: 'Scheduled',
+              actorUid: TEST_USERS.accountant.uid,
+              actorName: 'Suresh Accounts',
+              actorRole: 'Accountant',
+            },
+          ],
+          updatedAt: '2026-06-25T10:30:00Z',
+        })
+      );
+    });
+
+    it('isolates imagingAppointments to patient-owned active appointments and blocks Accountant mutations', async () => {
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const acct = acctCtx();
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'imagingOrders', 'img-ord-apt'), {
+          id: 'img-ord-apt',
+          orderNumber: 'IMG-2026-0002',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          consultationId: 'cons-apt-1',
+          doctorId: TEST_USERS.doctor.uid,
+          doctorName: TEST_USERS.doctor.name,
+          orderingBranchId: 'branch-main',
+          performingBranchId: 'branch-main',
+          studies: [
+            {
+              testId: 'img-test-xr1',
+              testCode: 'XR-CHEST',
+              testName: 'X-Ray Chest PA',
+              modality: 'X-Ray',
+            },
+          ],
+          clinicalIndication: 'Follow-up chest scan',
+          priority: 'Routine',
+          status: 'Ordered',
+          billingStatus: 'Unbilled',
+          workflowHistory: [
+            {
+              timestamp: '2026-06-25T09:00:00Z',
+              status: 'Ordered',
+              actorUid: TEST_USERS.doctor.uid,
+              actorName: TEST_USERS.doctor.name,
+              actorRole: 'Doctor',
+            },
+          ],
+          createdAt: '2026-06-25T09:00:00Z',
+          createdByUid: TEST_USERS.doctor.uid,
+          createdByName: TEST_USERS.doctor.name,
+          updatedAt: '2026-06-25T09:00:00Z',
+        });
+      });
+
+      const aptDoc = {
+        id: 'img-apt-36-1',
+        appointmentNumber: 'IMG-APT-001',
+        orderId: 'img-ord-apt',
+        orderNumber: 'IMG-2026-0002',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        branchId: 'branch-main',
+        modality: 'X-Ray',
+        studySummary: 'XR-CHEST (X-Ray Chest PA)',
+        scheduledDate: '2026-06-28',
+        scheduledTime: '10:00 AM',
+        durationMinutes: 20,
+        preparationInstructions: 'Remove metallic jewelry.',
+        status: 'Confirmed',
+        createdByUid: TEST_USERS.receptionist.uid,
+        createdByName: 'Anita Desk',
+        createdAt: '2026-06-25T09:30:00Z',
+        updatedAt: '2026-06-25T09:30:00Z',
+      };
+
+      // Accountant denied creating/reading imagingAppointments
+      await assertFails(setDoc(doc(acct, 'imagingAppointments', 'img-apt-36-1'), aptDoc));
+
+      // Receptionist creates appointment; patient1 reads own; patient2 denied
+      await assertSucceeds(setDoc(doc(recep, 'imagingAppointments', 'img-apt-36-1'), aptDoc));
+      await assertSucceeds(getDoc(doc(pat1, 'imagingAppointments', 'img-apt-36-1')));
+      await assertFails(getDoc(doc(pat2, 'imagingAppointments', 'img-apt-36-1')));
+      await assertFails(getDoc(doc(acct, 'imagingAppointments', 'img-apt-36-1')));
+
+      // Doctor can reschedule
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'imagingAppointments', 'img-apt-36-1'), {
+          scheduledTime: '11:30 AM',
+          status: 'Rescheduled',
+          rescheduledFromDate: '2026-06-28',
+          rescheduledFromTime: '10:00 AM',
+          rescheduleReason: 'Scanner calibration slot',
+          updatedAt: '2026-06-25T10:00:00Z',
+        })
+      );
+    });
+
+    it('enforces Doctor-only verification/release and revision-preserving amendment on imagingReports, plus strict Patient Portal isolation', async () => {
+      const admin = adminCtx();
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const pharma = pharmaCtx();
+      const acct = acctCtx();
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        // Promote pharmacist to labAuthorized for imaging technician workflow
+        await updateDoc(doc(db, 'users', TEST_USERS.pharmacist.uid), { labAuthorized: true });
+        await setDoc(doc(db, 'imagingOrders', 'img-ord-rpt'), {
+          id: 'img-ord-rpt',
+          orderNumber: 'IMG-2026-0003',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          consultationId: 'cons-rpt-1',
+          doctorId: TEST_USERS.doctor.uid,
+          doctorName: TEST_USERS.doctor.name,
+          orderingBranchId: 'branch-main',
+          performingBranchId: 'branch-main',
+          studies: [
+            {
+              testId: 'img-test-xr1',
+              testCode: 'XR-CHEST',
+              testName: 'X-Ray Chest PA',
+              modality: 'X-Ray',
+            },
+          ],
+          clinicalIndication: 'Fever & chest pain',
+          priority: 'Urgent',
+          status: 'Images Acquired',
+          billingStatus: 'Unbilled',
+          workflowHistory: [
+            {
+              timestamp: '2026-06-25T09:00:00Z',
+              status: 'Ordered',
+              actorUid: TEST_USERS.doctor.uid,
+              actorName: TEST_USERS.doctor.name,
+              actorRole: 'Doctor',
+            },
+          ],
+          createdAt: '2026-06-25T09:00:00Z',
+          createdByUid: TEST_USERS.doctor.uid,
+          createdByName: TEST_USERS.doctor.name,
+          updatedAt: '2026-06-25T09:00:00Z',
+        });
+      });
+
+      const draftReport = {
+        id: 'img-rpt-36-1',
+        reportNumber: 'IMG-RPT-003',
+        orderId: 'img-ord-rpt',
+        orderNumber: 'IMG-2026-0003',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        consultationId: 'cons-rpt-1',
+        doctorId: TEST_USERS.doctor.uid,
+        doctorName: TEST_USERS.doctor.name,
+        orderingBranchId: 'branch-main',
+        performingBranchId: 'branch-main',
+        modality: 'X-Ray',
+        studySummary: 'XR-CHEST (X-Ray Chest PA)',
+        findings: 'Clear lung fields, normal cardiac silhouette.',
+        impression: 'No acute cardiopulmonary abnormality.',
+        verificationStatus: 'Draft',
+        releasedToPatient: false,
+        authoredByUid: TEST_USERS.pharmacist.uid,
+        authoredByName: 'Vikram Pharma',
+        authoredByRole: 'Pharmacist',
+        authoredAt: '2026-06-25T10:15:00Z',
+        revisionNumber: 1,
+        revisionHistory: [],
+        attachments: [],
+        createdAt: '2026-06-25T10:15:00Z',
+        updatedAt: '2026-06-25T10:15:00Z',
+      };
+
+      // Self-release on create rejected
+      await assertFails(
+        setDoc(doc(pharma, 'imagingReports', 'img-rpt-36-1'), {
+          ...draftReport,
+          verificationStatus: 'Verified',
+          releasedToPatient: true,
+        })
+      );
+
+      // Valid Draft created by labAuthorized imaging staff
+      await assertSucceeds(setDoc(doc(pharma, 'imagingReports', 'img-rpt-36-1'), draftReport));
+
+      // Draft hidden from patient, receptionist, and accountant
+      await assertFails(getDoc(doc(pat1, 'imagingReports', 'img-rpt-36-1')));
+      await assertFails(getDoc(doc(recep, 'imagingReports', 'img-rpt-36-1')));
+      await assertFails(getDoc(doc(acct, 'imagingReports', 'img-rpt-36-1')));
+
+      // Admin & imaging tech CANNOT verify or release report
+      await assertFails(
+        updateDoc(doc(admin, 'imagingReports', 'img-rpt-36-1'), {
+          verificationStatus: 'Verified',
+          verifiedByUid: TEST_USERS.admin.uid,
+          releasedToPatient: true,
+          updatedAt: '2026-06-25T10:25:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(pharma, 'imagingReports', 'img-rpt-36-1'), {
+          verificationStatus: 'Verified',
+          verifiedByUid: TEST_USERS.pharmacist.uid,
+          releasedToPatient: true,
+          updatedAt: '2026-06-25T10:26:00Z',
+        })
+      );
+
+      // Doctor verifies and releases to Patient Portal
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'imagingReports', 'img-rpt-36-1'), {
+          verificationStatus: 'Verified',
+          verifiedByUid: TEST_USERS.doctor.uid,
+          verifiedByName: TEST_USERS.doctor.name,
+          verifiedAt: '2026-06-25T10:30:00Z',
+          releasedToPatient: true,
+          releasedAt: '2026-06-25T10:30:00Z',
+          releasedByUid: TEST_USERS.doctor.uid,
+          releasedByName: TEST_USERS.doctor.name,
+          updatedAt: '2026-06-25T10:30:00Z',
+        })
+      );
+
+      // Patient 1 reads own verified & released report; Patient 2 denied
+      await assertSucceeds(getDoc(doc(pat1, 'imagingReports', 'img-rpt-36-1')));
+      await assertFails(getDoc(doc(pat2, 'imagingReports', 'img-rpt-36-1')));
+
+      // Silent amendment without incrementing revisionHistory/revisionNumber denied even for Doctor
+      await assertFails(
+        updateDoc(doc(doctor, 'imagingReports', 'img-rpt-36-1'), {
+          findings: 'Silently altered findings without revision snapshot',
+          verifiedByUid: TEST_USERS.doctor.uid,
+          updatedAt: '2026-06-25T10:40:00Z',
+        })
+      );
+
+      // Doctor revision-preserving amendment succeeds
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'imagingReports', 'img-rpt-36-1'), {
+          findings: 'Subtle right basal linear atelectasis noted on review.',
+          impression: 'Minimal right basal linear atelectasis.',
+          isAmended: true,
+          amendedByUid: TEST_USERS.doctor.uid,
+          amendedByName: TEST_USERS.doctor.name,
+          amendedAt: '2026-06-25T10:45:00Z',
+          lastAmendmentReason: 'Additional review of right lower zone',
+          revisionNumber: 2,
+          revisionHistory: [
+            {
+              revisionNumber: 1,
+              amendedAt: '2026-06-25T10:45:00Z',
+              amendedByUid: TEST_USERS.doctor.uid,
+              amendedByName: TEST_USERS.doctor.name,
+              reason: 'Additional review of right lower zone',
+              previousFindings: draftReport.findings,
+              previousImpression: draftReport.impression,
+              previousVerificationStatus: 'Verified',
+            },
+          ],
+          verifiedByUid: TEST_USERS.doctor.uid,
+          updatedAt: '2026-06-25T10:45:00Z',
+        })
+      );
+    });
+
+    it('SECTION L: Clinical Referral & Specialist Coordination Security Rules', async () => {
+      const admin = testEnv.authenticatedContext(TEST_USERS.admin.uid).firestore();
+      const doctor = testEnv.authenticatedContext(TEST_USERS.doctor.uid).firestore();
+      const recep = testEnv.authenticatedContext(TEST_USERS.receptionist.uid).firestore();
+      const acct = testEnv.authenticatedContext(TEST_USERS.accountant.uid).firestore();
+      const pat1 = testEnv.authenticatedContext(TEST_USERS.patient1.uid).firestore();
+      const pat2 = testEnv.authenticatedContext(TEST_USERS.patient2.uid).firestore();
+
+      const specialistDoc = {
+        id: 'spec-cardio-1',
+        name: 'Dr. Vikram Malhotra',
+        department: 'Cardiology',
+        designation: 'Senior Interventional Cardiologist',
+        qualification: 'DM Cardiology',
+        branchId: 'branch-main',
+        workingDays: ['Monday', 'Wednesday', 'Friday'],
+        workingHours: '10:00 - 14:00',
+        slotDurationMinutes: 30,
+        active: true,
+        acceptingReferrals: true,
+        createdAt: '2026-12-08T10:00:00Z',
+        updatedAt: '2026-12-08T10:00:00Z',
+      };
+
+      // Admin creates specialist directory entry; non-admin denied
+      await assertFails(setDoc(doc(doctor, 'specialistDirectory', 'spec-cardio-1'), specialistDoc));
+      await assertFails(setDoc(doc(recep, 'specialistDirectory', 'spec-cardio-1'), specialistDoc));
+      await assertSucceeds(setDoc(doc(admin, 'specialistDirectory', 'spec-cardio-1'), specialistDoc));
+
+      // Authenticated users can read specialist directory
+      await assertSucceeds(getDoc(doc(doctor, 'specialistDirectory', 'spec-cardio-1')));
+      await assertSucceeds(getDoc(doc(pat1, 'specialistDirectory', 'spec-cardio-1')));
+
+      const referralDoc = {
+        id: 'ref-38-001',
+        referralNumber: 'REF-2026-0001',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        patientPhone: '9876543210',
+        consultationId: 'cons-38-1',
+        referringDoctorId: TEST_USERS.doctor.uid,
+        referringDoctorName: TEST_USERS.doctor.name,
+        referringBranchId: 'branch-main',
+        destinationType: 'Internal Specialist',
+        destinationSpecialistId: 'spec-cardio-1',
+        destinationSpecialistName: 'Dr. Vikram Malhotra',
+        destinationDepartment: 'Cardiology',
+        referralDate: '2026-12-08',
+        priority: 'Urgent',
+        clinicalReason: 'Exertional angina evaluation',
+        requestedService: '2D Echocardiogram and TMT',
+        status: 'Draft',
+        workflowHistory: [
+          {
+            timestamp: '2026-12-08T10:05:00Z',
+            status: 'Draft',
+            actorUid: TEST_USERS.doctor.uid,
+            actorName: TEST_USERS.doctor.name,
+            actorRole: 'Doctor',
+            notes: 'Drafted referral',
+          },
+        ],
+        attachments: [],
+        releasedToPatient: false,
+        createdByUid: TEST_USERS.doctor.uid,
+        createdByName: TEST_USERS.doctor.name,
+        createdAt: '2026-12-08T10:05:00Z',
+        updatedAt: '2026-12-08T10:05:00Z',
+      };
+
+      // Only Doctor can create referral; Receptionist & Patient denied
+      await assertFails(setDoc(doc(recep, 'clinicalReferrals', 'ref-38-001'), referralDoc));
+      await assertFails(setDoc(doc(pat1, 'clinicalReferrals', 'ref-38-001'), referralDoc));
+      await assertSucceeds(setDoc(doc(doctor, 'clinicalReferrals', 'ref-38-001'), referralDoc));
+
+      // While Draft, patient cannot read
+      await assertFails(getDoc(doc(pat1, 'clinicalReferrals', 'ref-38-001')));
+
+      // Accountant denied reading clinical referrals
+      await assertFails(getDoc(doc(acct, 'clinicalReferrals', 'ref-38-001')));
+
+      // Doctor approves & releases referral to patient
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'clinicalReferrals', 'ref-38-001'), {
+          status: 'Approved',
+          releasedToPatient: true,
+          releasedAt: '2026-12-08T10:10:00Z',
+          releasedByUid: TEST_USERS.doctor.uid,
+          releasedByName: TEST_USERS.doctor.name,
+          updatedAt: '2026-12-08T10:10:00Z',
+        })
+      );
+
+      // Patient 1 can now read own released referral; Patient 2 denied
+      await assertSucceeds(getDoc(doc(pat1, 'clinicalReferrals', 'ref-38-001')));
+      await assertFails(getDoc(doc(pat2, 'clinicalReferrals', 'ref-38-001')));
+
+      // Delete is denied for all
+      await assertFails(deleteDoc(doc(admin, 'clinicalReferrals', 'ref-38-001')));
+    });
+  });
 });
+
 

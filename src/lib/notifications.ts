@@ -35,13 +35,34 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'lab_result_awaiting_verification', label: 'Result Awaiting Doctor Verification', category: 'laboratory' },
   { type: 'lab_report_released', label: 'Verified Lab Report Available', category: 'laboratory' },
   { type: 'sample_recollection_required', label: 'Sample Recollection Required', category: 'laboratory' },
+  { type: 'lab_qc_failure', label: 'Laboratory QC Failure', category: 'laboratory' },
+  { type: 'lab_sample_mismatch', label: 'Sample Order/Type Mismatch', category: 'laboratory' },
+  { type: 'lab_critical_result', label: 'Critical Lab Result Flagged', category: 'laboratory' },
+  { type: 'lab_critical_ack_pending', label: 'Critical Acknowledgement Pending', category: 'laboratory' },
+  { type: 'lab_critical_escalated', label: 'Critical Alert Escalated', category: 'laboratory' },
+  { type: 'lab_result_amended', label: 'Verified Lab Result Amended', category: 'laboratory' },
+  { type: 'imaging_order_created', label: 'New Radiology / Imaging Order', category: 'radiology' },
+  { type: 'imaging_appointment_scheduled', label: 'Imaging Appointment Scheduled', category: 'radiology' },
+  { type: 'imaging_appointment_rescheduled', label: 'Imaging Appointment Rescheduled', category: 'radiology' },
+  { type: 'imaging_appointment_cancelled', label: 'Imaging Appointment Cancelled', category: 'radiology' },
+  { type: 'imaging_procedure_updated', label: 'Imaging Procedure Status Updated', category: 'radiology' },
+  { type: 'imaging_report_verified', label: 'Imaging Report Verified', category: 'radiology' },
+  { type: 'imaging_report_released', label: 'Verified Imaging Report Available', category: 'radiology' },
+  { type: 'imaging_report_amended', label: 'Verified Imaging Report Amended', category: 'radiology' },
+  { type: 'referral_created', label: 'New Clinical Referral', category: 'referrals' },
+  { type: 'referral_approved', label: 'Clinical Referral Approved', category: 'referrals' },
+  { type: 'referral_accepted', label: 'Specialist Referral Accepted', category: 'referrals' },
+  { type: 'referral_declined', label: 'Specialist Referral Declined', category: 'referrals' },
+  { type: 'referral_appointment_scheduled', label: 'Referral Appointment Scheduled', category: 'referrals' },
+  { type: 'referral_outcome_recorded', label: 'Specialist Referral Outcome Recorded', category: 'referrals' },
+  { type: 'referral_follow_up_due', label: 'Referral Follow-up Due', category: 'referrals' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory'],
-  Doctor: ['appointments', 'admin', 'laboratory'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory'],
-  Pharmacist: ['inventory', 'admin', 'laboratory'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine'],
   Accountant: ['finance', 'approvals', 'admin'],
 };
 
@@ -83,6 +104,9 @@ export function getAuthorizedRolesForNotification(
     admin: ['Admin'],
     patient_portal: ['Admin', 'Receptionist'],
     laboratory: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+    radiology: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+    telemedicine: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+    referrals: ['Admin', 'Doctor', 'Receptionist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -231,6 +255,7 @@ export function canUserViewNotification(
     if (notif.category === 'admin' && !prefs.adminAlerts) return false;
     if (notif.category === 'patient_portal' && !prefs.appointments) return false;
     if (notif.category === 'laboratory' && prefs.laboratory === false) return false;
+    if (notif.category === 'radiology' && prefs.radiology === false) return false;
   }
 
   return true;

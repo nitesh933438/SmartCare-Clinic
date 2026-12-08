@@ -23,8 +23,13 @@ import {
   Pill,
   ClipboardPlus,
   FlaskConical,
+  Scan,
 } from 'lucide-react';
 import { computeDiagnosticOrderTotalsPaise } from '../../lib/laboratory';
+import {
+  computeImagingOrderTotalsPaise,
+  validateImagingOrderForBilling,
+} from '../../lib/radiology';
 
 interface NewBillingModalProps {
   isOpen: boolean;
@@ -47,6 +52,8 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
     consultations,
     dispensings,
     diagnosticOrders,
+    imagingOrders,
+    invoices,
     doctors,
     branches,
     activeBranchId,
@@ -90,6 +97,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const [serviceDescription, setServiceDescription] = useState('12-Lead ECG / Dressing Procedure');
   const [serviceFee, setServiceFee] = useState<number>(850);
   const [selectedDiagOrderId, setSelectedDiagOrderId] = useState<string>('');
+  const [selectedImagingOrderId, setSelectedImagingOrderId] = useState<string>('');
 
   const getBranchUsableStock = (medicineId: string, branchId: string = billingBranchId): number => {
     const medBatches = medicineBatches.filter((b) => b.medicineId === medicineId);
@@ -151,8 +159,12 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
     (selectedDisp && resolveRecordBranchId(selectedDisp.branchId) !== billingBranchId);
   const isAdmin = currentUser?.role === 'Admin';
   const isDiagnosticOrderFlow = billingType === 'diagnostic_only';
+  const isImagingOnlyFlow = billingType === 'imaging_only';
+  const isConsultPlusImagingFlow = billingType === 'consultation_plus_imaging';
+  const isImagingOrderFlow = isImagingOnlyFlow || isConsultPlusImagingFlow;
   const isServiceFlow = billingType === 'procedure_service' || billingType === 'other_income';
-  const showDoctorFields = billingType === 'both' || billingType === 'consultation_only';
+  const showDoctorFields =
+    billingType === 'both' || billingType === 'consultation_only' || isConsultPlusImagingFlow;
   const showMedicineFields = billingType === 'both' || billingType === 'medicine_only';
 
   const unbilledDiagnosticOrders = diagnosticOrders.filter(
@@ -170,6 +182,24 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
       selectedDiagOrder &&
       resolveRecordBranchId(selectedDiagOrder.performingBranchId) !== billingBranchId &&
       resolveRecordBranchId(selectedDiagOrder.orderingBranchId) !== billingBranchId
+  );
+
+  const unbilledImagingOrders = imagingOrders.filter(
+    (o) =>
+      o.status !== 'Cancelled' &&
+      o.billingStatus !== 'Billed' &&
+      (isWalkIn || !currentPatient ? true : o.patientId === currentPatient.id)
+  );
+  const selectedImagingOrder =
+    imagingOrders.find((o) => o.id === selectedImagingOrderId) || null;
+  const imgTotals = selectedImagingOrder
+    ? computeImagingOrderTotalsPaise(selectedImagingOrder)
+    : null;
+  const hasImgBranchMismatch = Boolean(
+    isImagingOrderFlow &&
+      selectedImagingOrder &&
+      resolveRecordBranchId(selectedImagingOrder.performingBranchId) !== billingBranchId &&
+      resolveRecordBranchId(selectedImagingOrder.orderingBranchId) !== billingBranchId
   );
 
   const handleAddItem = (medicineId: string) => {
@@ -244,11 +274,13 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const consultPaise = showDoctorFields ? Math.max(0, toPaise(consultationFee)) : 0;
   const servicePaise = isServiceFlow ? Math.max(0, toPaise(serviceFee)) : 0;
   const diagSubtotalPaise = isDiagnosticOrderFlow && diagTotals ? diagTotals.subtotalPaise : 0;
+  const imgSubtotalPaise = isImagingOrderFlow && imgTotals ? imgTotals.subtotalPaise : 0;
   const medsSubtotalPaise = showMedicineFields
     ? items.reduce((sum, item) => sum + toPaise(item.total), 0)
     : 0;
 
-  const subtotalPaise = consultPaise + servicePaise + diagSubtotalPaise + medsSubtotalPaise;
+  const subtotalPaise =
+    consultPaise + servicePaise + diagSubtotalPaise + imgSubtotalPaise + medsSubtotalPaise;
   const medsTaxPaise = showMedicineFields
     ? items.reduce(
         (sum, item) => sum + Math.round((toPaise(item.total) * (item.taxPercent ?? 0)) / 100),
@@ -256,7 +288,8 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
       )
     : 0;
   const diagTaxPaise = isDiagnosticOrderFlow && diagTotals ? diagTotals.taxPaise : 0;
-  const taxPaise = medsTaxPaise + diagTaxPaise;
+  const imgTaxPaise = isImagingOrderFlow && imgTotals ? imgTotals.taxPaise : 0;
+  const taxPaise = medsTaxPaise + diagTaxPaise + imgTaxPaise;
 
   const discountPaise = Math.min(subtotalPaise, Math.max(0, toPaise(discountAmount)));
   const grandTotalPaise = Math.max(0, subtotalPaise - discountPaise + taxPaise);
@@ -279,6 +312,27 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
       }
       if (isWalkIn) {
         setError('Diagnostic order invoices must be linked to the ordered registered patient.');
+        return;
+      }
+    }
+
+    if (isImagingOrderFlow) {
+      if (!selectedImagingOrder || !imgTotals) {
+        setError('Please select an unbilled radiology & imaging order to invoice.');
+        return;
+      }
+      if (isWalkIn) {
+        setError('Imaging order invoices must be linked to the ordered registered patient.');
+        return;
+      }
+      const imgValidation = validateImagingOrderForBilling({
+        order: selectedImagingOrder,
+        existingInvoices: invoices,
+        billingBranchId,
+        allowCrossBranch: isAdmin ? allowCrossBranch : false,
+      });
+      if (!imgValidation.valid) {
+        setError(imgValidation.reason || 'Imaging order cannot be billed.');
         return;
       }
     }
@@ -337,6 +391,10 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
     const resolvedType: BillingType =
       isDiagnosticOrderFlow
         ? 'diagnostic_only'
+        : isConsultPlusImagingFlow
+        ? 'consultation_plus_imaging'
+        : isImagingOnlyFlow
+        ? 'imaging_only'
         : isServiceFlow && serviceCategory === 'Other Clinic Income'
         ? 'other_income'
         : isServiceFlow
@@ -352,24 +410,31 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
         patientPhone,
         doctorName: isDiagnosticOrderFlow
           ? selectedDiagOrder?.doctorName
+          : isImagingOnlyFlow
+          ? selectedImagingOrder?.doctorName
           : showDoctorFields || isServiceFlow
           ? doctorName
           : undefined,
         consultationFee: fromPaise(consultPaise),
-        serviceCategory: isDiagnosticOrderFlow
-          ? 'Diagnostic/Service Charges'
-          : isServiceFlow
-          ? serviceCategory
-          : undefined,
+        serviceCategory:
+          isDiagnosticOrderFlow || isImagingOrderFlow
+            ? 'Diagnostic/Service Charges'
+            : isServiceFlow
+            ? serviceCategory
+            : undefined,
         serviceDescription:
           isDiagnosticOrderFlow && diagTotals
             ? diagTotals.description
+            : isImagingOrderFlow && imgTotals
+            ? imgTotals.description
             : isServiceFlow
             ? serviceDescription.trim()
             : undefined,
         serviceFee:
           isDiagnosticOrderFlow && diagTotals
             ? diagTotals.subtotal
+            : isImagingOrderFlow && imgTotals
+            ? imgTotals.subtotal
             : isServiceFlow
             ? fromPaise(servicePaise)
             : undefined,
@@ -387,10 +452,14 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
         consultationId:
           isDiagnosticOrderFlow && selectedDiagOrder
             ? selectedDiagOrder.consultationId
+            : isImagingOrderFlow && selectedImagingOrder
+            ? selectedImagingOrder.consultationId
             : linkedConsultationId || undefined,
         dispensingId: linkedDispensingId || undefined,
         diagnosticOrderId:
           isDiagnosticOrderFlow && selectedDiagOrder ? selectedDiagOrder.id : undefined,
+        imagingOrderId:
+          isImagingOrderFlow && selectedImagingOrder ? selectedImagingOrder.id : undefined,
         allowCrossBranch: isAdmin ? allowCrossBranch : false,
       });
 
@@ -439,12 +508,12 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
             </div>
           )}
 
-          {/* 1. Transaction Type Switcher (5 Profiles) */}
+          {/* 1. Transaction Type Switcher */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
               {t.billing.transactionType}
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
               <button
                 type="button"
                 onClick={() => setBillingType('both')}
@@ -510,6 +579,44 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                   <span>Diagnostic Order</span>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">Linked Lab Tests</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsWalkIn(false);
+                  setBillingType('imaging_only');
+                }}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  isImagingOnlyFlow
+                    ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/30 text-teal-900 dark:text-teal-200 ring-1 ring-teal-600'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-xs">
+                  <Scan className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span>Imaging Order</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">Radiology Only</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsWalkIn(false);
+                  setBillingType('consultation_plus_imaging');
+                }}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  isConsultPlusImagingFlow
+                    ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/30 text-teal-900 dark:text-teal-200 ring-1 ring-teal-600'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-xs">
+                  <Scan className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                  <span>OPD + Imaging</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">Consult + Scan</p>
               </button>
 
               <button
@@ -804,6 +911,86 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
             </div>
           )}
 
+          {/* 3D. Linked Radiology & Imaging Order Selector */}
+          {isImagingOrderFlow && (
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Select Unbilled Radiology / Imaging Order *
+                </label>
+                <select
+                  value={selectedImagingOrderId}
+                  onChange={(e) => {
+                    const ordId = e.target.value;
+                    setSelectedImagingOrderId(ordId);
+                    const ord = imagingOrders.find((o) => o.id === ordId);
+                    if (ord) {
+                      setIsWalkIn(false);
+                      setSelectedPatientId(ord.patientId);
+                      setLinkedConsultationId(ord.consultationId);
+                      setBillingBranchId(resolveRecordBranchId(ord.performingBranchId));
+                      if (ord.doctorName) {
+                        setDoctorName(ord.doctorName);
+                        const matchingDoc = doctors.find((d) => d.name === ord.doctorName);
+                        if (matchingDoc) setConsultationFee(matchingDoc.consultationFee);
+                      }
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  <option value="">Select imaging order...</option>
+                  {unbilledImagingOrders.map((o) => {
+                    const tot = computeImagingOrderTotalsPaise(o);
+                    return (
+                      <option key={o.id} value={o.id}>
+                        {o.orderNumber} · {o.patientName} · {o.studies.length} studies · ₹
+                        {tot.grandTotal.toFixed(2)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              {selectedImagingOrder && imgTotals && (
+                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {selectedImagingOrder.orderNumber} · {selectedImagingOrder.priority}
+                    </span>
+                    <span>
+                      Imaging ₹{imgTotals.subtotal.toFixed(2)} · GST ₹
+                      {imgTotals.taxAmount.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Ordered by {selectedImagingOrder.doctorName} · Studies:{' '}
+                    {selectedImagingOrder.studies
+                      .map((s) => `${s.testCode} (${s.testName} - ₹${s.unitPrice})`)
+                      .join(', ')}
+                  </div>
+                </div>
+              )}
+
+              {hasImgBranchMismatch && (
+                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 space-y-1">
+                  <div>
+                    Selected billing branch differs from the imaging order performing branch.
+                  </div>
+                  {isAdmin && (
+                    <label className="flex items-center gap-2 cursor-pointer font-medium">
+                      <input
+                        type="checkbox"
+                        checked={allowCrossBranch}
+                        onChange={(e) => setAllowCrossBranch(e.target.checked)}
+                      />
+                      <span>Admin Override: Allow Cross-Branch Imaging Billing</span>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 3B. Procedure / Diagnostic / Other Service Fields */}
           {isServiceFlow && (
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1035,6 +1222,12 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                 <div className="flex justify-between text-slate-500">
                   <span>OPD Doctor Fee:</span>
                   <span className="tabular-nums">₹{fromPaise(consultPaise).toFixed(2)}</span>
+                </div>
+              )}
+              {isImagingOrderFlow && (
+                <div className="flex justify-between text-slate-500">
+                  <span>Radiology &amp; Imaging:</span>
+                  <span className="tabular-nums">₹{fromPaise(imgSubtotalPaise).toFixed(2)}</span>
                 </div>
               )}
               {isServiceFlow && (

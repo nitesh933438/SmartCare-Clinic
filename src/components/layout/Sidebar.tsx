@@ -22,6 +22,9 @@ import {
   ChevronRight,
   Activity,
   FlaskConical,
+  Scan,
+  Video,
+  Share2,
 } from 'lucide-react';
 
 export type NavModule =
@@ -31,6 +34,9 @@ export type NavModule =
   | 'consultations'
   | 'prescriptions'
   | 'laboratory'
+  | 'radiology'
+  | 'telemedicine'
+  | 'referrals'
   | 'pharmacy'
   | 'medicineInventory'
   | 'salesBilling'
@@ -72,6 +78,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'consultations', label: t.nav.consultations, icon: Stethoscope },
     { id: 'prescriptions', label: t.nav.prescriptions, icon: FileText },
     { id: 'laboratory', label: t.nav.laboratory, icon: FlaskConical },
+    { id: 'radiology', label: t.nav.radiology, icon: Scan },
+    { id: 'telemedicine', label: t.nav.telemedicine, icon: Video },
+    { id: 'referrals', label: t.nav.referrals, icon: Share2 },
     { id: 'pharmacy', label: t.nav.pharmacy, icon: Pill, badge: totalPharmacyAlerts },
     { id: 'medicineInventory', label: t.nav.medicineInventory, icon: Package },
     { id: 'salesBilling', label: t.nav.salesBilling, icon: Receipt },
