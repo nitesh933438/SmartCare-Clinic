@@ -38,6 +38,7 @@ import {
   validateAndRecordAdministration,
 } from './vaccinations';
 import { sanitizeComplaintForPatient } from './serviceQuality';
+import { sanitizeSafetyRecordForPatientPortal } from './clinicalSafety';
 import { buildAppointmentSlotId, isValidClinicDateString } from './patientPortal';
 import {
   AccountStatus,
@@ -118,6 +119,12 @@ import {
   DoctorMonitoringPlanRecord,
   ChronicReviewRecord,
   PatientSelfMeasurementRecord,
+  ClinicalSafetyObservationRecord,
+  PatientPortalSafetyNotice,
+  ClinicalQaChecklistTemplate,
+  ClinicalQaReviewCase,
+  WorkflowAutomationRuleConfig,
+  ClinicWorkflowTask,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -309,6 +316,27 @@ export async function updateStaffLabAuthorization(
   if (!db || !uid) return false;
   try {
     await updateDoc(doc(db, 'users', uid), { labAuthorized: Boolean(labAuthorized) });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+    return false;
+  }
+}
+
+export async function updateStaffAuditorAuthorization(
+  uid: string,
+  clinicalAuditorAuthorized: boolean,
+  auditScopeBranchIds?: string[]
+): Promise<boolean> {
+  if (!db || !uid) return false;
+  try {
+    await updateDoc(
+      doc(db, 'users', uid),
+      stripUndefinedFields({
+        clinicalAuditorAuthorized: Boolean(clinicalAuditorAuthorized),
+        ...(auditScopeBranchIds ? { auditScopeBranchIds } : {}),
+      })
+    );
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
@@ -1324,6 +1352,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   monitoringPlans: DoctorMonitoringPlanRecord[];
   chronicReviews: ChronicReviewRecord[];
   selfMeasurements: PatientSelfMeasurementRecord[];
+  safetyNotices: PatientPortalSafetyNotice[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
   const emptyPrefs = createDefaultPatientCommunicationPreferences({
@@ -1362,6 +1391,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       monitoringPlans: [],
       chronicReviews: [],
       selfMeasurements: [],
+      safetyNotices: [],
     };
   }
 
@@ -1403,6 +1433,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     monitoringPlans,
     chronicReviews,
     selfMeasurements,
+    safetyObservationsRaw,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch(() => null),
     safeQuery<Appointment>('appointments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
@@ -1496,6 +1527,13 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       where('createdByUid', '==', uid),
       limit(200),
     ]),
+    safeQuery<ClinicalSafetyObservationRecord>('clinicalSafetyObservations', [
+      where('patientId', '==', linkedPatientDocId),
+      where('doctorConfirmed', '==', true),
+      where('releasedToPatient', '==', true),
+      where('patientInstructionsApproved', '==', true),
+      limit(100),
+    ]),
   ]);
 
   const rawPrefs = prefsSnap && prefsSnap.exists() ? (prefsSnap.data() as PatientCommunicationPreferences) : undefined;
@@ -1535,6 +1573,9 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     monitoringPlans,
     chronicReviews,
     selfMeasurements,
+    safetyNotices: safetyObservationsRaw
+      .map((obs) => sanitizeSafetyRecordForPatientPortal(obs))
+      .filter((notice): notice is NonNullable<typeof notice> => Boolean(notice)),
   };
 }
 
@@ -3585,4 +3626,273 @@ export async function listSelfMeasurementsFromFirestore(params?: {
     return [];
   }
 }
+
+// --- Phase 47: Clinical Risk Assessment & Patient Safety Monitoring ---
+
+export async function createClinicalSafetyObservationInFirestore(
+  record: ClinicalSafetyObservationRecord
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'clinicalSafetyObservations', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `clinicalSafetyObservations/${record.id}`);
+    return false;
+  }
+}
+
+export async function updateClinicalSafetyObservationInFirestore(
+  safetyId: string,
+  updates: Partial<ClinicalSafetyObservationRecord>
+): Promise<boolean> {
+  if (!db || !safetyId) return false;
+  try {
+    await updateDoc(
+      doc(db, 'clinicalSafetyObservations', safetyId),
+      stripUndefinedFields(updates)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `clinicalSafetyObservations/${safetyId}`);
+    return false;
+  }
+}
+
+export async function listClinicalSafetyObservationsFromFirestore(params?: {
+  patientId?: string;
+  branchId?: string;
+  maxResults?: number;
+}): Promise<ClinicalSafetyObservationRecord[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    const hasFilter = Boolean(params?.patientId || params?.branchId);
+    if (params?.patientId) {
+      constraints.push(where('patientId', '==', params.patientId));
+    } else if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    }
+    if (!hasFilter) {
+      constraints.push(orderBy('updatedAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(
+      query(collection(db, 'clinicalSafetyObservations'), ...constraints)
+    );
+    return snap.docs
+      .map((d) => d.data() as ClinicalSafetyObservationRecord)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalSafetyObservations');
+    return [];
+  }
+}
+
+// --- Phase 48: Clinical Quality Assurance & Medical Record Audit Management ---
+
+export async function listQaChecklistTemplatesFromFirestore(
+  maxResults: number = 50
+): Promise<ClinicalQaChecklistTemplate[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'clinicalQaChecklistTemplates'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as ClinicalQaChecklistTemplate);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalQaChecklistTemplates');
+    return [];
+  }
+}
+
+export async function saveQaChecklistTemplateInFirestore(
+  template: ClinicalQaChecklistTemplate
+): Promise<boolean> {
+  if (!db || !template.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'clinicalQaChecklistTemplates', template.id),
+      stripUndefinedFields(template),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `clinicalQaChecklistTemplates/${template.id}`
+    );
+    return false;
+  }
+}
+
+export async function createQaReviewCaseInFirestore(
+  reviewCase: ClinicalQaReviewCase
+): Promise<boolean> {
+  if (!db || !reviewCase.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'clinicalQaCases', reviewCase.id),
+      stripUndefinedFields(reviewCase)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `clinicalQaCases/${reviewCase.id}`);
+    return false;
+  }
+}
+
+export async function updateQaReviewCaseInFirestore(
+  caseId: string,
+  updates: Partial<ClinicalQaReviewCase>
+): Promise<boolean> {
+  if (!db || !caseId) return false;
+  try {
+    await updateDoc(
+      doc(db, 'clinicalQaCases', caseId),
+      stripUndefinedFields(updates)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `clinicalQaCases/${caseId}`);
+    return false;
+  }
+}
+
+export async function listQaReviewCasesFromFirestore(params?: {
+  role?: StaffRole;
+  branchId?: string;
+  maxResults?: number;
+}): Promise<ClinicalQaReviewCase[]> {
+  if (!db || params?.role === 'Accountant') return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    } else {
+      constraints.push(orderBy('updatedAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'clinicalQaCases'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as ClinicalQaReviewCase)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalQaCases');
+    return [];
+  }
+}
+
+// --- Phase 49: Clinical Workflow Automation & Task Management ---
+
+export async function listWorkflowAutomationRulesFromFirestore(params?: {
+  role?: StaffRole;
+  maxResults?: number;
+}): Promise<WorkflowAutomationRuleConfig[]> {
+  if (!db || params?.role === 'Accountant') return [];
+  const maxResults = params?.maxResults || 30;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'workflowAutomationRules'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as WorkflowAutomationRuleConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workflowAutomationRules');
+    return [];
+  }
+}
+
+export async function saveWorkflowAutomationRuleInFirestore(
+  rule: WorkflowAutomationRuleConfig
+): Promise<boolean> {
+  if (!db || !rule.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'workflowAutomationRules', rule.id),
+      stripUndefinedFields(rule),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workflowAutomationRules/${rule.id}`);
+    return false;
+  }
+}
+
+export async function createWorkflowTaskInFirestore(
+  task: ClinicWorkflowTask
+): Promise<boolean> {
+  if (!db || !task.id) return false;
+  try {
+    await setDoc(doc(db, 'workflowTasks', task.id), stripUndefinedFields(task));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `workflowTasks/${task.id}`);
+    return false;
+  }
+}
+
+export async function updateWorkflowTaskInFirestore(
+  taskId: string,
+  updates: Partial<ClinicWorkflowTask>
+): Promise<boolean> {
+  if (!db || !taskId) return false;
+  try {
+    await updateDoc(doc(db, 'workflowTasks', taskId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workflowTasks/${taskId}`);
+    return false;
+  }
+}
+
+export async function listWorkflowTasksFromFirestore(params?: {
+  role?: StaffRole;
+  uid?: string;
+  branchId?: string;
+  branchIds?: string[];
+  maxResults?: number;
+}): Promise<ClinicWorkflowTask[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    if (params?.role === 'Accountant') {
+      if (!params.uid) return [];
+      constraints.push(where('assignedToUid', '==', params.uid));
+    } else if (params?.role !== 'Admin') {
+      const allowedBranches = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(params?.branchIds) ? params.branchIds : []),
+            ...(params?.branchId ? [params.branchId] : []),
+          ].filter(Boolean)
+        )
+      );
+      if (allowedBranches.length === 1) {
+        constraints.push(where('branchId', '==', allowedBranches[0]));
+      } else if (allowedBranches.length > 1) {
+        constraints.push(where('branchId', 'in', allowedBranches.slice(0, 10)));
+      }
+    } else if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    } else {
+      constraints.push(orderBy('updatedAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'workflowTasks'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as ClinicWorkflowTask)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workflowTasks');
+    return [];
+  }
+}
+
+
+
 

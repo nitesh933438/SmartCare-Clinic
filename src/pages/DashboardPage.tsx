@@ -26,7 +26,14 @@ import {
   BarChart3,
   Info,
   Stethoscope,
+  AlertOctagon,
+  ArrowRight,
+  ClipboardCheck,
+  ListTodo,
 } from 'lucide-react';
+import { aggregateClinicalSafetyOperationalSummary } from '../lib/clinicalSafety';
+import { aggregateClinicalQaDashboardSummary, canViewClinicalQaModule } from '../lib/clinicalQa';
+import { aggregateWorkflowTaskDashboardSummary } from '../lib/workflowTasks';
 
 interface DashboardPageProps {
   onNavigate: (module: NavModule) => void;
@@ -60,6 +67,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     expenses,
     salaryPayments,
     doctors,
+    branches,
+    departments,
+    staff,
+    activeBranchId,
+    clinicalSafetyObservations,
+    clinicalQaCases,
+    workflowTasks,
     lowStockMedicines,
     canPerform,
     getClinicToday,
@@ -70,6 +84,87 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   } = useData();
 
   const todayStr = getClinicToday();
+  const safetyOperationalSummary = useMemo(
+    () =>
+      aggregateClinicalSafetyOperationalSummary({
+        observations: clinicalSafetyObservations,
+        branches,
+        actor: currentUser
+          ? {
+              uid: currentUser.id,
+              name: currentUser.name,
+              role: currentUser.role,
+              status: currentUser.status,
+              branchId: currentUser.branchId,
+              branchIds: currentUser.branchIds,
+            }
+          : null,
+        todayIso: todayStr,
+        selectedBranchId: activeBranchId,
+      }),
+    [clinicalSafetyObservations, branches, currentUser, todayStr, activeBranchId]
+  );
+
+  const qaActor = useMemo(
+    () =>
+      currentUser
+        ? {
+            uid: currentUser.id,
+            name: currentUser.name,
+            role: currentUser.role,
+            status: currentUser.status,
+            branchId: currentUser.branchId,
+            branchIds: currentUser.branchIds,
+            clinicalAuditorAuthorized: currentUser.clinicalAuditorAuthorized,
+            auditScopeBranchIds: currentUser.auditScopeBranchIds,
+          }
+        : null,
+    [currentUser]
+  );
+
+  const clinicalQaSummary = useMemo(
+    () =>
+      canViewClinicalQaModule(qaActor)
+        ? aggregateClinicalQaDashboardSummary({
+            cases:
+              activeBranchId && activeBranchId !== 'all'
+                ? clinicalQaCases.filter((c) => c.branchId === activeBranchId)
+                : clinicalQaCases,
+            branches,
+            actor: qaActor,
+            referenceDateIso: todayStr,
+          })
+        : null,
+    [clinicalQaCases, branches, qaActor, todayStr, activeBranchId]
+  );
+
+  const workflowTasksSummary = useMemo(() => {
+    if (!currentUser || !canPerform('tasks', 'view')) return null;
+    const matchedStaff = staff.find(
+      (s) => s.uid === currentUser.id || s.id === currentUser.id
+    );
+    const taskActor = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId || matchedStaff?.branchId,
+      branchIds: currentUser.branchIds || matchedStaff?.branchIds,
+      department: currentUser.department || matchedStaff?.department,
+      departmentIds: matchedStaff?.departmentIds,
+    };
+    const scopedByBranch =
+      activeBranchId && activeBranchId !== 'all'
+        ? workflowTasks.filter((t) => t.branchId === activeBranchId)
+        : workflowTasks;
+    return aggregateWorkflowTaskDashboardSummary({
+      tasks: scopedByBranch,
+      branches,
+      actor: taskActor,
+      departments,
+    });
+  }, [currentUser, canPerform, staff, activeBranchId, workflowTasks, branches, departments]);
+
   const role = currentUser?.role || 'Receptionist';
   const canViewPayroll = role === 'Admin' || role === 'Accountant';
 
@@ -356,6 +451,208 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           >
             {t.bi?.viewRecordedDates || 'View Recorded Dates'}
           </button>
+        </div>
+      )}
+
+      {/* Clinical Safety Operational Summary (Role-Protected, Branch-Scoped, Zero PII & Zero Doctor Ranking) */}
+      {canPerform('clinicalSafety', 'view') && safetyOperationalSummary.authorized && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <AlertOctagon className="w-4 h-4 text-teal-600" />
+                <span>Clinical Safety Operational Summary (Branch-Scoped)</span>
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Aggregated operational safety review counts only — excludes patient identifiers and staff rankings.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('clinicalSafety')}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>Open Clinical Safety</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Pending Review</div>
+              <div className="font-mono font-bold tabular-nums text-base text-amber-600 dark:text-amber-400">
+                {safetyOperationalSummary.pendingClinicalReview}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Overdue Reviews</div>
+              <div className="font-mono font-bold tabular-nums text-base text-rose-600 dark:text-rose-400">
+                {safetyOperationalSummary.overdueSafetyReviews}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Open Observations</div>
+              <div className="font-mono font-bold tabular-nums text-base text-slate-900 dark:text-white">
+                {safetyOperationalSummary.totalOpen}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Escalated (Ack Pending)</div>
+              <div className="font-mono font-bold tabular-nums text-base text-rose-600 dark:text-rose-400">
+                {safetyOperationalSummary.escalatedUnacknowledged}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Resolved &amp; Closed</div>
+              <div className="font-mono font-bold tabular-nums text-base text-emerald-600 dark:text-emerald-400">
+                {safetyOperationalSummary.resolvedOrClosedCount}
+              </div>
+            </div>
+          </div>
+          {safetyOperationalSummary.branchBreakdown.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              {safetyOperationalSummary.branchBreakdown.map((b) => (
+                <span key={b.branchId}>
+                  {b.branchName}: {b.openCount} open / {b.pendingReviewCount} pending / {b.overdueCount} overdue
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Clinical Quality Assurance Summary (Role-Protected, Branch-Scoped, Zero PII & Zero Staff Ranking) */}
+      {canPerform('clinicalQa', 'view') && clinicalQaSummary && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <ClipboardCheck className="w-4 h-4 text-teal-600" />
+                <span>Clinical Quality Assurance Summary (Branch-Scoped)</span>
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Aggregated medical record audit counts only — excludes patient identifiers and doctor rankings.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('clinicalQa')}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>Open Clinical QA</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Pending / In Review</div>
+              <div className="font-mono font-bold tabular-nums text-base text-sky-600 dark:text-sky-400">
+                {clinicalQaSummary.pendingCount + clinicalQaSummary.assignedOrInReviewCount}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Clarify / Correct</div>
+              <div className="font-mono font-bold tabular-nums text-base text-amber-600 dark:text-amber-400">
+                {clinicalQaSummary.clarificationOrCorrectionCount}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Overdue Reviews</div>
+              <div className="font-mono font-bold tabular-nums text-base text-rose-600 dark:text-rose-400">
+                {clinicalQaSummary.overdueCount}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Resolved &amp; Closed</div>
+              <div className="font-mono font-bold tabular-nums text-base text-emerald-600 dark:text-emerald-400">
+                {clinicalQaSummary.resolvedCount + clinicalQaSummary.closedCount}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Total Scoped Cases</div>
+              <div className="font-mono font-bold tabular-nums text-base text-slate-900 dark:text-white">
+                {clinicalQaSummary.totalCases}
+              </div>
+            </div>
+          </div>
+          {clinicalQaSummary.byBranch.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              {clinicalQaSummary.byBranch.map((b) => (
+                <span key={b.branchId}>
+                  {b.branchName}: {b.openCount} open / {b.overdueCount} overdue / {b.resolvedOrClosedCount} done
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Role-Protected, Zero-PII Operational Workflow Tasks Summary */}
+      {workflowTasksSummary && canPerform('tasks', 'view') && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <ListTodo className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Operational Tasks Summary
+                </h2>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Branch- and department-scoped coordination metrics (zero patient PII)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('tasks')}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              Open Workflow &amp; Tasks
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">My Active Tasks</div>
+              <div className="font-mono font-bold tabular-nums text-base text-slate-900 dark:text-white">
+                {workflowTasksSummary.myOpenTasks}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Open / Assigned</div>
+              <div className="font-mono font-bold tabular-nums text-base text-sky-600 dark:text-sky-400">
+                {workflowTasksSummary.openCount + workflowTasksSummary.assignedCount}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">In Progress / Waiting</div>
+              <div className="font-mono font-bold tabular-nums text-base text-amber-600 dark:text-amber-400">
+                {workflowTasksSummary.inProgressCount + workflowTasksSummary.waitingCount}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Overdue Tasks</div>
+              <div className="font-mono font-bold tabular-nums text-base text-rose-600 dark:text-rose-400">
+                {workflowTasksSummary.overdueCount}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Completed Tasks</div>
+              <div className="font-mono font-bold tabular-nums text-base text-emerald-600 dark:text-emerald-400">
+                {workflowTasksSummary.completedCount}
+              </div>
+            </div>
+          </div>
+
+          {workflowTasksSummary.byBranch.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              {workflowTasksSummary.byBranch.map((b) => (
+                <span key={b.branchId}>
+                  {b.branchName}: {b.openCount} active / {b.overdueCount} overdue / {b.completedCount} done
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

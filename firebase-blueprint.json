@@ -18,7 +18,9 @@
         "createdAt": { "type": "string", "maxLength": 64 },
         "lastLogin": { "type": "string", "maxLength": 64 },
         "phone": { "type": "string", "maxLength": 32 },
-        "labAuthorized": { "type": "boolean" }
+        "labAuthorized": { "type": "boolean" },
+        "clinicalAuditorAuthorized": { "type": "boolean" },
+        "auditScopeBranchIds": { "type": "array" }
       },
       "required": ["uid", "name", "email", "role", "status"]
     },
@@ -498,6 +500,8 @@
         "branchIds": { "type": "array" },
         "departmentIds": { "type": "array" },
         "labAuthorized": { "type": "boolean" },
+        "clinicalAuditorAuthorized": { "type": "boolean" },
+        "auditScopeBranchIds": { "type": "array" },
         "createdAt": { "type": "string", "maxLength": 32 },
         "updatedAt": { "type": "string", "maxLength": 32 }
       },
@@ -619,7 +623,7 @@
         "title": { "type": "string", "maxLength": 128 },
         "message": { "type": "string", "maxLength": 256 },
         "type": { "type": "string", "maxLength": 64 },
-        "category": { "type": "string", "enum": ["appointments", "inventory", "finance", "approvals", "admin", "patient_portal", "laboratory"] },
+        "category": { "type": "string", "enum": ["appointments", "inventory", "finance", "approvals", "admin", "patient_portal", "laboratory", "radiology", "telemedicine", "referrals", "care_plans", "procedures", "vaccinations", "service_quality", "medical_certificates", "external_records", "clinical_safety", "chronic_care", "clinical_qa"] },
         "relatedRecordId": { "type": "string", "maxLength": 128 },
         "actionModule": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "maxLength": 64 },
@@ -2235,6 +2239,112 @@
         "createdByUid": { "type": "string", "maxLength": 128 }
       },
       "required": ["id", "measurementReference", "patientId", "patientCode", "patientName", "measurementType", "value", "unit", "recordedAt", "recordedDate", "provenance", "reviewStatus", "branchId", "createdAt", "createdByUid"]
+    },
+    "ClinicalSafetyObservation": {
+      "title": "ClinicalSafetyObservation",
+      "description": "Clinical safety concern observations reported by staff and doctor-verified risk assessments with immutable audit and escalation history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "safetyReference": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 128 },
+        "customCategoryLabel": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "sourceOfInformation": { "type": "string", "maxLength": 128 },
+        "linkedRecordType": { "type": "string", "maxLength": 64 },
+        "linkedRecordId": { "type": "string", "maxLength": 128 },
+        "linkedRecordReference": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Reported", "Pending Review", "Under Clinical Review", "Action Required", "Monitoring", "Resolved", "Closed", "Reopened"] },
+        "concernOnly": { "type": "boolean" },
+        "doctorConfirmed": { "type": "boolean" },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "reportedByName": { "type": "string", "maxLength": 128 },
+        "reportedByRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "reportedAt": { "type": "string", "maxLength": 64 },
+        "assignedDoctorUid": { "type": "string", "maxLength": 128 },
+        "assignedDoctorName": { "type": "string", "maxLength": 128 },
+        "dueReviewAt": { "type": "string", "maxLength": 32 },
+        "doctorAssessment": { "type": "object" },
+        "assessmentHistory": { "type": "array" },
+        "escalationHistory": { "type": "array" },
+        "escalated": { "type": "boolean" },
+        "reopenCount": { "type": "integer", "minimum": 0 },
+        "lastReopenReason": { "type": "string", "maxLength": 512 },
+        "patientInstructionsApproved": { "type": "boolean" },
+        "releasedToPatient": { "type": "boolean" },
+        "patientInstructionsText": { "type": "string", "maxLength": 2000 },
+        "statusHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "safetyReference", "patientId", "patientCode", "patientName", "branchId", "category", "description", "sourceOfInformation", "status", "concernOnly", "doctorConfirmed", "reportedByUid", "reportedAt", "assessmentHistory", "escalationHistory", "escalated", "reopenCount", "patientInstructionsApproved", "releasedToPatient", "statusHistory", "createdAt", "updatedAt"]
+    },
+    "ClinicalQaChecklistTemplate": {
+      "title": "ClinicalQaChecklistTemplate",
+      "description": "Configurable clinical documentation completeness review checklist by clinical record type",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recordType": { "type": "string", "enum": ["consultation", "diagnosis", "prescription", "procedure", "lab_report", "radiology_report", "care_plan", "vaccination", "medical_certificate"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1024 },
+        "active": { "type": "boolean" },
+        "requireDoctorSignOffOnCorrection": { "type": "boolean" },
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "recordType", "title", "description", "active", "requireDoctorSignOffOnCorrection", "items", "updatedAt"]
+    },
+    "ClinicalQaReviewCase": {
+      "title": "ClinicalQaReviewCase",
+      "description": "Clinical documentation quality review case with findings, clarifications, immutable clinician correction references, and branch isolation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "caseReference": { "type": "string", "maxLength": 64 },
+        "recordType": { "type": "string", "enum": ["consultation", "diagnosis", "prescription", "procedure", "lab_report", "radiology_report", "care_plan", "vaccination", "medical_certificate"] },
+        "recordId": { "type": "string", "maxLength": 128 },
+        "recordReference": { "type": "string", "maxLength": 128 },
+        "issueKey": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "reviewCategory": { "type": "string", "enum": ["Documentation Completeness", "Prescription & Medication Audit", "Approval & Verification Traceability", "Cross-Record Reference Consistency", "Consent & Procedure Documentation", "Custom Audit Check"] },
+        "checklistTemplateId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Pending", "Assigned", "In Review", "Clarification Required", "Correction Required", "Resolved", "Closed"] },
+        "findingsOnly": { "type": "boolean" },
+        "assignedReviewerUid": { "type": "string", "maxLength": 128 },
+        "assignedReviewerName": { "type": "string", "maxLength": 128 },
+        "assignedReviewerRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "assignedAt": { "type": "string", "maxLength": 64 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "createdByRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "findings": { "type": "array" },
+        "clarifications": { "type": "array" },
+        "correctionReferences": { "type": "array" },
+        "resolutionStatus": { "type": "string", "enum": ["Resolved - Clarified", "Resolved - Corrected", "Resolved - No Issue Found"] },
+        "resolutionNotes": { "type": "string", "maxLength": 1024 },
+        "resolvedAt": { "type": "string", "maxLength": 64 },
+        "resolvedByUid": { "type": "string", "maxLength": 128 },
+        "resolvedByName": { "type": "string", "maxLength": 128 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "closedByUid": { "type": "string", "maxLength": 128 },
+        "closedByName": { "type": "string", "maxLength": 128 },
+        "history": { "type": "array" }
+      },
+      "required": ["id", "caseReference", "recordType", "recordId", "recordReference", "issueKey", "patientId", "patientCode", "patientName", "branchId", "reviewCategory", "status", "findingsOnly", "createdAt", "createdByUid", "createdByName", "createdByRole", "updatedAt", "findings", "clarifications", "correctionReferences", "history"]
     }
   },
   "firestore": {
@@ -2577,6 +2687,18 @@
     "/patientSelfMeasurements/{measurementId}": {
       "schema": { "$ref": "#/entities/PatientSelfMeasurementRecord" },
       "description": "Patient self-reported home measurements strictly marked Patient Reported with optional doctor acknowledgment note"
+    },
+    "/clinicalSafetyObservations/{safetyId}": {
+      "schema": { "$ref": "#/entities/ClinicalSafetyObservation" },
+      "description": "Staff clinical safety observations, doctor-verified risk assessments, escalation trails, and released patient safety notices"
+    },
+    "/clinicalQaChecklistTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/ClinicalQaChecklistTemplate" },
+      "description": "Configurable clinical documentation completeness review checklists managed by Admin and Doctors"
+    },
+    "/clinicalQaCases/{caseId}": {
+      "schema": { "$ref": "#/entities/ClinicalQaReviewCase" },
+      "description": "Branch-scoped clinical quality review cases tracking findings, clarifications, and clinician-signed versioned corrections"
     }
   }
 }

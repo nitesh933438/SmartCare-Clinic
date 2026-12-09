@@ -3397,8 +3397,406 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       );
       await assertSucceeds(getDoc(doc(pat1, 'certificateVerifications', 'CERT-2026-999X1Y2')));
     });
+
+    it('Section Q: Phase 47 Clinical Risk & Patient Safety Monitoring access control, doctor-only confirmation, and patient portal isolation', async () => {
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const pharmacist = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+      const accountant = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      const validStaffObservation = {
+        id: 'saf-q-1',
+        safetyReference: 'SAF-2026-0001',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        branchId: 'branch-main',
+        category: 'Medication Safety Concern',
+        description: 'Pharmacy dispensing check flagged potential duplication requiring review.',
+        sourceOfInformation: 'Prescription / Pharmacy Check',
+        status: 'Pending Review',
+        concernOnly: true,
+        doctorConfirmed: false,
+        reportedByUid: TEST_USERS.pharmacist.uid,
+        reportedByName: 'Pharmacist User',
+        reportedByRole: 'Pharmacist',
+        reportedAt: '2026-07-01T09:00:00Z',
+        assessmentHistory: [],
+        escalationHistory: [],
+        escalated: false,
+        reopenCount: 0,
+        patientInstructionsApproved: false,
+        releasedToPatient: false,
+        statusHistory: [
+          {
+            id: 'h-1',
+            action: 'Observation Reported',
+            newStatus: 'Pending Review',
+            performedByUid: TEST_USERS.pharmacist.uid,
+            performedByName: 'Pharmacist User',
+            performedByRole: 'Pharmacist',
+            performedAt: '2026-07-01T09:00:00Z',
+          },
+        ],
+        createdAt: '2026-07-01T09:00:00Z',
+        updatedAt: '2026-07-01T09:00:00Z',
+      };
+
+      // 1. Pharmacist can create unconfirmed concern; Accountant & Patient are denied
+      await assertFails(
+        setDoc(doc(accountant, 'clinicalSafetyObservations', 'saf-q-acct'), {
+          ...validStaffObservation,
+          id: 'saf-q-acct',
+          reportedByUid: TEST_USERS.accountant.uid,
+          reportedByRole: 'Accountant',
+        })
+      );
+      await assertFails(
+        setDoc(doc(pat1, 'clinicalSafetyObservations', 'saf-q-pat'), {
+          ...validStaffObservation,
+          id: 'saf-q-pat',
+          reportedByUid: TEST_USERS.patient1.uid,
+        })
+      );
+      // Staff cannot forge pre-confirmed observation at creation
+      await assertFails(
+        setDoc(doc(pharmacist, 'clinicalSafetyObservations', 'saf-q-forged'), {
+          ...validStaffObservation,
+          id: 'saf-q-forged',
+          concernOnly: false,
+          doctorConfirmed: true,
+        })
+      );
+      await assertSucceeds(
+        setDoc(doc(pharmacist, 'clinicalSafetyObservations', 'saf-q-1'), validStaffObservation)
+      );
+
+      // 2. Accountant & Patients cannot read unconfirmed internal safety observations
+      await assertFails(getDoc(doc(accountant, 'clinicalSafetyObservations', 'saf-q-1')));
+      await assertFails(getDoc(doc(pat1, 'clinicalSafetyObservations', 'saf-q-1')));
+      await assertFails(getDoc(doc(pat2, 'clinicalSafetyObservations', 'saf-q-1')));
+
+      // 3. Admin and Pharmacist cannot confirm clinical risk or assess risk
+      await assertFails(
+        updateDoc(doc(admin, 'clinicalSafetyObservations', 'saf-q-1'), {
+          concernOnly: false,
+          doctorConfirmed: true,
+          status: 'Monitoring',
+          doctorAssessment: {
+            id: 'a-1',
+            riskCategory: 'Moderate',
+            clinicalAssessment: 'Admin attempt.',
+            assessmentReason: 'Unauthorized.',
+            requiredReviewAction: 'None',
+            reviewDate: '2026-07-01',
+            assessedByDoctorUid: TEST_USERS.admin.uid,
+            assessedByDoctorName: 'Admin',
+            assessedAt: '2026-07-01T09:10:00Z',
+          },
+          updatedAt: '2026-07-01T09:10:00Z',
+        })
+      );
+
+      // 4. Doctor confirms clinical risk assessment & releases patient-facing instructions
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'clinicalSafetyObservations', 'saf-q-1'), {
+          concernOnly: false,
+          doctorConfirmed: true,
+          status: 'Monitoring',
+          doctorAssessment: {
+            id: 'a-doc-1',
+            riskCategory: 'Moderate',
+            clinicalAssessment: 'Reviewed medication duplication and clarified regimen.',
+            assessmentReason: 'Clinical medication safety check.',
+            requiredReviewAction: 'Continue single antihypertensive as clarified.',
+            reviewDate: '2026-07-01',
+            assessedByDoctorUid: TEST_USERS.doctor.uid,
+            assessedByDoctorName: TEST_USERS.doctor.name,
+            assessedAt: '2026-07-01T09:20:00Z',
+          },
+          assessmentHistory: [
+            {
+              id: 'a-doc-1',
+              riskCategory: 'Moderate',
+              clinicalAssessment: 'Reviewed medication duplication and clarified regimen.',
+              assessmentReason: 'Clinical medication safety check.',
+              requiredReviewAction: 'Continue single antihypertensive as clarified.',
+              reviewDate: '2026-07-01',
+              assessedByDoctorUid: TEST_USERS.doctor.uid,
+              assessedByDoctorName: TEST_USERS.doctor.name,
+              assessedAt: '2026-07-01T09:20:00Z',
+            },
+          ],
+          patientInstructionsApproved: true,
+          releasedToPatient: true,
+          patientInstructionsText:
+            'Please continue only the confirmed morning tablet and attend your review next week.',
+          updatedAt: '2026-07-01T09:25:00Z',
+        })
+      );
+
+      // 5. Owning Patient1 can now read released instruction doc; Patient2 & Accountant remain denied; deletion denied
+      await assertSucceeds(getDoc(doc(pat1, 'clinicalSafetyObservations', 'saf-q-1')));
+      await assertFails(getDoc(doc(pat2, 'clinicalSafetyObservations', 'saf-q-1')));
+      await assertFails(getDoc(doc(accountant, 'clinicalSafetyObservations', 'saf-q-1')));
+      await assertFails(deleteDoc(doc(admin, 'clinicalSafetyObservations', 'saf-q-1')));
+    });
+
+    it('Section R: Phase 48 Clinical QA & Medical Record Audit least-privilege, anti-escalation, and clinician correction enforcement', async () => {
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const receptionist = staffCtx();
+      const pharmacist = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+      const accountant = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+
+      // 1. Checklist templates: Doctor & Admin can create; Accountant/Pharmacist/Patient denied; deletion denied
+      const validChecklist = {
+        id: 'qa-tpl-r-1',
+        recordType: 'consultation',
+        title: 'Consultation Audit Checklist',
+        description: 'Structural documentation check.',
+        active: true,
+        requireDoctorSignOffOnCorrection: true,
+        items: [],
+        updatedAt: '2026-07-01T09:00:00Z',
+      };
+      await assertFails(
+        setDoc(doc(pharmacist, 'clinicalQaChecklistTemplates', 'qa-tpl-r-1'), validChecklist)
+      );
+      await assertFails(
+        setDoc(doc(accountant, 'clinicalQaChecklistTemplates', 'qa-tpl-r-1'), validChecklist)
+      );
+      await assertFails(
+        setDoc(doc(pat1, 'clinicalQaChecklistTemplates', 'qa-tpl-r-1'), validChecklist)
+      );
+      await assertSucceeds(
+        setDoc(doc(doctor, 'clinicalQaChecklistTemplates', 'qa-tpl-r-1'), validChecklist)
+      );
+      await assertFails(getDoc(doc(accountant, 'clinicalQaChecklistTemplates', 'qa-tpl-r-1')));
+      await assertFails(getDoc(doc(pat1, 'clinicalQaChecklistTemplates', 'qa-tpl-r-1')));
+      await assertFails(deleteDoc(doc(admin, 'clinicalQaChecklistTemplates', 'qa-tpl-r-1')));
+
+      // 2. Auditor authorization anti-escalation on users collection
+      await assertFails(
+        updateDoc(doc(admin, 'users', TEST_USERS.admin.uid), {
+          clinicalAuditorAuthorized: true,
+        })
+      );
+      await assertFails(
+        updateDoc(doc(admin, 'users', TEST_USERS.accountant.uid), {
+          clinicalAuditorAuthorized: true,
+        })
+      );
+      await assertFails(
+        updateDoc(doc(receptionist, 'users', TEST_USERS.receptionist.uid), {
+          clinicalAuditorAuthorized: true,
+        })
+      );
+
+      // Admin authorizes Receptionist as Clinical QA Auditor in branch-main
+      await assertSucceeds(
+        updateDoc(doc(admin, 'users', TEST_USERS.receptionist.uid), {
+          clinicalAuditorAuthorized: true,
+          auditScopeBranchIds: ['branch-main'],
+        })
+      );
+
+      const validQaCase = {
+        id: 'qa-r-1',
+        caseReference: 'QA-2026-9001',
+        recordType: 'consultation',
+        recordId: 'con-r-1',
+        recordReference: 'CON-R-1',
+        issueKey: 'consultation::con-r-1::documentation_completeness',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        branchId: 'branch-main',
+        reviewCategory: 'Documentation Completeness',
+        status: 'Pending',
+        findingsOnly: true,
+        createdAt: '2026-07-01T09:30:00Z',
+        createdByUid: TEST_USERS.receptionist.uid,
+        createdByName: 'Anita Desk',
+        createdByRole: 'Receptionist',
+        updatedAt: '2026-07-01T09:30:00Z',
+        findings: [],
+        clarifications: [],
+        correctionReferences: [],
+        history: [
+          {
+            id: 'qah-r-1',
+            action: 'Review Case Created',
+            newStatus: 'Pending',
+            performedByUid: TEST_USERS.receptionist.uid,
+            performedByName: 'Anita Desk',
+            performedByRole: 'Receptionist',
+            performedAt: '2026-07-01T09:30:00Z',
+          },
+        ],
+      };
+
+      // 3. Branch isolation + Accountant/Patient denials
+      await assertFails(
+        setDoc(doc(accountant, 'clinicalQaCases', 'qa-r-acct'), {
+          ...validQaCase,
+          id: 'qa-r-acct',
+          createdByUid: TEST_USERS.accountant.uid,
+          createdByRole: 'Accountant',
+        })
+      );
+      await assertFails(
+        setDoc(doc(pat1, 'clinicalQaCases', 'qa-r-pat'), {
+          ...validQaCase,
+          id: 'qa-r-pat',
+          createdByUid: TEST_USERS.patient1.uid,
+        })
+      );
+      await assertFails(
+        setDoc(doc(receptionist, 'clinicalQaCases', 'qa-r-crossbranch'), {
+          ...validQaCase,
+          id: 'qa-r-crossbranch',
+          branchId: 'branch-south',
+        })
+      );
+
+      // Authorized Receptionist Auditor creates QA case in branch-main
+      await assertSucceeds(setDoc(doc(receptionist, 'clinicalQaCases', 'qa-r-1'), validQaCase));
+      await assertFails(getDoc(doc(accountant, 'clinicalQaCases', 'qa-r-1')));
+      await assertFails(getDoc(doc(pat1, 'clinicalQaCases', 'qa-r-1')));
+
+      // 4. Non-Doctor Auditor and Admin CANNOT mutate correctionReferences on clinical QA cases
+      await assertFails(
+        updateDoc(doc(receptionist, 'clinicalQaCases', 'qa-r-1'), {
+          correctionReferences: [
+            {
+              id: 'corr-1',
+              recordType: 'consultation',
+              recordId: 'con-r-1',
+              recordReference: 'CON-R-1',
+              correctionReason: 'Direct edit attempt',
+              amendmentSummary: 'Unauthorized override',
+              previousSnapshotSummary: 'Original',
+              correctedByUid: TEST_USERS.receptionist.uid,
+              correctedByName: 'Anita Desk',
+              correctedByRole: 'Receptionist',
+              correctedAt: '2026-07-01T09:40:00Z',
+              doctorApprovalRequired: true,
+            },
+          ],
+          updatedAt: '2026-07-01T09:40:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(admin, 'clinicalQaCases', 'qa-r-1'), {
+          correctionReferences: [
+            {
+              id: 'corr-admin',
+              recordType: 'consultation',
+              recordId: 'con-r-1',
+              recordReference: 'CON-R-1',
+              correctionReason: 'Admin edit attempt',
+              amendmentSummary: 'Unauthorized override',
+              previousSnapshotSummary: 'Original',
+              correctedByUid: TEST_USERS.admin.uid,
+              correctedByName: 'Admin',
+              correctedByRole: 'Admin',
+              correctedAt: '2026-07-01T09:42:00Z',
+              doctorApprovalRequired: true,
+            },
+          ],
+          updatedAt: '2026-07-01T09:42:00Z',
+        })
+      );
+
+      // 5. Active Doctor records signed versioned correction reference; delete strictly denied
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'clinicalQaCases', 'qa-r-1'), {
+          status: 'In Review',
+          correctionReferences: [
+            {
+              id: 'corr-doc-1',
+              recordType: 'consultation',
+              recordId: 'con-r-1',
+              recordReference: 'CON-R-1',
+              correctionReason: 'Added missing chief complaint detail.',
+              amendmentSummary: 'Revision #2 includes chief complaint history.',
+              revisionNumber: 2,
+              previousSnapshotSummary: 'Chief complaint blank on revision #1',
+              correctedByUid: TEST_USERS.doctor.uid,
+              correctedByName: TEST_USERS.doctor.name,
+              correctedByRole: 'Doctor',
+              correctedAt: '2026-07-01T09:45:00Z',
+              doctorApprovalRequired: true,
+              approvedByDoctorUid: TEST_USERS.doctor.uid,
+              approvedByDoctorName: TEST_USERS.doctor.name,
+              approvedAt: '2026-07-01T09:45:00Z',
+            },
+          ],
+          history: [
+            ...validQaCase.history,
+            {
+              id: 'qah-r-2',
+              action: 'Versioned Correction Recorded',
+              previousStatus: 'Pending',
+              newStatus: 'In Review',
+              performedByUid: TEST_USERS.doctor.uid,
+              performedByName: TEST_USERS.doctor.name,
+              performedByRole: 'Doctor',
+              performedAt: '2026-07-01T09:45:00Z',
+            },
+          ],
+          updatedAt: '2026-07-01T09:45:00Z',
+        })
+      );
+      await assertFails(deleteDoc(doc(admin, 'clinicalQaCases', 'qa-r-1')));
+    });
   });
 });
+
 
 
 

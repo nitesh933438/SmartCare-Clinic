@@ -16,6 +16,10 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'upcoming_appointment', label: 'Upcoming Appointment', category: 'appointments' },
   { type: 'patient_checked_in', label: 'Patient Checked In', category: 'appointments' },
   { type: 'patient_waiting', label: 'Patient Waiting', category: 'appointments' },
+  { type: 'patient_walk_in', label: 'Patient Added as Walk-in', category: 'appointments' },
+  { type: 'queue_token_called', label: 'Queue Token Called', category: 'appointments' },
+  { type: 'room_assigned', label: 'Consultation Room Assigned', category: 'appointments' },
+  { type: 'patient_no_show', label: 'Patient Marked No-Show', category: 'appointments' },
   { type: 'follow_up_reminder', label: 'Follow-up Reminder', category: 'appointments' },
   { type: 'low_stock', label: 'Low Medicine Stock', category: 'inventory' },
   { type: 'medicine_expiry', label: 'Medicine Expiry Warning', category: 'inventory' },
@@ -92,14 +96,32 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'chronic_review_upcoming', label: 'Upcoming Chronic Care Review', category: 'chronic_care' },
   { type: 'chronic_review_missed', label: 'Missed Chronic Care Review', category: 'chronic_care' },
   { type: 'chronic_plan_updated', label: 'Monitoring Plan Approved or Updated', category: 'chronic_care' },
+  { type: 'safety_observation_reported', label: 'Clinical Safety Observation Reported', category: 'clinical_safety' },
+  { type: 'safety_review_assigned', label: 'Clinical Safety Review Assigned', category: 'clinical_safety' },
+  { type: 'safety_review_overdue', label: 'Clinical Safety Review Overdue', category: 'clinical_safety' },
+  { type: 'safety_doctor_assessed', label: 'Doctor Clinical Safety Assessment Recorded', category: 'clinical_safety' },
+  { type: 'safety_escalation_triggered', label: 'Clinical Safety Escalation Alert', category: 'clinical_safety' },
+  { type: 'safety_instruction_released', label: 'Doctor Safety Guidance Published', category: 'clinical_safety' },
+  { type: 'safety_case_reopened', label: 'Clinical Safety Case Reopened', category: 'clinical_safety' },
+  { type: 'qa_review_assigned', label: 'Clinical QA Review Assigned', category: 'clinical_qa' },
+  { type: 'qa_clarification_requested', label: 'QA Clarification Requested', category: 'clinical_qa' },
+  { type: 'qa_correction_requested', label: 'QA Versioned Correction Requested', category: 'clinical_qa' },
+  { type: 'qa_review_completed', label: 'Clinical QA Review Resolved', category: 'clinical_qa' },
+  { type: 'qa_review_overdue', label: 'Clinical QA Review Overdue', category: 'clinical_qa' },
+  { type: 'task_assigned', label: 'New Workflow Task Assigned', category: 'tasks' },
+  { type: 'task_reassigned', label: 'Workflow Task Reassigned', category: 'tasks' },
+  { type: 'task_due_reminder', label: 'Task Due Date Reminder', category: 'tasks' },
+  { type: 'task_overdue_escalated', label: 'Overdue Task Escalated', category: 'tasks' },
+  { type: 'task_clarification_requested', label: 'Task Clarification Requested', category: 'tasks' },
+  { type: 'task_completed', label: 'Workflow Task Completed', category: 'tasks' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'chronic_care'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'chronic_care'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'chronic_care'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'chronic_care'],
-  Accountant: ['finance', 'approvals', 'admin'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks'],
+  Accountant: ['finance', 'approvals', 'admin', 'tasks'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [
@@ -151,6 +173,8 @@ export function getAuthorizedRolesForNotification(
     external_records: ['Admin', 'Doctor', 'Receptionist'],
     clinical_safety: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
     chronic_care: ['Admin', 'Doctor', 'Receptionist'],
+    clinical_qa: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+    tasks: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -300,9 +324,190 @@ export function canUserViewNotification(
     if (notif.category === 'patient_portal' && !prefs.appointments) return false;
     if (notif.category === 'laboratory' && prefs.laboratory === false) return false;
     if (notif.category === 'radiology' && prefs.radiology === false) return false;
+    if (notif.category === 'clinical_qa' && prefs.clinicalQa === false) return false;
+    if (notif.category === 'tasks' && prefs.tasks === false) return false;
   }
 
   return true;
+}
+
+/**
+ * Phase 47: Privacy-safe clinical safety notifications (excludes PII and clinical diagnoses).
+ */
+export function buildClinicalSafetyNotification(params: {
+  type:
+    | 'safety_observation_reported'
+    | 'safety_review_assigned'
+    | 'safety_review_overdue'
+    | 'safety_doctor_assessed'
+    | 'safety_escalation_triggered'
+    | 'safety_instruction_released'
+    | 'safety_case_reopened';
+  safetyId: string;
+  safetyReference: string;
+  branchId: string;
+  recipientUid?: string;
+  recipientPatientId?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  titleOverride?: string;
+  messageOverride?: string;
+}): AppNotification {
+  const titles: Record<typeof params.type, string> = {
+    safety_observation_reported: `Safety Observation ${params.safetyReference}`,
+    safety_review_assigned: `Safety Review Assigned (${params.safetyReference})`,
+    safety_review_overdue: `Overdue Safety Review (${params.safetyReference})`,
+    safety_doctor_assessed: `Doctor Assessment Recorded (${params.safetyReference})`,
+    safety_escalation_triggered: `Safety Escalation Alert (${params.safetyReference})`,
+    safety_instruction_released: `Doctor Safety Guidance (${params.safetyReference})`,
+    safety_case_reopened: `Safety Case Reopened (${params.safetyReference})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    safety_observation_reported: `Staff concern ${params.safetyReference} logged in branch ${params.branchId} and awaiting clinician review.`,
+    safety_review_assigned: `Safety observation ${params.safetyReference} assigned for doctor review in branch ${params.branchId}.`,
+    safety_review_overdue: `Open safety case ${params.safetyReference} has passed its scheduled review date.`,
+    safety_doctor_assessed: `Verified doctor assessment updated for safety case ${params.safetyReference}.`,
+    safety_escalation_triggered: `Escalation logged for safety case ${params.safetyReference}; clinician acknowledgement required.`,
+    safety_instruction_released: `Your doctor published updated safety guidance under reference ${params.safetyReference}.`,
+    safety_case_reopened: `Safety case ${params.safetyReference} was reopened for additional clinical review.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientPatientId: params.recipientPatientId,
+    recipientRoles: params.recipientRoles ?? ['Doctor', 'Admin'],
+    title: params.titleOverride || titles[params.type],
+    message: params.messageOverride || messages[params.type],
+    type: params.type,
+    category: 'clinical_safety',
+    relatedRecordId: params.safetyId,
+    actionModule: 'clinicalSafety',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'safety_escalation_triggered' || params.type === 'safety_review_overdue'
+        ? 'high'
+        : 'normal'),
+    dedupKey: `${params.type}__${params.safetyId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+/**
+ * Phase 48: Privacy-safe clinical quality assurance notifications (excludes patient PII & clinical diagnoses).
+ */
+export function buildClinicalQaNotification(params: {
+  type:
+    | 'qa_review_assigned'
+    | 'qa_clarification_requested'
+    | 'qa_correction_requested'
+    | 'qa_review_completed'
+    | 'qa_review_overdue';
+  caseId: string;
+  caseReference: string;
+  recordReference: string;
+  branchId: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+}): AppNotification {
+  const titles: Record<typeof params.type, string> = {
+    qa_review_assigned: `QA Review Assigned (${params.caseReference})`,
+    qa_clarification_requested: `QA Clarification Requested (${params.caseReference})`,
+    qa_correction_requested: `QA Correction Requested (${params.caseReference})`,
+    qa_review_completed: `QA Review Completed (${params.caseReference})`,
+    qa_review_overdue: `Overdue QA Review (${params.caseReference})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    qa_review_assigned: `Documentation review case ${params.caseReference} (${params.recordReference}) assigned in branch ${params.branchId}.`,
+    qa_clarification_requested: `Clarification requested on documentation case ${params.caseReference} (${params.recordReference}) in branch ${params.branchId}.`,
+    qa_correction_requested: `Authorized versioned correction requested for ${params.recordReference} under review ${params.caseReference}.`,
+    qa_review_completed: `Quality review case ${params.caseReference} (${params.recordReference}) was resolved in branch ${params.branchId}.`,
+    qa_review_overdue: `Quality review case ${params.caseReference} (${params.recordReference}) has passed its scheduled due date.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Doctor', 'Admin'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'clinical_qa',
+    relatedRecordId: params.caseId,
+    actionModule: 'clinicalQa',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'qa_review_overdue' || params.type === 'qa_correction_requested'
+        ? 'high'
+        : 'normal'),
+    dedupKey: `${params.type}__${params.caseId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+/**
+ * Phase 49: Privacy-safe clinical workflow task notifications (omits patient names, clinical diagnoses, and sensitive PHI).
+ */
+export function buildWorkflowTaskNotification(params: {
+  type:
+    | 'task_assigned'
+    | 'task_reassigned'
+    | 'task_due_reminder'
+    | 'task_overdue_escalated'
+    | 'task_clarification_requested'
+    | 'task_completed';
+  taskId: string;
+  taskReference: string;
+  taskTitle: string;
+  branchId: string;
+  departmentName?: string;
+  dueDate?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  dedupSuffix?: string;
+}): AppNotification {
+  const cleanTitle = sanitizeNotificationText(params.taskTitle, 72);
+  const deptLabel = params.departmentName ? ` · ${params.departmentName}` : '';
+  const duePart = params.dueDate ? ` (due ${params.dueDate})` : '';
+  const titles: Record<typeof params.type, string> = {
+    task_assigned: `Task Assigned (${params.taskReference})`,
+    task_reassigned: `Task Reassigned (${params.taskReference})`,
+    task_due_reminder: `Task Due Reminder (${params.taskReference})`,
+    task_overdue_escalated: `Overdue Task Escalated (${params.taskReference})`,
+    task_clarification_requested: `Task Clarification Needed (${params.taskReference})`,
+    task_completed: `Task Completed (${params.taskReference})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    task_assigned: `Workflow task ${params.taskReference}: "${cleanTitle}" assigned in branch ${params.branchId}${deptLabel}${duePart}.`,
+    task_reassigned: `Workflow task ${params.taskReference}: "${cleanTitle}" was reassigned in branch ${params.branchId}${deptLabel}${duePart}.`,
+    task_due_reminder: `Reminder for workflow task ${params.taskReference}: "${cleanTitle}"${duePart} in branch ${params.branchId}.`,
+    task_overdue_escalated: `Overdue escalation raised for workflow task ${params.taskReference} ("${cleanTitle}") in branch ${params.branchId}${duePart}.`,
+    task_clarification_requested: `Clarification requested on workflow task ${params.taskReference}: "${cleanTitle}" in branch ${params.branchId}.`,
+    task_completed: `Workflow task ${params.taskReference}: "${cleanTitle}" was marked completed in branch ${params.branchId}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'tasks',
+    relatedRecordId: params.taskId,
+    actionModule: 'tasks',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'task_overdue_escalated' || params.type === 'task_clarification_requested'
+        ? 'high'
+        : 'normal'),
+    dedupKey: `${params.type}__${params.taskId}__${params.recipientUid || 'roles'}${
+      params.dedupSuffix ? `__${params.dedupSuffix}` : ''
+    }`,
+  });
 }
 
 export function isNotificationReadByUser(notif: AppNotification, uid: string | undefined): boolean {

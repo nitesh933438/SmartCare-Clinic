@@ -105,6 +105,15 @@ const AllergiesAdrPage = lazy(() =>
 const ChronicDiseasePage = lazy(() =>
   import('./pages/ChronicDiseasePage').then((m) => ({ default: m.ChronicDiseasePage }))
 );
+const ClinicalSafetyPage = lazy(() =>
+  import('./pages/ClinicalSafetyPage').then((m) => ({ default: m.ClinicalSafetyPage }))
+);
+const ClinicalQaPage = lazy(() =>
+  import('./pages/ClinicalQaPage').then((m) => ({ default: m.ClinicalQaPage }))
+);
+const TasksPage = lazy(() =>
+  import('./pages/TasksPage').then((m) => ({ default: m.TasksPage }))
+);
 const StaffPage = lazy(() =>
   import('./pages/StaffPage').then((m) => ({ default: m.StaffPage }))
 );
@@ -395,6 +404,12 @@ const ClinicPortal: React.FC = () => {
         return <AllergiesAdrPage />;
       case 'chronicDisease':
         return <ChronicDiseasePage />;
+      case 'clinicalSafety':
+        return <ClinicalSafetyPage />;
+      case 'clinicalQa':
+        return <ClinicalQaPage />;
+      case 'tasks':
+        return <TasksPage />;
       case 'staffRoles':
         return <StaffPage />;
       case 'auditLogs':

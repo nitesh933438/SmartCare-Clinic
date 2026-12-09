@@ -57,6 +57,9 @@ export const CLINIC_MODULES: Array<{
   { id: 'externalRecords', label: 'External Records & History', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'allergiesAdr', label: 'Allergies & Adverse Drug Reactions (ADR)', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'chronicDisease', label: 'Chronic Disease Registry & Monitoring', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'clinicalSafety', label: 'Clinical Risk Assessment & Patient Safety', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'clinicalQa', label: 'Clinical Quality Assurance & Record Audits', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'tasks', label: 'Workflow Automation & Task Management', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -113,6 +116,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     externalRecords: perms({ view: true, export: true, manage: true }),
     allergiesAdr: allPerms(),
     chronicDisease: perms({ view: true, export: true, manage: true }),
+    clinicalSafety: perms({ view: true, create: true, edit: true, export: true, manage: true }),
+    clinicalQa: perms({ view: true, create: true, edit: true, export: true, manage: true }),
+    tasks: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -142,6 +148,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     externalRecords: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
     allergiesAdr: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
     chronicDisease: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
+    clinicalSafety: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
+    clinicalQa: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
+    tasks: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -171,6 +180,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     externalRecords: perms({ view: true, create: true }),
     allergiesAdr: perms({ view: true, create: true }),
     chronicDisease: perms({ view: true, create: true, edit: true }),
+    clinicalSafety: perms({ view: true, create: true }),
+    clinicalQa: perms({ view: true, edit: true }),
+    tasks: perms({ view: true, create: true, edit: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -200,6 +212,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     externalRecords: emptySet(),
     allergiesAdr: perms({ view: true, create: true }),
     chronicDisease: perms({ view: true }),
+    clinicalSafety: perms({ view: true, create: true }),
+    clinicalQa: perms({ view: true, edit: true }),
+    tasks: perms({ view: true, create: true, edit: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -229,6 +244,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     externalRecords: emptySet(),
     allergiesAdr: emptySet(),
     chronicDisease: emptySet(),
+    clinicalSafety: emptySet(),
+    clinicalQa: emptySet(),
+    tasks: perms({ view: true, edit: true }),
   },
 };
 

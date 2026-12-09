@@ -24,7 +24,24 @@ import {
   XCircle,
   CalendarCheck2,
   PhoneCall,
+  ChevronLeft,
+  ChevronRight,
+  AlertTriangle,
+  Building2,
+  CalendarRange,
+  Clock,
 } from 'lucide-react';
+import {
+  INITIAL_BRANCH_OPERATING_CONFIGS,
+  INITIAL_CLINIC_HOLIDAYS,
+  getEffectiveBranchOperatingHours,
+  getBranchHolidayClosureForDate,
+  isBranchOpenOnDateAndTime,
+  detectAffectedAppointmentsOnScheduleChange,
+  aggregateCalendarOperationalMetrics,
+  getWeekdayFromDate,
+} from '../lib/clinicCalendar';
+import { BranchOperatingHoursConfig, ClinicHolidayClosure } from '../types/clinic';
 
 interface AppointmentsPageProps {
   onStartConsultation?: (appointment: Appointment) => void;
@@ -43,6 +60,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     branches,
     activeBranchId,
     clinicSettings,
+    departments,
     bookAppointment,
     updateAppointmentStatus,
     rescheduleAppointment,
@@ -74,6 +92,21 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const appointmentIdempotencyKeyRef = useRef<string>(
     `apt_idem_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
   );
+
+  // Phase 53 Calendar State
+  const [calendarViewMode, setCalendarViewMode] = useState<'month' | 'week' | 'day'>('month');
+  const [calendarSelectedDate, setCalendarSelectedDate] = useState<string>(getClinicToday());
+  const [calendarDeptFilter, setCalendarDeptFilter] = useState<string>('all');
+  const [branchOperatingConfigs] = useState<BranchOperatingHoursConfig[]>(INITIAL_BRANCH_OPERATING_CONFIGS);
+  const [clinicHolidays] = useState<ClinicHolidayClosure[]>(INITIAL_CLINIC_HOLIDAYS);
+
+  // Phase 53 Schedule Impact Analyzer Modal State
+  const [isImpactModalOpen, setIsImpactModalOpen] = useState(false);
+  const [impactBranchId, setImpactBranchId] = useState(activeBranchId || 'branch-main');
+  const [impactReason, setImpactReason] = useState('Deep Sanitization & Equipment Upgrade');
+  const [impactStartDate, setImpactStartDate] = useState(getClinicToday());
+  const [impactEndDate, setImpactEndDate] = useState(getClinicToday());
+  const [impactIsClosed, setImpactIsClosed] = useState(true);
 
   // Reschedule modal state
   const [rescheduleTarget, setRescheduleTarget] = useState<Appointment | null>(null);
@@ -412,9 +445,13 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         </div>
       ) : activeTab === 'calendar' ? (() => {
         const todayStr = getClinicToday();
-        const [calY, calM] = todayStr.split('-').map(Number);
+        const baseDate = calendarSelectedDate || todayStr;
+        const [calY, calM, calD] = baseDate.split('-').map(Number);
         const yearNum = calY || 2026;
         const monthNum = calM || 1;
+        const dayNumSelected = calD || 1;
+
+        // Month metadata
         const monthLabel = new Intl.DateTimeFormat('en-US', {
           month: 'long',
           year: 'numeric',
@@ -422,57 +459,587 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         }).format(new Date(Date.UTC(yearNum, monthNum - 1, 1)));
         const firstWeekday = new Date(Date.UTC(yearNum, monthNum - 1, 1)).getUTCDay();
         const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
-        const prefix = `${String(yearNum).padStart(4, '0')}-${String(monthNum).padStart(2, '0')}`;
+        const monthPrefix = `${String(yearNum).padStart(4, '0')}-${String(monthNum).padStart(2, '0')}`;
+        const monthStartDate = `${monthPrefix}-01`;
+        const monthEndDate = `${monthPrefix}-${String(daysInMonth).padStart(2, '0')}`;
+
+        // Compute metrics for month
+        const metrics = aggregateCalendarOperationalMetrics({
+          startDate: monthStartDate,
+          endDate: monthEndDate,
+          branches: selectedBranchFilter === 'all' ? activeBranches : activeBranches.filter((b) => b.id === selectedBranchFilter),
+          configs: branchOperatingConfigs,
+          holidays: clinicHolidays,
+          appointments,
+        });
+
+        // Filtered appointments
+        const calendarFilteredAppointments = appointments.filter((a) => {
+          if (a.status === 'Cancelled') return false;
+          if (selectedBranchFilter !== 'all' && resolveRecordBranchId(a.branchId) !== selectedBranchFilter) return false;
+          if (selectedDoctor !== 'all' && a.doctorName !== selectedDoctor) return false;
+          if (calendarDeptFilter !== 'all' && a.department !== calendarDeptFilter) return false;
+          return true;
+        });
+
+        // Date navigation helpers
+        const handlePrev = () => {
+          const dt = new Date(Date.UTC(yearNum, monthNum - 1, dayNumSelected));
+          if (calendarViewMode === 'month') {
+            dt.setUTCMonth(dt.getUTCMonth() - 1);
+          } else if (calendarViewMode === 'week') {
+            dt.setUTCDate(dt.getUTCDate() - 7);
+          } else {
+            dt.setUTCDate(dt.getUTCDate() - 1);
+          }
+          const y = dt.getUTCFullYear();
+          const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+          const d = String(dt.getUTCDate()).padStart(2, '0');
+          setCalendarSelectedDate(`${y}-${m}-${d}`);
+        };
+
+        const handleNext = () => {
+          const dt = new Date(Date.UTC(yearNum, monthNum - 1, dayNumSelected));
+          if (calendarViewMode === 'month') {
+            dt.setUTCMonth(dt.getUTCMonth() + 1);
+          } else if (calendarViewMode === 'week') {
+            dt.setUTCDate(dt.getUTCDate() + 7);
+          } else {
+            dt.setUTCDate(dt.getUTCDate() + 1);
+          }
+          const y = dt.getUTCFullYear();
+          const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+          const d = String(dt.getUTCDate()).padStart(2, '0');
+          setCalendarSelectedDate(`${y}-${m}-${d}`);
+        };
+
+        const handleToday = () => {
+          setCalendarSelectedDate(todayStr);
+        };
+
+        // Week calculation
+        const dtCurrent = new Date(Date.UTC(yearNum, monthNum - 1, dayNumSelected));
+        const dayOfWeekIndex = dtCurrent.getUTCDay(); // 0 = Sun
+        // Start week on Monday
+        const diffToMonday = (dayOfWeekIndex + 6) % 7;
+        const mondayDt = new Date(dtCurrent);
+        mondayDt.setUTCDate(dtCurrent.getUTCDate() - diffToMonday);
+
+        const weekDays = Array.from({ length: 7 }).map((_, i) => {
+          const d = new Date(mondayDt);
+          d.setUTCDate(mondayDt.getUTCDate() + i);
+          const y = d.getUTCFullYear();
+          const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+          const day = String(d.getUTCDate()).padStart(2, '0');
+          return `${y}-${m}-${day}`;
+        });
+
+        const activeTargetBranchId = selectedBranchFilter === 'all' ? (activeBranchId || 'branch-main') : selectedBranchFilter;
+        const currentBranchObj = branches.find((b) => b.id === activeTargetBranchId) || branches[0];
+
         return (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Clinic Appointment Calendar ({monthLabel})
-            </h3>
-            <span className="text-xs font-mono text-teal-600 dark:text-teal-400">
-              {clinicSettings.timezone}
-            </span>
-          </div>
-          <div className="grid grid-cols-7 gap-2 text-center text-xs">
-            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-              <div key={d} className="font-bold text-slate-400 py-2">{d}</div>
-            ))}
-            {Array.from({ length: firstWeekday }).map((_, i) => (
-              <div key={`pad-${i}`} className="p-3 rounded-lg min-h-20" />
-            ))}
-            {Array.from({ length: daysInMonth }).map((_, i) => {
-              const dayNum = i + 1;
-              const dateKey = `${prefix}-${String(dayNum).padStart(2, '0')}`;
-              const isToday = dateKey === todayStr;
-              const bookedCount = appointments.filter(
-                (a) => a.date === dateKey && a.status !== 'Cancelled'
-              ).length;
-              return (
-                <div
-                  key={dateKey}
-                  className={`p-3 rounded-lg border text-left min-h-20 flex flex-col justify-between ${
-                    isToday
-                      ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 font-semibold'
-                      : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  <span className="font-mono text-xs">{dayNum}</span>
-                  {bookedCount > 0 && (
-                    <span
-                      className={`text-[10px] ${
-                        isToday
-                          ? 'font-bold text-teal-600 dark:text-teal-400'
-                          : 'text-slate-500 dark:text-slate-400'
+          <div className="space-y-4">
+            {/* 1. Operational Calendar Summary Metrics (Phase 53 Dashboard) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-xs">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase">Open Days</div>
+                <div className="text-xl font-bold text-teal-600 dark:text-teal-400 mt-1">
+                  {metrics.openDaysCount}
+                </div>
+              </div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-xs">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase">Closed Days</div>
+                <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1">
+                  {metrics.closedDaysCount}
+                </div>
+              </div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-xs">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase">Upcoming Holidays</div>
+                <div className="text-xl font-bold text-purple-600 dark:text-purple-400 mt-1">
+                  {metrics.upcomingHolidaysCount}
+                </div>
+              </div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-xs">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase">Slot Capacity</div>
+                <div className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">
+                  {metrics.availableCapacityCount}
+                </div>
+              </div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-xs">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase">Fully Booked Days</div>
+                <div className="text-xl font-bold text-slate-800 dark:text-slate-200 mt-1">
+                  {metrics.fullyBookedDaysCount}
+                </div>
+              </div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-xs">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase">Schedule Conflicts</div>
+                <div className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  {metrics.scheduleConflictsCount}
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Calendar Header Controls & Filters */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs space-y-3">
+              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 border border-slate-200 dark:border-slate-700">
+                    <button
+                      type="button"
+                      onClick={() => setCalendarViewMode('month')}
+                      className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        calendarViewMode === 'month'
+                          ? 'bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                       }`}
                     >
-                      {bookedCount} Booked
-                    </span>
+                      Month
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalendarViewMode('week')}
+                      className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        calendarViewMode === 'week'
+                          ? 'bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      Week
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalendarViewMode('day')}
+                      className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        calendarViewMode === 'day'
+                          ? 'bg-white dark:bg-slate-900 text-teal-600 dark:text-teal-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                      }`}
+                    >
+                      Day
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handlePrev}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                      title="Previous"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToday}
+                      className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                      title="Next"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white ml-2">
+                    {calendarViewMode === 'month'
+                      ? monthLabel
+                      : calendarViewMode === 'week'
+                      ? `Week of ${weekDays[0]} — ${weekDays[6]}`
+                      : `${getWeekdayFromDate(baseDate)}, ${baseDate}`}
+                  </h3>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Filter by branch"
+                    value={selectedBranchFilter}
+                    onChange={(e) => setSelectedBranchFilter(e.target.value)}
+                    className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+                  >
+                    <option value="all">All Branches</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.code} · {b.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filter by doctor"
+                    value={selectedDoctor}
+                    onChange={(e) => setSelectedDoctor(e.target.value)}
+                    className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+                  >
+                    <option value="all">All Doctors</option>
+                    {doctors.map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filter by department"
+                    value={calendarDeptFilter}
+                    onChange={(e) => setCalendarDeptFilter(e.target.value)}
+                    className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
+                  >
+                    <option value="all">All Departments</option>
+                    {departments.map((dept) => (
+                      <option key={dept.id} value={dept.name}>
+                        {dept.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  {(currentUser?.role === 'Admin' || currentUser?.role === 'Doctor') && (
+                    <button
+                      type="button"
+                      onClick={() => setIsImpactModalOpen(true)}
+                      className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>Impact Analyzer</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800 pt-2.5">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-teal-500" />
+                  <span>Open Operating Shift</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  <span>Weekly Closed Day</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-purple-500" />
+                  <span>Holiday / Special Closure</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-blue-500" />
+                  <span>Half-Day / Special Hours</span>
+                </span>
+                <span className="ml-auto font-mono text-slate-400">
+                  Timezone: {currentBranchObj?.timezone || clinicSettings.timezone}
+                </span>
+              </div>
+            </div>
+
+            {/* 3. View Renderers */}
+            {calendarViewMode === 'month' && (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs space-y-2">
+                <div className="grid grid-cols-7 gap-2 text-center text-xs font-bold text-slate-400 pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div>Sun</div>
+                  <div>Mon</div>
+                  <div>Tue</div>
+                  <div>Wed</div>
+                  <div>Thu</div>
+                  <div>Fri</div>
+                  <div>Sat</div>
+                </div>
+
+                <div className="grid grid-cols-7 gap-2">
+                  {Array.from({ length: firstWeekday }).map((_, i) => (
+                    <div key={`pad-${i}`} className="p-2 min-h-[92px] rounded-lg bg-slate-50/50 dark:bg-slate-800/20" />
+                  ))}
+
+                  {Array.from({ length: daysInMonth }).map((_, i) => {
+                    const dNum = i + 1;
+                    const dateKey = `${monthPrefix}-${String(dNum).padStart(2, '0')}`;
+                    const isToday = dateKey === todayStr;
+                    const isSelected = dateKey === baseDate;
+
+                    const holidayClosure = getBranchHolidayClosureForDate({
+                      branchId: activeTargetBranchId,
+                      date: dateKey,
+                      holidays: clinicHolidays,
+                    });
+
+                    const effHours = getEffectiveBranchOperatingHours({
+                      branchId: activeTargetBranchId,
+                      date: dateKey,
+                      configs: branchOperatingConfigs,
+                      fallbackBranch: currentBranchObj,
+                    });
+
+                    const dayApts = calendarFilteredAppointments.filter((a) => a.date === dateKey);
+                    const bookedCount = dayApts.length;
+
+                    return (
+                      <div
+                        key={dateKey}
+                        onClick={() => {
+                          setCalendarSelectedDate(dateKey);
+                          setCalendarViewMode('day');
+                        }}
+                        className={`p-2.5 rounded-lg border text-left min-h-[96px] flex flex-col justify-between transition-all cursor-pointer hover:border-teal-400 ${
+                          isSelected
+                            ? 'border-teal-500 ring-2 ring-teal-500/20 bg-teal-50/30 dark:bg-teal-950/20'
+                            : isToday
+                            ? 'border-teal-400 bg-teal-50/20 dark:bg-teal-950/10'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`font-mono text-xs font-bold ${
+                              isToday
+                                ? 'text-teal-600 dark:text-teal-400'
+                                : 'text-slate-800 dark:text-slate-200'
+                            }`}
+                          >
+                            {dNum}
+                          </span>
+                          {bookedCount > 0 && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300">
+                              {bookedCount} booked
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="space-y-1 mt-1">
+                          {holidayClosure && (
+                            <div
+                              className={`text-[9px] px-1.5 py-0.5 rounded font-semibold truncate ${
+                                holidayClosure.closureType === 'Special Opening Day'
+                                  ? 'bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                                  : holidayClosure.closureType === 'Half-Day Closure'
+                                  ? 'bg-purple-100 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300'
+                                  : 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                              }`}
+                              title={`${holidayClosure.name} (${holidayClosure.closureType})`}
+                            >
+                              {holidayClosure.name}
+                            </div>
+                          )}
+
+                          {!holidayClosure && !effHours.isOpen && (
+                            <div className="text-[9px] px-1.5 py-0.5 rounded font-medium bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300">
+                              Closed
+                            </div>
+                          )}
+
+                          {!holidayClosure && effHours.isOpen && effHours.isOverride && (
+                            <div className="text-[9px] px-1.5 py-0.5 rounded font-medium bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300">
+                              Special Hours
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {calendarViewMode === 'week' && (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
+                <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
+                  {weekDays.map((dateKey) => {
+                    const isToday = dateKey === todayStr;
+                    const isSelected = dateKey === baseDate;
+                    const weekday = getWeekdayFromDate(dateKey);
+
+                    const holidayClosure = getBranchHolidayClosureForDate({
+                      branchId: activeTargetBranchId,
+                      date: dateKey,
+                      holidays: clinicHolidays,
+                    });
+
+                    const effHours = getEffectiveBranchOperatingHours({
+                      branchId: activeTargetBranchId,
+                      date: dateKey,
+                      configs: branchOperatingConfigs,
+                      fallbackBranch: currentBranchObj,
+                    });
+
+                    const dayApts = calendarFilteredAppointments.filter((a) => a.date === dateKey);
+
+                    return (
+                      <div
+                        key={dateKey}
+                        className={`rounded-xl border p-3 flex flex-col justify-between min-h-[320px] ${
+                          isSelected
+                            ? 'border-teal-500 bg-teal-50/20 dark:bg-teal-950/10'
+                            : isToday
+                            ? 'border-teal-400 bg-slate-50/50 dark:bg-slate-800/30'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                        }`}
+                      >
+                        <div className="border-b border-slate-100 dark:border-slate-800 pb-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                              {weekday.slice(0, 3)}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-slate-500">
+                              {dateKey.slice(5)}
+                            </span>
+                          </div>
+
+                          <div className="mt-1">
+                            {holidayClosure ? (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 block truncate">
+                                {holidayClosure.name}
+                              </span>
+                            ) : !effHours.isOpen ? (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded font-medium bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 block">
+                                Closed
+                              </span>
+                            ) : (
+                              <span className="text-[9px] text-slate-500 font-mono block">
+                                {effHours.intervals.map((iv) => `${iv.start}-${iv.end}`).join(', ')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex-1 py-2 space-y-1.5 overflow-y-auto max-h-[220px]">
+                          {dayApts.length === 0 ? (
+                            <div className="text-[11px] text-slate-400 italic text-center py-6">
+                              No bookings
+                            </div>
+                          ) : (
+                            dayApts.map((apt) => (
+                              <div
+                                key={apt.id}
+                                className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-0.5"
+                              >
+                                <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-slate-200">
+                                  <span>#{apt.tokenNumber} · {apt.time}</span>
+                                  <span className="text-[10px] text-teal-600 dark:text-teal-400">
+                                    {apt.status}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                                  {apt.patientName}
+                                </div>
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {apt.doctorName}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCalendarSelectedDate(dateKey);
+                            setCalendarViewMode('day');
+                          }}
+                          className="w-full text-center text-[11px] font-semibold text-teal-600 dark:text-teal-400 hover:underline pt-2 border-t border-slate-100 dark:border-slate-800 cursor-pointer"
+                        >
+                          View Day Timeline →
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {calendarViewMode === 'day' && (() => {
+              const dateKey = baseDate;
+              const weekday = getWeekdayFromDate(dateKey);
+              const holidayClosure = getBranchHolidayClosureForDate({
+                branchId: activeTargetBranchId,
+                date: dateKey,
+                holidays: clinicHolidays,
+              });
+
+              const effHours = getEffectiveBranchOperatingHours({
+                branchId: activeTargetBranchId,
+                date: dateKey,
+                configs: branchOperatingConfigs,
+                fallbackBranch: currentBranchObj,
+              });
+
+              const dayApts = calendarFilteredAppointments.filter((a) => a.date === dateKey);
+
+              return (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-4">
+                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div>
+                      <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                        {weekday}, {formatDate(dateKey)}
+                      </h4>
+                      <div className="text-xs text-slate-500 font-mono mt-0.5">
+                        Branch: {currentBranchObj?.name} ({currentBranchObj?.code}) · Timezone: {currentBranchObj?.timezone}
+                      </div>
+                    </div>
+
+                    <div>
+                      {holidayClosure ? (
+                        <div className="px-3 py-1 rounded-lg font-semibold text-xs bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                          {holidayClosure.name} ({holidayClosure.closureType})
+                        </div>
+                      ) : !effHours.isOpen ? (
+                        <div className="px-3 py-1 rounded-lg font-semibold text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                          Weekly Closed Day
+                        </div>
+                      ) : (
+                        <div className="px-3 py-1 rounded-lg font-semibold text-xs bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Operating Shifts: {effHours.intervals.map((iv) => `${iv.start} - ${iv.end}`).join(', ')}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {dayApts.length === 0 ? (
+                    <div className="p-8 text-center text-slate-400 italic bg-slate-50 dark:bg-slate-800/30 rounded-xl">
+                      No appointments scheduled for this date matching the current filters.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {dayApts.map((apt) => (
+                        <div
+                          key={apt.id}
+                          className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-slate-900 dark:text-white">
+                              Token #{apt.tokenNumber} · {apt.time}
+                            </span>
+                            <span
+                              className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                                apt.status === 'Completed'
+                                  ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300'
+                                  : apt.status === 'In Consultation'
+                                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
+                                  : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              {apt.status}
+                            </span>
+                          </div>
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                            {apt.patientName}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            Dr. {apt.doctorName} · {apt.department}
+                          </div>
+                          {apt.symptoms && (
+                            <div className="text-[11px] text-slate-400 italic truncate">
+                              "{apt.symptoms}"
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               );
-            })}
+            })()}
           </div>
-        </div>
         );
       })() : (
         <>
@@ -1117,6 +1684,244 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* Schedule Impact Analyzer Modal (Phase 53) */}
+      {isImpactModalOpen && (() => {
+        const proposedOverride = {
+          startDate: impactStartDate,
+          endDate: impactEndDate,
+          isClosed: impactIsClosed,
+          intervals: impactIsClosed ? [] : [{ start: '09:00', end: '13:00' }],
+          reason: impactReason,
+        };
+        const simulatedConfigs = branchOperatingConfigs.map((cfg) => {
+          if (cfg.branchId === impactBranchId) {
+            return {
+              ...cfg,
+              temporaryOverrides: [...(cfg.temporaryOverrides || []), proposedOverride],
+            };
+          }
+          return cfg;
+        });
+
+        const impactResult = detectAffectedAppointmentsOnScheduleChange({
+          appointments,
+          branchId: impactBranchId,
+          newConfigs: simulatedConfigs,
+          holidays: clinicHolidays,
+          referenceDate: impactStartDate,
+        });
+
+        const targetBranch = branches.find((b) => b.id === impactBranchId);
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl p-6 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400">
+                    <CalendarRange className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                      Schedule Change Impact Analyzer
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Phase 53 · Non-Destructive Conflict Detection &amp; Audit Trail
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsImpactModalOpen(false)}
+                  className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Simulation Configuration Inputs */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Target Branch
+                  </label>
+                  <select
+                    aria-label="Target Branch for Impact Simulation"
+                    value={impactBranchId}
+                    onChange={(e) => setImpactBranchId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                  >
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.code} · {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Closure Type / Proposed Action
+                  </label>
+                  <select
+                    aria-label="Closure Type / Proposed Action"
+                    value={impactIsClosed ? 'closed' : 'reduced'}
+                    onChange={(e) => setImpactIsClosed(e.target.value === 'closed')}
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                  >
+                    <option value="closed">Temporary Full Closure (All Day)</option>
+                    <option value="reduced">Reduced Hours (Morning Shift Only: 09:00 - 13:00)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Start Date
+                  </label>
+                  <input
+                    type="date"
+                    value={impactStartDate}
+                    onChange={(e) => {
+                      setImpactStartDate(e.target.value);
+                      if (e.target.value > impactEndDate) {
+                        setImpactEndDate(e.target.value);
+                      }
+                    }}
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    End Date
+                  </label>
+                  <input
+                    type="date"
+                    value={impactEndDate}
+                    onChange={(e) => setImpactEndDate(e.target.value)}
+                    min={impactStartDate}
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white font-mono"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Official Reason / Clinical Operational Justification
+                  </label>
+                  <input
+                    type="text"
+                    value={impactReason}
+                    onChange={(e) => setImpactReason(e.target.value)}
+                    placeholder="e.g. Deep Sanitization, Infrastructure Maintenance, Staff Conference"
+                    className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Impact Detection Result Banner */}
+              <div
+                className={`p-3 rounded-xl border flex items-start gap-3 ${
+                  impactResult.count > 0
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                    : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                }`}
+              >
+                {impactResult.count > 0 ? (
+                  <AlertTriangle className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
+                ) : (
+                  <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 mt-0.5" />
+                )}
+                <div className="space-y-1">
+                  <div className="font-bold text-sm">
+                    {impactResult.count > 0
+                      ? `${impactResult.count} Scheduled Appointment(s) Impacted`
+                      : 'Zero Schedule Conflicts Detected'}
+                  </div>
+                  <p className="text-xs leading-relaxed opacity-90">
+                    {impactResult.count > 0
+                      ? 'Non-Destructive Safety Rule: The clinic operating engine will never automatically cancel or reschedule appointments without clinician review. Please coordinate with affected patients below.'
+                      : `The proposed schedule window (${impactStartDate} to ${impactEndDate}) has no conflicting appointments booked at ${targetBranch?.name || 'the branch'}.`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Affected Appointments List */}
+              {impactResult.count > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    <span>Affected Patient Appointments ({impactResult.count})</span>
+                    <span className="text-[11px] text-slate-400 font-normal">
+                      Click Reschedule to transfer slot safely
+                    </span>
+                  </div>
+
+                  <div className="max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
+                    {impactResult.affectedAppointments.map((apt) => (
+                      <div
+                        key={apt.id}
+                        className="p-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                      >
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                            <span>#{apt.tokenNumber} · {apt.patientName}</span>
+                            <span className="font-mono text-[11px] text-slate-500">
+                              ({apt.patientPhone})
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
+                            <span>{apt.doctorName}</span>
+                            <span>•</span>
+                            <span className="font-mono">{apt.date} at {apt.time}</span>
+                            <span>•</span>
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300">
+                              Conflict: Outside Hours
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsImpactModalOpen(false);
+                            openRescheduleModal(apt);
+                          }}
+                          className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <CalendarClock className="w-3.5 h-3.5 text-teal-600" />
+                          <span>Reschedule</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Audit Trail Note */}
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-800/60 text-[11px] text-slate-600 dark:text-slate-400 space-y-1">
+                <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Audit Trail Specification</span>
+                </div>
+                <div>
+                  Any applied override will log: Staff UID &apos;{currentUser?.uid || 'staff-admin'}&apos;, Branch &apos;{targetBranch?.code || 'MAIN'}&apos;, Dates {impactStartDate} to {impactEndDate}, Reason &apos;{impactReason}&apos;, Affected Count: {impactResult.count}.
+                </div>
+              </div>
+
+              {/* Modal Actions */}
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsImpactModalOpen(false)}
+                  className="px-4 py-2 font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  Close Analyzer
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Register New Patient Modal */}
       <AddPatientModal

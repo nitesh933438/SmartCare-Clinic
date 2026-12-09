@@ -50,6 +50,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
   const [qualification, setQualification] = useState('');
   const [licenseNumber, setLicenseNumber] = useState('');
   const [labAuthorized, setLabAuthorized] = useState(false);
+  const [clinicalAuditorAuthorized, setClinicalAuditorAuthorized] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,6 +78,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       setQualification(initialStaff.qualification || '');
       setLicenseNumber(initialStaff.licenseNumber || '');
       setLabAuthorized(Boolean(initialStaff.labAuthorized));
+      setClinicalAuditorAuthorized(Boolean(initialStaff.clinicalAuditorAuthorized));
     } else {
       setEmployeeId('');
       setName('');
@@ -94,6 +96,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       setQualification('');
       setLicenseNumber('');
       setLabAuthorized(false);
+      setClinicalAuditorAuthorized(false);
     }
     setError(null);
   }, [initialStaff, isOpen, branches, departments]);
@@ -161,6 +164,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
           branchIds: Array.from(new Set([branchId, ...branchIds])),
           departmentIds: departmentIds.length > 0 ? departmentIds : undefined,
           labAuthorized,
+          clinicalAuditorAuthorized,
         },
         initialStaff?.id
       );
@@ -474,6 +478,25 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
                   </span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     Grants access to sample collection, lab processing workbench, and result entry. Does not grant clinical diagnostic ordering or doctor-verification rights unless role is Doctor.
+                  </span>
+                </div>
+              </label>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={clinicalAuditorAuthorized}
+                  onChange={(e) => setClinicalAuditorAuthorized(e.target.checked)}
+                  disabled={role === 'Accountant'}
+                  className="mt-0.5 rounded text-teal-600"
+                />
+                <div>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                    Authorized Clinical Quality Auditor
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Allows reviewing assigned clinical documentation audit cases within assigned branches. Never grants permission to alter finalized clinical records, diagnoses, or prescriptions. Accountants cannot hold auditor access.
                   </span>
                 </div>
               </label>

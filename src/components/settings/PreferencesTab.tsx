@@ -313,6 +313,8 @@ export const PreferencesTab: React.FC<{ compact?: boolean }> = ({ compact = fals
             { key: 'finance', label: 'Invoices & Supplier Payables', cat: 'finance' },
             { key: 'approvals', label: 'Staff & Expense Approvals', cat: 'approvals' },
             { key: 'adminAlerts', label: 'Clinic Admin Broadcasts', cat: 'admin' },
+            { key: 'clinicalQa', label: 'Clinical QA & Record Audits', cat: 'clinical_qa' },
+            { key: 'tasks', label: 'Workflow Tasks & Escalations', cat: 'tasks' },
             { key: 'desktopBadge', label: 'Show Unread Count Badge in Topbar', cat: 'all' },
           ].map((item) => {
             const allowedByRole =

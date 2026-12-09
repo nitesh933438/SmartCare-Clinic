@@ -69,6 +69,8 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
     finance: true,
     approvals: true,
     adminAlerts: true,
+    clinicalQa: true,
+    tasks: true,
     desktopBadge: true,
   },
 };

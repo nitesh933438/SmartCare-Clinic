@@ -14,6 +14,8 @@ export interface UserProfile {
   branchId?: string;
   branchIds?: string[];
   labAuthorized?: boolean;
+  clinicalAuditorAuthorized?: boolean;
+  auditScopeBranchIds?: string[];
   createdAt: string;
   lastLogin?: string;
   phone?: string;
@@ -33,6 +35,8 @@ export interface AuthUser {
   branchId?: string;
   branchIds?: string[];
   labAuthorized?: boolean;
+  clinicalAuditorAuthorized?: boolean;
+  auditScopeBranchIds?: string[];
 }
 
 export type Gender = 'Male' | 'Female' | 'Other';
@@ -67,7 +71,15 @@ export interface Patient {
   updatedBy?: string;
 }
 
-export type AppointmentStatus = 'Scheduled' | 'In Consultation' | 'Completed' | 'Cancelled';
+export type AppointmentStatus =
+  | 'Scheduled'
+  | 'Checked In'
+  | 'Waiting'
+  | 'Called'
+  | 'In Consultation'
+  | 'Completed'
+  | 'No Show'
+  | 'Cancelled';
 export type AppointmentType = 'General Checkup' | 'Follow-up' | 'Emergency' | 'Vaccination' | 'Consultation';
 
 export interface Appointment {
@@ -97,6 +109,22 @@ export interface Appointment {
   rescheduleKey?: string;
   followUpId?: string;
   branchId?: string;
+  // Phase 54 Reception & Waiting Room Management
+  checkedInAt?: string;
+  checkedInByUid?: string;
+  checkedInByName?: string;
+  arrivalStatus?: 'On Time' | 'Early' | 'Late';
+  isWalkIn?: boolean;
+  calledAt?: string;
+  calledByUid?: string;
+  calledByName?: string;
+  assignedRoomId?: string;
+  assignedRoomNumber?: string;
+  queueAdjustmentReason?: string;
+  queueAdjustedAt?: string;
+  queueAdjustedByName?: string;
+  noShowRecordedAt?: string;
+  noShowRecordedByName?: string;
 }
 
 export type PrescriptionApprovalStatus = 'Draft' | 'Approved';
@@ -779,6 +807,8 @@ export interface StaffMember {
   employmentStatus: EmploymentStatus;
   joiningDate: string;
   labAuthorized?: boolean;
+  clinicalAuditorAuthorized?: boolean;
+  auditScopeBranchIds?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -834,7 +864,10 @@ export type ClinicModuleId =
   | 'medicalCertificates'
   | 'externalRecords'
   | 'allergiesAdr'
-  | 'chronicDisease';
+  | 'chronicDisease'
+  | 'clinicalSafety'
+  | 'clinicalQa'
+  | 'tasks';
 
 export type PermissionAction =
   | 'view'
@@ -946,6 +979,8 @@ export interface NotificationPreferences {
   adminAlerts: boolean;
   laboratory?: boolean;
   radiology?: boolean;
+  clinicalQa?: boolean;
+  tasks?: boolean;
   desktopBadge: boolean;
 }
 
@@ -969,6 +1004,10 @@ export type NotificationType =
   | 'upcoming_appointment'
   | 'patient_checked_in'
   | 'patient_waiting'
+  | 'patient_walk_in'
+  | 'queue_token_called'
+  | 'room_assigned'
+  | 'patient_no_show'
   | 'follow_up_reminder'
   | 'low_stock'
   | 'medicine_expiry'
@@ -1053,7 +1092,25 @@ export type NotificationType =
   | 'chronic_review_scheduled'
   | 'chronic_review_upcoming'
   | 'chronic_review_missed'
-  | 'chronic_plan_updated';
+  | 'chronic_plan_updated'
+  | 'safety_observation_reported'
+  | 'safety_review_assigned'
+  | 'safety_review_overdue'
+  | 'safety_doctor_assessed'
+  | 'safety_escalation_triggered'
+  | 'safety_instruction_released'
+  | 'safety_case_reopened'
+  | 'qa_review_assigned'
+  | 'qa_clarification_requested'
+  | 'qa_correction_requested'
+  | 'qa_review_completed'
+  | 'qa_review_overdue'
+  | 'task_assigned'
+  | 'task_reassigned'
+  | 'task_due_reminder'
+  | 'task_overdue_escalated'
+  | 'task_clarification_requested'
+  | 'task_completed';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1073,7 +1130,9 @@ export type NotificationCategory =
   | 'medical_certificates'
   | 'external_records'
   | 'clinical_safety'
-  | 'chronic_care';
+  | 'chronic_care'
+  | 'clinical_qa'
+  | 'tasks';
 
 export interface AppNotification {
   id: string;
@@ -1320,6 +1379,7 @@ export type PatientPortalNavTab =
   | 'external_records'
   | 'allergies_adr'
   | 'chronic_care'
+  | 'safety_notices'
   | 'profile'
   | 'notifications';
 
@@ -3794,10 +3854,845 @@ export interface ChronicReviewRecord {
   updatedByUid?: string;
 }
 
+// --- Phase 47: Clinical Risk Assessment & Patient Safety Monitoring ---
 
+export type ClinicalSafetyCategory =
+  | 'Allergy Safety Concern'
+  | 'Medication Safety Concern'
+  | 'Abnormal Observation Requiring Review'
+  | 'Follow-Up Concern'
+  | 'Clinical Documentation Concern'
+  | 'Other Clinical Safety Concern';
 
+export type SafetyObservationSource =
+  | 'Clinical Examination'
+  | 'Consultation Review'
+  | 'Prescription / Pharmacy Check'
+  | 'Vitals Observation'
+  | 'Laboratory Report'
+  | 'Radiology Report'
+  | 'Allergy / ADR Record'
+  | 'Chronic Care Monitoring'
+  | 'Follow-Up / Patient Contact'
+  | 'Care Plan Review';
 
+export type DoctorRiskCategory = 'Low' | 'Moderate' | 'High' | 'Urgent Review';
 
+export type SafetyFlagLifecycleStatus =
+  | 'Reported'
+  | 'Pending Review'
+  | 'Under Clinical Review'
+  | 'Action Required'
+  | 'Monitoring'
+  | 'Resolved'
+  | 'Closed'
+  | 'Reopened';
 
+export type SafetyLinkedRecordType =
+  | 'consultation'
+  | 'prescription'
+  | 'laboratory'
+  | 'radiology'
+  | 'vitals'
+  | 'allergy'
+  | 'adr'
+  | 'chronic_condition'
+  | 'care_plan'
+  | 'appointment'
+  | 'follow_up';
 
+export interface SafetyStatusHistoryEntry {
+  id: string;
+  action:
+    | 'Observation Reported'
+    | 'Assigned to Doctor'
+    | 'Doctor Risk Assessment'
+    | 'Status Transition'
+    | 'Escalated'
+    | 'Acknowledged'
+    | 'Resolved'
+    | 'Closed'
+    | 'Reopened'
+    | 'Patient Instructions Released';
+  previousStatus?: SafetyFlagLifecycleStatus;
+  newStatus: SafetyFlagLifecycleStatus;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole;
+  performedAt: string;
+  reason?: string;
+  notes?: string;
+}
 
+export interface DoctorRiskAssessmentEntry {
+  id: string;
+  riskCategory: DoctorRiskCategory;
+  clinicalAssessment: string;
+  assessmentReason: string;
+  requiredReviewAction: string;
+  urgentClinicalGuidanceNotice?: string;
+  reviewDate: string; // YYYY-MM-DD
+  nextReviewDate?: string; // YYYY-MM-DD
+  assessedByDoctorUid: string;
+  assessedByDoctorName: string;
+  assessedAt: string;
+}
+
+export interface SafetyEscalationEntry {
+  id: string;
+  escalatedAt: string;
+  escalatedByUid: string;
+  escalatedByName: string;
+  escalatedByRole: StaffRole;
+  targetDoctorUid: string;
+  targetDoctorName: string;
+  reason: string;
+  overdueDetected: boolean;
+  acknowledgedAt?: string;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  acknowledgementNotes?: string;
+  actionTaken?: string;
+}
+
+export interface ClinicalSafetyObservationRecord {
+  id: string;
+  safetyReference: string; // SAF-YYYY-NNNN
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  branchId: string;
+  category: ClinicalSafetyCategory;
+  customCategoryLabel?: string;
+  description: string;
+  sourceOfInformation: SafetyObservationSource;
+  linkedRecordType?: SafetyLinkedRecordType;
+  linkedRecordId?: string;
+  linkedRecordReference?: string;
+  status: SafetyFlagLifecycleStatus;
+  concernOnly: boolean; // true until an active Doctor records a verified assessment
+  doctorConfirmed: boolean;
+  reportedByUid: string;
+  reportedByName: string;
+  reportedByRole: StaffRole;
+  reportedAt: string;
+  assignedDoctorUid?: string;
+  assignedDoctorName?: string;
+  assignedAt?: string;
+  dueReviewAt?: string; // YYYY-MM-DD
+  doctorAssessment?: DoctorRiskAssessmentEntry;
+  assessmentHistory: DoctorRiskAssessmentEntry[];
+  escalationHistory: SafetyEscalationEntry[];
+  escalated: boolean;
+  acknowledgedAt?: string;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  resolutionSummary?: string;
+  actionTakenSummary?: string;
+  resolvedAt?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  closedAt?: string;
+  reopenCount: number;
+  lastReopenReason?: string;
+  patientInstructionsApproved: boolean;
+  releasedToPatient: boolean;
+  patientInstructionsText?: string;
+  patientInstructionsReleasedAt?: string;
+  patientInstructionsReleasedByUid?: string;
+  patientInstructionsReleasedByName?: string;
+  statusHistory: SafetyStatusHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+export interface PatientPortalSafetyNotice {
+  id: string;
+  safetyReference: string;
+  patientId: string;
+  patientCode: string;
+  branchId: string;
+  doctorName: string;
+  patientInstructionsText: string;
+  releasedAt: string;
+  nextReviewDate?: string;
+  status: 'Active Guidance' | 'Completed';
+}
+
+// --- Phase 48: Clinical Quality Assurance & Medical Record Audit Management ---
+
+export type ClinicalQaRecordType =
+  | 'consultation'
+  | 'diagnosis'
+  | 'prescription'
+  | 'procedure'
+  | 'lab_report'
+  | 'radiology_report'
+  | 'care_plan'
+  | 'vaccination'
+  | 'medical_certificate';
+
+export type ClinicalQaReviewCategory =
+  | 'Documentation Completeness'
+  | 'Prescription & Medication Audit'
+  | 'Approval & Verification Traceability'
+  | 'Cross-Record Reference Consistency'
+  | 'Consent & Procedure Documentation'
+  | 'Custom Audit Check';
+
+export type ClinicalQaLifecycleStatus =
+  | 'Pending'
+  | 'Assigned'
+  | 'In Review'
+  | 'Clarification Required'
+  | 'Correction Required'
+  | 'Resolved'
+  | 'Closed';
+
+export type ClinicalQaFindingCategory =
+  | 'Missing Documentation'
+  | 'Incomplete Required Fields'
+  | 'Missing Approval / Authorization'
+  | 'Inconsistent Record References'
+  | 'Clinic-Defined Documentation Finding';
+
+export type ClinicalQaChecklistFieldCheck =
+  | 'chief_complaints'
+  | 'vitals_recorded'
+  | 'diagnosis_documented'
+  | 'clinical_notes'
+  | 'prescription_approved'
+  | 'prescription_items'
+  | 'allergy_warning_acknowledged'
+  | 'dispensing_linked'
+  | 'consent_recorded'
+  | 'pre_procedure_checklist'
+  | 'outcome_documented'
+  | 'doctor_verified'
+  | 'ordered_branch_linked'
+  | 'findings_documented'
+  | 'impression_documented'
+  | 'care_objectives'
+  | 'planned_review_date'
+  | 'batch_recorded'
+  | 'route_site_recorded'
+  | 'certificate_approved'
+  | 'clinical_statement'
+  | 'patient_linkage'
+  | 'custom_manual';
+
+export interface ClinicalQaChecklistItemConfig {
+  id: string;
+  label: string;
+  description: string;
+  fieldKey: ClinicalQaChecklistFieldCheck;
+  required: boolean;
+  active: boolean;
+}
+
+export interface ClinicalQaChecklistTemplate {
+  id: string;
+  recordType: ClinicalQaRecordType;
+  title: string;
+  description: string;
+  active: boolean;
+  requireDoctorSignOffOnCorrection: boolean;
+  items: ClinicalQaChecklistItemConfig[];
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface ClinicalQaFindingEntry {
+  id: string;
+  category: ClinicalQaFindingCategory;
+  customCategoryLabel?: string;
+  issueType: 'Documentation Issue';
+  checklistItemId?: string;
+  fieldLabel?: string;
+  description: string;
+  recordedAt: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedByRole: StaffRole;
+  status: 'Open' | 'Clarified' | 'Corrected' | 'Verified Closed';
+}
+
+export interface ClinicalQaClarificationEntry {
+  id: string;
+  respondedByUid: string;
+  respondedByName: string;
+  respondedByRole: StaffRole;
+  respondedAt: string;
+  responseText: string;
+}
+
+export interface ClinicalQaCorrectionReference {
+  id: string;
+  recordType: ClinicalQaRecordType;
+  recordId: string;
+  recordReference: string;
+  correctionReason: string;
+  amendmentSummary: string;
+  revisionNumber?: number;
+  previousSnapshotSummary: string;
+  correctedByUid: string;
+  correctedByName: string;
+  correctedByRole: StaffRole;
+  correctedAt: string;
+  doctorApprovalRequired: boolean;
+  approvedByDoctorUid?: string;
+  approvedByDoctorName?: string;
+  approvedAt?: string;
+}
+
+export interface ClinicalQaHistoryEntry {
+  id: string;
+  action:
+    | 'Review Case Created'
+    | 'Reviewer Assigned'
+    | 'Status Updated'
+    | 'Finding Recorded'
+    | 'Clarification Requested'
+    | 'Clarification Submitted'
+    | 'Correction Requested'
+    | 'Versioned Correction Recorded'
+    | 'Doctor Approval Recorded'
+    | 'Case Resolved'
+    | 'Case Closed';
+  previousStatus?: ClinicalQaLifecycleStatus;
+  newStatus: ClinicalQaLifecycleStatus;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole;
+  performedAt: string;
+  reason?: string;
+  notes?: string;
+}
+
+export type ClinicalQaResolutionStatus =
+  | 'No Documentation Issue'
+  | 'Documentation Clarified'
+  | 'Versioned Correction Verified'
+  | 'Administrative Exception Noted';
+
+export interface ClinicalQaReviewCase {
+  id: string;
+  caseReference: string; // QA-YYYY-NNNN
+  recordType: ClinicalQaRecordType;
+  recordId: string;
+  recordReference: string;
+  issueKey: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  branchId: string;
+  reviewCategory: ClinicalQaReviewCategory;
+  checklistTemplateId?: string;
+  status: ClinicalQaLifecycleStatus;
+  findingsOnly: true;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  assignedReviewerRole?: StaffRole;
+  assignedAt?: string;
+  dueDate?: string; // YYYY-MM-DD
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  updatedAt: string;
+  updatedByUid?: string;
+  findings: ClinicalQaFindingEntry[];
+  clarifications: ClinicalQaClarificationEntry[];
+  correctionReferences: ClinicalQaCorrectionReference[];
+  resolutionStatus?: ClinicalQaResolutionStatus;
+  resolutionNotes?: string;
+  resolvedAt?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  closedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  history: ClinicalQaHistoryEntry[];
+}
+
+export interface PrescriptionAuditCheckResult {
+  prescriptionId: string;
+  rxNumber: string;
+  patientId: string;
+  branchId: string;
+  doctorAuthorized: boolean;
+  patientLinked: boolean;
+  hasMedicationDocumentation: boolean;
+  allergyCheckDocumented: boolean;
+  allergyAcknowledgementRecorded: boolean;
+  dispensingLinked: boolean;
+  dispensingStatus?: RxDispensingStatus;
+  documentationIssues: Array<{
+    fieldKey: ClinicalQaChecklistFieldCheck;
+    label: string;
+    category: ClinicalQaFindingCategory;
+    detail: string;
+  }>;
+  passesDocumentationAudit: boolean;
+}
+
+export interface ClinicalQaDashboardSummary {
+  totalCases: number;
+  pendingCount: number;
+  assignedOrInReviewCount: number;
+  clarificationOrCorrectionCount: number;
+  overdueCount: number;
+  resolvedCount: number;
+  closedCount: number;
+  byRecordType: Array<{
+    recordType: ClinicalQaRecordType;
+    label: string;
+    openCount: number;
+    resolvedOrClosedCount: number;
+  }>;
+  byBranch: Array<{
+    branchId: string;
+    branchName: string;
+    openCount: number;
+    overdueCount: number;
+    resolvedOrClosedCount: number;
+  }>;
+}
+
+// ============================================================================
+// PHASE 49: CLINICAL WORKFLOW AUTOMATION & TASK MANAGEMENT
+// ============================================================================
+
+export type WorkflowTaskCategory =
+  | 'Patient Follow-Up'
+  | 'Appointment Preparation'
+  | 'Clinical Documentation Review'
+  | 'Lab & Radiology Follow-Up'
+  | 'Pharmacy Operational Task'
+  | 'Inventory & Expiry Review'
+  | 'Administrative Task'
+  | 'QA Correction Task'
+  | 'Other Clinic-Defined Task';
+
+export type WorkflowTaskLifecycleStatus =
+  | 'Open'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Waiting'
+  | 'Completed'
+  | 'Cancelled'
+  | 'Reopened';
+
+export type WorkflowTaskPriority = 'Low' | 'Medium' | 'High' | 'Urgent';
+
+export type WorkflowAutomationTriggerType =
+  | 'appointment_completed_followup'
+  | 'qa_correction_required'
+  | 'review_date_approaching'
+  | 'inventory_expiry_approaching'
+  | 'missing_admin_documentation';
+
+export type WorkflowTaskSourceModule =
+  | 'appointments'
+  | 'followUps'
+  | 'carePlans'
+  | 'clinicalSafety'
+  | 'clinicalQa'
+  | 'laboratory'
+  | 'radiology'
+  | 'pharmacy'
+  | 'medicineInventory'
+  | 'patients'
+  | 'manual';
+
+export interface WorkflowTaskProgressNote {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: StaffRole;
+  note: string;
+  isClarificationRequest?: boolean;
+  createdAt: string;
+}
+
+export type TaskEscalationRecordStatus = 'Open' | 'Acknowledged' | 'Resolved' | 'Dismissed';
+
+export interface WorkflowTaskEscalationEntry {
+  id: string;
+  level: number;
+  reason: string;
+  timestamp: string;
+  previousLevel: number;
+  newLevel: number;
+  responsibleActorUid: string;
+  responsibleActorName: string;
+  status: TaskEscalationRecordStatus;
+  acknowledgedAt?: string;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  resolvedAt?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  resolutionReason?: string;
+  // Backwards compatibility fields
+  escalatedAt?: string;
+  escalatedByUid?: string;
+  escalatedByName?: string;
+  escalatedByRole?: StaffRole;
+  escalatedToUid?: string;
+  escalatedToName?: string;
+  previousAssigneeUid?: string;
+  overdueDays?: number;
+}
+
+export type SlaStatusType =
+  | 'On Track'
+  | 'Due Soon'
+  | 'Breached'
+  | 'Completed Within SLA'
+  | 'Completed Late'
+  | 'Not Applicable';
+
+export interface WorkflowSlaPolicy {
+  id: string;
+  category: WorkflowTaskCategory;
+  priority: WorkflowTaskPriority;
+  targetResponseTimeMinutes: number;
+  targetCompletionTimeMinutes: number;
+  branchScopeIds?: string[];
+  enabled: boolean;
+  escalationThresholdMinutes: number;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export type WorkflowTaskHistoryAction =
+  | 'Task Created'
+  | 'Automated Task Created'
+  | 'Task Assigned'
+  | 'Task Reassigned'
+  | 'Priority Updated'
+  | 'Due Date Updated'
+  | 'Status Updated'
+  | 'Progress Note Added'
+  | 'Clarification Requested'
+  | 'Task Escalated'
+  | 'Escalation Acknowledged'
+  | 'Escalation Resolved'
+  | 'Task Completed'
+  | 'Task Cancelled'
+  | 'Task Reopened';
+
+export interface WorkflowTaskHistoryEntry {
+  id: string;
+  action: WorkflowTaskHistoryAction;
+  previousStatus?: WorkflowTaskLifecycleStatus;
+  newStatus: WorkflowTaskLifecycleStatus;
+  previousAssigneeUid?: string;
+  newAssigneeUid?: string;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole;
+  performedAt: string;
+  reason?: string;
+  notes?: string;
+}
+
+export interface ClinicWorkflowTask {
+  id: string;
+  taskReference: string; // TSK-YYYY-NNNN
+  title: string;
+  description: string;
+  category: WorkflowTaskCategory;
+  customCategoryLabel?: string;
+  branchId: string;
+  departmentId?: string;
+  departmentName: string;
+  priority: WorkflowTaskPriority;
+  status: WorkflowTaskLifecycleStatus;
+  assignedToUid?: string;
+  assignedToName?: string;
+  assignedToRole?: StaffRole;
+  assignedByUid?: string;
+  assignedByName?: string;
+  assignedAt?: string;
+  previousAssigneeUids: string[];
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid?: string;
+  dueDate: string; // YYYY-MM-DD (evaluated in branch timezone)
+  completedAt?: string;
+  completedByUid?: string;
+  completedByName?: string;
+  completionNotes?: string;
+  cancelledAt?: string;
+  cancelledByUid?: string;
+  cancelledByName?: string;
+  cancellationReason?: string;
+  reopenCount: number;
+  lastReopenReason?: string;
+  escalated: boolean;
+  escalationLevel: number;
+  lastEscalatedAt?: string;
+  escalations: WorkflowTaskEscalationEntry[];
+  progressNotes: WorkflowTaskProgressNote[];
+  history: WorkflowTaskHistoryEntry[];
+  relatedPatientId?: string;
+  relatedPatientCode?: string;
+  sourceModule?: WorkflowTaskSourceModule;
+  sourceRecordId?: string;
+  sourceRecordReference?: string;
+  automationTriggerType?: WorkflowAutomationTriggerType;
+  automationRuleId?: string;
+  idempotencyKey?: string;
+  // Phase 50 SLA & Tracking fields
+  slaPolicyId?: string;
+  slaStartAt?: string;
+  firstResponseAt?: string;
+  responseDurationMinutes?: number;
+  resolutionDurationMinutes?: number;
+  slaStatus?: SlaStatusType;
+  overdueDurationMinutes?: number;
+  clinicalActionBoundaryNotice: true;
+}
+
+export interface WorkflowAutomationRuleConfig {
+  id: string;
+  triggerType: WorkflowAutomationTriggerType;
+  name: string;
+  description: string;
+  enabled: boolean;
+  defaultPriority: WorkflowTaskPriority;
+  dueDaysOffset: number;
+  leadDaysBeforeDue: number;
+  escalationIntervalHours: number;
+  targetDepartmentName: string;
+  targetAssigneeRole: StaffRole;
+  supervisorRole: 'Admin' | 'Doctor';
+  branchScopeIds?: string[];
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface WorkflowTaskDashboardSummary {
+  totalTasks: number;
+  myOpenTasks: number;
+  openCount: number;
+  assignedCount: number;
+  inProgressCount: number;
+  waitingCount: number;
+  overdueCount: number;
+  escalatedCount: number;
+  completedCount: number;
+  cancelledCount: number;
+  onTrackCount: number;
+  dueSoonCount: number;
+  breachedCount: number;
+  openEscalationsCount: number;
+  averageResponseTimeMinutes: number | null;
+  averageCompletionTimeMinutes: number | null;
+  slaCompliancePercentage: number | null;
+  byBranch: Array<{
+    branchId: string;
+    branchName: string;
+    openCount: number;
+    overdueCount: number;
+    completedCount: number;
+  }>;
+  byCategory: Array<{
+    category: WorkflowTaskCategory;
+    openCount: number;
+    completedCount: number;
+  }>;
+}
+
+export type ClinicResourceType =
+  | 'Consultation Room'
+  | 'Procedure Room'
+  | 'Diagnostic Room'
+  | 'Laboratory Room'
+  | 'Radiology Room'
+  | 'Shared Equipment';
+
+export type ClinicResourceStatus = 'Available' | 'Occupied' | 'Maintenance' | 'Inactive';
+
+export interface ClinicResource {
+  id: string;
+  name: string;
+  type: ClinicResourceType;
+  branchId: string;
+  departmentId?: string;
+  departmentName?: string;
+  status: ClinicResourceStatus;
+  operationalHours: string;
+  capacity?: number;
+  maintenanceStatus: 'Operational' | 'Under Maintenance' | 'Scheduled Maintenance';
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface ResourceBooking {
+  id: string;
+  resourceId: string;
+  resourceName: string;
+  branchId: string;
+  sourceModule: 'appointment' | 'procedure' | 'radiology' | 'laboratory' | 'manual';
+  sourceRecordId: string;
+  sourceRecordReference?: string;
+  startDateTime: string;
+  endDateTime: string;
+  status: 'Booked' | 'Cancelled' | 'Rescheduled' | 'Completed';
+  bookedByUid: string;
+  bookedByName: string;
+  createdAt: string;
+  idempotencyKey?: string;
+}
+
+export interface ResourceMaintenanceRecord {
+  id: string;
+  resourceId: string;
+  resourceName: string;
+  branchId: string;
+  reason: string;
+  startDateTime: string;
+  endDateTime: string;
+  responsibleStaffUid: string;
+  responsibleStaffName: string;
+  status: 'Scheduled' | 'In Progress' | 'Completed' | 'Cancelled';
+  resolutionNotes?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  createdAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// PHASE 53 — CLINIC OPERATING HOURS, HOLIDAYS & SCHEDULING CALENDAR
+// ---------------------------------------------------------------------------
+
+export type ClinicDayOfWeek =
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday'
+  | 'Sunday';
+
+export interface DailyOperatingInterval {
+  start: string; // HH:mm or hh:mm AM/PM
+  end: string;   // HH:mm or hh:mm AM/PM
+}
+
+export interface WeekdayOperatingHours {
+  dayOfWeek: ClinicDayOfWeek;
+  isOpen: boolean;
+  intervals: DailyOperatingInterval[];
+}
+
+export interface TemporaryOperatingHoursOverride {
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+  reason: string;
+  intervals: DailyOperatingInterval[];
+  isClosed?: boolean;
+}
+
+export interface BranchOperatingHoursConfig {
+  id: string;
+  branchId: string;
+  timezone: string;
+  weeklyHours: WeekdayOperatingHours[];
+  temporaryOverrides?: TemporaryOperatingHoursOverride[];
+  effectiveStartDate?: string;
+  effectiveEndDate?: string;
+  active: boolean;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export type ClinicClosureType =
+  | 'Public Holiday'
+  | 'Clinic Holiday'
+  | 'Emergency Closure'
+  | 'Half-Day Closure'
+  | 'Special Opening Day';
+
+export interface ClinicHolidayClosure {
+  id: string;
+  name: string;
+  closureType: ClinicClosureType;
+  date: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  isHalfDay?: boolean;
+  halfDayInterval?: DailyOperatingInterval;
+  branchScopeIds: string[]; // empty array = applies to all branches
+  reason: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  active: boolean;
+}
+
+export interface CalendarOperationalSummary {
+  openDaysCount: number;
+  closedDaysCount: number;
+  upcomingHolidaysCount: number;
+  availableCapacityCount: number;
+  fullyBookedDaysCount: number;
+  scheduleConflictsCount: number;
+  byBranch: Array<{
+    branchId: string;
+    branchName: string;
+    openDays: number;
+    closedDays: number;
+    upcomingHolidays: number;
+  }>;
+}
+
+// ==========================================
+// PHASE 54 — Patient Check-in, Reception & Waiting Room Management
+// ==========================================
+
+export type PatientArrivalStatus = 'On Time' | 'Early' | 'Late';
+
+export interface CheckInValidationResult {
+  valid: boolean;
+  reason?: string;
+  isDuplicate?: boolean;
+  arrivalStatus?: PatientArrivalStatus;
+  minutesDifference?: number;
+}
+
+export interface WaitingRoomDisplayToken {
+  tokenNumber: number;
+  status: AppointmentStatus;
+  department: string;
+  roomNumber?: string;
+  calledAt?: string;
+  displayStatus: 'Serving Now' | 'Called' | 'Waiting' | 'In Consultation';
+}
+
+export interface ReceptionDashboardMetrics {
+  expectedCount: number;
+  arrivedCount: number;
+  waitingCount: number;
+  calledCount: number;
+  inConsultationCount: number;
+  walkInCount: number;
+  noShowCount: number;
+  completedCount: number;
+  averageWaitMinutes: number;
+}
+
+export interface RoomAssignmentValidationResult {
+  valid: boolean;
+  reason?: string;
+}

@@ -43,7 +43,10 @@ import {
   Syringe,
   HeartPulse,
   Calendar,
+  AlertOctagon,
 } from 'lucide-react';
+import { canStaffAccessBranch as canAccessBranch } from '../../lib/branchIsolation';
+import { isSafetyCaseOpen, isSafetyReviewOverdue } from '../../lib/clinicalSafety';
 
 interface PatientProfileModalProps {
   patient: Patient | null;
@@ -75,6 +78,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
     patientSelfMeasurements,
     patientAllergies,
     adverseDrugReactions,
+    clinicalSafetyObservations,
     createPatientAllergy,
     reportAdverseDrugReaction,
     getClinicToday,
@@ -92,7 +96,7 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
   const [expandedRevisions, setExpandedRevisions] = useState<Record<string, boolean>>({});
-  const [profileTab, setProfileTab] = useState<'overview' | 'chronic' | 'documents'>('overview');
+  const [profileTab, setProfileTab] = useState<'overview' | 'chronic' | 'safety' | 'documents'>('overview');
   const [chronicMetric, setChronicMetric] = useState<MonitoringMeasurementType>('blood_pressure_systolic');
   const [chronicIncludeHome, setChronicIncludeHome] = useState<boolean>(true);
   const [crossBranchUnlocked, setCrossBranchUnlocked] = useState(false);
@@ -199,6 +203,22 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   const patientHomeMeasures = patientSelfMeasurements.filter(
     (m) => m.patientId === livePatient.id || m.patientCode === livePatient.patientId
   );
+  const patientSafetyList = clinicalSafetyObservations.filter(
+    (obs) =>
+      (obs.patientId === livePatient.id || obs.patientCode === livePatient.patientId) &&
+      (crossBranchUnlocked ||
+        canAccessBranch(
+          currentUser
+            ? {
+                role: currentUser.role,
+                branchId: currentUser.branchId,
+                branchIds: currentUser.branchIds,
+              }
+            : null,
+          obs.branchId
+        ))
+  );
+  const canViewSafetyTab = !!currentUser && currentUser.role !== 'Accountant';
 
   const chronicActor = currentUser
     ? {
@@ -403,6 +423,20 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
                 <span>Chronic Conditions &amp; Trends ({patientChronicList.length})</span>
               </button>
             )}
+            {canViewSafetyTab && (
+              <button
+                type="button"
+                onClick={() => setProfileTab('safety')}
+                className={`px-3 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  profileTab === 'safety'
+                    ? 'border-teal-600 text-teal-700 dark:text-teal-300'
+                    : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                }`}
+              >
+                <AlertOctagon className="w-3.5 h-3.5" />
+                <span>Clinical Safety ({patientSafetyList.length})</span>
+              </button>
+            )}
             {canOpenDocs && (
               <button
                 type="button"
@@ -603,6 +637,98 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
                   )}
                 </div>
               </div>
+            </div>
+          ) : profileTab === 'safety' && canViewSafetyTab ? (
+            <div className="space-y-4 text-xs">
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <AlertOctagon className="w-4 h-4 text-teal-600" />
+                    <span>Patient Clinical Safety &amp; Risk Summary</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    Linked Modules: {structuredAllergies.length} Allergy records · {patientAdrs.length} ADR reports · {patientChronicList.length} Chronic conditions
+                  </div>
+                </div>
+                <div className="font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-300">
+                  {patientSafetyList.filter((s) => isSafetyCaseOpen(s.status)).length} open ·{' '}
+                  {patientSafetyList.filter((s) => s.doctorConfirmed).length} doctor-assessed
+                </div>
+              </div>
+
+              {patientSafetyList.length === 0 ? (
+                <p className="text-slate-500 italic">
+                  No clinical safety observations or doctor risk assessments recorded for this patient in your authorized branches.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {patientSafetyList.map((obs) => {
+                    const overdue = isSafetyReviewOverdue(obs, getClinicToday());
+                    return (
+                      <div
+                        key={obs.id}
+                        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                              {obs.safetyReference}
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-600">·</span>
+                            <span className="font-semibold text-teal-700 dark:text-teal-400">
+                              {obs.status}
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-600">·</span>
+                            {obs.doctorConfirmed && obs.doctorAssessment ? (
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                Doctor Risk: {obs.doctorAssessment.riskCategory}
+                              </span>
+                            ) : (
+                              <span className="font-semibold text-amber-700 dark:text-amber-400">
+                                Concern Only (Pending Doctor Review)
+                              </span>
+                            )}
+                            {overdue && (
+                              <>
+                                <span className="text-slate-300 dark:text-slate-600">·</span>
+                                <span className="font-semibold text-rose-600 dark:text-rose-400">
+                                  Overdue Review
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {branches.find((b) => b.id === obs.branchId)?.name || obs.branchId}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-slate-900 dark:text-white">
+                          {obs.category}
+                          {obs.linkedRecordReference ? ` · Ref: ${obs.linkedRecordReference}` : ''}
+                        </div>
+                        <p className="text-slate-700 dark:text-slate-300">{obs.description}</p>
+                        {obs.doctorConfirmed && obs.doctorAssessment && (
+                          <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] space-y-0.5">
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              Doctor Assessment ({obs.doctorAssessment.assessedByDoctorName} · {obs.doctorAssessment.reviewDate})
+                            </div>
+                            <div className="text-slate-600 dark:text-slate-300">
+                              {obs.doctorAssessment.clinicalAssessment}
+                            </div>
+                            <div className="text-slate-500">
+                              Action: {obs.doctorAssessment.requiredReviewAction}
+                            </div>
+                          </div>
+                        )}
+                        <div className="text-[11px] text-slate-500 font-mono">
+                          Reported by {obs.reportedByName} ({obs.reportedByRole})
+                          {obs.assignedDoctorName ? ` · Assigned: Dr. ${obs.assignedDoctorName}` : ''}
+                          {obs.escalated ? ` · Escalations: ${obs.escalationHistory.length}` : ''}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             <>

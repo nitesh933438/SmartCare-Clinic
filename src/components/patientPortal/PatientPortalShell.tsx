@@ -102,6 +102,7 @@ import {
   MessageSquareWarning,
   RotateCcw,
   Award,
+  AlertOctagon,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -115,6 +116,7 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'vaccinations', label: 'Vaccinations', icon: Syringe },
   { id: 'care_plans', label: 'Care Plans', icon: HeartPulse },
   { id: 'chronic_care', label: 'Chronic Care & Vitals', icon: Activity },
+  { id: 'safety_notices', label: 'Safety Notices', icon: AlertOctagon },
   { id: 'referrals', label: 'Specialist Referrals', icon: Share2 },
   { id: 'allergies_adr', label: 'Allergies & ADRs', icon: ShieldAlert },
   { id: 'documents', label: 'Documents', icon: FolderOpen },
@@ -193,6 +195,7 @@ export const PatientPortalShell: React.FC = () => {
     patientScopedMonitoringPlans,
     patientScopedChronicReviews,
     patientScopedSelfMeasurements,
+    patientScopedSafetyNotices,
     submitPatientSelfMeasurement,
     formatDate,
     formatDateTime,
@@ -2742,6 +2745,64 @@ export const PatientPortalShell: React.FC = () => {
               </div>
             );
           })()}
+
+          {/* DOCTOR-APPROVED SAFETY NOTICES TAB (Phase 47) */}
+          {activeTab === 'safety_notices' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2.5">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <AlertOctagon className="w-4 h-4 text-teal-600" />
+                  <span>Doctor-Approved Safety &amp; Follow-Up Notices ({patientScopedSafetyNotices.length})</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Contains only safety follow-up guidance explicitly approved and published for you by your attending physician. Internal staff observations and clinical review records are kept confidential.
+                </p>
+              </div>
+
+              {patientScopedSafetyNotices.length === 0 ? (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-xs text-slate-500">
+                  <ShieldCheck className="w-7 h-7 text-teal-600 mx-auto mb-2" />
+                  No active doctor-published safety instructions are currently listed on your portal.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {patientScopedSafetyNotices.map((notice) => (
+                    <div
+                      key={notice.id}
+                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900 dark:text-white">
+                            {notice.safetyReference}
+                          </span>
+                          <span className="text-slate-300 dark:text-slate-600">·</span>
+                          <span className="font-semibold text-teal-700 dark:text-teal-400">
+                            {notice.status}
+                          </span>
+                          <span className="text-slate-300 dark:text-slate-600">·</span>
+                          <span className="text-slate-600 dark:text-slate-300">
+                            Published by {notice.doctorName}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {formatDate(notice.releasedAt)}
+                        </span>
+                      </div>
+                      <p className="text-slate-800 dark:text-slate-200 leading-relaxed">
+                        {notice.patientInstructionsText}
+                      </p>
+                      {notice.nextReviewDate && (
+                        <div className="text-[11px] font-mono text-teal-700 dark:text-teal-400">
+                          Recommended Clinic Review Date: {formatDate(notice.nextReviewDate)}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* SPECIALIST REFERRALS TAB (Phase 38) */}
           {activeTab === 'referrals' && (

@@ -205,6 +205,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         branchId: profile.branchId || 'branch-main',
         branchIds: profile.branchIds || (profile.branchId ? [profile.branchId] : ['branch-main']),
         labAuthorized: profile.labAuthorized,
+        clinicalAuditorAuthorized: profile.clinicalAuditorAuthorized,
+        auditScopeBranchIds: profile.auditScopeBranchIds,
       };
 
       setCurrentUser(activeUser);
@@ -718,6 +720,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       branchId: foundUser.branchId || 'branch-main',
       branchIds: foundUser.branchIds || (foundUser.branchId ? [foundUser.branchId] : ['branch-main']),
       labAuthorized: foundUser.labAuthorized,
+      clinicalAuditorAuthorized: foundUser.clinicalAuditorAuthorized,
+      auditScopeBranchIds: foundUser.auditScopeBranchIds,
       createdAt: new Date().toISOString(),
     });
     setSessionStatus('active');
@@ -817,6 +821,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       branchId: user.branchId || 'branch-main',
       branchIds: user.branchIds || (user.branchId ? [user.branchId] : ['branch-main']),
       labAuthorized: user.labAuthorized,
+      clinicalAuditorAuthorized: user.clinicalAuditorAuthorized,
+      auditScopeBranchIds: user.auditScopeBranchIds,
       createdAt: new Date().toISOString(),
     });
     setSessionStatus('active');

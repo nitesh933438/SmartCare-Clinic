@@ -32,6 +32,9 @@ import {
   FolderInput,
   ShieldAlert,
   HeartPulse,
+  AlertOctagon,
+  ClipboardCheck,
+  ListTodo,
 } from 'lucide-react';
 
 export type NavModule =
@@ -59,6 +62,9 @@ export type NavModule =
   | 'externalRecords'
   | 'allergiesAdr'
   | 'chronicDisease'
+  | 'clinicalSafety'
+  | 'clinicalQa'
+  | 'tasks'
   | 'staffRoles'
   | 'auditLogs'
   | 'settings';
@@ -111,6 +117,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'externalRecords', label: t.nav.externalRecords, icon: FolderInput },
     { id: 'allergiesAdr', label: t.nav.allergiesAdr, icon: ShieldAlert },
     { id: 'chronicDisease', label: t.nav.chronicDisease, icon: HeartPulse },
+    { id: 'clinicalSafety', label: t.nav.clinicalSafety, icon: AlertOctagon },
+    { id: 'clinicalQa', label: t.nav.clinicalQa, icon: ClipboardCheck },
+    { id: 'tasks', label: t.nav.tasks, icon: ListTodo },
     { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },

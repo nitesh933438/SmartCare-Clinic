@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { canAccessQaCase } from '../../lib/clinicalQa';
+import { canAccessWorkflowTask, maskPatientReferenceForViewer } from '../../lib/workflowTasks';
 import { NavModule } from './Sidebar';
 import {
   Search,
@@ -11,6 +14,9 @@ import {
   Calendar,
   ArrowRight,
   FlaskConical,
+  AlertOctagon,
+  ClipboardCheck,
+  ListTodo,
 } from 'lucide-react';
 
 interface SearchModalProps {
@@ -24,7 +30,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   onClose,
   onNavigate,
 }) => {
-  const { patients, medicines, invoices, appointments, diagnosticOrders } = useData();
+  const { currentUser } = useAuth();
+  const { patients, medicines, invoices, appointments, diagnosticOrders, clinicalSafetyObservations, clinicalQaCases, workflowTasks, departments, staff, canPerform } = useData();
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
 
@@ -96,12 +103,94 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         .slice(0, 3)
     : [];
 
+  const filteredSafetyObs =
+    query && canPerform('clinicalSafety', 'view')
+      ? clinicalSafetyObservations
+          .filter(
+            (s) =>
+              s.safetyReference.toLowerCase().includes(trimmed) ||
+              s.patientName.toLowerCase().includes(trimmed) ||
+              s.patientCode.toLowerCase().includes(trimmed) ||
+              s.category.toLowerCase().includes(trimmed)
+          )
+          .slice(0, 3)
+      : [];
+
+  const qaActor = currentUser
+    ? {
+        uid: currentUser.id,
+        name: currentUser.name,
+        role: currentUser.role,
+        status: currentUser.status,
+        branchId: currentUser.branchId,
+        branchIds: currentUser.branchIds,
+        clinicalAuditorAuthorized: currentUser.clinicalAuditorAuthorized,
+        auditScopeBranchIds: currentUser.auditScopeBranchIds,
+      }
+    : null;
+
+  const filteredQaCases =
+    query && canPerform('clinicalQa', 'view')
+      ? clinicalQaCases
+          .filter((q) => canAccessQaCase(qaActor, q))
+          .filter(
+            (q) =>
+              q.caseReference.toLowerCase().includes(trimmed) ||
+              q.recordReference.toLowerCase().includes(trimmed) ||
+              q.patientCode.toLowerCase().includes(trimmed) ||
+              q.reviewCategory.toLowerCase().includes(trimmed)
+          )
+          .slice(0, 3)
+      : [];
+
+  const matchedStaffForTasks = currentUser
+    ? staff.find((s) => s.uid === currentUser.id || s.id === currentUser.id)
+    : undefined;
+  const taskActor = currentUser
+    ? {
+        uid: currentUser.uid || currentUser.id,
+        name: currentUser.name,
+        role: currentUser.role,
+        status: currentUser.status,
+        branchId: currentUser.branchId || matchedStaffForTasks?.branchId,
+        branchIds: currentUser.branchIds || matchedStaffForTasks?.branchIds,
+        department: currentUser.department || matchedStaffForTasks?.department,
+        departmentIds: matchedStaffForTasks?.departmentIds,
+      }
+    : null;
+  const canViewPatientsForTaskSearch =
+    canPerform('patients', 'view') && currentUser?.role !== 'Accountant';
+
+  const filteredTasks =
+    query && canPerform('tasks', 'view')
+      ? workflowTasks
+          .filter((tk) => canAccessWorkflowTask(taskActor, tk, departments))
+          .filter((tk) => {
+            const masked = maskPatientReferenceForViewer(
+              taskActor,
+              tk,
+              canViewPatientsForTaskSearch
+            );
+            return (
+              tk.taskReference.toLowerCase().includes(trimmed) ||
+              tk.title.toLowerCase().includes(trimmed) ||
+              tk.category.toLowerCase().includes(trimmed) ||
+              (masked.patientCode && masked.patientCode.toLowerCase().includes(trimmed)) ||
+              (masked.sourceSummary && masked.sourceSummary.toLowerCase().includes(trimmed))
+            );
+          })
+          .slice(0, 3)
+      : [];
+
   const hasResults =
     filteredPatients.length > 0 ||
     filteredMedicines.length > 0 ||
     filteredInvoices.length > 0 ||
     filteredAppointments.length > 0 ||
-    filteredLabOrders.length > 0;
+    filteredLabOrders.length > 0 ||
+    filteredSafetyObs.length > 0 ||
+    filteredQaCases.length > 0 ||
+    filteredTasks.length > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in">
@@ -313,6 +402,102 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       </div>
                     </div>
                     <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Clinical Safety Observations Section */}
+          {filteredSafetyObs.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <AlertOctagon className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.clinicalSafety} ({filteredSafetyObs.length})
+              </div>
+              <div className="space-y-1">
+                {filteredSafetyObs.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => {
+                      onNavigate('clinicalSafety');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono">
+                        {s.safetyReference} · {s.patientName}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {s.category} · {s.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Clinical QA Review Cases Section */}
+          {filteredQaCases.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <ClipboardCheck className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.clinicalQa} ({filteredQaCases.length})
+              </div>
+              <div className="space-y-1">
+                {filteredQaCases.map((q) => (
+                  <button
+                    key={q.id}
+                    onClick={() => {
+                      onNavigate('clinicalQa');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono">
+                        {q.caseReference} · {q.recordReference}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {q.reviewCategory} · {q.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Operational Workflow Tasks Section */}
+          {filteredTasks.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <ListTodo className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.tasks} ({filteredTasks.length})
+              </div>
+              <div className="space-y-1">
+                {filteredTasks.map((tk) => (
+                  <button
+                    key={tk.id}
+                    onClick={() => {
+                      onNavigate('tasks');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {tk.taskReference} · {tk.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {tk.category} · {tk.priority} · {tk.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
                   </button>
                 ))}
               </div>

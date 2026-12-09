@@ -193,6 +193,27 @@ import {
   ChronicReviewStatus,
   ChronicReviewRecord,
   PatientSelfMeasurementRecord,
+  ClinicalSafetyCategory,
+  SafetyObservationSource,
+  DoctorRiskCategory,
+  SafetyFlagLifecycleStatus,
+  SafetyLinkedRecordType,
+  ClinicalSafetyObservationRecord,
+  PatientPortalSafetyNotice,
+  ClinicalQaRecordType,
+  ClinicalQaReviewCategory,
+  ClinicalQaLifecycleStatus,
+  ClinicalQaFindingCategory,
+  ClinicalQaChecklistTemplate,
+  ClinicalQaReviewCase,
+  ClinicalQaResolutionStatus,
+  WorkflowTaskCategory,
+  WorkflowTaskLifecycleStatus,
+  WorkflowTaskPriority,
+  WorkflowAutomationTriggerType,
+  WorkflowTaskSourceModule,
+  ClinicWorkflowTask,
+  WorkflowAutomationRuleConfig,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -259,6 +280,10 @@ import {
   INITIAL_MONITORING_PLANS,
   INITIAL_CHRONIC_REVIEWS,
   INITIAL_SELF_MEASUREMENTS,
+  INITIAL_CLINICAL_SAFETY_OBSERVATIONS,
+  INITIAL_QA_CHECKLIST_TEMPLATES,
+  INITIAL_QA_CASES,
+  INITIAL_WORKFLOW_TASKS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -309,6 +334,7 @@ import {
   updateStaffRoleAndStatus,
   updateStaffBranchAssignment,
   updateStaffLabAuthorization,
+  updateStaffAuditorAuthorization,
   listPatientAccountsFromFirestore,
   listMyPatientLinkRequestsFromFirestore,
   listAllPatientLinkRequestsFromFirestore,
@@ -431,6 +457,19 @@ import {
   createSelfMeasurementInFirestore,
   updateSelfMeasurementInFirestore,
   listSelfMeasurementsFromFirestore,
+  createClinicalSafetyObservationInFirestore,
+  updateClinicalSafetyObservationInFirestore,
+  listClinicalSafetyObservationsFromFirestore,
+  listQaChecklistTemplatesFromFirestore,
+  saveQaChecklistTemplateInFirestore,
+  createQaReviewCaseInFirestore,
+  updateQaReviewCaseInFirestore,
+  listQaReviewCasesFromFirestore,
+  listWorkflowAutomationRulesFromFirestore,
+  saveWorkflowAutomationRuleInFirestore,
+  createWorkflowTaskInFirestore,
+  updateWorkflowTaskInFirestore,
+  listWorkflowTasksFromFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -629,11 +668,57 @@ import {
   isSafeLogoUrl,
 } from '../lib/clinicFormatting';
 import {
+  buildClinicalQaNotification,
+  buildClinicalSafetyNotification,
+  buildWorkflowTaskNotification,
   canUserViewNotification,
   createSafeNotification,
   isNotificationReadByUser,
   shouldSuppressDuplicateNotification,
 } from '../lib/notifications';
+import {
+  ClinicalSafetyActor,
+  acknowledgeSafetyObservation as acknowledgeSafetyObservationHelper,
+  assignSafetyConcernToDoctor as assignSafetyConcernHelper,
+  escalateSafetyObservation as escalateSafetyObservationHelper,
+  recordDoctorRiskAssessment as recordDoctorRiskAssessmentHelper,
+  releaseSafetyInstructionsToPatient as releaseSafetyInstructionsHelper,
+  reopenSafetyObservation as reopenSafetyObservationHelper,
+  sanitizeSafetyRecordForPatientPortal,
+  transitionSafetyObservationStatus as transitionSafetyStatusHelper,
+  validateAndCreateSafetyObservation,
+} from '../lib/clinicalSafety';
+import {
+  ClinicalQaActor,
+  addClinicalQaFinding as addClinicalQaFindingHelper,
+  approveQaCorrectionByDoctor as approveQaCorrectionHelper,
+  assertNotModifyingOwnAuditorPermissions,
+  assignClinicalQaReviewer as assignClinicalQaReviewerHelper,
+  buildClinicalQaReviewCase as buildClinicalQaReviewCaseHelper,
+  canConfigureQaChecklists,
+  closeClinicalQaCase as closeClinicalQaCaseHelper,
+  isQaCaseOverdue,
+  recordVersionedClinicalCorrection as recordVersionedClinicalCorrectionHelper,
+  requestClinicalQaClarification as requestClinicalQaClarificationHelper,
+  requestClinicalQaCorrection as requestClinicalQaCorrectionHelper,
+  resolveClinicalQaCase as resolveClinicalQaCaseHelper,
+  submitClinicalQaClarification as submitClinicalQaClarificationHelper,
+} from '../lib/clinicalQa';
+import {
+  WorkflowTaskActor,
+  DEFAULT_WORKFLOW_AUTOMATION_RULES,
+  addWorkflowTaskProgressNote as addWorkflowTaskProgressNoteHelper,
+  assignOrReassignWorkflowTask as assignOrReassignWorkflowTaskHelper,
+  buildWorkflowTask as buildWorkflowTaskHelper,
+  canRoleConfigureAutomationRules,
+  computeTaskOverdueDays,
+  escalateOverdueWorkflowTask as escalateOverdueWorkflowTaskHelper,
+  evaluateWorkflowAutomationTriggers,
+  isTaskDueSoon,
+  isWorkflowTaskOverdue,
+  transitionWorkflowTaskStatus as transitionWorkflowTaskStatusHelper,
+  updateWorkflowTaskMeta as updateWorkflowTaskMetaHelper,
+} from '../lib/workflowTasks';
 import {
   assertCanTransitionFollowUpStatus,
   buildFollowUpReminderNotification,
@@ -1187,7 +1272,11 @@ interface DataContextType {
   bookAppointment: (
     apt: Omit<Appointment, 'id' | 'tokenNumber' | 'status'> & { idempotencyKey?: string }
   ) => Promise<Appointment>;
-  updateAppointmentStatus: (id: string, status: Appointment['status']) => Promise<void>;
+  updateAppointmentStatus: (
+    id: string,
+    status: Appointment['status'],
+    metadata?: Partial<Appointment>
+  ) => Promise<void>;
   rescheduleAppointment: (
     appointmentId: string,
     newDate: string,
@@ -2300,6 +2389,204 @@ interface DataContextType {
     measurementId: string;
     doctorNote: string;
   }) => Promise<PatientSelfMeasurementRecord>;
+  // Phase 47: Clinical Risk Assessment & Patient Safety Monitoring
+  clinicalSafetyObservations: ClinicalSafetyObservationRecord[];
+  patientScopedSafetyNotices: PatientPortalSafetyNotice[];
+  reportSafetyObservation: (params: {
+    patientId: string;
+    branchId?: string;
+    category: ClinicalSafetyCategory;
+    customCategoryLabel?: string;
+    description: string;
+    sourceOfInformation: SafetyObservationSource;
+    linkedRecordType?: SafetyLinkedRecordType;
+    linkedRecordId?: string;
+    linkedRecordReference?: string;
+    assignedDoctorUid?: string;
+    dueReviewAt?: string;
+  }) => Promise<ClinicalSafetyObservationRecord>;
+  assignSafetyObservation: (params: {
+    safetyId: string;
+    targetDoctorUid: string;
+    dueReviewAt?: string;
+    notes?: string;
+  }) => Promise<ClinicalSafetyObservationRecord>;
+  recordDoctorSafetyAssessment: (params: {
+    safetyId: string;
+    riskCategory: DoctorRiskCategory;
+    clinicalAssessment: string;
+    assessmentReason: string;
+    requiredReviewAction: string;
+    urgentClinicalGuidanceNotice?: string;
+    reviewDate: string;
+    nextReviewDate?: string;
+    nextStatus?: 'Under Clinical Review' | 'Action Required' | 'Monitoring' | 'Resolved';
+    resolutionSummary?: string;
+  }) => Promise<ClinicalSafetyObservationRecord>;
+  transitionSafetyStatus: (params: {
+    safetyId: string;
+    nextStatus: SafetyFlagLifecycleStatus;
+    reason?: string;
+    actionTakenSummary?: string;
+    resolutionSummary?: string;
+    dueReviewAt?: string;
+  }) => Promise<ClinicalSafetyObservationRecord>;
+  escalateSafetyObservation: (params: {
+    safetyId: string;
+    targetDoctorUid: string;
+    reason: string;
+  }) => Promise<ClinicalSafetyObservationRecord>;
+  acknowledgeSafetyObservation: (params: {
+    safetyId: string;
+    acknowledgementNotes?: string;
+    actionTaken?: string;
+  }) => Promise<ClinicalSafetyObservationRecord>;
+  releaseSafetyInstructionsToPatient: (params: {
+    safetyId: string;
+    patientInstructionsText: string;
+  }) => Promise<ClinicalSafetyObservationRecord>;
+  reopenSafetyObservation: (params: {
+    safetyId: string;
+    reason: string;
+    dueReviewAt?: string;
+  }) => Promise<ClinicalSafetyObservationRecord>;
+  // Phase 48: Clinical Quality Assurance & Medical Record Audit Management
+  qaChecklistTemplates: ClinicalQaChecklistTemplate[];
+  clinicalQaCases: ClinicalQaReviewCase[];
+  saveQaChecklistTemplate: (
+    template: ClinicalQaChecklistTemplate
+  ) => Promise<ClinicalQaChecklistTemplate>;
+  createQaReviewCase: (params: {
+    patientId: string;
+    branchId?: string;
+    recordType: ClinicalQaRecordType;
+    recordId: string;
+    recordReference: string;
+    reviewCategory: ClinicalQaReviewCategory;
+    checklistTemplateId?: string;
+    customIssueKey?: string;
+    dueDate?: string;
+    assignedReviewerUid?: string;
+    initialFindings?: Array<{
+      category: ClinicalQaFindingCategory;
+      customCategoryLabel?: string;
+      checklistItemId?: string;
+      fieldLabel?: string;
+      description: string;
+    }>;
+  }) => Promise<ClinicalQaReviewCase>;
+  assignQaReviewer: (params: {
+    caseId: string;
+    reviewerUid: string;
+    dueDate?: string;
+  }) => Promise<ClinicalQaReviewCase>;
+  recordQaFinding: (params: {
+    caseId: string;
+    category: ClinicalQaFindingCategory;
+    customCategoryLabel?: string;
+    fieldLabel?: string;
+    checklistItemId?: string;
+    description: string;
+  }) => Promise<ClinicalQaReviewCase>;
+  requestQaClarification: (params: {
+    caseId: string;
+    reason: string;
+  }) => Promise<ClinicalQaReviewCase>;
+  submitQaClarification: (params: {
+    caseId: string;
+    responseText: string;
+  }) => Promise<ClinicalQaReviewCase>;
+  requestQaCorrection: (params: {
+    caseId: string;
+    reason: string;
+  }) => Promise<ClinicalQaReviewCase>;
+  recordQaVersionedCorrection: (params: {
+    caseId: string;
+    correctionReason: string;
+    amendmentSummary: string;
+    previousSnapshotSummary: string;
+    revisionNumber?: number;
+    consultationUpdates?: {
+      chiefComplaints?: string;
+      diagnosis?: string;
+      clinicalNotes?: string;
+      followUpDays?: number;
+      prescriptionStatus?: 'Draft' | 'Approved';
+    };
+  }) => Promise<ClinicalQaReviewCase>;
+  approveQaCorrection: (params: {
+    caseId: string;
+    correctionId: string;
+    approvalNotes?: string;
+  }) => Promise<ClinicalQaReviewCase>;
+  resolveQaCase: (params: {
+    caseId: string;
+    resolutionStatus: ClinicalQaResolutionStatus;
+    resolutionNotes: string;
+  }) => Promise<ClinicalQaReviewCase>;
+  closeQaCase: (params: {
+    caseId: string;
+    closingNotes?: string;
+  }) => Promise<ClinicalQaReviewCase>;
+  checkOverdueQaNotifications: () => void;
+  // Phase 49: Clinical Workflow Automation & Task Management
+  workflowAutomationRules: WorkflowAutomationRuleConfig[];
+  workflowTasks: ClinicWorkflowTask[];
+  saveWorkflowAutomationRule: (
+    rule: WorkflowAutomationRuleConfig
+  ) => Promise<WorkflowAutomationRuleConfig>;
+  createWorkflowTask: (params: {
+    title: string;
+    description: string;
+    category: WorkflowTaskCategory;
+    customCategoryLabel?: string;
+    branchId?: string;
+    departmentId?: string;
+    departmentName: string;
+    priority: WorkflowTaskPriority;
+    dueDate: string;
+    assigneeStaffId?: string;
+    relatedPatientId?: string;
+    sourceModule?: WorkflowTaskSourceModule;
+    sourceRecordId?: string;
+    sourceRecordReference?: string;
+  }) => Promise<ClinicWorkflowTask>;
+  assignWorkflowTask: (params: {
+    taskId: string;
+    assigneeStaffId: string;
+    reason?: string;
+  }) => Promise<ClinicWorkflowTask>;
+  updateWorkflowTaskPriorityDue: (params: {
+    taskId: string;
+    priority?: WorkflowTaskPriority;
+    dueDate?: string;
+    reason: string;
+  }) => Promise<ClinicWorkflowTask>;
+  transitionWorkflowTask: (params: {
+    taskId: string;
+    newStatus: WorkflowTaskLifecycleStatus;
+    reason?: string;
+    notes?: string;
+  }) => Promise<ClinicWorkflowTask>;
+  addWorkflowTaskNote: (params: {
+    taskId: string;
+    note: string;
+    requestClarification?: boolean;
+  }) => Promise<ClinicWorkflowTask>;
+  escalateWorkflowTask: (params: {
+    taskId: string;
+    supervisorStaffId?: string;
+    reason: string;
+  }) => Promise<ClinicWorkflowTask>;
+  runWorkflowAutomationSweep: (options?: {
+    onlyTriggerTypes?: WorkflowAutomationTriggerType[];
+    targetBranchId?: string;
+  }) => Promise<{
+    createdTasks: ClinicWorkflowTask[];
+    skippedDuplicates: number;
+    evaluatedRuleCount: number;
+  }>;
+  checkWorkflowTaskDueAndEscalationNotifications: () => void;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -2852,6 +3139,44 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [patientScopedMeasurementsRaw, setPatientScopedMeasurementsRaw] = useState<
     PatientSelfMeasurementRecord[]
   >([]);
+  const [clinicalSafetyObservations, setClinicalSafetyObservations] = useState<
+    ClinicalSafetyObservationRecord[]
+  >(INITIAL_CLINICAL_SAFETY_OBSERVATIONS);
+  const [patientScopedSafetyRaw, setPatientScopedSafetyRaw] = useState<
+    PatientPortalSafetyNotice[]
+  >([]);
+  const [qaChecklistTemplates, setQaChecklistTemplates] = useState<ClinicalQaChecklistTemplate[]>(
+    INITIAL_QA_CHECKLIST_TEMPLATES
+  );
+  const [clinicalQaCases, setClinicalQaCases] = useState<ClinicalQaReviewCase[]>(INITIAL_QA_CASES);
+  const [workflowAutomationRules, setWorkflowAutomationRules] = useState<
+    WorkflowAutomationRuleConfig[]
+  >(DEFAULT_WORKFLOW_AUTOMATION_RULES);
+  const [workflowTasks, setWorkflowTasks] = useState<ClinicWorkflowTask[]>(INITIAL_WORKFLOW_TASKS);
+
+  const patientScopedSafetyNotices = useMemo(() => {
+    if (!isPatientSession) return [];
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      return patientScopedSafetyRaw;
+    }
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    return clinicalSafetyObservations
+      .filter((obs) => (pid && obs.patientId === pid) || (pCode && obs.patientCode === pCode))
+      .map((obs) => sanitizeSafetyRecordForPatientPortal(obs))
+      .filter((notice): notice is PatientPortalSafetyNotice => Boolean(notice));
+  }, [
+    isPatientSession,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedSafetyRaw,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    clinicalSafetyObservations,
+  ]);
 
   const patientScopedChronicConditions = useMemo(() => {
     if (!isPatientSession) return [];
@@ -3626,6 +3951,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       setPatientScopedAllergiesRaw([]);
       setPatientScopedAdrsRaw([]);
+      setQaChecklistTemplates(INITIAL_QA_CHECKLIST_TEMPLATES);
+      setClinicalQaCases(currentUser?.role === 'Accountant' ? [] : INITIAL_QA_CASES);
       return;
     }
 
@@ -3702,6 +4029,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAdverseDrugReactions([]);
       setPatientScopedAllergiesRaw([]);
       setPatientScopedAdrsRaw([]);
+      setClinicalQaCases([]);
 
       try {
         await testConnection();
@@ -3911,6 +4239,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteMonitoringPlans,
           remoteChronicReviews,
           remoteSelfMeasurements,
+          remoteQaTemplates,
+          remoteQaCases,
+          remoteAutomationRules,
+          remoteWorkflowTasks,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -3969,6 +4301,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           role !== 'Accountant'
             ? listSelfMeasurementsFromFirestore({ maxResults: 300 }).catch(() => [])
             : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listQaChecklistTemplatesFromFirestore(50).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listQaReviewCasesFromFirestore({ role, maxResults: 300 }).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listWorkflowAutomationRulesFromFirestore({ role, maxResults: 30 }).catch(() => [])
+            : Promise.resolve([]),
+          listWorkflowTasksFromFirestore({
+            role,
+            uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+            branchId: currentUser?.branchId,
+            branchIds: currentUser?.branchIds,
+            maxResults: 300,
+          }).catch(() => []),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -4098,6 +4446,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setMonitoringPlans(remoteMonitoringPlans);
           setChronicReviews(remoteChronicReviews);
           setPatientSelfMeasurements(remoteSelfMeasurements);
+          if (remoteQaTemplates.length > 0) {
+            setQaChecklistTemplates(remoteQaTemplates);
+          }
+          setClinicalQaCases(remoteQaCases);
+      if (remoteAutomationRules.length > 0) {
+        setWorkflowAutomationRules(remoteAutomationRules);
+      }
+      setWorkflowTasks(remoteWorkflowTasks);
+          if (remoteAutomationRules.length > 0) {
+            setWorkflowAutomationRules(remoteAutomationRules);
+          }
+          setWorkflowTasks(remoteWorkflowTasks);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -4521,6 +4881,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteMonitoringPlans,
         remoteChronicReviews,
         remoteSelfMeasurements,
+        remoteSafetyObservations,
+        remoteQaTemplates,
+        remoteQaCases,
+        remoteAutomationRules,
+        remoteWorkflowTasks,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -4575,6 +4940,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role !== 'Accountant'
           ? listSelfMeasurementsFromFirestore({ maxResults: 300 }).catch(() => [])
           : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listClinicalSafetyObservationsFromFirestore({ maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listQaChecklistTemplatesFromFirestore(50).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listQaReviewCasesFromFirestore({ role, maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listWorkflowAutomationRulesFromFirestore({ role, maxResults: 30 }).catch(() => [])
+          : Promise.resolve([]),
+        listWorkflowTasksFromFirestore({
+          role,
+          uid: firebaseUser.uid,
+          branchId: currentUser?.branchId,
+          branchIds: currentUser?.branchIds,
+          maxResults: 300,
+        }).catch(() => []),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -4702,6 +5086,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMonitoringPlans(remoteMonitoringPlans);
       setChronicReviews(remoteChronicReviews);
       setPatientSelfMeasurements(remoteSelfMeasurements);
+      setClinicalSafetyObservations(remoteSafetyObservations);
+      if (remoteQaTemplates.length > 0) {
+        setQaChecklistTemplates(remoteQaTemplates);
+      }
+      setClinicalQaCases(remoteQaCases);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -4993,13 +5382,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const existing = staff.find((s) => s.id === id);
     if (!existing) throw new Error('Staff record not found.');
 
-    if (updates.labAuthorized !== undefined || updates.role !== undefined) {
+    const roleChangedRequested = updates.role !== undefined && updates.role !== existing.role;
+    const labAuthChanged =
+      updates.labAuthorized !== undefined &&
+      Boolean(updates.labAuthorized) !== Boolean(existing.labAuthorized);
+    const auditorAuthChanged =
+      updates.clinicalAuditorAuthorized !== undefined &&
+      Boolean(updates.clinicalAuditorAuthorized) !== Boolean(existing.clinicalAuditorAuthorized);
+    const auditScopeChanged =
+      updates.auditScopeBranchIds !== undefined &&
+      JSON.stringify(updates.auditScopeBranchIds) !==
+        JSON.stringify(existing.auditScopeBranchIds || []);
+
+    if (labAuthChanged || roleChangedRequested) {
       assertNotModifyingOwnLabPermissions(
         currentUser?.uid || currentUser?.id,
         existing.uid,
         existing.email,
         currentUser?.email
       );
+    }
+
+    if (auditorAuthChanged || auditScopeChanged) {
+      assertNotModifyingOwnAuditorPermissions(
+        currentUser?.uid || currentUser?.id,
+        existing.uid,
+        existing.email,
+        currentUser?.email
+      );
+      if ((updates.role || existing.role) === 'Accountant' && updates.clinicalAuditorAuthorized) {
+        throw new Error('Accountant role cannot be granted Clinical Quality Auditor authorization.');
+      }
     }
 
     const nextRole = updates.role || existing.role;
@@ -5066,6 +5479,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       if (firebaseUser && !isDemoMode) {
         await updateStaffLabAuthorization(updated.uid, nextLabAuth);
+      }
+    }
+
+    if (updated.uid && (auditorAuthChanged || auditScopeChanged)) {
+      const nextAuditorAuth = Boolean(updated.clinicalAuditorAuthorized);
+      setStaffUsers((prev) =>
+        prev.map((u) =>
+          u.uid === updated.uid
+            ? {
+                ...u,
+                clinicalAuditorAuthorized: nextAuditorAuth,
+                ...(updated.auditScopeBranchIds
+                  ? { auditScopeBranchIds: updated.auditScopeBranchIds }
+                  : {}),
+              }
+            : u
+        )
+      );
+      if (firebaseUser && !isDemoMode) {
+        await updateStaffAuditorAuthorization(
+          updated.uid,
+          nextAuditorAuth,
+          updated.auditScopeBranchIds
+        );
       }
     }
 
@@ -5569,6 +6006,531 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
   };
+
+  // --- Phase 49: Clinical Workflow Automation & Task Management ---
+
+  const buildWorkflowTaskActor = (): WorkflowTaskActor => {
+    const uid = firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system';
+    const matchedStaff = staff.find((s) => s.uid === uid || s.id === uid);
+    return {
+      uid,
+      name: currentUser?.name || matchedStaff?.name || 'Clinic Staff',
+      role: currentUser?.role || matchedStaff?.role,
+      status: currentUser?.status || 'active',
+      branchId: currentUser?.branchId || matchedStaff?.branchId,
+      branchIds: currentUser?.branchIds || matchedStaff?.branchIds,
+      department: currentUser?.department || matchedStaff?.department,
+      departmentIds: matchedStaff?.departmentIds,
+    };
+  };
+
+  const dispatchWorkflowTaskNotification = (params: {
+    type:
+      | 'task_assigned'
+      | 'task_reassigned'
+      | 'task_due_reminder'
+      | 'task_overdue_escalated'
+      | 'task_clarification_requested'
+      | 'task_completed';
+    taskId: string;
+    taskReference: string;
+    taskTitle: string;
+    branchId: string;
+    departmentName?: string;
+    dueDate?: string;
+    recipientUid?: string;
+    recipientRoles?: StaffRole[];
+    priority?: 'normal' | 'high';
+    dedupSuffix?: string;
+  }) => {
+    const built = buildWorkflowTaskNotification({
+      ...params,
+      createdByUid: firebaseUser?.uid || currentUser?.id,
+    });
+    createNotification({
+      recipientUid: built.recipientUid,
+      recipientRoles: built.recipientRoles,
+      title: built.title,
+      message: built.message,
+      type: built.type,
+      category: 'tasks',
+      relatedRecordId: built.relatedRecordId,
+      actionModule: 'tasks',
+      dedupKey: built.dedupKey,
+      priority: built.priority,
+    }).catch(() => {});
+  };
+
+  const saveWorkflowAutomationRule: DataContextType['saveWorkflowAutomationRule'] = async (
+    rule
+  ) => {
+    assertOnlineForLiveWrite('configure workflow automation rule');
+    const actor = buildWorkflowTaskActor();
+    if (!canRoleConfigureAutomationRules(actor)) {
+      await logAccessDenied('tasks', 'save_workflow_automation_rule', rule.id);
+      throw new Error('Only active Clinic Administrators can configure automation rules.');
+    }
+    const nextRule: WorkflowAutomationRuleConfig = {
+      ...rule,
+      dueDaysOffset: Math.max(0, Math.min(90, Math.round(Number(rule.dueDaysOffset) || 0))),
+      leadDaysBeforeDue: Math.max(0, Math.min(90, Math.round(Number(rule.leadDaysBeforeDue) || 0))),
+      escalationIntervalHours: Math.max(
+        1,
+        Math.min(336, Math.round(Number(rule.escalationIntervalHours) || 24))
+      ),
+      updatedAt: new Date().toISOString(),
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    };
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveWorkflowAutomationRuleInFirestore(nextRule);
+      if (!ok) throw new Error('Failed to persist workflow automation rule in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setWorkflowAutomationRules((prev) => {
+      const exists = prev.some((r) => r.id === nextRule.id);
+      return exists
+        ? prev.map((r) => (r.id === nextRule.id ? nextRule : r))
+        : [...prev, nextRule];
+    });
+    await logAction(
+      'SAVE_WORKFLOW_AUTOMATION_RULE',
+      'tasks',
+      `Updated workflow rule "${nextRule.name}" (enabled=${String(nextRule.enabled)}, priority=${nextRule.defaultPriority}, dueOffset=${nextRule.dueDaysOffset}d, escalationInterval=${nextRule.escalationIntervalHours}h).`,
+      actor.name,
+      { targetId: nextRule.id, metadata: { triggerType: nextRule.triggerType } }
+    );
+    return nextRule;
+  };
+
+  const createWorkflowTask: DataContextType['createWorkflowTask'] = async (params) => {
+    assertOnlineForLiveWrite('create workflow task');
+    const actor = buildWorkflowTaskActor();
+    if (!canPerform('tasks', 'create')) {
+      await logAccessDenied('tasks', 'create_workflow_task', params.title);
+      throw new Error('Your role does not have permission to create operational workflow tasks.');
+    }
+    const targetBranch = params.branchId || activeBranchId;
+    const assignee = params.assigneeStaffId
+      ? staff.find((s) => s.uid === params.assigneeStaffId || s.id === params.assigneeStaffId)
+      : undefined;
+    if (params.assigneeStaffId && !assignee) {
+      throw new Error('Selected assignee staff member not found.');
+    }
+    const linkedPat = params.relatedPatientId
+      ? patients.find(
+          (p) => p.id === params.relatedPatientId || p.patientId === params.relatedPatientId
+        )
+      : undefined;
+
+    const created = buildWorkflowTaskHelper({
+      actor,
+      existingTasks: workflowTasks,
+      title: params.title,
+      description: params.description,
+      category: params.category,
+      customCategoryLabel: params.customCategoryLabel,
+      branchId: targetBranch,
+      departmentId: params.departmentId,
+      departmentName: params.departmentName,
+      priority: params.priority,
+      dueDate: params.dueDate,
+      assignee,
+      departments,
+      leaves: leaveRequests,
+      relatedPatientId: linkedPat?.id,
+      relatedPatientCode: linkedPat?.patientId,
+      sourceModule: params.sourceModule || 'manual',
+      sourceRecordId: params.sourceRecordId,
+      sourceRecordReference: params.sourceRecordReference,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createWorkflowTaskInFirestore(created);
+      if (!ok) throw new Error('Failed to create workflow task in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setWorkflowTasks((prev) => [created, ...prev]);
+
+    if (created.assignedToUid) {
+      dispatchWorkflowTaskNotification({
+        type: 'task_assigned',
+        taskId: created.id,
+        taskReference: created.taskReference,
+        taskTitle: created.title,
+        branchId: created.branchId,
+        departmentName: created.departmentName,
+        dueDate: created.dueDate,
+        recipientUid: created.assignedToUid,
+        dedupSuffix: 'init',
+      });
+    }
+
+    await logAction(
+      'CREATE_WORKFLOW_TASK',
+      'tasks',
+      `Created task ${created.taskReference} (${created.category}) in ${created.departmentName} (branch ${created.branchId}).`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: { branchId: created.branchId, priority: created.priority, status: created.status },
+      }
+    );
+    return created;
+  };
+
+  const assignWorkflowTask: DataContextType['assignWorkflowTask'] = async (params) => {
+    assertOnlineForLiveWrite('assign workflow task');
+    const actor = buildWorkflowTaskActor();
+    const existing = workflowTasks.find((t) => t.id === params.taskId);
+    if (!existing) throw new Error('Workflow task not found.');
+    const assignee = staff.find(
+      (s) => s.uid === params.assigneeStaffId || s.id === params.assigneeStaffId
+    );
+    if (!assignee) throw new Error('Selected assignee staff member not found.');
+
+    const wasAssigned = Boolean(existing.assignedToUid && existing.assignedToUid !== assignee.uid);
+    const updated = assignOrReassignWorkflowTaskHelper({
+      actor,
+      task: existing,
+      assignee,
+      reason: params.reason,
+      departments,
+      leaves: leaveRequests,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateWorkflowTaskInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update task assignment in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setWorkflowTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+
+    if (updated.assignedToUid) {
+      dispatchWorkflowTaskNotification({
+        type: wasAssigned ? 'task_reassigned' : 'task_assigned',
+        taskId: updated.id,
+        taskReference: updated.taskReference,
+        taskTitle: updated.title,
+        branchId: updated.branchId,
+        departmentName: updated.departmentName,
+        dueDate: updated.dueDate,
+        recipientUid: updated.assignedToUid,
+        dedupSuffix: updated.assignedAt || updated.updatedAt,
+      });
+    }
+
+    await logAction(
+      wasAssigned ? 'REASSIGN_WORKFLOW_TASK' : 'ASSIGN_WORKFLOW_TASK',
+      'tasks',
+      `${wasAssigned ? 'Reassigned' : 'Assigned'} ${updated.taskReference} to ${assignee.name}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId, assigneeUid: assignee.uid } }
+    );
+    return updated;
+  };
+
+  const updateWorkflowTaskPriorityDue: DataContextType['updateWorkflowTaskPriorityDue'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update task priority or due date');
+    const actor = buildWorkflowTaskActor();
+    const existing = workflowTasks.find((t) => t.id === params.taskId);
+    if (!existing) throw new Error('Workflow task not found.');
+
+    const updated = updateWorkflowTaskMetaHelper({
+      actor,
+      task: existing,
+      priority: params.priority,
+      dueDate: params.dueDate,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateWorkflowTaskInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update task priority/due date in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setWorkflowTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    await logAction(
+      'UPDATE_WORKFLOW_TASK_META',
+      'tasks',
+      `Updated priority/due date on ${updated.taskReference} (Priority: ${updated.priority}, Due: ${updated.dueDate}). Reason: ${params.reason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const transitionWorkflowTask: DataContextType['transitionWorkflowTask'] = async (params) => {
+    assertOnlineForLiveWrite('update workflow task status');
+    const actor = buildWorkflowTaskActor();
+    const existing = workflowTasks.find((t) => t.id === params.taskId);
+    if (!existing) throw new Error('Workflow task not found.');
+
+    const updated = transitionWorkflowTaskStatusHelper({
+      actor,
+      task: existing,
+      newStatus: params.newStatus,
+      reason: params.reason,
+      notes: params.notes,
+      departments,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateWorkflowTaskInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to transition workflow task in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setWorkflowTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+
+    if (updated.status === 'Completed') {
+      dispatchWorkflowTaskNotification({
+        type: 'task_completed',
+        taskId: updated.id,
+        taskReference: updated.taskReference,
+        taskTitle: updated.title,
+        branchId: updated.branchId,
+        departmentName: updated.departmentName,
+        recipientUid: updated.createdByUid !== actor.uid ? updated.createdByUid : undefined,
+        recipientRoles: ['Admin', 'Doctor'],
+        dedupSuffix: updated.completedAt || updated.updatedAt,
+      });
+    }
+
+    await logAction(
+      'TRANSITION_WORKFLOW_TASK',
+      'tasks',
+      `Transitioned task ${updated.taskReference} from "${existing.status}" to "${updated.status}".`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId, status: updated.status } }
+    );
+    return updated;
+  };
+
+  const addWorkflowTaskNote: DataContextType['addWorkflowTaskNote'] = async (params) => {
+    assertOnlineForLiveWrite('add workflow task note');
+    const actor = buildWorkflowTaskActor();
+    const existing = workflowTasks.find((t) => t.id === params.taskId);
+    if (!existing) throw new Error('Workflow task not found.');
+
+    const updated = addWorkflowTaskProgressNoteHelper({
+      actor,
+      task: existing,
+      note: params.note,
+      requestClarification: params.requestClarification,
+      departments,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateWorkflowTaskInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to save workflow task note in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setWorkflowTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+
+    if (params.requestClarification) {
+      dispatchWorkflowTaskNotification({
+        type: 'task_clarification_requested',
+        taskId: updated.id,
+        taskReference: updated.taskReference,
+        taskTitle: updated.title,
+        branchId: updated.branchId,
+        departmentName: updated.departmentName,
+        recipientUid:
+          updated.assignedByUid && updated.assignedByUid !== actor.uid
+            ? updated.assignedByUid
+            : undefined,
+        recipientRoles: ['Admin', 'Doctor'],
+        priority: 'high',
+        dedupSuffix: updated.updatedAt,
+      });
+    }
+
+    await logAction(
+      params.requestClarification ? 'REQUEST_TASK_CLARIFICATION' : 'ADD_TASK_NOTE',
+      'tasks',
+      `${params.requestClarification ? 'Requested clarification' : 'Added progress note'} on task ${updated.taskReference}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const escalateWorkflowTask: DataContextType['escalateWorkflowTask'] = async (params) => {
+    assertOnlineForLiveWrite('escalate overdue workflow task');
+    const actor = buildWorkflowTaskActor();
+    const existing = workflowTasks.find((t) => t.id === params.taskId);
+    if (!existing) throw new Error('Workflow task not found.');
+
+    const supervisor = params.supervisorStaffId
+      ? staff.find(
+          (s) => s.uid === params.supervisorStaffId || s.id === params.supervisorStaffId
+        )
+      : undefined;
+    if (params.supervisorStaffId && !supervisor) {
+      throw new Error('Selected escalation supervisor staff profile not found.');
+    }
+
+    const matchingRule = existing.automationRuleId
+      ? workflowAutomationRules.find((r) => r.id === existing.automationRuleId)
+      : undefined;
+
+    const updated = escalateOverdueWorkflowTaskHelper({
+      actor,
+      task: existing,
+      branches,
+      supervisor,
+      reason: params.reason,
+      escalationIntervalHours: matchingRule?.escalationIntervalHours ?? 24,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateWorkflowTaskInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to escalate workflow task in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setWorkflowTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+
+    dispatchWorkflowTaskNotification({
+      type: 'task_overdue_escalated',
+      taskId: updated.id,
+      taskReference: updated.taskReference,
+      taskTitle: updated.title,
+      branchId: updated.branchId,
+      departmentName: updated.departmentName,
+      dueDate: updated.dueDate,
+      recipientUid: supervisor?.uid,
+      recipientRoles: supervisor?.uid ? undefined : ['Admin', 'Doctor'],
+      priority: 'high',
+      dedupSuffix: `lvl-${updated.escalationLevel}`,
+    });
+
+    await logAction(
+      'ESCALATE_WORKFLOW_TASK',
+      'tasks',
+      `Escalated overdue task ${updated.taskReference} (Level ${updated.escalationLevel}). Reason: ${params.reason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId, level: updated.escalationLevel } }
+    );
+    return updated;
+  };
+
+  const runWorkflowAutomationSweep: DataContextType['runWorkflowAutomationSweep'] = async (
+    options
+  ) => {
+    assertOnlineForLiveWrite('evaluate workflow automation triggers');
+    const actor = buildWorkflowTaskActor();
+    const result = evaluateWorkflowAutomationTriggers({
+      actor,
+      rules: workflowAutomationRules,
+      existingTasks: workflowTasks,
+      branches,
+      departments,
+      staff,
+      leaves: leaveRequests,
+      appointments,
+      followUps,
+      qaCases: clinicalQaCases,
+      carePlans,
+      safetyObservations: clinicalSafetyObservations,
+      medicineBatches,
+      patients,
+      onlyTriggerTypes: options?.onlyTriggerTypes,
+      targetBranchId: options?.targetBranchId,
+    });
+
+    for (const created of result.createdTasks) {
+      if (firebaseUser && !isDemoMode) {
+        const ok = await createWorkflowTaskInFirestore(created);
+        if (!ok) {
+          throw new Error(`Failed to persist automated task ${created.taskReference} in Firestore.`);
+        }
+        reportConnectivitySuccess();
+      }
+      if (created.assignedToUid) {
+        dispatchWorkflowTaskNotification({
+          type: 'task_assigned',
+          taskId: created.id,
+          taskReference: created.taskReference,
+          taskTitle: created.title,
+          branchId: created.branchId,
+          departmentName: created.departmentName,
+          dueDate: created.dueDate,
+          recipientUid: created.assignedToUid,
+          dedupSuffix: 'auto-sweep',
+        });
+      }
+      await logAction(
+        'TRIGGER_AUTOMATED_TASK',
+        'tasks',
+        `Automated task ${created.taskReference} created via trigger "${created.automationTriggerType}" (${created.sourceRecordReference || created.sourceRecordId}).`,
+        actor.name,
+        {
+          targetId: created.id,
+          metadata: {
+            branchId: created.branchId,
+            triggerType: created.automationTriggerType,
+            idempotencyKey: created.idempotencyKey,
+          },
+        }
+      );
+    }
+
+    if (result.createdTasks.length > 0) {
+      setWorkflowTasks((prev) => {
+        const seenKeys = new Set(prev.map((t) => t.idempotencyKey).filter(Boolean));
+        const dedupedNew = result.createdTasks.filter(
+          (t) => !t.idempotencyKey || !seenKeys.has(t.idempotencyKey)
+        );
+        return [...dedupedNew, ...prev];
+      });
+    }
+
+    return result;
+  };
+
+  const checkWorkflowTaskDueAndEscalationNotifications: DataContextType['checkWorkflowTaskDueAndEscalationNotifications'] =
+    () => {
+      if (!currentUser || isPatientSession) return;
+      for (const task of workflowTasks) {
+        if (isWorkflowTaskOverdue(task, branches)) {
+          const overdueDays = computeTaskOverdueDays(task, branches);
+          dispatchWorkflowTaskNotification({
+            type: 'task_overdue_escalated',
+            taskId: task.id,
+            taskReference: task.taskReference,
+            taskTitle: task.title,
+            branchId: task.branchId,
+            departmentName: task.departmentName,
+            dueDate: task.dueDate,
+            recipientUid: task.assignedToUid,
+            recipientRoles: ['Admin', 'Doctor'],
+            priority: 'high',
+            dedupSuffix: `overdue-${overdueDays > 0 ? task.dueDate : 'now'}`,
+          });
+        } else if (isTaskDueSoon(task, branches, 1)) {
+          dispatchWorkflowTaskNotification({
+            type: 'task_due_reminder',
+            taskId: task.id,
+            taskReference: task.taskReference,
+            taskTitle: task.title,
+            branchId: task.branchId,
+            departmentName: task.departmentName,
+            dueDate: task.dueDate,
+            recipientUid: task.assignedToUid,
+            recipientRoles: task.assignedToUid ? undefined : ['Admin'],
+            dedupSuffix: `due-${task.dueDate}`,
+          });
+        }
+      }
+    };
 
   const checkInStaffAttendance = async (params?: {
     staffId?: string;
@@ -12709,7 +13671,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       doctorName: canonicalDoctorName,
       time: normalizedTime,
       tokenNumber: assignedToken,
-      status: 'Scheduled',
+      status: (data as any).status || 'Scheduled',
       durationMinutes: duration,
       branchId: targetBranchId,
     });
@@ -12765,6 +13727,66 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         category: 'appointments',
         relatedRecordId: newApt.id,
       }).catch(() => {});
+    } else if (newApt.status === 'Completed' && currentUser && currentUser.role !== 'Accountant') {
+      try {
+        const actor = buildWorkflowTaskActor();
+        const evalRes = evaluateWorkflowAutomationTriggers({
+          actor,
+          rules: workflowAutomationRules,
+          existingTasks: workflowTasks,
+          branches,
+          departments,
+          staff,
+          leaves: leaveRequests,
+          appointments: [newApt],
+          followUps,
+          qaCases: [],
+          carePlans: [],
+          safetyObservations: [],
+          medicineBatches: [],
+          patients,
+          onlyTriggerTypes: ['appointment_completed_followup'],
+        });
+        for (const autoTask of evalRes.createdTasks) {
+          if (firebaseUser && !isDemoMode) {
+            await createWorkflowTaskInFirestore(autoTask).catch(() => false);
+          }
+          setWorkflowTasks((prev) =>
+            prev.some((t) => t.id === autoTask.id || (autoTask.idempotencyKey && t.idempotencyKey === autoTask.idempotencyKey))
+              ? prev
+              : [autoTask, ...prev]
+          );
+          if (autoTask.assignedToUid) {
+            dispatchWorkflowTaskNotification({
+              type: 'task_assigned',
+              taskId: autoTask.id,
+              taskReference: autoTask.taskReference,
+              taskTitle: autoTask.title,
+              branchId: autoTask.branchId,
+              departmentName: autoTask.departmentName,
+              dueDate: autoTask.dueDate,
+              recipientUid: autoTask.assignedToUid,
+              dedupSuffix: 'auto-init',
+            });
+          }
+          await logAction(
+            'TRIGGER_AUTOMATED_TASK',
+            'tasks',
+            `Automated follow-up task ${autoTask.taskReference} created on appointment completion.`,
+            actor.name,
+            {
+              targetId: autoTask.id,
+              metadata: {
+                triggerType: autoTask.automationTriggerType,
+                branchId: autoTask.branchId,
+                sourceRecordId: autoTask.sourceRecordId,
+              },
+            }
+          ).catch(() => {});
+        }
+      } catch {
+        // Explicit trigger hook never breaks primary appointment completion save
+      }
     }
 
     return newApt;
@@ -12772,7 +13794,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateAppointmentStatus = async (
     id: string,
-    status: Appointment['status']
+    status: Appointment['status'],
+    metadata?: Partial<Appointment>
   ): Promise<void> => {
     assertOnlineForLiveWrite('update appointment status');
     const targetApt = appointments.find((a) => a.id === id);
@@ -12780,7 +13803,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Appointment record not found.');
     }
 
-    if (targetApt.status === status) {
+    if (targetApt.status === status && !metadata) {
       return; // Idempotent status transition
     }
     if (targetApt.status === 'Cancelled') {
@@ -12857,6 +13880,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           transaction.update(aptRef, {
             status,
             ...(status === 'Cancelled' ? { cancellationRequested: false } : {}),
+            ...(metadata || {}),
           });
 
           if (status === 'Cancelled') {
@@ -12941,7 +13965,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (alreadyInTargetStatus) {
       setAppointments((prev) =>
-        prev.map((a) => (a.id === id ? { ...a, status } : a))
+        prev.map((a) => (a.id === id ? { ...a, status, ...(metadata || {}) } : a))
       );
       return;
     }
@@ -12953,6 +13977,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ...a,
               status,
               ...(status === 'Cancelled' ? { cancellationRequested: false } : {}),
+              ...(metadata || {}),
             }
           : a
       )
@@ -15008,6 +16033,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPatientScopedMonPlansRaw(scoped.monitoringPlans);
           setPatientScopedReviewsRaw(scoped.chronicReviews);
           setPatientScopedMeasurementsRaw(scoped.selfMeasurements);
+          setPatientScopedSafetyRaw(scoped.safetyNotices);
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -24771,6 +25797,1042 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return updated;
   };
 
+  // --- Phase 47: Clinical Risk Assessment & Patient Safety Monitoring ---
+  const buildClinicalSafetyActor = (): ClinicalSafetyActor => ({
+    uid: firebaseUser?.uid || currentUser?.id || 'staff-unknown',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role,
+    status: currentUser?.status || 'active',
+    branchId: currentUser?.branchId,
+    branchIds: currentUser?.branchIds,
+  });
+
+  const dispatchClinicalSafetyNotification = (params: {
+    type:
+      | 'safety_observation_reported'
+      | 'safety_review_assigned'
+      | 'safety_review_overdue'
+      | 'safety_doctor_assessed'
+      | 'safety_escalation_triggered'
+      | 'safety_instruction_released'
+      | 'safety_case_reopened';
+    safetyId: string;
+    safetyReference: string;
+    branchId: string;
+    recipientUid?: string;
+    recipientPatientId?: string;
+    recipientRoles?: StaffRole[];
+  }) => {
+    const built = buildClinicalSafetyNotification({
+      ...params,
+      createdByUid: firebaseUser?.uid || currentUser?.id,
+    });
+    createNotification({
+      recipientUid: built.recipientUid,
+      recipientPatientId: built.recipientPatientId,
+      recipientRoles: built.recipientRoles,
+      title: built.title,
+      message: built.message,
+      type: built.type,
+      category: 'clinical_safety',
+      relatedRecordId: built.relatedRecordId,
+      actionModule: 'clinicalSafety',
+      dedupKey: built.dedupKey,
+      priority: built.priority,
+    }).catch(() => {});
+  };
+
+  const reportSafetyObservation: DataContextType['reportSafetyObservation'] = async (params) => {
+    assertOnlineForLiveWrite('report clinical safety observation');
+    const actor = buildClinicalSafetyActor();
+    if (!canPerform('clinicalSafety', 'create')) {
+      await logAccessDenied('clinicalSafety', 'create_safety_observation', params.patientId);
+      throw new Error('Your role does not have permission to log clinical safety observations.');
+    }
+    const patient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    if (!patient) {
+      throw new Error('Permanent patient record could not be found.');
+    }
+    const assignedDoctor = params.assignedDoctorUid
+      ? staff.find(
+          (s) => s.uid === params.assignedDoctorUid || s.id === params.assignedDoctorUid
+        )
+      : undefined;
+
+    let created: ClinicalSafetyObservationRecord;
+    try {
+      created = validateAndCreateSafetyObservation({
+        existingObservations: clinicalSafetyObservations,
+        patient,
+        branchId: params.branchId,
+        category: params.category,
+        customCategoryLabel: params.customCategoryLabel,
+        description: params.description,
+        sourceOfInformation: params.sourceOfInformation,
+        linkedRecordType: params.linkedRecordType,
+        linkedRecordId: params.linkedRecordId,
+        linkedRecordReference: params.linkedRecordReference,
+        assignedDoctor,
+        dueReviewAt: params.dueReviewAt,
+        actor,
+        todayIso: getClinicToday(),
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Branch isolation')) {
+        await logAccessDenied('clinicalSafety', 'create_safety_observation_cross_branch', params.patientId);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createClinicalSafetyObservationInFirestore(created);
+      if (!ok) throw new Error('Failed to save clinical safety observation in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalSafetyObservations((prev) => [created, ...prev]);
+
+    dispatchClinicalSafetyNotification({
+      type: assignedDoctor ? 'safety_review_assigned' : 'safety_observation_reported',
+      safetyId: created.id,
+      safetyReference: created.safetyReference,
+      branchId: created.branchId,
+      recipientUid: assignedDoctor?.uid,
+      recipientRoles: assignedDoctor ? undefined : ['Doctor', 'Admin'],
+    });
+
+    await logAction(
+      'CREATE_CLINICAL_SAFETY_OBSERVATION',
+      'clinicalSafety',
+      `Reported unverified clinical safety observation ${created.safetyReference} (${created.category}) for patient ${created.patientCode}.`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const assignSafetyObservation: DataContextType['assignSafetyObservation'] = async (params) => {
+    assertOnlineForLiveWrite('assign clinical safety observation');
+    const actor = buildClinicalSafetyActor();
+    const existing = clinicalSafetyObservations.find((o) => o.id === params.safetyId);
+    if (!existing) throw new Error('Clinical safety record not found.');
+
+    const targetDoctor = staff.find(
+      (s) => s.uid === params.targetDoctorUid || s.id === params.targetDoctorUid
+    );
+    if (!targetDoctor) throw new Error('Selected reviewing doctor was not found.');
+
+    let updated: ClinicalSafetyObservationRecord;
+    try {
+      updated = assignSafetyConcernHelper({
+        observation: existing,
+        targetDoctor,
+        dueReviewAt: params.dueReviewAt,
+        actor,
+        notes: params.notes,
+      });
+    } catch (err) {
+      await logAccessDenied('clinicalSafety', 'assign_safety_observation', existing.id);
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalSafetyObservationInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update clinical safety assignment in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalSafetyObservations((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+
+    dispatchClinicalSafetyNotification({
+      type: 'safety_review_assigned',
+      safetyId: updated.id,
+      safetyReference: updated.safetyReference,
+      branchId: updated.branchId,
+      recipientUid: targetDoctor.uid,
+    });
+
+    await logAction(
+      'ASSIGN_CLINICAL_SAFETY_REVIEW',
+      'clinicalSafety',
+      `Assigned safety concern ${updated.safetyReference} to Dr. ${targetDoctor.name}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const recordDoctorSafetyAssessment: DataContextType['recordDoctorSafetyAssessment'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record doctor clinical risk assessment');
+    const actor = buildClinicalSafetyActor();
+    const existing = clinicalSafetyObservations.find((o) => o.id === params.safetyId);
+    if (!existing) throw new Error('Clinical safety record not found.');
+
+    let updated: ClinicalSafetyObservationRecord;
+    try {
+      updated = recordDoctorRiskAssessmentHelper({
+        observation: existing,
+        riskCategory: params.riskCategory,
+        clinicalAssessment: params.clinicalAssessment,
+        assessmentReason: params.assessmentReason,
+        requiredReviewAction: params.requiredReviewAction,
+        urgentClinicalGuidanceNotice: params.urgentClinicalGuidanceNotice,
+        reviewDate: params.reviewDate,
+        nextReviewDate: params.nextReviewDate,
+        nextStatus: params.nextStatus,
+        resolutionSummary: params.resolutionSummary,
+        actor,
+      });
+    } catch (err) {
+      await logAccessDenied('clinicalSafety', 'doctor_risk_assessment', existing.id);
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalSafetyObservationInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to save doctor safety assessment in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalSafetyObservations((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+
+    dispatchClinicalSafetyNotification({
+      type: 'safety_doctor_assessed',
+      safetyId: updated.id,
+      safetyReference: updated.safetyReference,
+      branchId: updated.branchId,
+      recipientRoles: ['Doctor', 'Admin'],
+    });
+
+    await logAction(
+      'DOCTOR_RISK_ASSESSMENT',
+      'clinicalSafety',
+      `Doctor recorded risk category "${params.riskCategory}" and status "${updated.status}" for ${updated.safetyReference}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const transitionSafetyStatus: DataContextType['transitionSafetyStatus'] = async (params) => {
+    assertOnlineForLiveWrite('update clinical safety status');
+    const actor = buildClinicalSafetyActor();
+    const existing = clinicalSafetyObservations.find((o) => o.id === params.safetyId);
+    if (!existing) throw new Error('Clinical safety record not found.');
+
+    let updated: ClinicalSafetyObservationRecord;
+    try {
+      updated = transitionSafetyStatusHelper({
+        observation: existing,
+        nextStatus: params.nextStatus,
+        actor,
+        reason: params.reason,
+        actionTakenSummary: params.actionTakenSummary,
+        resolutionSummary: params.resolutionSummary,
+        dueReviewAt: params.dueReviewAt,
+      });
+    } catch (err) {
+      await logAccessDenied('clinicalSafety', 'transition_safety_status', existing.id);
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalSafetyObservationInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update clinical safety status in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalSafetyObservations((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+
+    await logAction(
+      'TRANSITION_CLINICAL_SAFETY_STATUS',
+      'clinicalSafety',
+      `Transitioned ${updated.safetyReference} to "${updated.status}".`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const escalateSafetyObservation: DataContextType['escalateSafetyObservation'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('escalate clinical safety observation');
+    const actor = buildClinicalSafetyActor();
+    const existing = clinicalSafetyObservations.find((o) => o.id === params.safetyId);
+    if (!existing) throw new Error('Clinical safety record not found.');
+
+    const targetDoctor = staff.find(
+      (s) => s.uid === params.targetDoctorUid || s.id === params.targetDoctorUid
+    );
+    if (!targetDoctor) throw new Error('Target doctor for escalation was not found.');
+
+    let updated: ClinicalSafetyObservationRecord;
+    try {
+      updated = escalateSafetyObservationHelper({
+        observation: existing,
+        targetDoctor,
+        reason: params.reason,
+        actor,
+        todayIso: getClinicToday(),
+      });
+    } catch (err) {
+      await logAccessDenied('clinicalSafety', 'escalate_safety_observation', existing.id);
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalSafetyObservationInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to save clinical safety escalation in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalSafetyObservations((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+
+    dispatchClinicalSafetyNotification({
+      type: 'safety_escalation_triggered',
+      safetyId: updated.id,
+      safetyReference: updated.safetyReference,
+      branchId: updated.branchId,
+      recipientUid: targetDoctor.uid,
+    });
+
+    await logAction(
+      'ESCALATE_CLINICAL_SAFETY_CASE',
+      'clinicalSafety',
+      `Escalated ${updated.safetyReference} to Dr. ${targetDoctor.name}. Reason: ${params.reason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const acknowledgeSafetyObservation: DataContextType['acknowledgeSafetyObservation'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('acknowledge clinical safety alert');
+    const actor = buildClinicalSafetyActor();
+    const existing = clinicalSafetyObservations.find((o) => o.id === params.safetyId);
+    if (!existing) throw new Error('Clinical safety record not found.');
+
+    let updated: ClinicalSafetyObservationRecord;
+    try {
+      updated = acknowledgeSafetyObservationHelper({
+        observation: existing,
+        actor,
+        acknowledgementNotes: params.acknowledgementNotes,
+        actionTaken: params.actionTaken,
+      });
+    } catch (err) {
+      await logAccessDenied('clinicalSafety', 'acknowledge_safety_observation', existing.id);
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalSafetyObservationInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to record safety acknowledgement in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalSafetyObservations((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+
+    await logAction(
+      'ACKNOWLEDGE_CLINICAL_SAFETY_CASE',
+      'clinicalSafety',
+      `Doctor acknowledged safety review ${updated.safetyReference}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const releaseSafetyInstructionsToPatient: DataContextType['releaseSafetyInstructionsToPatient'] =
+    async (params) => {
+      assertOnlineForLiveWrite('release patient safety guidance');
+      const actor = buildClinicalSafetyActor();
+      const existing = clinicalSafetyObservations.find((o) => o.id === params.safetyId);
+      if (!existing) throw new Error('Clinical safety record not found.');
+
+      let updated: ClinicalSafetyObservationRecord;
+      try {
+        updated = releaseSafetyInstructionsHelper({
+          observation: existing,
+          patientInstructionsText: params.patientInstructionsText,
+          actor,
+        });
+      } catch (err) {
+        await logAccessDenied('clinicalSafety', 'release_patient_safety_instructions', existing.id);
+        throw err;
+      }
+
+      if (firebaseUser && !isDemoMode) {
+        const ok = await updateClinicalSafetyObservationInFirestore(updated.id, updated);
+        if (!ok) throw new Error('Failed to release patient safety instructions in Firestore.');
+        reportConnectivitySuccess();
+      }
+
+      setClinicalSafetyObservations((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+
+      const pat = patients.find((p) => p.id === updated.patientId);
+      if (pat?.portalUid) {
+        const prefs = patientCommPreferencesList.find(
+          (p) => p.patientUid === pat.portalUid || p.patientDocId === pat.id
+        );
+        const consent = patientConsents.find(
+          (c) => c.patientUid === pat.portalUid && c.purpose === 'appointment_followup_reminders'
+        );
+        const canNotify =
+          consent?.status !== 'Withdrawn' && (prefs ? prefs.followUpReminders !== false : true);
+        if (canNotify) {
+          dispatchClinicalSafetyNotification({
+            type: 'safety_instruction_released',
+            safetyId: updated.id,
+            safetyReference: updated.safetyReference,
+            branchId: updated.branchId,
+            recipientUid: pat.portalUid,
+            recipientPatientId: pat.id,
+            recipientRoles: [],
+          });
+        }
+      }
+
+      await logAction(
+        'RELEASE_PATIENT_SAFETY_GUIDANCE',
+        'clinicalSafety',
+        `Doctor released clinic-approved patient-facing safety instructions for ${updated.safetyReference}.`,
+        actor.name,
+        { targetId: updated.id, metadata: { branchId: updated.branchId } }
+      );
+      return updated;
+    };
+
+  const reopenSafetyObservation: DataContextType['reopenSafetyObservation'] = async (params) => {
+    assertOnlineForLiveWrite('reopen clinical safety case');
+    const actor = buildClinicalSafetyActor();
+    const existing = clinicalSafetyObservations.find((o) => o.id === params.safetyId);
+    if (!existing) throw new Error('Clinical safety record not found.');
+
+    let updated: ClinicalSafetyObservationRecord;
+    try {
+      updated = reopenSafetyObservationHelper({
+        observation: existing,
+        actor,
+        reason: params.reason,
+        dueReviewAt: params.dueReviewAt,
+      });
+    } catch (err) {
+      await logAccessDenied('clinicalSafety', 'reopen_safety_observation', existing.id);
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateClinicalSafetyObservationInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to reopen clinical safety case in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalSafetyObservations((prev) =>
+      prev.map((item) => (item.id === updated.id ? updated : item))
+    );
+
+    dispatchClinicalSafetyNotification({
+      type: 'safety_case_reopened',
+      safetyId: updated.id,
+      safetyReference: updated.safetyReference,
+      branchId: updated.branchId,
+      recipientUid: updated.assignedDoctorUid,
+      recipientRoles: updated.assignedDoctorUid ? undefined : ['Doctor', 'Admin'],
+    });
+
+    await logAction(
+      'REOPEN_CLINICAL_SAFETY_CASE',
+      'clinicalSafety',
+      `Reopened clinical safety case ${updated.safetyReference}. Reason: ${params.reason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  // --- Phase 48: Clinical Quality Assurance & Medical Record Audit Management ---
+
+  const buildClinicalQaActor = (): ClinicalQaActor => ({
+    uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role,
+    status: currentUser?.status || 'active',
+    branchId: currentUser?.branchId,
+    branchIds: currentUser?.branchIds,
+    clinicalAuditorAuthorized: currentUser?.clinicalAuditorAuthorized,
+    auditScopeBranchIds: currentUser?.auditScopeBranchIds,
+  });
+
+  const dispatchClinicalQaNotification = (params: {
+    type:
+      | 'qa_review_assigned'
+      | 'qa_clarification_requested'
+      | 'qa_correction_requested'
+      | 'qa_review_completed'
+      | 'qa_review_overdue';
+    caseId: string;
+    caseReference: string;
+    recordReference: string;
+    branchId: string;
+    recipientUid?: string;
+    recipientRoles?: StaffRole[];
+  }) => {
+    const built = buildClinicalQaNotification({
+      ...params,
+      createdByUid: firebaseUser?.uid || currentUser?.id,
+    });
+    createNotification({
+      recipientUid: built.recipientUid,
+      recipientRoles: built.recipientRoles,
+      title: built.title,
+      message: built.message,
+      type: built.type,
+      category: 'clinical_qa',
+      relatedRecordId: built.relatedRecordId,
+      actionModule: 'clinicalQa',
+      dedupKey: built.dedupKey,
+      priority: built.priority,
+    }).catch(() => {});
+  };
+
+  const saveQaChecklistTemplate: DataContextType['saveQaChecklistTemplate'] = async (template) => {
+    assertOnlineForLiveWrite('configure clinical QA checklist');
+    const actor = buildClinicalQaActor();
+    if (!canConfigureQaChecklists(actor)) {
+      await logAccessDenied('clinicalQa', 'save_qa_checklist', template.id);
+      throw new Error('Only Admin or active Doctors may configure clinical quality review checklists.');
+    }
+    const nextTemplate: ClinicalQaChecklistTemplate = {
+      ...template,
+      updatedAt: new Date().toISOString(),
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    };
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveQaChecklistTemplateInFirestore(nextTemplate);
+      if (!ok) throw new Error('Failed to save QA checklist template in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setQaChecklistTemplates((prev) => {
+      const exists = prev.some((t) => t.id === nextTemplate.id);
+      return exists
+        ? prev.map((t) => (t.id === nextTemplate.id ? nextTemplate : t))
+        : [...prev, nextTemplate];
+    });
+    await logAction(
+      'SAVE_QA_CHECKLIST_TEMPLATE',
+      'clinicalQa',
+      `Updated clinical QA checklist template "${nextTemplate.title}" (${nextTemplate.recordType}).`,
+      actor.name,
+      { targetId: nextTemplate.id }
+    );
+    return nextTemplate;
+  };
+
+  const createQaReviewCase: DataContextType['createQaReviewCase'] = async (params) => {
+    assertOnlineForLiveWrite('create clinical QA review case');
+    const actor = buildClinicalQaActor();
+    if (!canPerform('clinicalQa', 'create')) {
+      await logAccessDenied('clinicalQa', 'create_qa_case', params.recordId);
+      throw new Error('Your role does not have permission to initiate quality review cases.');
+    }
+    const patient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    if (!patient) {
+      throw new Error('Permanent patient record not found.');
+    }
+    const reviewer = params.assignedReviewerUid
+      ? staff.find(
+          (s) => s.uid === params.assignedReviewerUid || s.id === params.assignedReviewerUid
+        )
+      : undefined;
+
+    const created = buildClinicalQaReviewCaseHelper({
+      actor,
+      existingCases: clinicalQaCases,
+      patient,
+      branchId: params.branchId || activeBranchId,
+      recordType: params.recordType,
+      recordId: params.recordId,
+      recordReference: params.recordReference,
+      reviewCategory: params.reviewCategory,
+      checklistTemplateId: params.checklistTemplateId,
+      customIssueKey: params.customIssueKey,
+      dueDate: params.dueDate,
+      assignedReviewer: reviewer,
+      initialFindings: params.initialFindings,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createQaReviewCaseInFirestore(created);
+      if (!ok) throw new Error('Failed to persist QA review case in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => [created, ...prev]);
+
+    if (reviewer) {
+      dispatchClinicalQaNotification({
+        type: 'qa_review_assigned',
+        caseId: created.id,
+        caseReference: created.caseReference,
+        recordReference: created.recordReference,
+        branchId: created.branchId,
+        recipientUid: reviewer.uid || reviewer.id,
+      });
+    }
+
+    await logAction(
+      'CREATE_QA_REVIEW_CASE',
+      'clinicalQa',
+      `Created clinical QA review case ${created.caseReference} (${created.reviewCategory}) for ${created.recordReference}.`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId, recordType: created.recordType } }
+    );
+    return created;
+  };
+
+  const assignQaReviewer: DataContextType['assignQaReviewer'] = async (params) => {
+    assertOnlineForLiveWrite('assign QA reviewer');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+    const reviewer = staff.find(
+      (s) => s.uid === params.reviewerUid || s.id === params.reviewerUid
+    );
+    if (!reviewer) throw new Error('Selected reviewer staff profile not found.');
+
+    const updated = assignClinicalQaReviewerHelper({
+      actor,
+      reviewCase: existing,
+      reviewer,
+      dueDate: params.dueDate,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update QA reviewer assignment in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    dispatchClinicalQaNotification({
+      type: 'qa_review_assigned',
+      caseId: updated.id,
+      caseReference: updated.caseReference,
+      recordReference: updated.recordReference,
+      branchId: updated.branchId,
+      recipientUid: reviewer.uid || reviewer.id,
+    });
+
+    await logAction(
+      'ASSIGN_QA_REVIEWER',
+      'clinicalQa',
+      `Assigned QA case ${updated.caseReference} to ${reviewer.name}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const recordQaFinding: DataContextType['recordQaFinding'] = async (params) => {
+    assertOnlineForLiveWrite('record QA documentation finding');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+
+    const updated = addClinicalQaFindingHelper({
+      actor,
+      reviewCase: existing,
+      category: params.category,
+      customCategoryLabel: params.customCategoryLabel,
+      fieldLabel: params.fieldLabel,
+      checklistItemId: params.checklistItemId,
+      description: params.description,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to save QA documentation finding in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'RECORD_QA_FINDING',
+      'clinicalQa',
+      `Recorded Documentation Issue (${params.category}) on QA case ${updated.caseReference}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const requestQaClarification: DataContextType['requestQaClarification'] = async (params) => {
+    assertOnlineForLiveWrite('request QA clarification');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+
+    const updated = requestClinicalQaClarificationHelper({
+      actor,
+      reviewCase: existing,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update QA clarification status in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    dispatchClinicalQaNotification({
+      type: 'qa_clarification_requested',
+      caseId: updated.id,
+      caseReference: updated.caseReference,
+      recordReference: updated.recordReference,
+      branchId: updated.branchId,
+      recipientRoles: ['Doctor', 'Receptionist', 'Pharmacist', 'Admin'],
+    });
+
+    await logAction(
+      'REQUEST_QA_CLARIFICATION',
+      'clinicalQa',
+      `Requested clarification on QA case ${updated.caseReference}: ${params.reason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const submitQaClarification: DataContextType['submitQaClarification'] = async (params) => {
+    assertOnlineForLiveWrite('submit QA clarification');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+
+    const updated = submitClinicalQaClarificationHelper({
+      actor,
+      reviewCase: existing,
+      responseText: params.responseText,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to save QA clarification response in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'SUBMIT_QA_CLARIFICATION',
+      'clinicalQa',
+      `Submitted clarification response for QA case ${updated.caseReference}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const requestQaCorrection: DataContextType['requestQaCorrection'] = async (params) => {
+    assertOnlineForLiveWrite('request clinical record correction');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+
+    const updated = requestClinicalQaCorrectionHelper({
+      actor,
+      reviewCase: existing,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to request clinical correction in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    dispatchClinicalQaNotification({
+      type: 'qa_correction_requested',
+      caseId: updated.id,
+      caseReference: updated.caseReference,
+      recordReference: updated.recordReference,
+      branchId: updated.branchId,
+      recipientRoles: ['Doctor', 'Admin'],
+    });
+
+    await logAction(
+      'REQUEST_QA_CORRECTION',
+      'clinicalQa',
+      `Requested authorized versioned correction for ${updated.recordReference} under QA case ${updated.caseReference}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+
+    try {
+      const taskActor = buildWorkflowTaskActor();
+      const evalRes = evaluateWorkflowAutomationTriggers({
+        actor: taskActor,
+        rules: workflowAutomationRules,
+        existingTasks: workflowTasks,
+        branches,
+        departments,
+        staff,
+        leaves: leaveRequests,
+        appointments: [],
+        followUps: [],
+        qaCases: [updated],
+        carePlans: [],
+        safetyObservations: [],
+        medicineBatches: [],
+        patients,
+        onlyTriggerTypes: ['qa_correction_required'],
+      });
+      for (const autoTask of evalRes.createdTasks) {
+        if (firebaseUser && !isDemoMode) {
+          await createWorkflowTaskInFirestore(autoTask).catch(() => false);
+        }
+        setWorkflowTasks((prev) =>
+          prev.some((t) => t.id === autoTask.id || (autoTask.idempotencyKey && t.idempotencyKey === autoTask.idempotencyKey))
+            ? prev
+            : [autoTask, ...prev]
+        );
+        if (autoTask.assignedToUid) {
+          dispatchWorkflowTaskNotification({
+            type: 'task_assigned',
+            taskId: autoTask.id,
+            taskReference: autoTask.taskReference,
+            taskTitle: autoTask.title,
+            branchId: autoTask.branchId,
+            departmentName: autoTask.departmentName,
+            dueDate: autoTask.dueDate,
+            recipientUid: autoTask.assignedToUid,
+            dedupSuffix: 'auto-qa-init',
+          });
+        }
+        await logAction(
+          'TRIGGER_AUTOMATED_TASK',
+          'tasks',
+          `Automated QA correction task ${autoTask.taskReference} created for ${updated.caseReference}.`,
+          taskActor.name,
+          {
+            targetId: autoTask.id,
+            metadata: {
+              triggerType: autoTask.automationTriggerType,
+              branchId: autoTask.branchId,
+              sourceRecordId: updated.id,
+            },
+          }
+        ).catch(() => {});
+      }
+    } catch {
+      // Do not fail QA correction transition if automated coordination task skipped
+    }
+
+    return updated;
+  };
+
+  const recordQaVersionedCorrection: DataContextType['recordQaVersionedCorrection'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record versioned clinical correction');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+
+    const matchedTemplate = qaChecklistTemplates.find(
+      (t) => t.id === existing.checklistTemplateId || t.recordType === existing.recordType
+    );
+
+    let effectiveRevisionNumber = params.revisionNumber;
+    if (
+      params.consultationUpdates &&
+      (existing.recordType === 'consultation' ||
+        existing.recordType === 'diagnosis' ||
+        existing.recordType === 'prescription')
+    ) {
+      const conTarget = consultations.find((c) => c.id === existing.recordId);
+      if (conTarget) {
+        const revised = await updateConsultationRecord(
+          conTarget.id,
+          params.consultationUpdates,
+          params.correctionReason
+        );
+        effectiveRevisionNumber = revised?.revisionNumber ?? (conTarget.revisionNumber || 1) + 1;
+      }
+    }
+
+    const updated = recordVersionedClinicalCorrectionHelper({
+      actor,
+      reviewCase: existing,
+      correctionReason: params.correctionReason,
+      amendmentSummary: params.amendmentSummary,
+      previousSnapshotSummary: params.previousSnapshotSummary,
+      revisionNumber: effectiveRevisionNumber,
+      template: matchedTemplate,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to record versioned correction on QA case in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'RECORD_QA_VERSIONED_CORRECTION',
+      'clinicalQa',
+      `Linked versioned amendment to QA case ${updated.caseReference} (${updated.recordReference}). Reason: ${params.correctionReason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId, revisionNumber: effectiveRevisionNumber } }
+    );
+    return updated;
+  };
+
+  const approveQaCorrection: DataContextType['approveQaCorrection'] = async (params) => {
+    assertOnlineForLiveWrite('approve clinical QA correction');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+
+    const updated = approveQaCorrectionHelper({
+      actor,
+      reviewCase: existing,
+      correctionId: params.correctionId,
+      approvalNotes: params.approvalNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to record Doctor correction approval in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'APPROVE_QA_CORRECTION',
+      'clinicalQa',
+      `Doctor approved linked versioned correction on QA case ${updated.caseReference}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const resolveQaCase: DataContextType['resolveQaCase'] = async (params) => {
+    assertOnlineForLiveWrite('resolve clinical QA case');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+
+    const updated = resolveClinicalQaCaseHelper({
+      actor,
+      reviewCase: existing,
+      resolutionStatus: params.resolutionStatus,
+      resolutionNotes: params.resolutionNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to resolve QA case in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    dispatchClinicalQaNotification({
+      type: 'qa_review_completed',
+      caseId: updated.id,
+      caseReference: updated.caseReference,
+      recordReference: updated.recordReference,
+      branchId: updated.branchId,
+      recipientUid: updated.assignedReviewerUid,
+      recipientRoles: ['Admin', 'Doctor'],
+    });
+
+    await logAction(
+      'RESOLVE_QA_CASE',
+      'clinicalQa',
+      `Resolved QA case ${updated.caseReference} (${params.resolutionStatus}).`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const closeQaCase: DataContextType['closeQaCase'] = async (params) => {
+    assertOnlineForLiveWrite('close clinical QA case');
+    const actor = buildClinicalQaActor();
+    const existing = clinicalQaCases.find((c) => c.id === params.caseId);
+    if (!existing) throw new Error('QA review case not found.');
+
+    const updated = closeClinicalQaCaseHelper({
+      actor,
+      reviewCase: existing,
+      closingNotes: params.closingNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateQaReviewCaseInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to close QA case in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setClinicalQaCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'CLOSE_QA_CASE',
+      'clinicalQa',
+      `Closed clinical QA review case ${updated.caseReference}.`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const checkOverdueQaNotifications: DataContextType['checkOverdueQaNotifications'] = () => {
+    if (!currentUser || currentUser.role === 'Accountant' || isPatientSession) return;
+    const today = getClinicToday();
+    for (const c of clinicalQaCases) {
+      if (isQaCaseOverdue(c, today)) {
+        dispatchClinicalQaNotification({
+          type: 'qa_review_overdue',
+          caseId: c.id,
+          caseReference: c.caseReference,
+          recordReference: c.recordReference,
+          branchId: c.branchId,
+          recipientUid: c.assignedReviewerUid,
+          recipientRoles: c.assignedReviewerUid ? undefined : ['Admin', 'Doctor'],
+        });
+      }
+    }
+  };
+
   return (
     <DataContext.Provider
       value={{
@@ -25114,6 +27176,41 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         transitionChronicReview,
         submitPatientSelfMeasurement,
         reviewPatientSelfMeasurement,
+        clinicalSafetyObservations,
+        patientScopedSafetyNotices,
+        reportSafetyObservation,
+        assignSafetyObservation,
+        recordDoctorSafetyAssessment,
+        transitionSafetyStatus,
+        escalateSafetyObservation,
+        acknowledgeSafetyObservation,
+        releaseSafetyInstructionsToPatient,
+        reopenSafetyObservation,
+        qaChecklistTemplates,
+        clinicalQaCases,
+        saveQaChecklistTemplate,
+        createQaReviewCase,
+        assignQaReviewer,
+        recordQaFinding,
+        requestQaClarification,
+        submitQaClarification,
+        requestQaCorrection,
+        recordQaVersionedCorrection,
+        approveQaCorrection,
+        resolveQaCase,
+        closeQaCase,
+        checkOverdueQaNotifications,
+        workflowAutomationRules,
+        workflowTasks,
+        saveWorkflowAutomationRule,
+        createWorkflowTask,
+        assignWorkflowTask,
+        updateWorkflowTaskPriorityDue,
+        transitionWorkflowTask,
+        addWorkflowTaskNote,
+        escalateWorkflowTask,
+        runWorkflowAutomationSweep,
+        checkWorkflowTaskDueAndEscalationNotifications,
       }}
     >
       {children}
