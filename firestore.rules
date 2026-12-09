@@ -429,18 +429,105 @@ service cloud.firestore {
 
     function isValidAppointment(data) {
       return data.tokenNumber is number && data.tokenNumber > 0 &&
-        data.patientName is string &&
-        data.doctorName is string &&
-        (!('doctorId' in data) || (data.doctorId is string)) &&
+        data.patientName is string && data.patientName.size() <= 128 &&
+        data.doctorName is string && data.doctorName.size() <= 128 &&
+        (!('doctorId' in data) || (data.doctorId is string && data.doctorId.size() <= 128)) &&
         data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        data.time is string &&
-        data.status in ['Scheduled', 'In Consultation', 'Completed', 'Cancelled'] &&
+        data.time is string && data.time.size() <= 32 &&
+        data.status in [
+          'Scheduled',
+          'Checked In',
+          'Waiting',
+          'Called',
+          'In Consultation',
+          'Completed',
+          'No Show',
+          'Cancelled'
+        ] &&
         (!('durationMinutes' in data) || (data.durationMinutes is number && data.durationMinutes > 0 && data.durationMinutes <= 480)) &&
-        (!('idempotencyKey' in data) || (data.idempotencyKey is string)) &&
-        (!('rescheduledAt' in data) || (data.rescheduledAt is string)) &&
-        (!('rescheduleReason' in data) || (data.rescheduleReason is string)) &&
-        (!('rescheduleKey' in data) || (data.rescheduleKey is string)) &&
-        (!('branchId' in data) || isValidBranchId(data.branchId));
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128)) &&
+        (!('rescheduledAt' in data) || (data.rescheduledAt is string && data.rescheduledAt.size() <= 64)) &&
+        (!('rescheduleReason' in data) || (data.rescheduleReason is string && data.rescheduleReason.size() <= 256)) &&
+        (!('rescheduleKey' in data) || (data.rescheduleKey is string && data.rescheduleKey.size() <= 128)) &&
+        (!('branchId' in data) || isValidBranchId(data.branchId)) &&
+        (!('checkedInAt' in data) || (data.checkedInAt is string && data.checkedInAt.size() <= 64)) &&
+        (!('checkedInByUid' in data) || (data.checkedInByUid is string && data.checkedInByUid.size() <= 128)) &&
+        (!('checkedInByName' in data) || (data.checkedInByName is string && data.checkedInByName.size() <= 128)) &&
+        (!('arrivalStatus' in data) || data.arrivalStatus in ['On Time', 'Early', 'Late']) &&
+        (!('isWalkIn' in data) || data.isWalkIn is bool) &&
+        (!('calledAt' in data) || (data.calledAt is string && data.calledAt.size() <= 64)) &&
+        (!('calledByUid' in data) || (data.calledByUid is string && data.calledByUid.size() <= 128)) &&
+        (!('calledByName' in data) || (data.calledByName is string && data.calledByName.size() <= 128)) &&
+        (!('assignedRoomId' in data) || (data.assignedRoomId is string && data.assignedRoomId.size() <= 128)) &&
+        (!('assignedRoomNumber' in data) || (data.assignedRoomNumber is string && data.assignedRoomNumber.size() <= 128)) &&
+        (!('queueAdjustmentReason' in data) || (data.queueAdjustmentReason is string && data.queueAdjustmentReason.size() <= 256)) &&
+        (!('queueAdjustedAt' in data) || (data.queueAdjustedAt is string && data.queueAdjustedAt.size() <= 64)) &&
+        (!('queueAdjustedByName' in data) || (data.queueAdjustedByName is string && data.queueAdjustedByName.size() <= 128)) &&
+        (!('noShowRecordedAt' in data) || (data.noShowRecordedAt is string && data.noShowRecordedAt.size() <= 64)) &&
+        (!('noShowRecordedByName' in data) || (data.noShowRecordedByName is string && data.noShowRecordedByName.size() <= 128));
+    }
+
+    function isValidWaitingRoomDisplay(data) {
+      return data.id is string && data.id.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 128)) &&
+        data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.generatedAt is string && data.generatedAt.size() <= 64 &&
+        data.tokens is list && data.tokens.size() <= 200 &&
+        !('patientId' in data) &&
+        !('patientName' in data) &&
+        !('patientPhone' in data) &&
+        !('patientUid' in data) &&
+        !('symptoms' in data) &&
+        !('diagnosis' in data) &&
+        !('prescriptions' in data);
+    }
+
+    function isValidVisitClosure(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.closureReference is string && data.closureReference.size() > 0 && data.closureReference.size() <= 64 &&
+        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.visitDate is string && data.visitDate.size() <= 32 &&
+        data.status in ['Open', 'Pending Review', 'Closed'] &&
+        data.documentationCheck is map &&
+        data.prescriptionSummary is map &&
+        data.investigationSummary is map &&
+        data.billingSummary is map &&
+        data.followUpSummary is map &&
+        data.pendingNonCriticalItems is list && data.pendingNonCriticalItems.size() <= 32 &&
+        (!('pendingNonCriticalJustification' in data) || (data.pendingNonCriticalJustification is string && data.pendingNonCriticalJustification.size() <= 1024)) &&
+        data.auditTrail is list && data.auditTrail.size() <= 200 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidDischargeSummary(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.summaryReference is string && data.summaryReference.size() > 0 && data.summaryReference.size() <= 64 &&
+        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.visitDate is string && data.visitDate.size() <= 32 &&
+        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+        data.status in ['Draft', 'Approved'] &&
+        data.approvedDiagnosis is string && data.approvedDiagnosis.size() <= 2000 &&
+        data.treatmentSummary is string && data.treatmentSummary.size() <= 4000 &&
+        data.approvedPrescriptions is list && data.approvedPrescriptions.size() <= 100 &&
+        data.investigationSummaries is list && data.investigationSummaries.size() <= 100 &&
+        data.followUpInstructions is string && data.followUpInstructions.size() <= 2000 &&
+        data.patientFacingNotes is string && data.patientFacingNotes.size() <= 4000 &&
+        data.versionNumber is number && data.versionNumber >= 1 && data.versionNumber <= 1000 &&
+        data.revisionHistory is list && data.revisionHistory.size() <= 100 &&
+        data.createdByUid is string && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 128 &&
+        data.createdByRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
     function isValidAppointmentSlot(data) {
@@ -1778,10 +1865,11 @@ service cloud.firestore {
     match /appointments/{appointmentId} {
       allow read: if isStaffUser() || matchesOwnPatient(resource.data);
       allow create: if (
-        isStaffUser() &&
+        isNonAccountantStaff() &&
         isValidId(appointmentId) &&
         isValidAppointment(incoming()) &&
-        incoming().status == 'Scheduled' &&
+        (!('branchId' in incoming()) || staffCanAccessRecordBranch(incoming().branchId)) &&
+        incoming().status in ['Scheduled', 'Checked In', 'Waiting'] &&
         incoming().time.matches('^(0[1-9]|1[0-2]):[0-5][0-9] (AM|PM)$') &&
         slotIsBookedForAppointment(appointmentId, incoming().doctorName, incoming().date, incoming().time)
       ) || (
@@ -1800,8 +1888,10 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/queueCounters/$(expectedQueueCounterId(appointmentDoctorKey(incoming()), incoming().date))).data.lastAppointmentId == appointmentId
       );
       allow update: if (
-        isStaffUser() &&
+        isNonAccountantStaff() &&
         isValidId(appointmentId) &&
+        isValidAppointment(incoming()) &&
+        (!('branchId' in existing()) || staffCanAccessRecordBranch(existing().branchId)) &&
         !(existing().status in ['Completed', 'Cancelled']) &&
         (!('id' in existing()) || incoming().id == existing().id) &&
         (!('patientId' in existing()) || incoming().patientId == existing().patientId) &&
@@ -1961,8 +2051,8 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.tokenNumber == incoming().nextSequence - 1 &&
         (
           (
-            isStaffUser() &&
-            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.status in ['Scheduled', 'In Consultation']
+            isNonAccountantStaff() &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.status in ['Scheduled', 'Checked In', 'Waiting', 'In Consultation']
           ) ||
           (
             isVerifiedActivePatient() &&
@@ -1985,8 +2075,8 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.tokenNumber == incoming().nextSequence - 1 &&
         (
           (
-            isStaffUser() &&
-            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.status in ['Scheduled', 'In Consultation']
+            isNonAccountantStaff() &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.status in ['Scheduled', 'Checked In', 'Waiting', 'In Consultation']
           ) ||
           (
             isVerifiedActivePatient() &&
@@ -3748,6 +3838,292 @@ service cloud.firestore {
             )
           )
         );
+      allow delete: if false;
+    }
+
+    // Phase 54: Privacy-Safe Zero-PII Waiting Room Display Projection
+    match /waitingRoomDisplay/{displayId} {
+      allow read: if isStaffUser() || isVerifiedActivePatient();
+      allow create, update: if isValidId(displayId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWaitingRoomDisplay(incoming()) &&
+        incoming().id == displayId;
+      allow delete: if false;
+    }
+
+    // Phase 55: Patient Discharge, Visit Closure & Billing Reconciliation
+    match /visitClosures/{closureId} {
+      allow read: if isStaffUser() &&
+        staffCanAccessRecordBranch(resource.data.branchId);
+      allow create: if isValidId(closureId) &&
+        isDoctorRoleOnly() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidVisitClosure(incoming()) &&
+        incoming().id == closureId &&
+        exists(/databases/$(database)/documents/consultations/$(incoming().consultationId)) &&
+        patientIsActiveInDb(incoming().patientId) &&
+        (
+          incoming().status != 'Closed' || (
+            incoming().documentationCheck.complete == true &&
+            ('closedByUid' in incoming()) && incoming().closedByUid == request.auth.uid &&
+            ('closedAtUtc' in incoming()) && incoming().closedAtUtc is string && incoming().closedAtUtc.size() > 0 &&
+            (
+              incoming().pendingNonCriticalItems.size() == 0 ||
+              (('pendingNonCriticalJustification' in incoming()) &&
+               incoming().pendingNonCriticalJustification is string &&
+               incoming().pendingNonCriticalJustification.size() >= 5)
+            )
+          )
+        );
+      allow update: if isValidId(closureId) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidVisitClosure(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().consultationId == existing().consultationId &&
+        incoming().patientId == existing().patientId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().auditTrail.size() >= existing().auditTrail.size() &&
+        !(existing().status == 'Closed' && incoming().status != 'Closed') && (
+          (
+            isDoctorRoleOnly() &&
+            (!('resolvedByUid' in incoming().billingSummary) ||
+              ('resolvedByUid' in existing().billingSummary &&
+               incoming().billingSummary.resolvedByUid == existing().billingSummary.resolvedByUid)) &&
+            (!('resolutionNotes' in incoming().billingSummary) ||
+              ('resolutionNotes' in existing().billingSummary &&
+               incoming().billingSummary.resolutionNotes == existing().billingSummary.resolutionNotes)) &&
+            (
+              incoming().status != 'Closed' || (
+                incoming().documentationCheck.complete == true &&
+                ('closedByUid' in incoming()) && incoming().closedByUid is string && incoming().closedByUid.size() > 0 &&
+                ('closedAtUtc' in incoming()) && incoming().closedAtUtc is string && incoming().closedAtUtc.size() > 0 &&
+                (
+                  incoming().pendingNonCriticalItems.size() == 0 ||
+                  (('pendingNonCriticalJustification' in incoming()) &&
+                   incoming().pendingNonCriticalJustification is string &&
+                   incoming().pendingNonCriticalJustification.size() >= 5)
+                )
+              )
+            )
+          ) || (
+            isAccountantOrAdmin() &&
+            incoming().status == existing().status &&
+            incoming().documentationCheck == existing().documentationCheck &&
+            incoming().prescriptionSummary == existing().prescriptionSummary &&
+            incoming().investigationSummary == existing().investigationSummary &&
+            incoming().followUpSummary == existing().followUpSummary &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['billingSummary', 'auditTrail', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /dischargeSummaries/{summaryId} {
+      allow read: if (
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(resource.data.branchId)
+      ) || (
+        matchesOwnPatient(resource.data) &&
+        resource.data.status == 'Approved'
+      );
+      allow create: if isValidId(summaryId) &&
+        isDoctorRoleOnly() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidDischargeSummary(incoming()) &&
+        incoming().id == summaryId &&
+        incoming().createdByUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/consultations/$(incoming().consultationId)) &&
+        patientIsActiveInDb(incoming().patientId) &&
+        (
+          incoming().status != 'Approved' || (
+            ('approvedByDoctorUid' in incoming()) && incoming().approvedByDoctorUid == request.auth.uid &&
+            ('approvedAtUtc' in incoming()) && incoming().approvedAtUtc is string && incoming().approvedAtUtc.size() > 0 &&
+            incoming().approvedDiagnosis.size() > 0 &&
+            incoming().treatmentSummary.size() > 0
+          )
+        );
+      allow update: if isValidId(summaryId) &&
+        isDoctorRoleOnly() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidDischargeSummary(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().consultationId == existing().consultationId &&
+        incoming().patientId == existing().patientId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().revisionHistory.size() >= existing().revisionHistory.size() &&
+        (
+          existing().status != 'Approved' || (
+            incoming().status == 'Approved' &&
+            incoming().versionNumber > existing().versionNumber &&
+            incoming().revisionHistory.size() > existing().revisionHistory.size()
+          )
+        ) && (
+          incoming().status != 'Approved' || (
+            ('approvedByDoctorUid' in incoming()) && incoming().approvedByDoctorUid is string && incoming().approvedByDoctorUid.size() > 0 &&
+            ('approvedAtUtc' in incoming()) && incoming().approvedAtUtc is string && incoming().approvedAtUtc.size() > 0 &&
+            incoming().approvedDiagnosis.size() > 0 &&
+            incoming().treatmentSummary.size() > 0
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Phase 56: Patient Registration Verification, Guardians, Duplicates & Corrections
+    function isValidPatientGuardian(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.guardianName is string && data.guardianName.size() > 0 && data.guardianName.size() <= 128 &&
+        data.relationship in ['Parent', 'Legal Guardian', 'Spouse', 'Power of Attorney', 'Other'] &&
+        data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 32 &&
+        data.isMinorOrDependent is bool &&
+        data.relationshipVerificationStatus in ['Pending Verification', 'Verified', 'Rejected'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPossibleDuplicate(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.primaryPatientId is string && data.primaryPatientId.size() > 0 && data.primaryPatientId.size() <= 128 &&
+        data.matchingPatientId is string && data.matchingPatientId.size() > 0 && data.matchingPatientId.size() <= 128 &&
+        data.matchReason in ['Exact Normalized Phone Match', 'Exact Patient ID Match', 'Fuzzy Name and Phone Match'] &&
+        data.similarityScore is number && data.similarityScore >= 0 && data.similarityScore <= 100 &&
+        data.reviewStatus in ['Pending Review', 'Confirmed Duplicate', 'Distinct Patients'] &&
+        isValidBranchId(data.branchId) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidPatientCorrectionRequest(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.fieldName is string && data.fieldName.size() > 0 && data.fieldName.size() <= 64 &&
+        data.previousValueSummary is string && data.previousValueSummary.size() <= 256 &&
+        data.proposedValueSummary is string && data.proposedValueSummary.size() <= 256 &&
+        data.correctionReason is string && data.correctionReason.size() >= 5 && data.correctionReason.size() <= 500 &&
+        data.status in ['Pending Review', 'Approved', 'Rejected'] &&
+        data.requestedByUid is string && data.requestedByUid.size() <= 128 &&
+        data.requestedByName is string && data.requestedByName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.requestedAtUtc is string && data.requestedAtUtc.size() <= 64;
+    }
+
+    match /patientGuardians/{guardianId} {
+      allow read: if isStaffUser() || matchesOwnPatient(resource.data);
+      allow create, update: if isValidId(guardianId) &&
+        isStaffUser() &&
+        isValidPatientGuardian(incoming()) &&
+        incoming().id == guardianId;
+      allow delete: if false;
+    }
+
+    match /possibleDuplicates/{dupId} {
+      allow read: if isStaffUser();
+      allow create, update: if isValidId(dupId) &&
+        isStaffUser() &&
+        isValidPossibleDuplicate(incoming()) &&
+        incoming().id == dupId;
+      allow delete: if false;
+    }
+
+    match /patientCorrectionRequests/{reqId} {
+      allow read: if isStaffUser() || matchesOwnPatient(resource.data);
+      allow create: if isValidId(reqId) &&
+        (isStaffUser() || matchesOwnPatient(incoming())) &&
+        isValidPatientCorrectionRequest(incoming()) &&
+        incoming().id == reqId;
+      allow update: if isValidId(reqId) &&
+        isStaffUser() &&
+        isValidPatientCorrectionRequest(incoming()) &&
+        incoming().id == existing().id;
+      allow delete: if false;
+    }
+
+    function isValidMaintenanceRequest(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.requestCode is string && data.requestCode.size() > 0 && data.requestCode.size() <= 64 &&
+        data.category in ['Medical Equipment', 'Facility', 'Electrical', 'Plumbing', 'HVAC', 'IT & Telecom', 'Safety & Security', 'General'] &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+        data.priority in ['Low', 'Medium', 'High', 'Emergency'] &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
+        data.location is string && data.location.size() > 0 && data.location.size() <= 128 &&
+        data.requesterUid is string && data.requesterUid.size() <= 128 &&
+        data.requesterName is string && data.requesterName.size() <= 128 &&
+        data.status in ['Submitted', 'Under Review', 'Approved', 'Rejected', 'Assigned', 'In Progress', 'On Hold', 'Completed', 'Cancelled'] &&
+        data.statusHistory is list &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidWorkOrder(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.workOrderCode is string && data.workOrderCode.size() > 0 && data.workOrderCode.size() <= 64 &&
+        data.requestId is string && data.requestId.size() > 0 && data.requestId.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+        data.expectedCompletionDate is string && data.expectedCompletionDate.size() <= 32 &&
+        data.partsUsed is list &&
+        data.partsCostPaise is number && data.partsCostPaise >= 0 &&
+        data.serviceCostPaise is number && data.serviceCostPaise >= 0 &&
+        data.estimatedCostPaise is number && data.estimatedCostPaise >= 0 &&
+        data.actualCostPaise is number && data.actualCostPaise >= 0 &&
+        data.status in ['Draft', 'Assigned', 'In Progress', 'Awaiting Parts', 'Completed', 'Cancelled'] &&
+        data.statusHistory is list &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidServiceVendor(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.vendorCode is string && data.vendorCode.size() > 0 && data.vendorCode.size() <= 64 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        data.serviceCategory in ['Biomedical Equipment', 'HVAC & Refrigeration', 'Electrical & Power', 'Plumbing & Sanitation', 'IT & Networking', 'General Facility'] &&
+        data.contactPerson is string && data.contactPerson.size() > 0 && data.contactPerson.size() <= 128 &&
+        data.phone is string && data.phone.size() > 0 && data.phone.size() <= 32 &&
+        data.email is string && data.email.size() > 0 && data.email.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.status in ['Active', 'Inactive'] &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    match /maintenanceRequests/{reqId} {
+      allow read: if isStaffUser();
+      allow create: if isValidId(reqId) &&
+        isStaffUser() &&
+        isValidMaintenanceRequest(incoming()) &&
+        incoming().id == reqId;
+      allow update: if isValidId(reqId) &&
+        isStaffUser() &&
+        isValidMaintenanceRequest(incoming()) &&
+        incoming().id == existing().id;
+      allow delete: if false;
+    }
+
+    match /workOrders/{woId} {
+      allow read: if isStaffUser();
+      allow create: if isValidId(woId) &&
+        isStaffUser() &&
+        (isAdmin() || userRole() == 'Doctor') &&
+        isValidWorkOrder(incoming()) &&
+        incoming().id == woId;
+      allow update: if isValidId(woId) &&
+        isStaffUser() &&
+        (isAdmin() || userRole() == 'Doctor') &&
+        isValidWorkOrder(incoming()) &&
+        incoming().id == existing().id;
+      allow delete: if false;
+    }
+
+    match /serviceVendors/{vendorId} {
+      allow read: if isStaffUser();
+      allow create: if isValidId(vendorId) &&
+        isAdmin() &&
+        isValidServiceVendor(incoming()) &&
+        incoming().id == vendorId;
+      allow update: if isValidId(vendorId) &&
+        isAdmin() &&
+        isValidServiceVendor(incoming()) &&
+        incoming().id == existing().id;
       allow delete: if false;
     }
   }

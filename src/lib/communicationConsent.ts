@@ -341,6 +341,7 @@ export function mapNotificationTypeToCategory(
     type === 'new_appointment' ||
     type === 'upcoming_appointment' ||
     type === 'appointment_cancelled' ||
+    type === 'visit_closed' ||
     type === 'vaccination_scheduled' ||
     type === 'vaccination_cancelled' ||
     type === 'vaccination_administered' ||
@@ -368,7 +369,10 @@ export function mapNotificationTypeToCategory(
       essentialSecurity: false,
     };
   }
-  if (type === 'patient_prescription_ready') {
+  if (
+    type === 'patient_prescription_ready' ||
+    type === 'discharge_summary_approved'
+  ) {
     return {
       commCategory: 'prescription_ready',
       prefKey: 'prescriptionReady',
@@ -379,7 +383,8 @@ export function mapNotificationTypeToCategory(
   if (
     type === 'patient_invoice_issued' ||
     type === 'patient_payment_updated' ||
-    type === 'outstanding_invoice'
+    type === 'outstanding_invoice' ||
+    type === 'billing_reconciliation_pending'
   ) {
     return {
       commCategory: 'billing_payment',

@@ -15,6 +15,9 @@ import {
 import { PrescriptionPrintModal } from '../components/consultations/PrescriptionPrintModal';
 import { DiagnosticReportPrintModal } from '../components/laboratory/DiagnosticReportPrintModal';
 import { ImagingReportPrintModal } from '../components/radiology/ImagingReportPrintModal';
+import { VisitClosureDashboardSection } from '../components/consultations/VisitClosureDashboardSection';
+import { VisitClosurePanel } from '../components/consultations/VisitClosurePanel';
+import { DischargeSummaryModal } from '../components/consultations/DischargeSummaryModal';
 import {
   Stethoscope,
   Plus,
@@ -78,6 +81,16 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     createImagingOrder,
     getClinicToday,
     formatCurrency,
+    prescriptions,
+    visitClosures,
+    dischargeSummaries,
+    evaluateConsultationClosureReadiness,
+    closeConsultationVisit,
+    resolveVisitBillingDiscrepancy,
+    saveDischargeSummaryDraft,
+    approveDischargeSummary,
+    amendDischargeSummary,
+    getVisitClosureDashboardMetrics,
   } = useData();
   const { currentUser } = useAuth();
   const isDoctor =
@@ -110,6 +123,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   // Revision History & Documents toggles
   const [showRevisionHistory, setShowRevisionHistory] = useState(false);
   const [showConsultationDocs, setShowConsultationDocs] = useState(false);
+  const [isDischargeSummaryModalOpen, setIsDischargeSummaryModalOpen] = useState(false);
   const canOpenDocuments = canRoleOpenPatientDocuments(currentUser?.role);
   const activeConsultationPatient = useMemo(() => {
     if (!activeConsultation) return null;
@@ -512,6 +526,9 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
           <span>New Consultation & Prescription</span>
         </button>
       </div>
+
+      {/* Phase 55 Zero-PII Visit Closure Operational Dashboard */}
+      <VisitClosureDashboardSection metrics={getVisitClosureDashboardMetrics()} />
 
       {/* Main Grid: Left Consultation List, Right Detail Note */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -1177,6 +1194,24 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   )}
                 </div>
               )}
+
+              {/* Phase 55: Visit Closure, Billing Reconciliation & Discharge Summary */}
+              <VisitClosurePanel
+                consultation={activeConsultation}
+                readiness={evaluateConsultationClosureReadiness(activeConsultation.id)}
+                existingClosure={
+                  visitClosures.find((vc) => vc.consultationId === activeConsultation.id) || null
+                }
+                existingSummary={
+                  dischargeSummaries.find((ds) => ds.consultationId === activeConsultation.id) ||
+                  null
+                }
+                actorRole={currentUser?.role}
+                isDoctor={isDoctor}
+                onCloseVisit={closeConsultationVisit}
+                onResolveBillingDiscrepancy={resolveVisitBillingDiscrepancy}
+                onOpenDischargeSummary={() => setIsDischargeSummaryModalOpen(true)}
+              />
             </div>
           ) : (
             <div className="py-20 text-center text-slate-400 text-xs">
@@ -2669,6 +2704,30 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
             </form>
           </div>
         </div>
+      )}
+
+      {isDischargeSummaryModalOpen && activeConsultation && (
+        <DischargeSummaryModal
+          consultation={activeConsultation}
+          branchName={
+            branches.find((b) => b.id === resolveRecordBranchId(activeConsultation.branchId))
+              ?.name || resolveRecordBranchId(activeConsultation.branchId)
+          }
+          existingSummary={
+            dischargeSummaries.find((ds) => ds.consultationId === activeConsultation.id) || null
+          }
+          prescriptions={prescriptions}
+          diagnosticOrders={diagnosticOrders}
+          diagnosticResults={diagnosticResults}
+          imagingOrders={imagingOrders}
+          imagingReports={imagingReports}
+          followUps={followUps}
+          isDoctor={isDoctor}
+          onClose={() => setIsDischargeSummaryModalOpen(false)}
+          onSaveDraft={saveDischargeSummaryDraft}
+          onApprove={approveDischargeSummary}
+          onAmend={amendDischargeSummary}
+        />
       )}
     </div>
   );

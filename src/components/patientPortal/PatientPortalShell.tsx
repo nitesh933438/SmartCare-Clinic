@@ -44,6 +44,7 @@ import { DiagnosticReportPrintModal } from '../laboratory/DiagnosticReportPrintM
 import { ImagingReportPrintModal } from '../radiology/ImagingReportPrintModal';
 import { InvoiceModal } from '../billing/InvoiceModal';
 import { CertificatePrintModal } from '../certificates/CertificatePrintModal';
+import { PatientVisitSummarySection } from './PatientVisitSummarySection';
 import { ChronicTrendChart } from '../patients/ChronicTrendChart';
 import {
   aggregateLongitudinalPatientObservations,
@@ -197,6 +198,7 @@ export const PatientPortalShell: React.FC = () => {
     patientScopedSelfMeasurements,
     patientScopedSafetyNotices,
     submitPatientSelfMeasurement,
+    patientScopedVisitSummaries,
     formatDate,
     formatDateTime,
     formatCurrency,
@@ -1428,6 +1430,13 @@ export const PatientPortalShell: React.FC = () => {
           {/* CONSULTATIONS TAB */}
           {activeTab === 'consultations' && (
             <div className="space-y-4">
+              <PatientVisitSummarySection
+                summaries={patientScopedVisitSummaries}
+                formatDate={formatDate}
+                onSelectLabReport={(res) => setSelectedLabResult(res)}
+                onSelectImagingReport={(rep) => setSelectedImagingReport(rep)}
+              />
+
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                   Approved Consultation History ({patientScopedConsultations.length})

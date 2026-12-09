@@ -125,6 +125,11 @@ import {
   ClinicalQaReviewCase,
   WorkflowAutomationRuleConfig,
   ClinicWorkflowTask,
+  VisitClosureRecord,
+  DischargeSummaryRecord,
+  MaintenanceRequestRecord,
+  WorkOrderRecord,
+  ServiceVendorRecord,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -1353,6 +1358,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   chronicReviews: ChronicReviewRecord[];
   selfMeasurements: PatientSelfMeasurementRecord[];
   safetyNotices: PatientPortalSafetyNotice[];
+  dischargeSummaries: DischargeSummaryRecord[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
   const emptyPrefs = createDefaultPatientCommunicationPreferences({
@@ -1392,6 +1398,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       chronicReviews: [],
       selfMeasurements: [],
       safetyNotices: [],
+      dischargeSummaries: [],
     };
   }
 
@@ -1434,6 +1441,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     chronicReviews,
     selfMeasurements,
     safetyObservationsRaw,
+    dischargeSummaries,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch(() => null),
     safeQuery<Appointment>('appointments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
@@ -1534,6 +1542,11 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       where('patientInstructionsApproved', '==', true),
       limit(100),
     ]),
+    safeQuery<DischargeSummaryRecord>('dischargeSummaries', [
+      where('patientId', '==', linkedPatientDocId),
+      where('status', '==', 'Approved'),
+      limit(100),
+    ]),
   ]);
 
   const rawPrefs = prefsSnap && prefsSnap.exists() ? (prefsSnap.data() as PatientCommunicationPreferences) : undefined;
@@ -1576,6 +1589,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     safetyNotices: safetyObservationsRaw
       .map((obs) => sanitizeSafetyRecordForPatientPortal(obs))
       .filter((notice): notice is NonNullable<typeof notice> => Boolean(notice)),
+    dischargeSummaries,
   };
 }
 
@@ -3892,6 +3906,251 @@ export async function listWorkflowTasksFromFirestore(params?: {
     return [];
   }
 }
+
+export async function syncWaitingRoomDisplayInFirestore(projection: {
+  id: string;
+  branchId: string;
+  branchName?: string;
+  date: string;
+  generatedAt: string;
+  tokens: Array<{
+    tokenNumber: number;
+    status: string;
+    department: string;
+    roomNumber?: string;
+    calledAt?: string;
+    displayStatus: string;
+  }>;
+}): Promise<boolean> {
+  if (!db || !projection.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'waitingRoomDisplay', projection.id),
+      stripUndefinedFields({
+        id: projection.id,
+        branchId: projection.branchId,
+        branchName: projection.branchName || projection.branchId,
+        date: projection.date,
+        generatedAt: projection.generatedAt,
+        tokens: projection.tokens,
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `waitingRoomDisplay/${projection.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 55 — PATIENT DISCHARGE, VISIT CLOSURE & BILLING RECONCILIATION
+// ============================================================================
+
+export async function listVisitClosuresFromFirestore(params?: {
+  role?: StaffRole;
+  branchId?: string;
+  branchIds?: string[];
+  maxResults?: number;
+}): Promise<VisitClosureRecord[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    if (params?.role !== 'Admin') {
+      const allowedBranches = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(params?.branchIds) ? params.branchIds : []),
+            ...(params?.branchId ? [params.branchId] : []),
+          ].filter(Boolean)
+        )
+      );
+      if (allowedBranches.length === 1) {
+        constraints.push(where('branchId', '==', allowedBranches[0]));
+      } else if (allowedBranches.length > 1) {
+        constraints.push(where('branchId', 'in', allowedBranches.slice(0, 10)));
+      }
+    } else if (params?.branchId && params.branchId !== 'all') {
+      constraints.push(where('branchId', '==', params.branchId));
+    } else {
+      constraints.push(orderBy('updatedAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'visitClosures'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as VisitClosureRecord)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'visitClosures');
+    return [];
+  }
+}
+
+export async function listDischargeSummariesFromFirestore(params?: {
+  role?: StaffRole;
+  branchId?: string;
+  branchIds?: string[];
+  maxResults?: number;
+}): Promise<DischargeSummaryRecord[]> {
+  if (!db || params?.role === 'Accountant') return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    if (params?.role !== 'Admin') {
+      const allowedBranches = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(params?.branchIds) ? params.branchIds : []),
+            ...(params?.branchId ? [params.branchId] : []),
+          ].filter(Boolean)
+        )
+      );
+      if (allowedBranches.length === 1) {
+        constraints.push(where('branchId', '==', allowedBranches[0]));
+      } else if (allowedBranches.length > 1) {
+        constraints.push(where('branchId', 'in', allowedBranches.slice(0, 10)));
+      }
+    } else if (params?.branchId && params.branchId !== 'all') {
+      constraints.push(where('branchId', '==', params.branchId));
+    } else {
+      constraints.push(orderBy('updatedAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'dischargeSummaries'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as DischargeSummaryRecord)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'dischargeSummaries');
+    return [];
+  }
+}
+
+export async function saveVisitClosureTransactionInFirestore(params: {
+  closure: VisitClosureRecord;
+  appointmentId?: string;
+}): Promise<{ saved: boolean; alreadyClosed: boolean; record: VisitClosureRecord }> {
+  const { closure, appointmentId } = params;
+  if (!db || !closure.id) {
+    return { saved: false, alreadyClosed: false, record: closure };
+  }
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const closureRef = doc(db, 'visitClosures', closure.id);
+      const existingSnap = await tx.get(closureRef);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data() as VisitClosureRecord;
+        if (existingData.status === 'Closed') {
+          if (
+            closure.idempotencyKey &&
+            existingData.idempotencyKey &&
+            existingData.idempotencyKey === closure.idempotencyKey
+          ) {
+            return { saved: true, alreadyClosed: true, record: existingData };
+          }
+          throw new Error(
+            `Visit ${existingData.closureReference} is already closed (${existingData.closedAtUtc || ''}).`
+          );
+        }
+      }
+
+      let apptSnap: Awaited<ReturnType<typeof tx.get>> | null = null;
+      const apptRef = appointmentId ? doc(db, 'appointments', appointmentId) : null;
+      if (apptRef) {
+        apptSnap = await tx.get(apptRef);
+      }
+
+      tx.set(closureRef, stripUndefinedFields(closure));
+
+      if (apptRef && apptSnap && apptSnap.exists()) {
+        const apptData = apptSnap.data() as Appointment;
+        if (apptData.status !== 'Completed' && apptData.status !== 'Cancelled') {
+          tx.update(apptRef, { status: 'Completed' });
+        }
+      }
+
+      return { saved: true, alreadyClosed: false, record: closure };
+    });
+
+    return result;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `visitClosures/${closure.id}`);
+    throw err;
+  }
+}
+
+export async function saveBillingDiscrepancyResolutionInFirestore(
+  closure: VisitClosureRecord
+): Promise<boolean> {
+  if (!db || !closure.id) return false;
+  try {
+    await updateDoc(doc(db, 'visitClosures', closure.id), {
+      billingSummary: stripUndefinedFields(closure.billingSummary),
+      auditTrail: stripUndefinedFields(closure.auditTrail),
+      updatedAt: closure.updatedAt,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `visitClosures/${closure.id}`);
+    return false;
+  }
+}
+
+export async function saveDischargeSummaryInFirestore(
+  summary: DischargeSummaryRecord
+): Promise<boolean> {
+  if (!db || !summary.id) return false;
+  try {
+    await setDoc(doc(db, 'dischargeSummaries', summary.id), stripUndefinedFields(summary));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `dischargeSummaries/${summary.id}`);
+    return false;
+  }
+}
+
+export async function saveMaintenanceRequestInFirestore(
+  request: MaintenanceRequestRecord
+): Promise<boolean> {
+  if (!db || !request.id) return false;
+  try {
+    await setDoc(doc(db, 'maintenanceRequests', request.id), stripUndefinedFields(request));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `maintenanceRequests/${request.id}`);
+    return false;
+  }
+}
+
+export async function saveWorkOrderInFirestore(
+  workOrder: WorkOrderRecord
+): Promise<boolean> {
+  if (!db || !workOrder.id) return false;
+  try {
+    await setDoc(doc(db, 'workOrders', workOrder.id), stripUndefinedFields(workOrder));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workOrders/${workOrder.id}`);
+    return false;
+  }
+}
+
+export async function saveServiceVendorInFirestore(
+  vendor: ServiceVendorRecord
+): Promise<boolean> {
+  if (!db || !vendor.id) return false;
+  try {
+    await setDoc(doc(db, 'serviceVendors', vendor.id), stripUndefinedFields(vendor));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `serviceVendors/${vendor.id}`);
+    return false;
+  }
+}
+
+
+
 
 
 

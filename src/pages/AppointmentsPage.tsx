@@ -5,8 +5,25 @@ import { useData } from '../context/DataContext';
 import { Appointment, AppointmentType, AppointmentStatus, Patient } from '../types/clinic';
 import { AddPatientModal } from '../components/patients/AddPatientModal';
 import { FollowUpCareTab } from '../components/appointments/FollowUpCareTab';
+import { ReceptionDeskSection } from '../components/appointments/ReceptionDeskSection';
+import { WalkInModal } from '../components/appointments/WalkInModal';
+import {
+  QueueReasonActionMode,
+  QueueReasonModal,
+  RoomAssignmentModal,
+  WaitingRoomDisplayModal,
+} from '../components/appointments/QueueControlModals';
 import { canRoleAccessFollowUpModule } from '../lib/followUpCare';
-import { canDoctorServeBranch, resolveRecordBranchId } from '../lib/branchIsolation';
+import {
+  canDoctorServeBranch,
+  canStaffAccessBranch,
+  resolveRecordBranchId,
+} from '../lib/branchIsolation';
+import {
+  canActorManageReceptionQueue,
+  ReceptionActor,
+  selectNextPatientToCall,
+} from '../lib/receptionQueue';
 import {
   Calendar,
   Plus,
@@ -30,6 +47,11 @@ import {
   Building2,
   CalendarRange,
   Clock,
+  DoorOpen,
+  UserCheck,
+  RotateCcw,
+  UserX,
+  Volume2,
 } from 'lucide-react';
 import {
   INITIAL_BRANCH_OPERATING_CONFIGS,
@@ -61,14 +83,43 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     activeBranchId,
     clinicSettings,
     departments,
+    consultationRooms,
+    resourceBookings,
+    rolePermissions,
     bookAppointment,
     updateAppointmentStatus,
     rescheduleAppointment,
+    checkInAppointment,
+    transitionQueueEntry,
+    callNextQueuePatient,
+    assignRoomToAppointment,
+    getWaitingRoomDisplay,
+    getReceptionMetrics,
     formatDate,
     formatTime,
     formatCurrency,
     getClinicToday,
   } = useData();
+
+  const receptionActor: ReceptionActor | null = currentUser
+    ? {
+        uid: currentUser.uid || currentUser.staffId || currentUser.name,
+        name: currentUser.name,
+        role: currentUser.role,
+        branchId: currentUser.branchId,
+        branchIds: currentUser.branchIds,
+      }
+    : null;
+  const canManageReceptionQueue = canActorManageReceptionQueue(
+    receptionActor,
+    'edit',
+    rolePermissions
+  );
+  const canCreateWalkIn = canActorManageReceptionQueue(
+    receptionActor,
+    'create',
+    rolePermissions
+  );
 
   const activeBranches = branches.filter((b) => b.active);
   const activeDoctors = doctors.filter((d) => d.active);
@@ -83,8 +134,19 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string>('all');
   const [isBookModalOpen, setIsBookModalOpen] = useState(false);
   const [isNewPatientModalOpen, setIsNewPatientModalOpen] = useState(false);
+  const [newPatientIntent, setNewPatientIntent] = useState<'book' | 'walkin'>('book');
+  const [isWalkInModalOpen, setIsWalkInModalOpen] = useState(false);
+  const [walkInInitialPatientId, setWalkInInitialPatientId] = useState<string | undefined>(undefined);
+  const [isWaitingDisplayOpen, setIsWaitingDisplayOpen] = useState(false);
+  const [waitingDisplayBranchId, setWaitingDisplayBranchId] = useState<string>(activeBranchId || 'branch-main');
+  const [roomAssignTarget, setRoomAssignTarget] = useState<Appointment | null>(null);
+  const [reasonModalTarget, setReasonModalTarget] = useState<{
+    appointment: Appointment;
+    mode: QueueReasonActionMode;
+  } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const isSubmittingRef = useRef(false);
@@ -150,23 +212,43 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     canDoctorServeBranch(d, rescheduleBranchId || activeBranchId)
   );
 
-  // Filters
-  const filteredAppointments = appointments.filter((apt) => {
-    const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      apt.patientName.toLowerCase().includes(q) ||
-      apt.doctorName.toLowerCase().includes(q) ||
-      apt.tokenNumber.toString().includes(q) ||
-      apt.patientPhone.includes(q);
+  // Filters (respecting branch authorization & queue status)
+  const filteredAppointments = appointments
+    .filter((apt) => {
+      const aptBranch = resolveRecordBranchId(apt.branchId);
+      if (!canStaffAccessBranch(receptionActor, aptBranch)) return false;
 
-    const matchesDoctor = selectedDoctor === 'all' || apt.doctorName === selectedDoctor;
-    const matchesStatus = selectedStatus === 'all' || apt.status === selectedStatus;
-    const matchesBranch =
-      selectedBranchFilter === 'all' ||
-      resolveRecordBranchId(apt.branchId) === selectedBranchFilter;
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        apt.patientName.toLowerCase().includes(q) ||
+        apt.doctorName.toLowerCase().includes(q) ||
+        apt.tokenNumber.toString().includes(q) ||
+        apt.patientPhone.includes(q);
 
-    return matchesSearch && matchesDoctor && matchesStatus && matchesBranch;
+      const matchesDoctor = selectedDoctor === 'all' || apt.doctorName === selectedDoctor;
+      const matchesStatus = selectedStatus === 'all' || apt.status === selectedStatus;
+      const matchesBranch =
+        selectedBranchFilter === 'all' || aptBranch === selectedBranchFilter;
+
+      return matchesSearch && matchesDoctor && matchesStatus && matchesBranch;
+    })
+    .slice()
+    .sort((a, b) => b.date.localeCompare(a.date) || a.tokenNumber - b.tokenNumber);
+
+  const effectiveMetricsBranchId =
+    selectedBranchFilter !== 'all'
+      ? selectedBranchFilter
+      : currentUser?.role === 'Admin'
+      ? 'all'
+      : activeBranchId;
+  const receptionMetrics = getReceptionMetrics({
+    branchId: effectiveMetricsBranchId,
+    date: getClinicToday(),
+  });
+  const waitingDisplayProjection = getWaitingRoomDisplay({
+    branchId: waitingDisplayBranchId || activeBranchId,
+    date: getClinicToday(),
   });
 
   const handleOpenBookModal = () => {
@@ -229,21 +311,163 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     }
   };
 
-  const handleQueueStatusChange = async (apt: Appointment, nextStatus: AppointmentStatus) => {
+  const handleQuickCheckIn = async (apt: Appointment) => {
     if (isActionSubmittingRef.current || actionBusyId) return;
     isActionSubmittingRef.current = true;
     setActionError(null);
+    setActionNotice(null);
     setActionBusyId(apt.id);
     try {
-      await updateAppointmentStatus(apt.id, nextStatus);
-      if (nextStatus === 'Completed' && onStartConsultation) {
-        onStartConsultation(apt);
-      }
+      const updated = await checkInAppointment({
+        appointmentId: apt.id,
+        expectedBranchId: resolveRecordBranchId(apt.branchId),
+        enterWaitingQueue: true,
+      });
+      setActionNotice(
+        `Token #${updated.tokenNumber} (${updated.patientName}) checked in · ${updated.arrivalStatus || 'On Time'} · Status: ${updated.status}`
+      );
     } catch (err: any) {
-      setActionError(err?.message || 'Failed to update appointment status.');
+      setActionError(err?.message || 'Unable to check in patient.');
     } finally {
       isActionSubmittingRef.current = false;
       setActionBusyId(null);
+    }
+  };
+
+  const handleCallNextHeader = async () => {
+    if (isActionSubmittingRef.current || actionBusyId) return;
+    isActionSubmittingRef.current = true;
+    setActionError(null);
+    setActionNotice(null);
+    setActionBusyId('call-next-header');
+    try {
+      const targetBranchId =
+        selectedBranchFilter !== 'all' ? selectedBranchFilter : activeBranchId;
+      const called = await callNextQueuePatient({
+        branchId: targetBranchId,
+        date: getClinicToday(),
+        doctorName: selectedDoctor !== 'all' ? selectedDoctor : undefined,
+      });
+      setActionNotice(
+        `Called Token #${called.tokenNumber} (${called.doctorName})${called.assignedRoomNumber ? ` to ${called.assignedRoomNumber}` : ''}.`
+      );
+    } catch (err: any) {
+      setActionError(err?.message || 'No eligible waiting token found to call.');
+    } finally {
+      isActionSubmittingRef.current = false;
+      setActionBusyId(null);
+    }
+  };
+
+  const handleCallSpecificAppointment = async (apt: Appointment) => {
+    if (isActionSubmittingRef.current || actionBusyId) return;
+    const branchId = resolveRecordBranchId(apt.branchId);
+    try {
+      const check = selectNextPatientToCall({
+        appointments,
+        branchId,
+        date: apt.date,
+        doctorName: apt.doctorName,
+        targetAppointmentId: apt.id,
+      });
+      if (check.wasOutOfOrder) {
+        setReasonModalTarget({ appointment: apt, mode: 'call_skip' });
+        return;
+      }
+      isActionSubmittingRef.current = true;
+      setActionError(null);
+      setActionNotice(null);
+      setActionBusyId(apt.id);
+      const called = await callNextQueuePatient({
+        branchId,
+        date: apt.date,
+        doctorName: apt.doctorName,
+        targetAppointmentId: apt.id,
+      });
+      setActionNotice(`Called Token #${called.tokenNumber} to ${called.assignedRoomNumber || 'consultation queue'}.`);
+    } catch (err: any) {
+      if (String(err?.message || '').toLowerCase().includes('skip reason')) {
+        setReasonModalTarget({ appointment: apt, mode: 'call_skip' });
+      } else {
+        setActionError(err?.message || 'Failed to call waiting patient.');
+      }
+    } finally {
+      isActionSubmittingRef.current = false;
+      setActionBusyId(null);
+    }
+  };
+
+  const handleQueueStatusChange = async (
+    apt: Appointment,
+    nextStatus: AppointmentStatus,
+    options?: { reason?: string; isManualAdjustment?: boolean }
+  ) => {
+    if (isActionSubmittingRef.current || actionBusyId) return;
+    isActionSubmittingRef.current = true;
+    setActionError(null);
+    setActionNotice(null);
+    setActionBusyId(apt.id);
+    try {
+      const updated = await transitionQueueEntry({
+        appointmentId: apt.id,
+        nextStatus,
+        reason: options?.reason,
+        isManualAdjustment: options?.isManualAdjustment,
+      });
+      setActionNotice(
+        `Token #${updated.tokenNumber} updated to ${updated.status}.`
+      );
+      if (nextStatus === 'Completed' && onStartConsultation) {
+        onStartConsultation(updated);
+      }
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to update queue status.');
+    } finally {
+      isActionSubmittingRef.current = false;
+      setActionBusyId(null);
+    }
+  };
+
+  const handleQueueReasonSubmit = async (reason: string) => {
+    if (!reasonModalTarget) return;
+    const { appointment, mode } = reasonModalTarget;
+    if (mode === 'call_skip') {
+      const called = await callNextQueuePatient({
+        branchId: resolveRecordBranchId(appointment.branchId),
+        date: appointment.date,
+        doctorName: appointment.doctorName,
+        targetAppointmentId: appointment.id,
+        skipReason: reason,
+      });
+      setActionNotice(`Called Token #${called.tokenNumber} (${reason}).`);
+      return;
+    }
+    if (mode === 'temp_unavailable') {
+      await transitionQueueEntry({
+        appointmentId: appointment.id,
+        nextStatus: 'Waiting',
+        reason,
+      });
+      setActionNotice(`Token #${appointment.tokenNumber} returned to Waiting (${reason}).`);
+      return;
+    }
+    if (mode === 'no_show') {
+      await transitionQueueEntry({
+        appointmentId: appointment.id,
+        nextStatus: 'No Show',
+        reason,
+      });
+      setActionNotice(`Token #${appointment.tokenNumber} marked No Show.`);
+      return;
+    }
+    if (mode === 'manual_reinstate' || mode === 'manual_pause_consult') {
+      await transitionQueueEntry({
+        appointmentId: appointment.id,
+        nextStatus: 'Waiting',
+        reason,
+        isManualAdjustment: true,
+      });
+      setActionNotice(`Token #${appointment.tokenNumber} adjusted to Waiting (${reason}).`);
     }
   };
 
@@ -318,7 +542,10 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setIsNewPatientModalOpen(true)}
+            onClick={() => {
+              setNewPatientIntent('book');
+              setIsNewPatientModalOpen(true);
+            }}
             className="px-3 py-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <UserPlus className="w-4 h-4 text-teal-600 dark:text-teal-400" />
@@ -1042,7 +1269,33 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
           </div>
         );
       })() : (
-        <>
+        <div className="space-y-4">
+          {/* Phase 54 Reception Metrics, Quick Arrival Check-In & Actions */}
+          <ReceptionDeskSection
+            actor={receptionActor}
+            todayIso={getClinicToday()}
+            selectedBranchFilter={selectedBranchFilter}
+            branches={branches}
+            appointments={appointments}
+            patients={patients}
+            metrics={receptionMetrics}
+            canManageQueue={canManageReceptionQueue}
+            canCreateWalkIn={canCreateWalkIn}
+            busyAppointmentId={actionBusyId}
+            onQuickCheckIn={handleQuickCheckIn}
+            onOpenWalkIn={(preselectedId) => {
+              setWalkInInitialPatientId(preselectedId);
+              setIsWalkInModalOpen(true);
+            }}
+            onCallNext={handleCallNextHeader}
+            onOpenWaitingDisplay={() => {
+              setWaitingDisplayBranchId(
+                selectedBranchFilter !== 'all' ? selectedBranchFilter : activeBranchId
+              );
+              setIsWaitingDisplayOpen(true);
+            }}
+          />
+
           {/* Filter and Search Bar */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             <div className="relative flex-1">
@@ -1053,7 +1306,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by patient name, doctor, phone, or token #..."
+                placeholder="Filter queue table by patient name, doctor, phone, or token #..."
                 className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden"
               />
             </div>
@@ -1065,12 +1318,14 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 onChange={(e) => setSelectedBranchFilter(e.target.value)}
                 className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
               >
-                <option value="all">All Branches</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.code} · {b.name}
-                  </option>
-                ))}
+                <option value="all">All Accessible Branches</option>
+                {branches
+                  .filter((b) => canStaffAccessBranch(receptionActor, b.id))
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.code} · {b.name}
+                    </option>
+                  ))}
               </select>
 
               <select
@@ -1095,12 +1350,32 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
               >
                 <option value="all">All Statuses</option>
                 <option value="Scheduled">Scheduled</option>
+                <option value="Checked In">Checked In</option>
+                <option value="Waiting">Waiting</option>
+                <option value="Called">Called</option>
                 <option value="In Consultation">In Consultation</option>
                 <option value="Completed">Completed</option>
+                <option value="No Show">No Show</option>
                 <option value="Cancelled">Cancelled</option>
               </select>
             </div>
           </div>
+
+          {actionNotice && (
+            <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex items-center justify-between gap-2 text-xs text-teal-800 dark:text-teal-300">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{actionNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionNotice(null)}
+                className="p-0.5 text-teal-600 hover:text-teal-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {actionError && (
             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
@@ -1125,148 +1400,303 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 <thead>
                   <tr className="bg-slate-50/75 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
                     <th className="py-3 px-4 font-semibold">Token #</th>
-                    <th className="py-3 px-4 font-semibold">Patient Name</th>
-                    <th className="py-3 px-4 font-semibold">Doctor & Speciality</th>
-                    <th className="py-3 px-4 font-semibold">Date & Slot Time</th>
-                    <th className="py-3 px-4 font-semibold">Type</th>
-                    <th className="py-3 px-4 font-semibold">Symptoms / Complaints</th>
+                    <th className="py-3 px-4 font-semibold">Patient</th>
+                    <th className="py-3 px-4 font-semibold">Doctor &amp; Branch</th>
+                    <th className="py-3 px-4 font-semibold">Slot &amp; Room</th>
+                    <th className="py-3 px-4 font-semibold">Symptoms / Notes</th>
                     <th className="py-3 px-4 font-semibold">{t.common.status}</th>
                     <th className="py-3 px-4 font-semibold text-right">{t.common.actions}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredAppointments.map((apt) => (
-                    <tr
-                      key={apt.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
-                    >
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="font-mono font-bold text-xs px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white">
-                          #{apt.tokenNumber}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="font-semibold text-slate-900 dark:text-white">
-                          {apt.patientName}
-                        </div>
-                        <div className="text-[11px] text-slate-400 font-mono">
-                          {apt.patientPhone}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="text-slate-800 dark:text-slate-200 font-medium">
-                          {apt.doctorName}
-                        </div>
-                        <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
-                          <span>{apt.department}</span>
-                          <span className="font-mono px-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                            {branches.find((b) => b.id === resolveRecordBranchId(apt.branchId))?.code || 'MAIN'}
+                  {filteredAppointments.map((apt) => {
+                    const aptBranchId = resolveRecordBranchId(apt.branchId);
+                    const branchAuthorized =
+                      canManageReceptionQueue && canStaffAccessBranch(receptionActor, aptBranchId);
+                    const branchCode =
+                      branches.find((b) => b.id === aptBranchId)?.code || 'MAIN';
+                    const isBusy = actionBusyId === apt.id;
+
+                    const statusBadgeTone =
+                      apt.status === 'Completed'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                        : apt.status === 'In Consultation'
+                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                        : apt.status === 'Called'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                        : apt.status === 'Waiting' || apt.status === 'Checked In'
+                        ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                        : apt.status === 'Cancelled' || apt.status === 'No Show'
+                        ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                        : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+
+                    return (
+                      <tr
+                        key={apt.id}
+                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
+                      >
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span className="font-mono font-bold text-xs px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white tabular-nums">
+                            #{apt.tokenNumber}
                           </span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                        <div>{formatTime(apt.time)}</div>
-                        <div className="text-[10px] text-slate-400">
-                          {formatDate(apt.date)}
-                          {apt.rescheduledAt ? ' · Rescheduled' : ''}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300">
-                        {apt.type}
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 max-w-xs truncate">
-                        {apt.symptoms}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                            apt.status === 'Completed'
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200'
-                              : apt.status === 'In Consultation'
-                                ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 animate-pulse'
-                                : apt.status === 'Cancelled'
-                                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200'
-                                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200'
-                          }`}
-                        >
-                          {apt.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          {apt.status === 'Scheduled' && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={actionBusyId === apt.id}
-                                onClick={() => handleQueueStatusChange(apt, 'In Consultation')}
-                                className="px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 rounded border border-blue-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                <Play className="w-3 h-3" />
-                                <span>Call In</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={actionBusyId === apt.id}
-                                onClick={() => openRescheduleModal(apt)}
-                                className="px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                <CalendarClock className="w-3 h-3" />
-                                <span>Reschedule</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={actionBusyId === apt.id}
-                                onClick={() => {
-                                  setCancelError(null);
-                                  setCancelTarget(apt);
-                                }}
-                                className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                <XCircle className="w-3 h-3" />
-                                <span>Cancel</span>
-                              </button>
-                            </>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {apt.patientName}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono">
+                            {apt.patientPhone}
+                            {apt.isWalkIn || apt.bookingSource === 'Walk-in' ? ' · Walk-in' : ` · ${apt.type}`}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="text-slate-800 dark:text-slate-200 font-medium">
+                            {apt.doctorName}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {apt.department} · {branchCode}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                          <div>{formatTime(apt.time)} · {formatDate(apt.date)}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {apt.assignedRoomNumber || 'Room unassigned'}
+                            {apt.arrivalStatus ? ` · ${apt.arrivalStatus}` : ''}
+                            {apt.rescheduledAt ? ' · Rescheduled' : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 max-w-xs">
+                          <div className="truncate">{apt.symptoms}</div>
+                          {apt.queueAdjustmentReason && (
+                            <div className="text-[11px] text-amber-700 dark:text-amber-400 truncate mt-0.5">
+                              Note: {apt.queueAdjustmentReason}
+                            </div>
                           )}
-                          {apt.status === 'In Consultation' && (
-                            <>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-medium border ${statusBadgeTone}`}
+                          >
+                            {apt.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {apt.status === 'Scheduled' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => handleQuickCheckIn(apt)}
+                                  className="px-2 py-1 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 hover:bg-teal-100 rounded border border-teal-200 dark:border-teal-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <UserCheck className="w-3 h-3" />
+                                  <span>Check In</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => openRescheduleModal(apt)}
+                                  className="px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <CalendarClock className="w-3 h-3" />
+                                  <span>Reschedule</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() =>
+                                    setReasonModalTarget({ appointment: apt, mode: 'no_show' })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <UserX className="w-3 h-3" />
+                                  <span>No Show</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => {
+                                    setCancelError(null);
+                                    setCancelTarget(apt);
+                                  }}
+                                  className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <XCircle className="w-3 h-3" />
+                                  <span>Cancel</span>
+                                </button>
+                              </>
+                            )}
+
+                            {(apt.status === 'Checked In' || apt.status === 'Waiting') && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => handleCallSpecificAppointment(apt)}
+                                  className="px-2 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 rounded border border-indigo-200 dark:border-indigo-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>Call</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => setRoomAssignTarget(apt)}
+                                  className="px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <DoorOpen className="w-3 h-3" />
+                                  <span>Room</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => handleQueueStatusChange(apt, 'In Consultation')}
+                                  className="px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 rounded border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Play className="w-3 h-3" />
+                                  <span>Consult</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() =>
+                                    setReasonModalTarget({ appointment: apt, mode: 'no_show' })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <UserX className="w-3 h-3" />
+                                  <span>No Show</span>
+                                </button>
+                              </>
+                            )}
+
+                            {apt.status === 'Called' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => handleQueueStatusChange(apt, 'Called', { reason: 'Recalled at reception' })}
+                                  className="px-2 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 rounded border border-indigo-200 dark:border-indigo-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>Recall</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => setRoomAssignTarget(apt)}
+                                  className="px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <DoorOpen className="w-3 h-3" />
+                                  <span>Room</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => handleQueueStatusChange(apt, 'In Consultation')}
+                                  className="px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 rounded border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Play className="w-3 h-3" />
+                                  <span>Start Consult</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() =>
+                                    setReasonModalTarget({
+                                      appointment: apt,
+                                      mode: 'temp_unavailable',
+                                    })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 rounded border border-amber-200 dark:border-amber-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Wait</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() =>
+                                    setReasonModalTarget({ appointment: apt, mode: 'no_show' })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <UserX className="w-3 h-3" />
+                                  <span>No Show</span>
+                                </button>
+                              </>
+                            )}
+
+                            {apt.status === 'In Consultation' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => handleQueueStatusChange(apt, 'Completed')}
+                                  className="px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 rounded border border-emerald-200 dark:border-emerald-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Complete &amp; Prescribe</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() => setRoomAssignTarget(apt)}
+                                  className="px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <DoorOpen className="w-3 h-3" />
+                                  <span>Room</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() =>
+                                    setReasonModalTarget({
+                                      appointment: apt,
+                                      mode: 'manual_pause_consult',
+                                    })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 rounded border border-amber-200 dark:border-amber-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Pause</span>
+                                </button>
+                              </>
+                            )}
+
+                            {apt.status === 'No Show' && (
                               <button
                                 type="button"
-                                disabled={actionBusyId === apt.id}
-                                onClick={() => handleQueueStatusChange(apt, 'Completed')}
-                                className="px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 rounded border border-emerald-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                disabled={!branchAuthorized || isBusy}
+                                onClick={() =>
+                                  setReasonModalTarget({
+                                    appointment: apt,
+                                    mode: 'manual_reinstate',
+                                  })
+                                }
+                                className="px-2 py-1 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 hover:bg-teal-100 rounded border border-teal-200 dark:border-teal-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                               >
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>Complete & Prescribe</span>
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Reinstate</span>
                               </button>
-                              <button
-                                type="button"
-                                disabled={actionBusyId === apt.id}
-                                onClick={() => {
-                                  setCancelError(null);
-                                  setCancelTarget(apt);
-                                }}
-                                className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                <XCircle className="w-3 h-3" />
-                                <span>Cancel</span>
-                              </button>
-                            </>
-                          )}
-                          {apt.status === 'Completed' && (
-                            <span className="text-[11px] text-slate-400 font-mono">
-                              Finished ({formatCurrency(apt.fee)})
-                            </span>
-                          )}
-                          {apt.status === 'Cancelled' && (
-                            <span className="text-[11px] text-slate-400 font-mono">
-                              Slot Released
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            )}
+
+                            {apt.status === 'Completed' && (
+                              <span className="text-[11px] text-slate-400 font-mono">
+                                Finished ({formatCurrency(apt.fee)})
+                              </span>
+                            )}
+                            {apt.status === 'Cancelled' && (
+                              <span className="text-[11px] text-slate-400 font-mono">
+                                Slot Released
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1278,12 +1708,12 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                   No appointments match criteria
                 </h4>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
-                  Book a new appointment slot for today or subsequent clinical days.
+                  Book an appointment or register a walk-in patient for today or upcoming clinical days.
                 </p>
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
 
       {/* Book Appointment Modal */}
@@ -1923,14 +2353,82 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         );
       })()}
 
-      {/* Register New Patient Modal */}
+      {/* Register New Patient Modal (Reused for both Scheduled Bookings and Walk-ins) */}
       <AddPatientModal
         isOpen={isNewPatientModalOpen}
         onClose={() => setIsNewPatientModalOpen(false)}
         onCreated={(newPat) => {
-          setSelectedPatientId(newPat.id);
-          setIsBookModalOpen(true);
+          if (newPatientIntent === 'walkin') {
+            setWalkInInitialPatientId(newPat.id);
+            setIsWalkInModalOpen(true);
+          } else {
+            setSelectedPatientId(newPat.id);
+            setIsBookModalOpen(true);
+          }
         }}
+        onSelectExisting={(existingPat) => {
+          if (newPatientIntent === 'walkin') {
+            setWalkInInitialPatientId(existingPat.id);
+            setIsWalkInModalOpen(true);
+          } else {
+            setSelectedPatientId(existingPat.id);
+            setIsBookModalOpen(true);
+          }
+        }}
+      />
+
+      {/* Walk-In Registration Modal (Phase 54) */}
+      <WalkInModal
+        isOpen={isWalkInModalOpen}
+        initialPatientId={walkInInitialPatientId}
+        onClose={() => {
+          setIsWalkInModalOpen(false);
+          setWalkInInitialPatientId(undefined);
+        }}
+        onOpenNewPatientModal={() => {
+          setNewPatientIntent('walkin');
+          setIsNewPatientModalOpen(true);
+        }}
+        onSuccess={(created) => {
+          setActionNotice(
+            `Walk-in Token #${created.tokenNumber} issued for ${created.patientName} (${created.doctorName}) · Status: ${created.status}.`
+          );
+        }}
+      />
+
+      {/* Consultation Room Assignment Modal (Phase 54) */}
+      <RoomAssignmentModal
+        appointment={roomAssignTarget}
+        actor={receptionActor}
+        rooms={consultationRooms}
+        allAppointments={appointments}
+        resourceBookings={resourceBookings}
+        branches={branches}
+        defaultTimezone={clinicSettings.timezone}
+        onClose={() => setRoomAssignTarget(null)}
+        onAssign={async (appointmentId, roomId) => {
+          const updated = await assignRoomToAppointment({ appointmentId, roomId });
+          setActionNotice(
+            `Assigned ${updated.assignedRoomNumber || 'consultation room'} to Token #${updated.tokenNumber}.`
+          );
+        }}
+      />
+
+      {/* Queue Adjustment / No-Show / Temp-Unavailable Reason Modal (Phase 54) */}
+      <QueueReasonModal
+        target={reasonModalTarget}
+        onClose={() => setReasonModalTarget(null)}
+        onSubmit={handleQueueReasonSubmit}
+      />
+
+      {/* Zero-PII Waiting Room Display Modal (Phase 54) */}
+      <WaitingRoomDisplayModal
+        isOpen={isWaitingDisplayOpen}
+        projection={waitingDisplayProjection}
+        branches={branches.filter((b) => canStaffAccessBranch(receptionActor, b.id))}
+        selectedBranchId={waitingDisplayBranchId}
+        onBranchChange={(nextBid) => setWaitingDisplayBranchId(nextBid)}
+        onClose={() => setIsWaitingDisplayOpen(false)}
       />
     </div>
   );

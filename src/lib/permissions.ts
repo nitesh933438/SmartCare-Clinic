@@ -60,6 +60,7 @@ export const CLINIC_MODULES: Array<{
   { id: 'clinicalSafety', label: 'Clinical Risk Assessment & Patient Safety', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'clinicalQa', label: 'Clinical Quality Assurance & Record Audits', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'tasks', label: 'Workflow Automation & Task Management', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'maintenance', label: 'Maintenance & Work Orders', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -119,6 +120,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalSafety: perms({ view: true, create: true, edit: true, export: true, manage: true }),
     clinicalQa: perms({ view: true, create: true, edit: true, export: true, manage: true }),
     tasks: allPerms(),
+    maintenance: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -151,6 +153,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalSafety: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
     clinicalQa: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
     tasks: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
+    maintenance: perms({ view: true, create: true, edit: true, approve: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -183,6 +186,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalSafety: perms({ view: true, create: true }),
     clinicalQa: perms({ view: true, edit: true }),
     tasks: perms({ view: true, create: true, edit: true }),
+    maintenance: perms({ view: true, create: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -215,6 +219,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalSafety: perms({ view: true, create: true }),
     clinicalQa: perms({ view: true, edit: true }),
     tasks: perms({ view: true, create: true, edit: true }),
+    maintenance: perms({ view: true, create: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -247,6 +252,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalSafety: emptySet(),
     clinicalQa: emptySet(),
     tasks: perms({ view: true, edit: true }),
+    maintenance: perms({ view: true, export: true }),
   },
 };
 

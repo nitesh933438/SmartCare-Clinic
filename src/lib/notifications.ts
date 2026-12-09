@@ -114,14 +114,23 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'task_overdue_escalated', label: 'Overdue Task Escalated', category: 'tasks' },
   { type: 'task_clarification_requested', label: 'Task Clarification Requested', category: 'tasks' },
   { type: 'task_completed', label: 'Workflow Task Completed', category: 'tasks' },
+  { type: 'visit_closed', label: 'Visit Closed & Post-Visit Summary Ready', category: 'patient_portal' },
+  { type: 'discharge_summary_approved', label: 'Doctor-Signed Discharge Summary Ready', category: 'patient_portal' },
+  { type: 'billing_reconciliation_pending', label: 'Visit Billing Reconciliation Review', category: 'finance' },
+  { type: 'maintenance_request_created', label: 'New Clinic Maintenance Request', category: 'maintenance' },
+  { type: 'maintenance_request_approved', label: 'Maintenance Request Approved', category: 'maintenance' },
+  { type: 'maintenance_request_rejected', label: 'Maintenance Request Rejected', category: 'maintenance' },
+  { type: 'work_order_assigned', label: 'Maintenance Work Order Assigned', category: 'maintenance' },
+  { type: 'work_order_completed', label: 'Maintenance Work Order Completed', category: 'maintenance' },
+  { type: 'asset_safety_restored', label: 'Asset Clinical Safety Verified & Restored', category: 'maintenance' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks'],
-  Accountant: ['finance', 'approvals', 'admin', 'tasks'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance'],
+  Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [

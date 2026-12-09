@@ -3794,8 +3794,415 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       );
       await assertFails(deleteDoc(doc(admin, 'clinicalQaCases', 'qa-r-1')));
     });
+
+    it('Phase 54: enforces Zero-PII waitingRoomDisplay schema and queue check-in branch isolation', async () => {
+      const receptionist = staffCtx();
+      const accountant = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const patient1 = patient1Ctx();
+      const unauth = unauthCtx();
+
+      const validDisplay = {
+        id: 'display_branch-main',
+        branchId: 'branch-main',
+        branchName: 'SmartCare Central Clinic',
+        date: DATE_A,
+        generatedAt: '2026-12-15T04:30:00Z',
+        tokens: [
+          {
+            tokenNumber: 1,
+            status: 'Waiting',
+            department: 'General Internal Medicine',
+            roomNumber: 'Consultation Room 101',
+            displayStatus: 'Waiting',
+          },
+        ],
+      };
+
+      // Staff reception can write valid Zero-PII waiting room display projection
+      await assertSucceeds(setDoc(doc(receptionist, 'waitingRoomDisplay', 'display_branch-main'), validDisplay));
+
+      // Accountant, Patient, and unauthenticated users cannot write waiting room display
+      await assertFails(setDoc(doc(accountant, 'waitingRoomDisplay', 'display_branch-main'), validDisplay));
+      await assertFails(setDoc(doc(patient1, 'waitingRoomDisplay', 'display_branch-main'), validDisplay));
+      await assertFails(setDoc(doc(unauth, 'waitingRoomDisplay', 'display_branch-main'), validDisplay));
+
+      // Any payload exposing patient PII or clinical fields must be rejected
+      await assertFails(
+        setDoc(doc(receptionist, 'waitingRoomDisplay', 'display_branch-main'), {
+          ...validDisplay,
+          patientName: TEST_USERS.patient1.name,
+        })
+      );
+      await assertFails(
+        setDoc(doc(receptionist, 'waitingRoomDisplay', 'display_branch-main'), {
+          ...validDisplay,
+          diagnosis: 'Acute bronchitis',
+        })
+      );
+
+      // Receptionist can read Zero-PII waitingRoomDisplay; unauth denied
+      await assertSucceeds(getDoc(doc(receptionist, 'waitingRoomDisplay', 'display_branch-main')));
+      await assertSucceeds(getDoc(doc(patient1, 'waitingRoomDisplay', 'display_branch-main')));
+      await assertFails(getDoc(doc(unauth, 'waitingRoomDisplay', 'display_branch-main')));
+      await assertFails(deleteDoc(doc(receptionist, 'waitingRoomDisplay', 'display_branch-main')));
+
+      // Receptionist cannot update an appointment belonging to another branch
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'appointments', 'apt-north-branch-1'), {
+          id: 'apt-north-branch-1',
+          tokenNumber: 1,
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          patientPhone: TEST_USERS.patient1.phone,
+          doctorId: TEST_DOCTORS.nair.id,
+          doctorName: TEST_DOCTORS.nair.name,
+          department: TEST_DOCTORS.nair.department,
+          date: DATE_A,
+          time: TIME_1100,
+          type: 'Consultation',
+          status: 'Scheduled',
+          symptoms: 'Routine check',
+          fee: 600,
+          branchId: 'branch-north',
+        });
+      });
+
+      await assertFails(
+        updateDoc(doc(receptionist, 'appointments', 'apt-north-branch-1'), {
+          status: 'Waiting',
+          checkedInAt: '2026-12-15T04:45:00Z',
+        })
+      );
+    });
+
+    it('Phase 55: enforces Doctor-only clinical visit closure, immutable signed discharge summaries, patient Approved-only access, and Accountant billing reconciliation isolation', async () => {
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const receptionist = staffCtx();
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const accountant = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const patient1 = patient1Ctx();
+      const patient2 = patient2Ctx();
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'consultations', 'con-p55-1'), {
+          id: 'con-p55-1',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          doctorId: TEST_DOCTORS.sharma.id,
+          doctorName: TEST_DOCTORS.sharma.name,
+          department: TEST_DOCTORS.sharma.department,
+          date: DATE_A,
+          chiefComplaints: 'Persistent fever for 2 days',
+          diagnosis: 'Acute viral febrile illness',
+          clinicalNotes: 'Hydration and fever monitoring advised.',
+          prescriptions: [],
+          branchId: 'branch-main',
+        });
+      });
+
+      const validClosure = {
+        id: 'vc_con-p55-1',
+        closureReference: 'VC-20261215-P551',
+        consultationId: 'con-p55-1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        doctorName: TEST_DOCTORS.sharma.name,
+        branchId: 'branch-main',
+        visitDate: DATE_A,
+        status: 'Closed',
+        documentationCheck: {
+          complete: true,
+          hasChiefComplaints: true,
+          hasDiagnosis: true,
+          hasClinicalNotes: true,
+          hasDoctorIdentity: true,
+          missingFields: [],
+        },
+        prescriptionSummary: {
+          prescriptionStatus: 'No Rx',
+          prescriptionCount: 0,
+          dispensingStatus: 'Not Required',
+          pendingMedicineItems: [],
+          dispensedMedicineItems: [],
+        },
+        investigationSummary: {
+          labOrdersCount: 0,
+          verifiedLabCount: 0,
+          pendingLabCount: 0,
+          radiologyOrdersCount: 0,
+          verifiedRadiologyCount: 0,
+          pendingRadiologyCount: 0,
+          allCompletedAndVerified: true,
+          items: [],
+        },
+        billingSummary: {
+          consultationPaise: 50000,
+          medicinePaise: 0,
+          laboratoryPaise: 0,
+          radiologyPaise: 0,
+          procedurePaise: 0,
+          grossBilledPaise: 50000,
+          paymentsReceivedPaise: 50000,
+          approvedRefundsPaise: 0,
+          pendingRefundsPaise: 0,
+          netCollectedPaise: 50000,
+          outstandingBalancePaise: 0,
+          linkedInvoiceIds: ['inv-1'],
+          linkedInvoiceNumbers: ['INV-1'],
+          duplicateInvoiceWarnings: [],
+          reconciliationStatus: 'Discrepancy Flagged',
+          hasDiscrepancy: true,
+          discrepancyNotes: 'Duplicate receipt flagged',
+        },
+        followUpSummary: {
+          hasFollowUpRecommendation: false,
+          followUpIds: [],
+          statusSummary: 'Not Recommended',
+          doctorApproved: false,
+        },
+        pendingNonCriticalItems: [],
+        closedAtUtc: '2026-12-15T11:00:00Z',
+        closedByUid: TEST_USERS.doctor.uid,
+        closedByName: TEST_USERS.doctor.name,
+        closedByRole: 'Doctor',
+        auditTrail: [
+          {
+            id: 'vca-1',
+            action: 'Visit Closed',
+            timestampUtc: '2026-12-15T11:00:00Z',
+            actorUid: TEST_USERS.doctor.uid,
+            actorName: TEST_USERS.doctor.name,
+            actorRole: 'Doctor',
+          },
+        ],
+        createdAt: '2026-12-15T11:00:00Z',
+        updatedAt: '2026-12-15T11:00:00Z',
+      };
+
+      // Non-Doctor (Receptionist, Admin, Accountant) cannot create clinical visit closures
+      await assertFails(setDoc(doc(receptionist, 'visitClosures', 'vc_con-p55-1'), validClosure));
+      await assertFails(setDoc(doc(admin, 'visitClosures', 'vc_con-p55-1'), validClosure));
+      await assertFails(setDoc(doc(accountant, 'visitClosures', 'vc_con-p55-1'), validClosure));
+
+      // Authorized Doctor creates visit closure
+      await assertSucceeds(setDoc(doc(doctor, 'visitClosures', 'vc_con-p55-1'), validClosure));
+      // Patients cannot read internal visitClosures collection
+      await assertFails(getDoc(doc(patient1, 'visitClosures', 'vc_con-p55-1')));
+
+      // Accountant CANNOT mutate clinical fields on visitClosure
+      await assertFails(
+        updateDoc(doc(accountant, 'visitClosures', 'vc_con-p55-1'), {
+          status: 'Open',
+          updatedAt: '2026-12-15T11:30:00Z',
+        })
+      );
+
+      // Accountant CAN resolve billing discrepancy only (without modifying clinical sub-objects)
+      await assertSucceeds(
+        updateDoc(doc(accountant, 'visitClosures', 'vc_con-p55-1'), {
+          billingSummary: {
+            ...validClosure.billingSummary,
+            hasDiscrepancy: false,
+            reconciliationStatus: 'Discrepancy Resolved',
+            resolvedByUid: TEST_USERS.accountant.uid,
+            resolvedByName: 'Suresh Accounts',
+            resolvedByRole: 'Accountant',
+            resolvedAtUtc: '2026-12-15T11:35:00Z',
+            resolutionNotes: 'Reconciled receipt ledger cleanly.',
+          },
+          auditTrail: [
+            ...validClosure.auditTrail,
+            {
+              id: 'vca-2',
+              action: 'Billing Discrepancy Resolved',
+              timestampUtc: '2026-12-15T11:35:00Z',
+              actorUid: TEST_USERS.accountant.uid,
+              actorName: 'Suresh Accounts',
+              actorRole: 'Accountant',
+            },
+          ],
+          updatedAt: '2026-12-15T11:35:00Z',
+        })
+      );
+
+      // Discharge summary Draft -> Approved -> Patient read -> Immutable without amendment -> Amended v2 -> No delete
+      const draftSummary = {
+        id: 'ds_con-p55-1',
+        summaryReference: 'DS-20261215-P551',
+        consultationId: 'con-p55-1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        branchId: 'branch-main',
+        visitDate: DATE_A,
+        doctorName: TEST_DOCTORS.sharma.name,
+        status: 'Draft',
+        approvedDiagnosis: 'Acute viral febrile illness',
+        treatmentSummary: 'Hydration and fever monitoring.',
+        approvedPrescriptions: [],
+        investigationSummaries: [],
+        followUpInstructions: 'Review in 5 days.',
+        patientFacingNotes: 'Rest well.',
+        versionNumber: 1,
+        revisionHistory: [],
+        createdByUid: TEST_USERS.doctor.uid,
+        createdByName: TEST_USERS.doctor.name,
+        createdByRole: 'Doctor',
+        createdAt: '2026-12-15T11:05:00Z',
+        updatedAt: '2026-12-15T11:05:00Z',
+      };
+
+      await assertFails(setDoc(doc(receptionist, 'dischargeSummaries', 'ds_con-p55-1'), draftSummary));
+      await assertSucceeds(setDoc(doc(doctor, 'dischargeSummaries', 'ds_con-p55-1'), draftSummary));
+
+      // Patient CANNOT read Draft discharge summary; Accountant also denied
+      await assertFails(getDoc(doc(patient1, 'dischargeSummaries', 'ds_con-p55-1')));
+      await assertFails(getDoc(doc(accountant, 'dischargeSummaries', 'ds_con-p55-1')));
+
+      // Doctor approves summary
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'dischargeSummaries', 'ds_con-p55-1'), {
+          status: 'Approved',
+          approvedByDoctorUid: TEST_USERS.doctor.uid,
+          approvedByDoctorName: TEST_USERS.doctor.name,
+          approvedAtUtc: '2026-12-15T11:10:00Z',
+          updatedAt: '2026-12-15T11:10:00Z',
+        })
+      );
+
+      // Patient1 can read own Approved summary; Patient2 denied
+      await assertSucceeds(getDoc(doc(patient1, 'dischargeSummaries', 'ds_con-p55-1')));
+      await assertFails(getDoc(doc(patient2, 'dischargeSummaries', 'ds_con-p55-1')));
+
+      // Direct overwrite without incrementing versionNumber + revisionHistory must fail
+      await assertFails(
+        updateDoc(doc(doctor, 'dischargeSummaries', 'ds_con-p55-1'), {
+          approvedDiagnosis: 'Direct unversioned edit',
+          updatedAt: '2026-12-15T11:15:00Z',
+        })
+      );
+
+      // Versioned amendment succeeds; delete denied
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'dischargeSummaries', 'ds_con-p55-1'), {
+          approvedDiagnosis: 'Acute viral febrile illness (resolving)',
+          versionNumber: 2,
+          isAmended: true,
+          revisionHistory: [
+            {
+              versionNumber: 1,
+              editedAtUtc: '2026-12-15T11:20:00Z',
+              editedByUid: TEST_USERS.doctor.uid,
+              editedByName: TEST_USERS.doctor.name,
+              editedByRole: 'Doctor',
+              amendmentReason: 'Updated clinical course.',
+              previousStatus: 'Approved',
+              previousApprovedDiagnosis: 'Acute viral febrile illness',
+              previousTreatmentSummary: 'Hydration and fever monitoring.',
+              previousFollowUpInstructions: 'Review in 5 days.',
+              previousPatientFacingNotes: 'Rest well.',
+            },
+          ],
+          updatedAt: '2026-12-15T11:20:00Z',
+        })
+      );
+
+      await assertFails(deleteDoc(doc(admin, 'visitClosures', 'vc_con-p55-1')));
+      await assertFails(deleteDoc(doc(admin, 'dischargeSummaries', 'ds_con-p55-1')));
+    });
+
+    it('Phase 56: enforces guardian records, duplicate matching review, and profile correction request validation', async () => {
+      const receptionist = staffCtx();
+      const patient1 = patient1Ctx();
+      const patient2 = patient2Ctx();
+
+      const validGuardian = {
+        id: 'guard_pat-1_1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        guardianName: 'Sanjay Mehta',
+        relationship: 'Parent',
+        phone: '9876511111',
+        isMinorOrDependent: true,
+        relationshipVerificationStatus: 'Verified',
+        createdAt: '2026-12-15T11:00:00Z',
+        updatedAt: '2026-12-15T11:00:00Z',
+      };
+
+      // Staff reception can create/read guardian record; patient can read own guardian
+      await assertSucceeds(setDoc(doc(receptionist, 'patientGuardians', 'guard_pat-1_1'), validGuardian));
+      await assertSucceeds(getDoc(doc(receptionist, 'patientGuardians', 'guard_pat-1_1')));
+      await assertSucceeds(getDoc(doc(patient1, 'patientGuardians', 'guard_pat-1_1')));
+      // Patient2 cannot read patient1's guardian record
+      await assertFails(getDoc(doc(patient2, 'patientGuardians', 'guard_pat-1_1')));
+
+      const validDuplicate = {
+        id: 'dup_pat-3_pat-1',
+        primaryPatientId: 'pat-3',
+        matchingPatientId: TEST_USERS.patient1.patientDocId,
+        matchReason: 'Exact Normalized Phone Match',
+        similarityScore: 95,
+        reviewStatus: 'Pending Review',
+        branchId: 'branch-main',
+        createdAt: '2026-12-15T11:05:00Z',
+      };
+
+      await assertSucceeds(setDoc(doc(receptionist, 'possibleDuplicates', 'dup_pat-3_pat-1'), validDuplicate));
+      await assertSucceeds(getDoc(doc(receptionist, 'possibleDuplicates', 'dup_pat-3_pat-1')));
+
+      const validCorrection = {
+        id: 'corr_pat-1_1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        fieldName: 'address',
+        previousValueSummary: '12 MG Road',
+        proposedValueSummary: '45 Park Street',
+        correctionReason: 'Relocated to new residence last week.',
+        status: 'Pending Review',
+        requestedByUid: TEST_USERS.patient1.uid,
+        requestedByName: TEST_USERS.patient1.name,
+        branchId: 'branch-main',
+        requestedAtUtc: '2026-12-15T11:10:00Z',
+      };
+
+      // Patient or staff can create correction request; patient can read own request
+      await assertSucceeds(setDoc(doc(patient1, 'patientCorrectionRequests', 'corr_pat-1_1'), validCorrection));
+      await assertSucceeds(getDoc(doc(patient1, 'patientCorrectionRequests', 'corr_pat-1_1')));
+      await assertFails(getDoc(doc(patient2, 'patientCorrectionRequests', 'corr_pat-1_1')));
+
+      // Staff reception can update correction request review status
+      await assertSucceeds(
+        updateDoc(doc(receptionist, 'patientCorrectionRequests', 'corr_pat-1_1'), {
+          status: 'Approved',
+          reviewedByUid: TEST_USERS.receptionist.uid,
+          reviewedByName: 'Anita Desk',
+        })
+      );
+
+      await assertFails(deleteDoc(doc(receptionist, 'patientGuardians', 'guard_pat-1_1')));
+    });
   });
 });
+
 
 
 

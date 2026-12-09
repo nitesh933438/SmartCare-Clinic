@@ -553,6 +553,173 @@ export interface Supplier {
   updatedAt: string;
 }
 
+// ==========================================
+// PHASE 60 — CLINIC MAINTENANCE & WORK ORDERS
+// ==========================================
+
+export type MaintenanceRequestCategory =
+  | 'Medical Equipment'
+  | 'Facility'
+  | 'Electrical'
+  | 'Plumbing'
+  | 'HVAC'
+  | 'IT & Telecom'
+  | 'Safety & Security'
+  | 'General';
+
+export type MaintenanceRequestPriority = 'Low' | 'Medium' | 'High' | 'Emergency';
+
+export type MaintenanceRequestStatus =
+  | 'Submitted'
+  | 'Under Review'
+  | 'Approved'
+  | 'Rejected'
+  | 'Assigned'
+  | 'In Progress'
+  | 'On Hold'
+  | 'Completed'
+  | 'Cancelled';
+
+export interface MaintenanceStatusHistoryItem {
+  status: MaintenanceRequestStatus;
+  changedByUid: string;
+  changedByName: string;
+  changedAt: string;
+  note?: string;
+}
+
+export interface MaintenanceRequestRecord {
+  id: string; // e.g. mr_123456
+  requestCode: string; // e.g. MR-2026-0001
+  category: MaintenanceRequestCategory;
+  description: string;
+  priority: MaintenanceRequestPriority;
+  branchId: string;
+  department: string;
+  location: string;
+  assetId?: string;
+  assetName?: string;
+  requesterUid: string;
+  requesterName: string;
+  requesterRole: StaffRole;
+  status: MaintenanceRequestStatus;
+  statusHistory: MaintenanceStatusHistoryItem[];
+  attachmentUrls?: string[];
+  attachmentNames?: string[];
+  rejectionReason?: string;
+  workOrderId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type WorkOrderStatus =
+  | 'Draft'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Awaiting Parts'
+  | 'Completed'
+  | 'Cancelled';
+
+export interface WorkOrderStatusHistoryItem {
+  status: WorkOrderStatus;
+  changedByUid: string;
+  changedByName: string;
+  changedAt: string;
+  note?: string;
+}
+
+export interface WorkOrderPartItem {
+  partName: string;
+  quantity: number;
+  unitCostPaise: number;
+  totalCostPaise: number;
+}
+
+export interface WorkOrderRecord {
+  id: string; // e.g. wo_123456
+  workOrderCode: string; // e.g. WO-2026-0001
+  requestId: string;
+  requestCode?: string;
+  branchId: string;
+  assetId?: string;
+  assetName?: string;
+  assignedTechnicianUid?: string;
+  assignedTechnicianName?: string;
+  vendorId?: string;
+  vendorName?: string;
+  description: string;
+  findings?: string;
+  completionNotes?: string;
+  expectedCompletionDate: string; // YYYY-MM-DD
+  actualCompletionDate?: string; // YYYY-MM-DD
+  partsUsed: WorkOrderPartItem[];
+  partsCostPaise: number;
+  serviceCostPaise: number;
+  estimatedCostPaise: number;
+  actualCostPaise: number;
+  status: WorkOrderStatus;
+  statusHistory: WorkOrderStatusHistoryItem[];
+  underWarranty?: boolean;
+  warrantyCoverageNotes?: string;
+  quotationNumber?: string;
+  invoiceNumber?: string;
+  serviceVisitDate?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ServiceVendorCategory =
+  | 'Biomedical Equipment'
+  | 'HVAC & Refrigeration'
+  | 'Electrical & Power'
+  | 'Plumbing & Sanitation'
+  | 'IT & Networking'
+  | 'General Facility';
+
+export type ServiceVendorStatus = 'Active' | 'Inactive';
+
+export interface ServiceVendorRecord {
+  id: string; // e.g. vendor_123456
+  vendorCode: string; // e.g. VND-001
+  name: string;
+  serviceCategory: ServiceVendorCategory;
+  contactPerson: string;
+  phone: string;
+  email: string;
+  address: string;
+  branchId: string; // primary branch or 'all'
+  branchIds?: string[];
+  status: ServiceVendorStatus;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MaintenanceDashboardMetrics {
+  openRequestsCount: number;
+  pendingApprovalsCount: number;
+  activeWorkOrdersCount: number;
+  overdueWorkOrdersCount: number;
+  completedWorkOrdersCount: number;
+  totalMaintenanceCostPaise: number;
+  categoryBreakdown: Record<string, number>;
+  vendorActivitySummary: Array<{
+    vendorId: string;
+    vendorName: string;
+    activeWorkOrders: number;
+    completedWorkOrders: number;
+    totalCostPaise: number;
+  }>;
+  assetHistorySummary: Array<{
+    assetId: string;
+    assetName: string;
+    totalRequests: number;
+    totalCostPaise: number;
+    lastServicedAt?: string;
+  }>;
+}
+
+
 export interface PurchaseItem {
   medicineId: string;
   medicineName: string;
@@ -867,7 +1034,8 @@ export type ClinicModuleId =
   | 'chronicDisease'
   | 'clinicalSafety'
   | 'clinicalQa'
-  | 'tasks';
+  | 'tasks'
+  | 'maintenance';
 
 export type PermissionAction =
   | 'view'
@@ -1110,7 +1278,16 @@ export type NotificationType =
   | 'task_due_reminder'
   | 'task_overdue_escalated'
   | 'task_clarification_requested'
-  | 'task_completed';
+  | 'task_completed'
+  | 'visit_closed'
+  | 'discharge_summary_approved'
+  | 'billing_reconciliation_pending'
+  | 'maintenance_request_created'
+  | 'maintenance_request_approved'
+  | 'maintenance_request_rejected'
+  | 'work_order_assigned'
+  | 'work_order_completed'
+  | 'asset_safety_restored';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1132,7 +1309,8 @@ export type NotificationCategory =
   | 'clinical_safety'
   | 'chronic_care'
   | 'clinical_qa'
-  | 'tasks';
+  | 'tasks'
+  | 'maintenance';
 
 export interface AppNotification {
   id: string;
@@ -4695,4 +4873,527 @@ export interface ReceptionDashboardMetrics {
 export interface RoomAssignmentValidationResult {
   valid: boolean;
   reason?: string;
+}
+
+// ============================================================================
+// PHASE 55 — PATIENT DISCHARGE, VISIT CLOSURE & POST-CONSULTATION WORKFLOW
+// ============================================================================
+
+export type VisitClosureStatus = 'Open' | 'Pending Review' | 'Closed';
+
+export type DischargeSummaryStatus = 'Draft' | 'Approved';
+
+export type BillingReconciliationStatus =
+  | 'Settled'
+  | 'Balance Due'
+  | 'Refund Pending'
+  | 'Discrepancy Flagged'
+  | 'Discrepancy Resolved'
+  | 'No Charges Recorded';
+
+export interface VisitClosureDocumentationCheck {
+  complete: boolean;
+  hasChiefComplaints: boolean;
+  hasDiagnosis: boolean;
+  hasClinicalNotes: boolean;
+  hasDoctorIdentity: boolean;
+  missingFields: string[];
+}
+
+export interface VisitPrescriptionStatusSummary {
+  prescriptionStatus: PrescriptionApprovalStatus | 'No Rx';
+  prescriptionCount: number;
+  dispensingStatus: RxDispensingStatus | 'Not Required';
+  pendingMedicineItems: string[];
+  dispensedMedicineItems: string[];
+}
+
+export interface VisitInvestigationItemStatus {
+  kind: 'Laboratory' | 'Radiology';
+  orderId: string;
+  orderNumber: string;
+  orderStatus: string;
+  verificationStatus: 'Verified' | 'Pending Verification — Not Final' | 'Cancelled';
+  releasedToPatient: boolean;
+  summaryText: string;
+}
+
+export interface VisitInvestigationStatusSummary {
+  labOrdersCount: number;
+  verifiedLabCount: number;
+  pendingLabCount: number;
+  radiologyOrdersCount: number;
+  verifiedRadiologyCount: number;
+  pendingRadiologyCount: number;
+  allCompletedAndVerified: boolean;
+  items: VisitInvestigationItemStatus[];
+}
+
+export interface VisitBillingReconciliationSummary {
+  consultationPaise: number;
+  medicinePaise: number;
+  laboratoryPaise: number;
+  radiologyPaise: number;
+  procedurePaise: number;
+  grossBilledPaise: number;
+  paymentsReceivedPaise: number;
+  approvedRefundsPaise: number;
+  pendingRefundsPaise: number;
+  netCollectedPaise: number;
+  outstandingBalancePaise: number;
+  linkedInvoiceIds: string[];
+  linkedInvoiceNumbers: string[];
+  duplicateInvoiceWarnings: string[];
+  reconciliationStatus: BillingReconciliationStatus;
+  hasDiscrepancy: boolean;
+  discrepancyNotes?: string;
+  discrepancyFlaggedAt?: string;
+  discrepancyFlaggedByUid?: string;
+  discrepancyFlaggedByName?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  resolvedByRole?: StaffRole;
+  resolvedAtUtc?: string;
+  resolutionNotes?: string;
+}
+
+export interface VisitFollowUpSummary {
+  hasFollowUpRecommendation: boolean;
+  followUpIds: string[];
+  recommendedDate?: string;
+  department?: string;
+  statusSummary: 'Not Recommended' | 'Pending Scheduling' | 'Scheduled' | 'Completed' | 'Cancelled';
+  doctorApproved: boolean;
+}
+
+export interface VisitClosureAuditEntry {
+  id: string;
+  action:
+    | 'Closure Readiness Checked'
+    | 'Visit Closed'
+    | 'Billing Discrepancy Flagged'
+    | 'Billing Discrepancy Resolved';
+  timestampUtc: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  notes?: string;
+}
+
+export interface VisitClosureRecord {
+  id: string;
+  closureReference: string;
+  consultationId: string;
+  appointmentId?: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  doctorId?: string;
+  doctorName: string;
+  branchId: string;
+  visitDate: string;
+  status: VisitClosureStatus;
+  documentationCheck: VisitClosureDocumentationCheck;
+  prescriptionSummary: VisitPrescriptionStatusSummary;
+  investigationSummary: VisitInvestigationStatusSummary;
+  billingSummary: VisitBillingReconciliationSummary;
+  followUpSummary: VisitFollowUpSummary;
+  dischargeSummaryId?: string;
+  dischargeSummaryStatus?: DischargeSummaryStatus | 'Not Created';
+  pendingNonCriticalItems: string[];
+  pendingNonCriticalJustification?: string;
+  closedAtUtc?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closedByRole?: StaffRole;
+  idempotencyKey?: string;
+  auditTrail: VisitClosureAuditEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DischargeSummaryApprovedRxSnapshot {
+  medicineName: string;
+  dosage: string;
+  frequency: string;
+  duration: string;
+  instructions: string;
+}
+
+export interface DischargeSummaryInvestigationItem {
+  kind: 'Laboratory' | 'Radiology';
+  orderNumber: string;
+  studyOrTestNames: string;
+  verificationLabel: 'Verified Result' | 'Pending Verification — Not Final';
+  verifiedSummary?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+}
+
+export interface DischargeSummaryRevisionEntry {
+  versionNumber: number;
+  editedAtUtc: string;
+  editedByUid: string;
+  editedByName: string;
+  editedByRole: StaffRole;
+  amendmentReason: string;
+  previousStatus: DischargeSummaryStatus;
+  previousApprovedDiagnosis: string;
+  previousTreatmentSummary: string;
+  previousFollowUpInstructions: string;
+  previousPatientFacingNotes: string;
+}
+
+export interface DischargeSummaryRecord {
+  id: string;
+  summaryReference: string;
+  consultationId: string;
+  visitClosureId?: string;
+  appointmentId?: string;
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  branchId: string;
+  visitDate: string;
+  doctorId?: string;
+  doctorName: string;
+  status: DischargeSummaryStatus;
+  approvedDiagnosis: string;
+  treatmentSummary: string;
+  approvedPrescriptions: DischargeSummaryApprovedRxSnapshot[];
+  investigationSummaries: DischargeSummaryInvestigationItem[];
+  followUpInstructions: string;
+  recommendedFollowUpDate?: string;
+  followUpDepartment?: string;
+  patientFacingNotes: string;
+  versionNumber: number;
+  isAmended?: boolean;
+  revisionHistory: DischargeSummaryRevisionEntry[];
+  approvedByDoctorUid?: string;
+  approvedByDoctorName?: string;
+  approvedAtUtc?: string;
+  lastAmendedByDoctorUid?: string;
+  lastAmendedByDoctorName?: string;
+  lastAmendedAtUtc?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VisitClosureDashboardMetrics {
+  branchScopeLabel: string;
+  date: string;
+  visitsAwaitingClosure: number | null;
+  visitsClosedToday: number | null;
+  missingDocumentationCount: number | null;
+  pendingInvestigationsCount: number | null;
+  outstandingBillingItemsCount: number | null;
+  followUpsScheduledCount: number | null;
+  dischargeSummariesAwaitingApprovalCount: number | null;
+  unavailableSources: string[];
+}
+
+export interface PatientPortalVisitSummaryView {
+  consultationId: string;
+  visitDate: string;
+  doctorName: string;
+  branchId: string;
+  diagnosis: string;
+  treatmentSummary: string;
+  chiefComplaints: string;
+  approvedPrescriptions: DischargeSummaryApprovedRxSnapshot[];
+  dispensingStatus: RxDispensingStatus | 'Not Required';
+  verifiedLabReports: DiagnosticResultRecord[];
+  verifiedImagingReports: ImagingReportRecord[];
+  pendingInvestigationsNotice: string[];
+  followUpInstructions?: string;
+  recommendedFollowUpDate?: string;
+  dischargeSummary?: DischargeSummaryRecord;
+  visitClosed: boolean;
+  closedAtUtc?: string;
+  grossBilledPaise: number;
+  netPaidPaise: number;
+  outstandingBalancePaise: number;
+}
+
+
+// ============================================================================
+// PHASE 56 — PATIENT REGISTRATION VERIFICATION & IDENTITY MANAGEMENT
+// ============================================================================
+
+export type PatientVerificationStatus =
+  | 'Not Verified'
+  | 'Verification Pending'
+  | 'Verified'
+  | 'Verification Failed'
+  | 'Verification Expired';
+
+export type PatientVerificationMethod =
+  | 'Government ID Document'
+  | 'Physical Clinic Verification'
+  | 'Existing Medical Record Cross-Check'
+  | 'Staff Endorsement'
+  | 'Portal Initial Registration';
+
+export interface PatientVerificationHistoryEntry {
+  id: string;
+  previousStatus: PatientVerificationStatus;
+  newStatus: PatientVerificationStatus;
+  method?: PatientVerificationMethod;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedByRole?: StaffRole;
+  timestampUtc: string;
+  notes?: string;
+}
+
+export interface PatientGuardianRecord {
+  id: string;
+  patientId: string;
+  guardianName: string;
+  relationship: 'Parent' | 'Legal Guardian' | 'Spouse' | 'Power of Attorney' | 'Other';
+  phone: string;
+  email?: string;
+  address?: string;
+  isMinorOrDependent: boolean;
+  relationshipVerificationStatus: 'Pending Verification' | 'Verified' | 'Rejected';
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAtUtc?: string;
+  idDocumentType?: string;
+  idDocumentNumberLast4?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DuplicateMatchReason =
+  | 'Exact Normalized Phone Match'
+  | 'Exact Patient ID Match'
+  | 'Fuzzy Name and Phone Match';
+
+export interface PossibleDuplicateRecord {
+  id: string;
+  primaryPatientId: string;
+  primaryPatientCode: string;
+  primaryPatientName: string;
+  matchingPatientId: string;
+  matchingPatientCode: string;
+  matchingPatientName: string;
+  matchReason: DuplicateMatchReason;
+  similarityScore: number;
+  reviewStatus: 'Pending Review' | 'Confirmed Duplicate' | 'Distinct Patients';
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAtUtc?: string;
+  reviewNotes?: string;
+  branchId: string;
+  createdAt: string;
+}
+
+export type PatientProfileCorrectionStatus = 'Pending Review' | 'Approved' | 'Rejected';
+
+export interface PatientProfileCorrectionRequest {
+  id: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  fieldName: string;
+  previousValueSummary: string;
+  proposedValueSummary: string;
+  correctionReason: string;
+  status: PatientProfileCorrectionStatus;
+  requestedByUid: string;
+  requestedByName: string;
+  requestedByRole: StaffRole;
+  requestedAtUtc: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedByRole?: StaffRole;
+  reviewedAtUtc?: string;
+  reviewNotes?: string;
+  branchId: string;
+}
+
+export interface PatientIdentityManagementMetrics {
+  branchScopeLabel: string;
+  date: string;
+  totalRegisteredPatients: number | null;
+  verifiedProfilesCount: number | null;
+  profilesPendingVerificationCount: number | null;
+  duplicateReviewCasesCount: number | null;
+  pendingCorrectionRequestsCount: number | null;
+  minorsWithGuardiansCount: number | null;
+  unavailableSources: string[];
+}
+
+// ============================================================================
+// PHASE 58 — CLINIC STAFF COMMUNICATION & INTERNAL COORDINATION
+// ============================================================================
+
+export type StaffMessageScope = 'Direct' | 'Branch' | 'Department';
+
+export interface StaffMessageRecord {
+  id: string;
+  scope: StaffMessageScope;
+  senderUid: string;
+  senderName: string;
+  senderRole: StaffRole;
+  recipientUid?: string; // for Direct
+  recipientName?: string;
+  branchId?: string; // for Branch / Department
+  department?: string; // for Department
+  messageText: string;
+  readByUids: string[];
+  isEdited?: boolean;
+  editHistory?: Array<{ editedAtUtc: string; previousText: string }>;
+  isDeleted?: boolean;
+  deletedAtUtc?: string;
+  deletedByUid?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AnnouncementPriority = 'Normal' | 'High' | 'Urgent';
+export type AnnouncementTargetType = 'Branch' | 'Department' | 'Role' | 'All Clinic';
+
+export interface StaffAnnouncementRecord {
+  id: string;
+  title: string;
+  content: string;
+  targetType: AnnouncementTargetType;
+  targetValue?: string; // branchId, department name, or role name
+  priority: AnnouncementPriority;
+  effectiveDate: string; // YYYY-MM-DD
+  expiryDate: string; // YYYY-MM-DD
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  branchId: string;
+  acknowledgedByUids: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskDiscussionCommentRecord {
+  id: string;
+  taskId: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: StaffRole;
+  commentText: string;
+  createdAt: string;
+}
+
+export interface StaffHandoverRecord {
+  id: string;
+  outgoingStaffUid: string;
+  outgoingStaffName: string;
+  outgoingStaffRole: StaffRole;
+  incomingStaffUid?: string;
+  incomingTeamLabel?: string;
+  branchId: string;
+  department: string;
+  handoverTimestamp: string;
+  pendingOperationalItems: string[];
+  linkedTaskIds: string[];
+  acknowledged: boolean;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  acknowledgedAtUtc?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ============================================================================
+// PHASE 59 — CLINIC ASSET & EQUIPMENT LIFECYCLE MANAGEMENT
+// ============================================================================
+
+export type ClinicAssetCategory =
+  | 'Diagnostic Equipment'
+  | 'Imaging Device'
+  | 'Laboratory Analyzer'
+  | 'IT & Computing'
+  | 'Surgical & Procedural'
+  | 'General Facility'
+  | 'Emergency & Resuscitation';
+
+export type ClinicAssetOperationalStatus =
+  | 'Active'
+  | 'Under Maintenance'
+  | 'Under Repair'
+  | 'Out of Service'
+  | 'Retired'
+  | 'Disposed';
+
+export interface ClinicAssetRecord {
+  id: string;
+  assetCode: string;
+  name: string;
+  category: ClinicAssetCategory;
+  manufacturer: string;
+  model: string;
+  serialNumber?: string;
+  branchId: string;
+  department: string;
+  purchaseDate: string; // YYYY-MM-DD
+  purchaseCostPaise: number;
+  supplierName?: string;
+  warrantyStartDate: string;
+  warrantyEndDate: string;
+  warrantyProvider?: string;
+  serviceContact?: string;
+  operationalStatus: ClinicAssetOperationalStatus;
+  assignedStaffUid?: string;
+  assignedStaffName?: string;
+  requiresCalibration: boolean;
+  lastCalibrationDate?: string;
+  nextCalibrationDueDate?: string;
+  calibrationResult?: 'Passed' | 'Failed' | 'Pending';
+  calibrationVerifierName?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AssetMaintenanceFrequency = 'Monthly' | 'Quarterly' | 'Half-Yearly' | 'Yearly';
+
+export interface ClinicAssetMaintenanceSchedule {
+  id: string;
+  assetId: string;
+  assetName: string;
+  branchId: string;
+  frequency: AssetMaintenanceFrequency;
+  lastServiceDate?: string;
+  nextServiceDueDate: string;
+  responsibleStaffUid: string;
+  responsibleStaffName: string;
+  checklistItems: string[];
+  status: 'Scheduled' | 'Completed' | 'Overdue';
+  serviceNotes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AssetRepairPriority = 'Routine' | 'Urgent' | 'Emergency';
+export type AssetRepairStatus = 'Reported' | 'In Diagnosis' | 'Parts Ordered' | 'Under Repair' | 'Completed' | 'Cancelled';
+
+export interface ClinicAssetRepairRecord {
+  id: string;
+  repairNumber: string;
+  assetId: string;
+  assetName: string;
+  branchId: string;
+  reportedIssue: string;
+  priority: AssetRepairPriority;
+  assignedTechnicianName?: string;
+  status: AssetRepairStatus;
+  repairCostPaise?: number;
+  partsUsed?: string[];
+  repairCompletionNotes?: string;
+  completedAtUtc?: string;
+  createdAt: string;
+  updatedAt: string;
 }
