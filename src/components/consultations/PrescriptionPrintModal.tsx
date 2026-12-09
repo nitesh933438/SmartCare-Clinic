@@ -189,6 +189,20 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
                 ))}
               </tbody>
             </table>
+
+            {consultation.allergyWarningAcknowledgement && (
+              <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-[11px] text-slate-800 space-y-1">
+                <div className="font-bold text-amber-900">
+                  Doctor Allergy Warning Review &amp; Acknowledgement ({consultation.allergyWarningAcknowledgement.acknowledgedByDoctorName})
+                </div>
+                <div>
+                  <strong>Clinical Justification:</strong> {consultation.allergyWarningAcknowledgement.clinicalJustification}
+                </div>
+                <div>
+                  <strong>Benefit-Risk Assessment:</strong> {consultation.allergyWarningAcknowledgement.benefitRiskAssessment}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Footer Signature & Stamp Area */}

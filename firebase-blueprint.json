@@ -2056,6 +2056,185 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "certificateReference", "verificationCodeHash", "validityStatus", "revoked", "certificateType", "branchId", "issueDate", "issuedByUid"]
+    },
+    "PatientAllergyRecord": {
+      "title": "PatientAllergyRecord",
+      "description": "Structured patient allergy record linked to permanent patient ID with doctor verification workflow",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "allergyReference": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "substance": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Medication", "Food", "Environmental", "Biological / Vaccine", "Other"] },
+        "reportedReaction": { "type": "string", "maxLength": 500 },
+        "severity": { "type": "string", "enum": ["Unknown", "Mild", "Moderate", "Severe"] },
+        "source": { "type": "string", "enum": ["Patient Reported", "Clinical Observation", "Previous Medical Records", "External Transfer", "Other"] },
+        "status": { "type": "string", "enum": ["Patient Reported", "Pending Doctor Review", "Doctor Verified", "Unconfirmed", "Ruled Out", "Resolved or Inactive"] },
+        "verifiedByDoctorUid": { "type": "string", "maxLength": 128 },
+        "verifiedByDoctorName": { "type": "string", "maxLength": 128 },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByRole": { "type": "string" },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "allergyReference", "patientId", "patientCode", "patientName", "substance", "category", "reportedReaction", "severity", "source", "status", "recordedByUid", "branchId", "history", "createdAt", "createdByUid"]
+    },
+    "AdverseDrugReactionRecord": {
+      "title": "AdverseDrugReactionRecord",
+      "description": "Suspected and confirmed adverse drug reaction record linked to patient, prescription, and dispensing batch",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "adrReference": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "suspectedMedicine": { "type": "string", "maxLength": 200 },
+        "suspectedBatchNumber": { "type": "string", "maxLength": 128 },
+        "reactionDescription": { "type": "string", "maxLength": 1000 },
+        "severity": { "type": "string", "enum": ["Mild", "Moderate", "Severe", "Life-Threatening"] },
+        "reportedOnsetDate": { "type": "string", "maxLength": 32 },
+        "resolutionStatus": { "type": "string", "enum": ["Reported", "Under Review", "Confirmed", "Not Confirmed", "Closed"] },
+        "reportingSource": { "type": "string", "enum": ["Patient", "Doctor", "Pharmacist", "Nurse / Staff", "External Provider"] },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "convertedToVerifiedAllergy": { "type": "boolean" },
+        "linkedAllergyId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "adrReference", "patientId", "patientCode", "patientName", "suspectedMedicine", "reactionDescription", "severity", "reportedOnsetDate", "resolutionStatus", "reportingSource", "reportedByUid", "convertedToVerifiedAllergy", "branchId", "history", "createdAt", "createdByUid"]
+    },
+    "ChronicConditionRecord": {
+      "title": "ChronicConditionRecord",
+      "description": "Doctor-authoritative chronic disease registry record linked to permanent patient ID",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "conditionReference": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "conditionName": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Diabetes", "Hypertension", "Asthma & Respiratory", "Thyroid Disorder", "Cardiovascular", "Other Chronic Condition"] },
+        "diagnosisReference": { "type": "string", "maxLength": 200 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "dateRecorded": { "type": "string", "maxLength": 32 },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 128 },
+        "recordedByRole": { "type": "string" },
+        "verifiedByDoctorUid": { "type": "string", "maxLength": 128 },
+        "verifiedByDoctorName": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Pending Doctor Confirmation", "Confirmed", "Active Monitoring", "Controlled", "Inactive / Closed"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "clinicalNotes": { "type": "string", "maxLength": 2000 },
+        "reviewDate": { "type": "string", "maxLength": 32 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "closedReason": { "type": "string", "maxLength": 512 },
+        "releaseToPatientPortal": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "conditionReference", "patientId", "patientCode", "patientName", "conditionName", "category", "dateRecorded", "recordedByUid", "status", "branchId", "releaseToPatientPortal", "history", "createdAt", "createdByUid"]
+    },
+    "DoctorMonitoringPlanRecord": {
+      "title": "DoctorMonitoringPlanRecord",
+      "description": "Doctor-authored chronic disease monitoring plan with version history and optional Care Plan link",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "planReference": { "type": "string", "maxLength": 64 },
+        "conditionId": { "type": "string", "maxLength": 128 },
+        "conditionName": { "type": "string", "maxLength": 200 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "doctorUid": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "objectives": { "type": "string", "maxLength": 2000 },
+        "selectedMeasurements": { "type": "array" },
+        "reviewFrequency": { "type": "string", "maxLength": 128 },
+        "plannedFollowUpDate": { "type": "string", "maxLength": 32 },
+        "doctorInstructions": { "type": "string", "maxLength": 4000 },
+        "linkedCarePlanId": { "type": "string", "maxLength": 128 },
+        "linkedCarePlanNumber": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Draft", "Doctor Approved", "Amended", "Closed"] },
+        "releaseToPatientPortal": { "type": "boolean" },
+        "versionNumber": { "type": "integer", "minimum": 1 },
+        "versionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "planReference", "conditionId", "patientId", "patientCode", "doctorUid", "doctorName", "branchId", "objectives", "selectedMeasurements", "reviewFrequency", "doctorInstructions", "status", "releaseToPatientPortal", "versionNumber", "versionHistory", "createdAt", "createdByUid"]
+    },
+    "ChronicReviewRecord": {
+      "title": "ChronicReviewRecord",
+      "description": "Scheduled, completed, missed, or rescheduled chronic care review appointments and doctor findings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "reviewReference": { "type": "string", "maxLength": 64 },
+        "conditionId": { "type": "string", "maxLength": 128 },
+        "conditionName": { "type": "string", "maxLength": 200 },
+        "monitoringPlanId": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "doctorUid": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "scheduledDate": { "type": "string", "maxLength": 32 },
+        "scheduledTime": { "type": "string", "maxLength": 16 },
+        "appointmentId": { "type": "string", "maxLength": 128 },
+        "followUpId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Scheduled", "Completed", "Missed", "Rescheduled", "Cancelled"] },
+        "reviewFindings": { "type": "string", "maxLength": 2000 },
+        "objectiveProgressSummary": { "type": "string", "maxLength": 1000 },
+        "planChangesSummary": { "type": "string", "maxLength": 1000 },
+        "nextReviewDate": { "type": "string", "maxLength": 32 },
+        "releaseToPatientPortal": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "reviewReference", "conditionId", "conditionName", "patientId", "patientCode", "branchId", "doctorName", "scheduledDate", "status", "releaseToPatientPortal", "history", "createdAt", "createdByUid"]
+    },
+    "PatientSelfMeasurementRecord": {
+      "title": "PatientSelfMeasurementRecord",
+      "description": "Patient self-reported home measurement record strictly tagged Patient Reported and never auto-verified",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "measurementReference": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "conditionId": { "type": "string", "maxLength": 128 },
+        "measurementType": { "type": "string" },
+        "label": { "type": "string", "maxLength": 128 },
+        "value": { "type": "number" },
+        "secondaryValue": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "recordedAt": { "type": "string", "maxLength": 64 },
+        "recordedDate": { "type": "string", "maxLength": 32 },
+        "provenance": { "type": "string", "enum": ["Patient Reported"] },
+        "reviewStatus": { "type": "string", "enum": ["Unverified Patient Report", "Reviewed by Doctor (Patient Reported)"] },
+        "doctorNote": { "type": "string", "maxLength": 1000 },
+        "reviewedByDoctorUid": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "measurementReference", "patientId", "patientCode", "patientName", "measurementType", "value", "unit", "recordedAt", "recordedDate", "provenance", "reviewStatus", "branchId", "createdAt", "createdByUid"]
     }
   },
   "firestore": {
@@ -2374,6 +2553,30 @@
     "/certificateVerifications/{referenceId}": {
       "schema": { "$ref": "#/entities/CertificateVerificationRecord" },
       "description": "Zero-PII rate-limited verification records keyed by certificate reference"
+    },
+    "/patientAllergies/{allergyId}": {
+      "schema": { "$ref": "#/entities/PatientAllergyRecord" },
+      "description": "Structured patient allergies linked to permanent patient IDs with doctor-only clinical verification"
+    },
+    "/adverseDrugReactions/{adrId}": {
+      "schema": { "$ref": "#/entities/AdverseDrugReactionRecord" },
+      "description": "Suspected and doctor-reviewed adverse drug reactions with batch traceability and optional conversion to verified allergy"
+    },
+    "/chronicConditions/{conditionId}": {
+      "schema": { "$ref": "#/entities/ChronicConditionRecord" },
+      "description": "Doctor-confirmed chronic condition registry linked to permanent patient IDs"
+    },
+    "/monitoringPlans/{planId}": {
+      "schema": { "$ref": "#/entities/DoctorMonitoringPlanRecord" },
+      "description": "Doctor-authored chronic disease monitoring plans with explicit measurement selection and version history"
+    },
+    "/chronicReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ChronicReviewRecord" },
+      "description": "Scheduled chronic care review appointments, doctor findings, and missed/rescheduled follow-up history"
+    },
+    "/patientSelfMeasurements/{measurementId}": {
+      "schema": { "$ref": "#/entities/PatientSelfMeasurementRecord" },
+      "description": "Patient self-reported home measurements strictly marked Patient Reported with optional doctor acknowledgment note"
     }
   }
 }

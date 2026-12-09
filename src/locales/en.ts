@@ -29,6 +29,8 @@ export const en = {
     serviceQuality: 'Feedback & Quality',
     medicalCertificates: 'Medical Certificates',
     externalRecords: 'External Records',
+    allergiesAdr: 'Allergies & ADR',
+    chronicDisease: 'Chronic Disease Registry',
     staffRoles: 'Staff & Roles',
     auditLogs: 'Audit Logs',
     settings: 'Settings',

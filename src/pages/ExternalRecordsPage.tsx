@@ -406,7 +406,7 @@ export const ExternalRecordsPage: React.FC = () => {
     setIsDownloading(record.id);
     try {
       const result = await downloadExternalRecordDocument(record.id);
-      const blob = new Blob([result.bytes], { type: result.mimeType });
+      const blob = new Blob([new Uint8Array(result.bytes)], { type: result.mimeType });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -661,7 +661,7 @@ export const ExternalRecordsPage: React.FC = () => {
                       <div className="text-xs text-slate-500">{record.facilityType}</div>
                     </td>
                     <td className="px-4 py-3 text-slate-700">
-                      {formatClinicDate(record.documentDate, clinicSettings.dateFormat)}
+                      {formatClinicDate(record.documentDate, { timezone: clinicSettings.timezone })}
                     </td>
                     <td className="px-4 py-3">{getStatusBadge(record.status)}</td>
                     <td className="px-4 py-3">
@@ -978,7 +978,7 @@ export const ExternalRecordsPage: React.FC = () => {
                   <span className="text-slate-400">Doc Date:</span> {selectedRecordForReview.documentDate}
                 </div>
                 <div>
-                  <span className="text-slate-400">Uploaded:</span> {formatClinicDate(selectedRecordForReview.uploadDate, clinicSettings.dateFormat)}
+                  <span className="text-slate-400">Uploaded:</span> {formatClinicDate(selectedRecordForReview.uploadDate, { timezone: clinicSettings.timezone })}
                 </div>
               </div>
               <div className="flex items-center justify-between pt-1 border-t border-slate-200/80">
@@ -1453,7 +1453,7 @@ export const ExternalRecordsPage: React.FC = () => {
                       <div className="flex items-center justify-between text-slate-600">
                         <span className="font-semibold text-slate-800">{entry.action}</span>
                         <span className="text-[11px] text-slate-400 font-mono">
-                          {formatClinicDateTime(entry.performedAt, clinicSettings.dateFormat, clinicSettings.timeFormat)}
+                          {formatClinicDateTime(entry.performedAt, { timezone: clinicSettings.timezone })}
                         </span>
                       </div>
                       <div className="text-slate-500 text-[11px]">

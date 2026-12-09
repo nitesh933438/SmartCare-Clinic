@@ -5,6 +5,10 @@ import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   Appointment,
+  AdrReactionType,
+  AdrSeverity,
+  AllergyCategory,
+  AllergySeverity,
   ComplaintPriority,
   ComplaintRelatedServiceType,
   ConsentChannel,
@@ -18,6 +22,7 @@ import {
   Invoice,
   MedicalCertificateRecord,
   CertificateVerificationView,
+  MonitoringMeasurementType,
   PatientCommunicationPreferences,
   PatientPortalNavTab,
 } from '../../types/clinic';
@@ -39,6 +44,12 @@ import { DiagnosticReportPrintModal } from '../laboratory/DiagnosticReportPrintM
 import { ImagingReportPrintModal } from '../radiology/ImagingReportPrintModal';
 import { InvoiceModal } from '../billing/InvoiceModal';
 import { CertificatePrintModal } from '../certificates/CertificatePrintModal';
+import { ChronicTrendChart } from '../patients/ChronicTrendChart';
+import {
+  aggregateLongitudinalPatientObservations,
+  buildChronicTrendSeries,
+  MEASUREMENT_METADATA,
+} from '../../lib/chronicDisease';
 import { useNetwork } from '../../context/NetworkContext';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { NetworkStatusBanner, NetworkStatusPill } from '../pwa/NetworkStatusIndicator';
@@ -103,7 +114,9 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'procedures', label: 'Procedures & Surgery', icon: Scissors },
   { id: 'vaccinations', label: 'Vaccinations', icon: Syringe },
   { id: 'care_plans', label: 'Care Plans', icon: HeartPulse },
+  { id: 'chronic_care', label: 'Chronic Care & Vitals', icon: Activity },
   { id: 'referrals', label: 'Specialist Referrals', icon: Share2 },
+  { id: 'allergies_adr', label: 'Allergies & ADRs', icon: ShieldAlert },
   { id: 'documents', label: 'Documents', icon: FolderOpen },
   { id: 'certificates', label: 'Medical Certificates', icon: Award },
   { id: 'billing', label: 'Invoices & Payments', icon: Receipt },
@@ -172,6 +185,15 @@ export const PatientPortalShell: React.FC = () => {
     verifyCertificateReference,
     updatePatientCommunicationPreferences,
     recordPatientConsentChange,
+    patientScopedAllergies,
+    patientScopedAdrs,
+    createPatientAllergy,
+    reportAdverseDrugReaction,
+    patientScopedChronicConditions,
+    patientScopedMonitoringPlans,
+    patientScopedChronicReviews,
+    patientScopedSelfMeasurements,
+    submitPatientSelfMeasurement,
     formatDate,
     formatDateTime,
     formatCurrency,
@@ -262,6 +284,41 @@ export const PatientPortalShell: React.FC = () => {
   // Phase 30: Patient Portal documents download state
   const [docDownloadBusyId, setDocDownloadBusyId] = useState<string | null>(null);
   const [docDownloadNotice, setDocDownloadNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Phase 45: Patient-reported Allergy & Suspected ADR state
+  const [ptAlgSubstance, setPtAlgSubstance] = useState('');
+  const [ptAlgCategory, setPtAlgCategory] = useState<AllergyCategory>('Medication');
+  const [ptAlgSeverity, setPtAlgSeverity] = useState<AllergySeverity>('Moderate');
+  const [ptAlgReaction, setPtAlgReaction] = useState('');
+  const [ptAlgDateFirst, setPtAlgDateFirst] = useState('');
+  const [ptAlgBusy, setPtAlgBusy] = useState(false);
+  const [ptAlgNotice, setPtAlgNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [ptAdrMedicine, setPtAdrMedicine] = useState('');
+  const [ptAdrType, setPtAdrType] = useState<AdrReactionType>('Type B (Idiosyncratic / Allergic)');
+  const [ptAdrSeverity, setPtAdrSeverity] = useState<AdrSeverity>('Moderate');
+  const [ptAdrOnsetDate, setPtAdrOnsetDate] = useState(() => getClinicToday());
+  const [ptAdrDescription, setPtAdrDescription] = useState('');
+  const [ptAdrBusy, setPtAdrBusy] = useState(false);
+  const [ptAdrNotice, setPtAdrNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Phase 46: Chronic Care & Patient Self-Reported Home Vitals state
+  const [portalChronicMetric, setPortalChronicMetric] = useState<MonitoringMeasurementType>(
+    'blood_pressure_systolic'
+  );
+  const [portalIncludeHomeTrend, setPortalIncludeHomeTrend] = useState<boolean>(true);
+  const [homeMeasureType, setHomeMeasureType] = useState<MonitoringMeasurementType>(
+    'blood_pressure_systolic'
+  );
+  const [homeConditionId, setHomeConditionId] = useState<string>('');
+  const [homeValue, setHomeValue] = useState<string>('');
+  const [homeSecondaryValue, setHomeSecondaryValue] = useState<string>('');
+  const [homeRecordedDate, setHomeRecordedDate] = useState<string>(() => getClinicToday());
+  const [homeNotes, setHomeNotes] = useState<string>('');
+  const [homeSubmitBusy, setHomeSubmitBusy] = useState<boolean>(false);
+  const [homeSubmitNotice, setHomeSubmitNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
 
   // Phase 42: Feedback & Complaints portal state
   const [qualityTab, setQualityTab] = useState<'feedback' | 'complaints'>('feedback');
@@ -812,12 +869,38 @@ export const PatientPortalShell: React.FC = () => {
                 </div>
               </div>
 
-              {myPatientRecord && myPatientRecord.allergies.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    <strong>Recorded Allergies:</strong> {myPatientRecord.allergies.join(', ')}
-                  </span>
+              {(patientScopedAllergies.length > 0 ||
+                patientScopedAdrs.length > 0 ||
+                (myPatientRecord && myPatientRecord.allergies.length > 0)) && (
+                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  <div className="flex items-center gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      <strong>Allergy &amp; ADR Summary:</strong>{' '}
+                      {patientScopedAllergies.length > 0 ? (
+                        <>
+                          {patientScopedAllergies.filter((a) => a.status === 'Doctor Verified').length} Doctor Verified ·{' '}
+                          {patientScopedAllergies.filter(
+                            (a) =>
+                              a.status === 'Patient Reported' ||
+                              a.status === 'Pending Doctor Review' ||
+                              a.status === 'Unconfirmed'
+                          ).length}{' '}
+                          Pending/Patient-Reported
+                          {patientScopedAdrs.length > 0 ? ` · ${patientScopedAdrs.length} ADR report(s)` : ''}
+                        </>
+                      ) : (
+                        myPatientRecord?.allergies.join(', ')
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('allergies_adr')}
+                    className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Review Allergies &amp; ADRs
+                  </button>
                 </div>
               )}
 
@@ -2215,6 +2298,451 @@ export const PatientPortalShell: React.FC = () => {
             </div>
           )}
 
+          {/* CHRONIC CARE & HOME VITALS TAB (Phase 46) */}
+          {activeTab === 'chronic_care' && (() => {
+            const portalObservations = myPatientRecord
+              ? aggregateLongitudinalPatientObservations({
+                  patientId: myPatientRecord.id,
+                  patientCode: myPatientRecord.patientId,
+                  consultations: patientScopedConsultations,
+                  diagnosticResults: patientScopedLabResults,
+                  selfMeasurements: patientScopedSelfMeasurements,
+                  portalMode: true,
+                })
+              : [];
+            const portalTrendSeries = buildChronicTrendSeries({
+              observations: portalObservations,
+              measurementType: portalChronicMetric,
+              includePatientReported: portalIncludeHomeTrend,
+            });
+            return (
+              <div className="space-y-5">
+                {/* Summary Header + Trust Boundary Notice */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                        <Activity className="w-4 h-4 text-teal-600" />
+                        <span>Chronic Condition Monitoring &amp; Home Vitals</span>
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Doctor-confirmed monitoring conditions, care guidance, scheduled clinical reviews, and your self-reported home measurements.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      Home measurements you record are permanently tagged as <strong>Patient Reported · Unverified</strong> until reviewed by your doctor during a clinic consultation or follow-up. Only verified doctor &amp; laboratory findings alter clinical diagnoses or medications.
+                    </span>
+                  </div>
+                </div>
+
+                {/* Doctor-Confirmed Chronic Conditions (Portal Released Only, No Internal Notes) */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                  <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <HeartPulse className="w-4 h-4 text-teal-600" />
+                    <span>Confirmed Chronic Conditions ({patientScopedChronicConditions.length})</span>
+                  </h3>
+                  {patientScopedChronicConditions.length === 0 ? (
+                    <p className="text-slate-500">
+                      No doctor-confirmed chronic conditions have been published to your patient portal.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {patientScopedChronicConditions.map((cond) => (
+                        <div
+                          key={cond.id}
+                          className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-1.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="font-mono text-[10px] text-teal-600 dark:text-teal-400 font-semibold">
+                                {cond.conditionReference} · {cond.category}
+                              </span>
+                              <div className="font-bold text-sm text-slate-900 dark:text-white">
+                                {cond.conditionName}
+                              </div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                              {cond.status}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                            Recorded: {formatDate(cond.dateRecorded)}
+                            {cond.verifiedByDoctorName ? ` · Verified by Dr. ${cond.verifiedByDoctorName}` : ''}
+                            {cond.reviewDate ? ` · Review Date: ${formatDate(cond.reviewDate)}` : ''}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Longitudinal Trend Chart */}
+                <div className="space-y-3">
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          'blood_pressure_systolic',
+                          'blood_glucose',
+                          'lab_hba1c',
+                          'lab_tsh',
+                          'weight',
+                          'bmi',
+                          'pulse',
+                          'spo2',
+                        ] as MonitoringMeasurementType[]
+                      ).map((mType) => (
+                        <button
+                          key={mType}
+                          type="button"
+                          onClick={() => setPortalChronicMetric(mType)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                            portalChronicMetric === mType
+                              ? 'bg-slate-900 dark:bg-teal-600 text-white border-slate-900 dark:border-teal-600'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {MEASUREMENT_METADATA[mType].label
+                            .replace(' (Laboratory)', '')
+                            .replace(' (Systolic / Diastolic)', '')}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={portalIncludeHomeTrend}
+                        onChange={(e) => setPortalIncludeHomeTrend(e.target.checked)}
+                      />
+                      <span>Include my unverified home readings</span>
+                    </label>
+                  </div>
+
+                  <ChronicTrendChart
+                    series={portalTrendSeries}
+                    primaryColor={MEASUREMENT_METADATA[portalChronicMetric].chartColor}
+                    secondaryColor={MEASUREMENT_METADATA[portalChronicMetric].secondaryColor}
+                  />
+                </div>
+
+                {/* Doctor Monitoring Plans & Reviews */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                    <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Target className="w-4 h-4 text-teal-600" />
+                      <span>Doctor Monitoring Instructions ({patientScopedMonitoringPlans.length})</span>
+                    </h3>
+                    {patientScopedMonitoringPlans.length === 0 ? (
+                      <p className="text-slate-500">No monitoring instructions published yet.</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {patientScopedMonitoringPlans.map((plan) => (
+                          <div
+                            key={plan.id}
+                            className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-teal-700 dark:text-teal-400">
+                                {plan.planReference} · v{plan.versionNumber}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                                {plan.reviewFrequency}
+                              </span>
+                            </div>
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {plan.conditionName} — Dr. {plan.doctorName}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                              <strong>Objectives:</strong> {plan.objectives}
+                            </div>
+                            <div className="p-2.5 rounded bg-teal-50/60 dark:bg-teal-950/30 border border-teal-100 dark:border-teal-900/60 text-[11px] text-slate-700 dark:text-slate-200">
+                              {plan.doctorInstructions}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              Planned Follow-Up: {plan.plannedFollowUpDate ? formatDate(plan.plannedFollowUpDate) : 'As scheduled'}
+                              {plan.linkedCarePlanNumber ? ` · Linked Care Plan: ${plan.linkedCarePlanNumber}` : ''}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                    <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Calendar className="w-4 h-4 text-teal-600" />
+                      <span>Scheduled &amp; Completed Reviews ({patientScopedChronicReviews.length})</span>
+                    </h3>
+                    {patientScopedChronicReviews.length === 0 ? (
+                      <p className="text-slate-500">No monitoring reviews scheduled yet.</p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {patientScopedChronicReviews.map((rev) => (
+                          <div
+                            key={rev.id}
+                            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                                {rev.reviewReference} · {formatDate(rev.scheduledDate)}
+                                {rev.scheduledTime ? ` at ${rev.scheduledTime}` : ''}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                  rev.status === 'Completed'
+                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : rev.status === 'Missed'
+                                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                    : 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                                }`}
+                              >
+                                {rev.status}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                              {rev.conditionName} · Dr. {rev.doctorName}
+                            </div>
+                            {rev.objectiveProgressSummary && (
+                              <div className="text-[11px] text-slate-700 dark:text-slate-200">
+                                <strong>Progress Summary:</strong> {rev.objectiveProgressSummary}
+                              </div>
+                            )}
+                            {rev.nextReviewDate && (
+                              <div className="text-[11px] font-mono text-teal-700 dark:text-teal-400">
+                                Next Recommended Review: {formatDate(rev.nextReviewDate)}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Submit Home Measurement (Patient Reported · Unverified) + History */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setHomeSubmitNotice(null);
+                      const numericVal = Number(homeValue);
+                      const numericSec =
+                        homeMeasureType === 'blood_pressure_systolic' && homeSecondaryValue.trim()
+                          ? Number(homeSecondaryValue)
+                          : undefined;
+                      if (!Number.isFinite(numericVal) || numericVal <= 0) {
+                        setHomeSubmitNotice({
+                          type: 'err',
+                          text: 'Please enter a valid positive measurement reading.',
+                        });
+                        return;
+                      }
+                      setHomeSubmitBusy(true);
+                      try {
+                        const created = await submitPatientSelfMeasurement({
+                          conditionId: homeConditionId || undefined,
+                          measurementType: homeMeasureType,
+                          value: numericVal,
+                          secondaryValue: numericSec,
+                          recordedAt: `${homeRecordedDate}T08:00:00`,
+                          patientNotes: homeNotes || undefined,
+                        });
+                        setHomeValue('');
+                        setHomeSecondaryValue('');
+                        setHomeNotes('');
+                        setHomeSubmitNotice({
+                          type: 'ok',
+                          text: `Recorded ${created.measurementReference} as "Patient Reported · Unverified" for doctor review.`,
+                        });
+                      } catch (err: any) {
+                        setHomeSubmitNotice({
+                          type: 'err',
+                          text: err?.message || 'Unable to submit home measurement.',
+                        });
+                      } finally {
+                        setHomeSubmitBusy(false);
+                      }
+                    }}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3"
+                  >
+                    <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Plus className="w-4 h-4 text-teal-600" />
+                      <span>Submit Home Measurement (Patient Reported)</span>
+                    </h3>
+
+                    {homeSubmitNotice && (
+                      <div
+                        className={`p-2.5 rounded-lg border text-[11px] ${
+                          homeSubmitNotice.type === 'ok'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {homeSubmitNotice.text}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block font-semibold mb-1">Measurement Type *</label>
+                        <select
+                          value={homeMeasureType}
+                          onChange={(e) =>
+                            setHomeMeasureType(e.target.value as MonitoringMeasurementType)
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        >
+                          <option value="blood_pressure_systolic">Blood Pressure (mmHg)</option>
+                          <option value="blood_glucose">Blood Glucose (mg/dL)</option>
+                          <option value="weight">Body Weight (kg)</option>
+                          <option value="pulse">Pulse Rate (bpm)</option>
+                          <option value="temperature">Temperature (°F)</option>
+                          <option value="spo2">Oxygen Saturation SpO₂ (%)</option>
+                          <option value="peak_flow">Peak Expiratory Flow (L/min)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Date Recorded *</label>
+                        <input
+                          type="date"
+                          max={clinicToday}
+                          required
+                          value={homeRecordedDate}
+                          onChange={(e) => setHomeRecordedDate(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block font-semibold mb-1">
+                          {homeMeasureType === 'blood_pressure_systolic'
+                            ? 'Systolic BP (mmHg) *'
+                            : `Value (${MEASUREMENT_METADATA[homeMeasureType].unit}) *`}
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.1"
+                          required
+                          value={homeValue}
+                          onChange={(e) => setHomeValue(e.target.value)}
+                          placeholder={homeMeasureType === 'blood_pressure_systolic' ? 'e.g. 128' : 'Enter reading'}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                        />
+                      </div>
+                      {homeMeasureType === 'blood_pressure_systolic' ? (
+                        <div>
+                          <label className="block font-semibold mb-1">Diastolic BP (mmHg) *</label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0.1"
+                            required
+                            value={homeSecondaryValue}
+                            onChange={(e) => setHomeSecondaryValue(e.target.value)}
+                            placeholder="e.g. 82"
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                          />
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block font-semibold mb-1">Related Condition (optional)</label>
+                          <select
+                            value={homeConditionId}
+                            onChange={(e) => setHomeConditionId(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                          >
+                            <option value="">General Home Reading</option>
+                            {patientScopedChronicConditions.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.conditionName} ({c.conditionReference})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold mb-1">Home Context / Notes (optional)</label>
+                      <input
+                        type="text"
+                        value={homeNotes}
+                        onChange={(e) => setHomeNotes(e.target.value)}
+                        placeholder="e.g. Fasting morning check, seated 5 min"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isLiveOffline || homeSubmitBusy}
+                      className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{homeSubmitBusy ? 'Saving...' : 'Submit Patient-Reported Reading'}</span>
+                    </button>
+                  </form>
+
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                    <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <History className="w-4 h-4 text-teal-600" />
+                      <span>My Home Readings ({patientScopedSelfMeasurements.length})</span>
+                    </h3>
+                    {patientScopedSelfMeasurements.length === 0 ? (
+                      <p className="text-slate-500">No self-reported home readings submitted yet.</p>
+                    ) : (
+                      <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                        {patientScopedSelfMeasurements.map((msr) => (
+                          <div
+                            key={msr.id}
+                            className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                {msr.secondaryValue !== undefined
+                                  ? `${msr.value}/${msr.secondaryValue} ${msr.unit}`
+                                  : `${msr.value} ${msr.unit}`}{' '}
+                                <span className="font-normal text-slate-500">({msr.label})</span>
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                  msr.reviewStatus === 'Reviewed by Doctor (Patient Reported)'
+                                    ? 'bg-teal-100 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200'
+                                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                }`}
+                              >
+                                {msr.reviewStatus}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              {msr.measurementReference} · {formatDate(msr.recordedDate)} · {msr.provenance}
+                            </div>
+                            {msr.patientNotes && (
+                              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                                Note: {msr.patientNotes}
+                              </div>
+                            )}
+                            {msr.doctorNote && (
+                              <div className="text-[11px] text-teal-700 dark:text-teal-300">
+                                Doctor Note ({msr.reviewedByDoctorName || 'Physician'}): {msr.doctorNote}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* SPECIALIST REFERRALS TAB (Phase 38) */}
           {activeTab === 'referrals' && (
             <div className="space-y-4">
@@ -3572,6 +4100,429 @@ export const PatientPortalShell: React.FC = () => {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* PATIENT ALLERGIES & ADVERSE DRUG REACTIONS TAB (PHASE 45) */}
+          {activeTab === 'allergies_adr' && (
+            <div className="space-y-5">
+              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block">Important Clinical Safety Policy</strong>
+                  <span>
+                    Allergies or suspected drug reactions you submit here are marked as <strong>Patient Reported / Unverified</strong> until reviewed and confirmed by a SmartCare Clinic doctor. Doctor-verified allergies are locked read-only for your medication safety—use &ldquo;Request Correction&rdquo; if an edit is needed.
+                  </span>
+                </div>
+              </div>
+
+              {/* Section 1: Recorded Allergies + Patient Submission Form */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Your Allergy Records ({patientScopedAllergies.length})
+                      </h2>
+                      <p className="text-[11px] text-slate-500">
+                        Distinguishes Doctor-verified clinical allergies from self-reported entries.
+                      </p>
+                    </div>
+                  </div>
+
+                  {patientScopedAllergies.length === 0 ? (
+                    <div className="py-8 text-center text-slate-500">
+                      <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto mb-1" />
+                      No structured allergies recorded on your profile.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {patientScopedAllergies.map((alg) => {
+                        const isVerified = alg.status === 'Doctor Verified';
+                        const isRuledOut =
+                          alg.status === 'Ruled Out' || alg.status === 'Resolved or Inactive';
+                        return (
+                          <div
+                            key={alg.id}
+                            className={`p-3 rounded-lg border space-y-1.5 ${
+                              isVerified
+                                ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800'
+                                : isRuledOut
+                                ? 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 opacity-80'
+                                : 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono text-[10px] text-slate-500">
+                                    {alg.allergyReference}
+                                  </span>
+                                  <span className="font-bold text-slate-900 dark:text-white text-xs">
+                                    {alg.substance}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px]">
+                                    {alg.category} · {alg.severity}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                  Reaction: {alg.reportedReaction}
+                                  {alg.dateFirstReported ? ` · First noticed: ${alg.dateFirstReported}` : ''}
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 flex items-center gap-1 ${
+                                  isVerified
+                                    ? 'bg-rose-600 text-white'
+                                    : isRuledOut
+                                    ? 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                    : 'bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200'
+                                }`}
+                              >
+                                {isVerified && <Lock className="w-3 h-3" />}
+                                <span>{alg.status}</span>
+                              </span>
+                            </div>
+
+                            {isVerified ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-rose-200/70 dark:border-rose-900/60 text-[11px]">
+                                <span className="text-rose-800 dark:text-rose-200">
+                                  Clinically verified by {alg.verifiedByDoctorName || 'Clinic Doctor'} (Read-only)
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCorrField('allergies');
+                                    setCorrValue(alg.substance);
+                                    setActiveTab('profile');
+                                  }}
+                                  className="text-teal-700 dark:text-teal-300 font-semibold hover:underline cursor-pointer"
+                                >
+                                  Request Correction
+                                </button>
+                              </div>
+                            ) : (
+                              !isRuledOut && (
+                                <div className="text-[11px] text-amber-800 dark:text-amber-300 pt-1 border-t border-amber-200/70 dark:border-amber-900/60">
+                                  Unverified — awaiting physician clinical evaluation.
+                                </div>
+                              )
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Submit Patient-Reported Allergy Form */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setPtAlgBusy(true);
+                    setPtAlgNotice(null);
+                    try {
+                      const created = await createPatientAllergy({
+                        substance: ptAlgSubstance,
+                        category: ptAlgCategory,
+                        severity: ptAlgSeverity,
+                        reportedReaction: ptAlgReaction,
+                        dateFirstReported: ptAlgDateFirst || undefined,
+                        source: 'Patient Reported',
+                      });
+                      setPtAlgSubstance('');
+                      setPtAlgReaction('');
+                      setPtAlgDateFirst('');
+                      setPtAlgNotice({
+                        type: 'ok',
+                        text: `Submitted ${created.allergyReference} (${created.substance}) as Patient Reported. Our doctors will review it on your next visit.`,
+                      });
+                    } catch (err: any) {
+                      setPtAlgNotice({
+                        type: 'err',
+                        text: err?.message || 'Unable to submit allergy report.',
+                      });
+                    } finally {
+                      setPtAlgBusy(false);
+                    }
+                  }}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs"
+                >
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Report an Allergy (Patient Reported)
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Let your care team know about medicine, food, or environmental sensitivities.
+                    </p>
+                  </div>
+
+                  {ptAlgNotice && (
+                    <div
+                      className={`p-2.5 rounded-lg border ${
+                        ptAlgNotice.type === 'ok'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {ptAlgNotice.text}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block font-semibold mb-1">Substance / Medicine Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={ptAlgSubstance}
+                      onChange={(e) => setPtAlgSubstance(e.target.value)}
+                      placeholder="e.g. Penicillin, Ibuprofen, Peanuts"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block font-semibold mb-1">Category *</label>
+                      <select
+                        value={ptAlgCategory}
+                        onChange={(e) => setPtAlgCategory(e.target.value as AllergyCategory)}
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      >
+                        <option value="Medication">Medication</option>
+                        <option value="Food">Food</option>
+                        <option value="Environmental">Environmental</option>
+                        <option value="Biological / Vaccine">Biological / Vaccine</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Severity *</label>
+                      <select
+                        value={ptAlgSeverity}
+                        onChange={(e) => setPtAlgSeverity(e.target.value as AllergySeverity)}
+                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      >
+                        <option value="Unknown">Unknown</option>
+                        <option value="Mild">Mild</option>
+                        <option value="Moderate">Moderate</option>
+                        <option value="Severe">Severe</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">What reaction occurred? *</label>
+                    <input
+                      type="text"
+                      required
+                      value={ptAlgReaction}
+                      onChange={(e) => setPtAlgReaction(e.target.value)}
+                      placeholder="e.g. Skin rash, itching, swelling, breathing difficulty"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Approximate First Date (Optional)</label>
+                    <input
+                      type="date"
+                      value={ptAlgDateFirst}
+                      onChange={(e) => setPtAlgDateFirst(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLiveOffline || ptAlgBusy}
+                    className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{ptAlgBusy ? 'Submitting...' : 'Submit Allergy Report'}</span>
+                  </button>
+                </form>
+              </div>
+
+              {/* Section 2: Suspected Adverse Drug Reactions (ADRs) */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                  <div className="border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Your Adverse Drug Reaction Reports ({patientScopedAdrs.length})
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Side effects or suspected medication reactions reported by you or clinic staff.
+                    </p>
+                  </div>
+
+                  {patientScopedAdrs.length === 0 ? (
+                    <div className="py-8 text-center text-slate-500">
+                      No adverse drug reactions reported.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {patientScopedAdrs.map((adr) => (
+                        <div
+                          key={adr.id}
+                          className="p-3 rounded-lg border border-purple-200/80 dark:border-purple-900/60 bg-purple-50/40 dark:bg-purple-950/20 space-y-1"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[10px] text-slate-500">
+                                {adr.adrReference}
+                              </span>
+                              <span className="font-bold text-slate-900 dark:text-white">
+                                {adr.suspectedMedicine}
+                              </span>
+                            </div>
+                            <span className="px-2 py-0.5 rounded bg-purple-100 dark:bg-purple-900 text-purple-800 dark:text-purple-200 text-[10px] font-semibold">
+                              {adr.resolutionStatus}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-700 dark:text-slate-300">
+                            {adr.reactionDescription}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
+                            <span>Onset: {adr.reportedOnsetDate}</span>
+                            <span>· Severity: {adr.severity}</span>
+                            {adr.convertedToVerifiedAllergy && (
+                              <span className="text-rose-700 dark:text-rose-300 font-sans font-semibold">
+                                · Confirmed as Verified Allergy
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Submit Suspected ADR Form */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setPtAdrBusy(true);
+                    setPtAdrNotice(null);
+                    try {
+                      const created = await reportAdverseDrugReaction({
+                        suspectedMedicine: ptAdrMedicine,
+                        reactionType: ptAdrType,
+                        severity: ptAdrSeverity,
+                        reportedOnsetDate: ptAdrOnsetDate,
+                        reactionDescription: ptAdrDescription,
+                      });
+                      setPtAdrMedicine('');
+                      setPtAdrDescription('');
+                      setPtAdrNotice({
+                        type: 'ok',
+                        text: `Suspected reaction ${created.adrReference} submitted for physician review.`,
+                      });
+                    } catch (err: any) {
+                      setPtAdrNotice({
+                        type: 'err',
+                        text: err?.message || 'Unable to submit ADR report.',
+                      });
+                    } finally {
+                      setPtAdrBusy(false);
+                    }
+                  }}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs"
+                >
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Report Suspected Drug Reaction (ADR)
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Report an unexpected side effect after taking a prescribed or dispensed medicine. Seek urgent emergency care if experiencing breathing trouble or severe swelling.
+                    </p>
+                  </div>
+
+                  {ptAdrNotice && (
+                    <div
+                      className={`p-2.5 rounded-lg border ${
+                        ptAdrNotice.type === 'ok'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                          : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {ptAdrNotice.text}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block font-semibold mb-1">Suspected Medicine *</label>
+                    <input
+                      type="text"
+                      required
+                      value={ptAdrMedicine}
+                      onChange={(e) => setPtAdrMedicine(e.target.value)}
+                      placeholder="Name of medicine suspected of causing the reaction"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block font-semibold mb-1">Reaction Type</label>
+                      <select
+                        value={ptAdrType}
+                        onChange={(e) => setPtAdrType(e.target.value as AdrReactionType)}
+                        className="w-full px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      >
+                        <option value="Type B (Idiosyncratic / Allergic)">Allergic / Unexpected</option>
+                        <option value="Type A (Dose-dependent / Predictable)">Side Effect / Dose-Related</option>
+                        <option value="Type D (Delayed)">Delayed Reaction</option>
+                        <option value="Unknown">Not Sure</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Severity *</label>
+                      <select
+                        value={ptAdrSeverity}
+                        onChange={(e) => setPtAdrSeverity(e.target.value as AdrSeverity)}
+                        className="w-full px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      >
+                        <option value="Mild">Mild</option>
+                        <option value="Moderate">Moderate</option>
+                        <option value="Severe">Severe</option>
+                        <option value="Life-Threatening">Life-Threatening</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Onset Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={ptAdrOnsetDate}
+                        onChange={(e) => setPtAdrOnsetDate(e.target.value)}
+                        className="w-full px-2 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Symptoms &amp; Reaction Description *</label>
+                    <textarea
+                      rows={2}
+                      required
+                      value={ptAdrDescription}
+                      onChange={(e) => setPtAdrDescription(e.target.value)}
+                      placeholder="Describe symptoms and when they started relative to taking the medicine..."
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLiveOffline || ptAdrBusy}
+                    className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{ptAdrBusy ? 'Submitting...' : 'Submit Suspected ADR'}</span>
+                  </button>
+                </form>
+              </div>
             </div>
           )}
 

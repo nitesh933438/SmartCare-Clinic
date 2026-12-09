@@ -55,6 +55,8 @@ export const CLINIC_MODULES: Array<{
   { id: 'serviceQuality', label: 'Feedback & Service Quality', supportedActions: ['view', 'create', 'edit', 'approve', 'export', 'manage'] },
   { id: 'medicalCertificates', label: 'Medical Certificates', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'externalRecords', label: 'External Records & History', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'allergiesAdr', label: 'Allergies & Adverse Drug Reactions (ADR)', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'chronicDisease', label: 'Chronic Disease Registry & Monitoring', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -109,6 +111,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     serviceQuality: allPerms(),
     medicalCertificates: perms({ view: true, export: true, manage: true }),
     externalRecords: perms({ view: true, export: true, manage: true }),
+    allergiesAdr: allPerms(),
+    chronicDisease: perms({ view: true, export: true, manage: true }),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -136,6 +140,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     serviceQuality: perms({ view: true, edit: true, approve: true }),
     medicalCertificates: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
     externalRecords: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
+    allergiesAdr: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
+    chronicDisease: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -163,6 +169,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     serviceQuality: perms({ view: true, create: true, edit: true }),
     medicalCertificates: perms({ view: true }),
     externalRecords: perms({ view: true, create: true }),
+    allergiesAdr: perms({ view: true, create: true }),
+    chronicDisease: perms({ view: true, create: true, edit: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -190,6 +198,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     serviceQuality: perms({ view: true, edit: true }),
     medicalCertificates: emptySet(),
     externalRecords: emptySet(),
+    allergiesAdr: perms({ view: true, create: true }),
+    chronicDisease: perms({ view: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -217,6 +227,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     serviceQuality: perms({ view: true }),
     medicalCertificates: emptySet(),
     externalRecords: emptySet(),
+    allergiesAdr: emptySet(),
+    chronicDisease: emptySet(),
   },
 };
 

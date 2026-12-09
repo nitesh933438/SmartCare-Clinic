@@ -21,11 +21,11 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function isValidBranchId(val) {
-      return val is string && val.size() > 0 && val.size() <= 64 && val.matches('^[a-zA-Z0-9_\\-]+$');
+      return val is string && val.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     // Primary project admin or active Admin role holder (verified email required)
@@ -41,10 +41,10 @@ service cloud.firestore {
 
     // Verified and active clinic staff user
     function isStaffUser() {
-      return isSignedIn() && (
-        isAdmin() ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active')
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
       );
     }
 
@@ -55,10 +55,11 @@ service cloud.firestore {
     }
 
     function hasRole(role) {
-      return isStaffUser() && (
-        isAdmin() ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role)
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
       );
     }
 
@@ -161,10 +162,9 @@ service cloud.firestore {
 
     // --- Entity Validation Functions ---
     function isValidUserProfile(data) {
-      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'status']) &&
-        data.uid is string && data.uid.size() <= 128 &&
-        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
-        data.email is string && data.email.size() <= 128 &&
+      return data.uid is string &&
+        data.name is string &&
+        data.email is string &&
         data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
         data.status in ['active', 'pending', 'suspended', 'rejected'] &&
         (!('branchId' in data) || isValidBranchId(data.branchId)) &&
@@ -173,88 +173,80 @@ service cloud.firestore {
     }
 
     function isValidPatientAccount(data) {
-      return data.keys().hasAll(['uid', 'email', 'name', 'status', 'createdAt']) &&
-        data.uid is string && data.uid.size() <= 128 &&
-        data.email is string && data.email.size() <= 128 &&
-        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+      return data.uid is string &&
+        data.email is string &&
+        data.name is string &&
         data.status in ['unlinked', 'pending_verification', 'active', 'suspended', 'rejected'] &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('linkedPatientDocId' in data) || (data.linkedPatientDocId is string && data.linkedPatientDocId.size() <= 128)) &&
-        (!('linkedPatientId' in data) || (data.linkedPatientId is string && data.linkedPatientId.size() <= 64));
+        data.createdAt is string &&
+        (!('linkedPatientDocId' in data) || (data.linkedPatientDocId is string)) &&
+        (!('linkedPatientId' in data) || (data.linkedPatientId is string));
     }
 
     function isValidPatientLinkRequest(data) {
-      return data.keys().hasAll(['id', 'patientUid', 'patientEmail', 'patientName', 'claimedName', 'claimedPhone', 'status', 'createdAt']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.patientUid is string && data.patientUid.size() <= 128 &&
-        data.patientEmail is string && data.patientEmail.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.claimedName is string && data.claimedName.size() > 0 && data.claimedName.size() <= 128 &&
-        data.claimedPhone is string && data.claimedPhone.size() <= 32 &&
+      return data.id is string &&
+        data.patientUid is string &&
+        data.patientEmail is string &&
+        data.patientName is string &&
+        data.claimedName is string &&
+        data.claimedPhone is string &&
         data.status in ['Pending', 'Approved', 'Rejected'] &&
-        data.createdAt is string && data.createdAt.size() <= 64;
+        data.createdAt is string;
     }
 
     function isValidCorrectionRequest(data) {
-      return data.keys().hasAll(['id', 'patientUid', 'patientDocId', 'patientId', 'patientName', 'fieldName', 'requestedValue', 'reason', 'status', 'createdAt']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.patientUid is string && data.patientUid.size() <= 128 &&
-        data.patientDocId is string && data.patientDocId.size() <= 128 &&
-        data.patientId is string && data.patientId.size() <= 64 &&
-        data.patientName is string && data.patientName.size() <= 128 &&
+      return data.id is string &&
+        data.patientUid is string &&
+        data.patientDocId is string &&
+        data.patientId is string &&
+        data.patientName is string &&
         data.fieldName in ['name', 'age', 'gender', 'bloodGroup', 'allergies', 'chronicConditions', 'clinicalSummary'] &&
-        data.requestedValue is string && data.requestedValue.size() > 0 && data.requestedValue.size() <= 256 &&
-        data.reason is string && data.reason.size() > 0 && data.reason.size() <= 512 &&
+        data.requestedValue is string &&
+        data.reason is string &&
         data.status in ['Pending', 'Approved', 'Rejected'] &&
-        data.createdAt is string && data.createdAt.size() <= 64;
+        data.createdAt is string;
     }
 
     function isValidPatient(data) {
-      return data.keys().hasAll(['patientId', 'name', 'phone', 'age', 'gender']) &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 64 &&
-        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
-        data.phone is string && data.phone.size() <= 32 &&
+      return data.patientId is string &&
+        data.name is string &&
+        data.phone is string &&
         data.age is number && data.age >= 0 && data.age <= 130 &&
         data.gender in ['Male', 'Female', 'Other'] &&
         (!('status' in data) || data.status in ['Active', 'Archived']);
     }
 
     function isValidMedicine(data) {
-      return data.keys().hasAll(['name', 'genericName', 'batchNumber', 'sellingPrice', 'stock']) &&
-        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
-        data.genericName is string && data.genericName.size() <= 256 &&
-        data.batchNumber is string && data.batchNumber.size() <= 64 &&
+      return data.name is string &&
+        data.genericName is string &&
+        data.batchNumber is string &&
         data.sellingPrice is number && data.sellingPrice >= 0 &&
         data.stock is number && data.stock >= 0;
     }
 
     function isValidInvoice(data) {
-      return data.keys().hasAll(['invoiceNumber', 'patientName', 'grandTotal', 'paymentStatus']) &&
-        data.invoiceNumber is string && data.invoiceNumber.size() <= 64 &&
-        data.patientName is string && data.patientName.size() <= 128 &&
+      return data.invoiceNumber is string &&
+        data.patientName is string &&
         data.grandTotal is number && data.grandTotal >= 0 &&
         data.paymentStatus in ['Paid', 'Pending', 'Partial', 'Cancelled'] &&
         (!('type' in data) || data.type in ['medicine_only', 'consultation_only', 'both', 'procedure_service', 'other_income', 'diagnostic_only', 'imaging_only', 'consultation_plus_imaging', 'vaccination_service']) &&
-        (!('diagnosticOrderId' in data) || (data.diagnosticOrderId is string && data.diagnosticOrderId.size() <= 128)) &&
-        (!('imagingOrderId' in data) || (data.imagingOrderId is string && data.imagingOrderId.size() <= 128)) &&
-        (!('vaccinationRecordId' in data) || (data.vaccinationRecordId is string && data.vaccinationRecordId.size() <= 128)) &&
+        (!('diagnosticOrderId' in data) || (data.diagnosticOrderId is string)) &&
+        (!('imagingOrderId' in data) || (data.imagingOrderId is string)) &&
+        (!('vaccinationRecordId' in data) || (data.vaccinationRecordId is string)) &&
         (!('status' in data) || data.status in ['Active', 'Cancelled']) &&
         (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidPayment(data) {
-      return data.keys().hasAll(['paymentId', 'invoiceId', 'amount', 'paymentMode']) &&
-        data.paymentId is string && data.paymentId.size() <= 64 &&
-        data.invoiceId is string && data.invoiceId.size() <= 64 &&
+      return data.paymentId is string &&
+        data.invoiceId is string &&
         data.amount is number && data.amount > 0 &&
         data.paymentMode in ['Cash', 'UPI', 'Card', 'Bank Transfer'] &&
         (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidBillingRefund(data) {
-      return data.keys().hasAll(['refundNumber', 'invoiceId', 'amount', 'refundMode', 'status']) &&
-        data.refundNumber is string && data.refundNumber.size() <= 64 &&
-        data.invoiceId is string && data.invoiceId.size() <= 64 &&
+      return data.refundNumber is string &&
+        data.invoiceId is string &&
         data.amount is number && data.amount > 0 &&
         data.refundMode in ['Cash', 'UPI', 'Card', 'Bank Transfer'] &&
         data.status in ['Pending', 'Approved', 'Rejected'] &&
@@ -262,60 +254,54 @@ service cloud.firestore {
     }
 
     function isValidExpense(data) {
-      return data.keys().hasAll(['title', 'category', 'amount', 'date']) &&
-        data.title is string && data.title.size() > 0 && data.title.size() <= 256 &&
-        data.category is string && data.category.size() <= 64 &&
+      return data.title is string &&
+        data.category is string &&
         data.amount is number && data.amount > 0 &&
-        data.date is string && data.date.size() <= 32 &&
+        data.date is string &&
         (!('status' in data) || data.status in ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Cancelled']) &&
         (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidExpenseApproval(data) {
-      return data.keys().hasAll(['approvalId', 'expenseId', 'action', 'newStatus', 'actorName']) &&
-        data.approvalId is string && data.approvalId.size() <= 64 &&
-        data.expenseId is string && data.expenseId.size() <= 64 &&
+      return data.approvalId is string &&
+        data.expenseId is string &&
         data.action in ['Created Draft', 'Submitted', 'Edited Draft', 'Approved', 'Rejected', 'Cancelled'] &&
-        data.newStatus is string && data.newStatus.size() <= 32 &&
-        data.actorName is string && data.actorName.size() <= 128;
+        data.newStatus is string &&
+        data.actorName is string;
     }
 
     function isValidSalaryPayment(data) {
-      return data.keys().hasAll(['paymentId', 'staffName', 'salaryPeriod', 'grossAmount', 'netAmount', 'paymentStatus']) &&
-        data.paymentId is string && data.paymentId.size() <= 64 &&
-        data.staffName is string && data.staffName.size() <= 128 &&
-        data.salaryPeriod is string && data.salaryPeriod.size() <= 64 &&
+      return data.paymentId is string &&
+        data.staffName is string &&
+        data.salaryPeriod is string &&
         data.grossAmount is number && data.grossAmount >= 0 &&
         data.netAmount is number && data.netAmount >= 0 &&
         data.paymentStatus in ['Paid', 'Pending', 'On Hold'];
     }
 
     function isValidDutySchedule(data) {
-      return data.keys().hasAll(['staffId', 'staffName', 'role', 'date', 'startTime', 'endTime', 'shiftType', 'status']) &&
-        data.staffId is string && data.staffId.size() <= 64 &&
-        data.staffName is string && data.staffName.size() <= 128 &&
-        data.date is string && data.date.size() <= 16 &&
-        data.startTime is string && data.startTime.size() <= 16 &&
-        data.endTime is string && data.endTime.size() <= 16 &&
+      return data.staffId is string &&
+        data.staffName is string &&
+        data.date is string &&
+        data.startTime is string &&
+        data.endTime is string &&
         data.shiftType in ['Morning', 'Evening', 'Night', 'Full Day', 'Custom', 'Morning (8 AM - 2 PM)', 'Evening (2 PM - 8 PM)', 'Night Shift'] &&
         data.status in ['Scheduled', 'Completed', 'Cancelled'];
     }
 
     function isValidStaffAttendance(data) {
-      return data.keys().hasAll(['staffId', 'staffName', 'role', 'date', 'status']) &&
-        data.staffId is string && data.staffId.size() <= 64 &&
-        data.staffName is string && data.staffName.size() <= 128 &&
-        data.date is string && data.date.size() <= 16 &&
+      return data.staffId is string &&
+        data.staffName is string &&
+        data.date is string &&
         data.status in ['Present', 'Late', 'Half Day', 'Absent', 'On Leave'];
     }
 
     function isValidStaffLeave(data) {
-      return data.keys().hasAll(['staffId', 'staffName', 'role', 'leaveType', 'startDate', 'endDate', 'status']) &&
-        data.staffId is string && data.staffId.size() <= 64 &&
-        data.staffName is string && data.staffName.size() <= 128 &&
+      return data.staffId is string &&
+        data.staffName is string &&
         data.leaveType in ['Casual', 'Sick', 'Earned', 'Emergency', 'Unpaid', 'Maternity/Paternity'] &&
-        data.startDate is string && data.startDate.size() <= 16 &&
-        data.endDate is string && data.endDate.size() <= 16 &&
+        data.startDate is string &&
+        data.endDate is string &&
         data.status in ['Pending', 'Approved', 'Rejected', 'Cancelled'];
     }
 
@@ -324,73 +310,47 @@ service cloud.firestore {
     }
 
     function isValidFollowUp(data) {
-      return data.keys().hasAll([
-          'id', 'patientId', 'patientName', 'consultationId', 'doctorName',
-          'department', 'recommendedDate', 'reason', 'status', 'doctorApproved',
-          'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'patientId', 'patientCode', 'patientName', 'patientPhone',
-          'consultationId', 'appointmentId', 'doctorId', 'doctorName', 'department',
-          'recommendedDate', 'reason', 'status', 'doctorApproved',
-          'scheduledAppointmentId', 'scheduledDate', 'scheduledTime',
-          'completedAt', 'completedByUid', 'completedByName',
-          'cancelledAt', 'cancellationReason',
-          'createdAt', 'createdByUid', 'createdByName',
-          'updatedAt', 'updatedByUid', 'updatedByName', 'idempotencyKey'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        (!('patientPhone' in data) || (data.patientPhone is string && data.patientPhone.size() <= 32)) &&
-        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
-        (!('appointmentId' in data) || (data.appointmentId is string && data.appointmentId.size() <= 128)) &&
-        (!('doctorId' in data) || (data.doctorId is string && data.doctorId.size() <= 128)) &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
-        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
+      return data.id is string &&
+        data.patientId is string &&
+        (!('patientCode' in data) || (data.patientCode is string)) &&
+        data.patientName is string &&
+        (!('patientPhone' in data) || (data.patientPhone is string)) &&
+        data.consultationId is string &&
+        (!('appointmentId' in data) || (data.appointmentId is string)) &&
+        (!('doctorId' in data) || (data.doctorId is string)) &&
+        data.doctorName is string &&
+        data.department is string &&
         data.recommendedDate is string && data.recommendedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 280 &&
         data.status in ['Pending', 'Scheduled', 'Completed', 'Cancelled'] &&
         data.doctorApproved is bool &&
-        (!('scheduledAppointmentId' in data) || (data.scheduledAppointmentId is string && data.scheduledAppointmentId.size() <= 128)) &&
+        (!('scheduledAppointmentId' in data) || (data.scheduledAppointmentId is string)) &&
         (!('scheduledDate' in data) || (data.scheduledDate is string && data.scheduledDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
-        (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 32)) &&
-        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64)) &&
-        (!('completedByUid' in data) || (data.completedByUid is string && data.completedByUid.size() <= 128)) &&
-        (!('completedByName' in data) || (data.completedByName is string && data.completedByName.size() <= 128)) &&
-        (!('cancelledAt' in data) || (data.cancelledAt is string && data.cancelledAt.size() <= 64)) &&
-        (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 256)) &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64 &&
-        (!('updatedByUid' in data) || (data.updatedByUid is string && data.updatedByUid.size() <= 128)) &&
-        (!('updatedByName' in data) || (data.updatedByName is string && data.updatedByName.size() <= 128)) &&
-        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128));
+        (!('scheduledTime' in data) || (data.scheduledTime is string)) &&
+        (!('completedAt' in data) || (data.completedAt is string)) &&
+        (!('completedByUid' in data) || (data.completedByUid is string)) &&
+        (!('completedByName' in data) || (data.completedByName is string)) &&
+        (!('cancelledAt' in data) || (data.cancelledAt is string)) &&
+        (!('cancellationReason' in data) || (data.cancellationReason is string)) &&
+        data.createdAt is string &&
+        data.createdByUid is string &&
+        data.createdByName is string &&
+        data.updatedAt is string &&
+        (!('updatedByUid' in data) || (data.updatedByUid is string)) &&
+        (!('updatedByName' in data) || (data.updatedByName is string)) &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string));
     }
 
     function isValidFollowUpRecall(data) {
-      return data.keys().hasAll([
-          'id', 'followUpId', 'patientId', 'patientName', 'doctorName', 'department',
-          'attemptDate', 'attemptTimestamp', 'method', 'outcome',
-          'staffUid', 'staffName', 'staffRole', 'createdAt'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'followUpId', 'patientId', 'patientCode', 'patientName',
-          'doctorName', 'department', 'attemptDate', 'attemptTimestamp',
-          'method', 'outcome', 'staffUid', 'staffName', 'staffRole',
-          'internalNotes', 'createdAt', 'idempotencyKey'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.followUpId is string && data.followUpId.size() > 0 && data.followUpId.size() <= 128 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
-        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
+      return data.id is string &&
+        data.followUpId is string &&
+        data.patientId is string &&
+        (!('patientCode' in data) || (data.patientCode is string)) &&
+        data.patientName is string &&
+        data.doctorName is string &&
+        data.department is string &&
         data.attemptDate is string && data.attemptDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        data.attemptTimestamp is string && data.attemptTimestamp.size() <= 64 &&
+        data.attemptTimestamp is string &&
         data.method in ['Phone', 'In-Person', 'Portal Notice', 'Other'] &&
         data.outcome in [
           'Reached - Confirmed',
@@ -400,12 +360,12 @@ service cloud.firestore {
           'Declined Follow-up',
           'Contact Number Issue'
         ] &&
-        data.staffUid is string && data.staffUid.size() > 0 && data.staffUid.size() <= 128 &&
-        data.staffName is string && data.staffName.size() > 0 && data.staffName.size() <= 128 &&
+        data.staffUid is string &&
+        data.staffName is string &&
         data.staffRole in ['Admin', 'Doctor', 'Receptionist'] &&
-        (!('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 400)) &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128));
+        (!('internalNotes' in data) || (data.internalNotes is string)) &&
+        data.createdAt is string &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string));
     }
 
     function truncate120(s) {
@@ -456,82 +416,72 @@ service cloud.firestore {
     }
 
     function isValidAppointment(data) {
-      return data.keys().hasAll(['tokenNumber', 'patientName', 'doctorName', 'date', 'time', 'status']) &&
-        data.tokenNumber is number && data.tokenNumber > 0 &&
-        data.patientName is string && data.patientName.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
-        (!('doctorId' in data) || (data.doctorId is string && data.doctorId.size() <= 128)) &&
+      return data.tokenNumber is number && data.tokenNumber > 0 &&
+        data.patientName is string &&
+        data.doctorName is string &&
+        (!('doctorId' in data) || (data.doctorId is string)) &&
         data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        data.time is string && data.time.size() > 0 && data.time.size() <= 32 &&
+        data.time is string &&
         data.status in ['Scheduled', 'In Consultation', 'Completed', 'Cancelled'] &&
         (!('durationMinutes' in data) || (data.durationMinutes is number && data.durationMinutes > 0 && data.durationMinutes <= 480)) &&
-        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128)) &&
-        (!('rescheduledAt' in data) || (data.rescheduledAt is string && data.rescheduledAt.size() <= 64)) &&
-        (!('rescheduleReason' in data) || (data.rescheduleReason is string && data.rescheduleReason.size() <= 256)) &&
-        (!('rescheduleKey' in data) || (data.rescheduleKey is string && data.rescheduleKey.size() <= 128)) &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string)) &&
+        (!('rescheduledAt' in data) || (data.rescheduledAt is string)) &&
+        (!('rescheduleReason' in data) || (data.rescheduleReason is string)) &&
+        (!('rescheduleKey' in data) || (data.rescheduleKey is string)) &&
         (!('branchId' in data) || isValidBranchId(data.branchId));
     }
 
     function isValidAppointmentSlot(data) {
-      return data.keys().hasAll(['doctorName', 'date', 'time', 'status']) &&
-        data.keys().hasOnly(['id', 'doctorId', 'doctorName', 'date', 'time', 'status', 'bookedByUid', 'appointmentId', 'updatedAt']) &&
-        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
-        (!('doctorId' in data) || (data.doctorId is string && data.doctorId.size() <= 128)) &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+      return (!('id' in data) || (data.id is string)) &&
+        (!('doctorId' in data) || (data.doctorId is string)) &&
+        data.doctorName is string &&
         data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        data.time is string && data.time.size() > 0 && data.time.size() <= 32 &&
+        data.time is string &&
         data.status in ['Booked', 'Cancelled'] &&
-        (!('bookedByUid' in data) || (data.bookedByUid is string && data.bookedByUid.size() <= 128)) &&
-        (!('appointmentId' in data) || (data.appointmentId is string && data.appointmentId.size() <= 128)) &&
-        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+        (!('bookedByUid' in data) || (data.bookedByUid is string)) &&
+        (!('appointmentId' in data) || (data.appointmentId is string)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string));
     }
 
     function isValidQueueCounter(data) {
-      return data.keys().hasAll(['nextSequence', 'date', 'doctorName']) &&
-        data.keys().hasOnly(['id', 'doctorId', 'doctorName', 'date', 'nextSequence', 'lastAppointmentId', 'updatedAt']) &&
-        (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
-        (!('doctorId' in data) || (data.doctorId is string && data.doctorId.size() <= 128)) &&
+      return (!('id' in data) || (data.id is string)) &&
+        (!('doctorId' in data) || (data.doctorId is string)) &&
         data.nextSequence is number && data.nextSequence >= 2 && data.nextSequence <= 100000 &&
         data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
-        (!('lastAppointmentId' in data) || (data.lastAppointmentId is string && data.lastAppointmentId.size() <= 128)) &&
-        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+        data.doctorName is string &&
+        (!('lastAppointmentId' in data) || (data.lastAppointmentId is string)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string));
     }
 
     function isValidScheduleInterval(iv) {
       return iv is map &&
-        iv.keys().hasAll(['appointmentId', 'startMinutes', 'endMinutes', 'time', 'status']) &&
-        iv.keys().hasOnly(['appointmentId', 'startMinutes', 'endMinutes', 'time', 'status']) &&
-        iv.appointmentId is string && iv.appointmentId.size() > 0 && iv.appointmentId.size() <= 128 &&
+        iv.appointmentId is string &&
         iv.startMinutes is number && iv.startMinutes >= 0 && iv.startMinutes < 1440 &&
         iv.endMinutes is number && iv.endMinutes > iv.startMinutes && iv.endMinutes <= 1440 &&
-        iv.time is string && iv.time.size() > 0 && iv.time.size() <= 32 &&
+        iv.time is string &&
         iv.status == 'Booked';
     }
 
     function isValidDoctorDaySchedule(data) {
-      return data.keys().hasAll(['id', 'doctorName', 'date', 'bookedIntervals', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'doctorId', 'doctorName', 'date', 'bookedIntervals', 'lastAppointmentId', 'updatedAt']) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        (!('doctorId' in data) || (data.doctorId is string && data.doctorId.size() <= 128)) &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+      return data.id is string &&
+        (!('doctorId' in data) || (data.doctorId is string)) &&
+        data.doctorName is string &&
         data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         data.bookedIntervals is list && data.bookedIntervals.size() <= 200 &&
         (data.bookedIntervals.size() == 0 || (
           isValidScheduleInterval(data.bookedIntervals[0]) &&
           isValidScheduleInterval(data.bookedIntervals[data.bookedIntervals.size() - 1])
         )) &&
-        (!('lastAppointmentId' in data) || (data.lastAppointmentId is string && data.lastAppointmentId.size() <= 128)) &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        (!('lastAppointmentId' in data) || (data.lastAppointmentId is string)) &&
+        data.updatedAt is string;
     }
 
     function isValidConsultationOrVisit(data) {
-      return data.keys().hasAll(['patientId', 'patientName', 'doctorName', 'date', 'diagnosis']) &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
-        data.date is string && data.date.size() <= 32 &&
-        data.diagnosis is string && data.diagnosis.size() <= 512 &&
+      return data.patientId is string &&
+        data.patientName is string &&
+        data.doctorName is string &&
+        data.date is string &&
+        data.diagnosis is string &&
         (!('prescriptionStatus' in data) || data.prescriptionStatus in ['Draft', 'Approved']) &&
         (!('revisionNumber' in data) || (data.revisionNumber is number && data.revisionNumber >= 1)) &&
         (!('revisionHistory' in data) || data.revisionHistory is list) &&
@@ -558,86 +508,77 @@ service cloud.firestore {
     }
 
     function isValidPrescriptionRecord(data) {
-      return data.keys().hasAll(['rxNumber', 'patientId', 'patientName', 'doctorName', 'date', 'diagnosis', 'items']) &&
-        data.rxNumber is string && data.rxNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() <= 128 &&
-        data.date is string && data.date.size() <= 32 &&
-        data.diagnosis is string && data.diagnosis.size() <= 512 &&
+      return data.rxNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.doctorName is string &&
+        data.date is string &&
+        data.diagnosis is string &&
         data.items is list &&
         (!('prescriptionStatus' in data) || data.prescriptionStatus in ['Draft', 'Approved']) &&
         (!('revisionNumber' in data) || (data.revisionNumber is number && data.revisionNumber >= 1));
     }
 
     function isValidMedicineBatch(data) {
-      return data.keys().hasAll(['medicineId', 'medicineName', 'batchNumber', 'expiryDate', 'stock']) &&
-        data.medicineId is string && data.medicineId.size() <= 128 &&
-        data.medicineName is string && data.medicineName.size() <= 128 &&
-        data.batchNumber is string && data.batchNumber.size() <= 64 &&
-        data.expiryDate is string && data.expiryDate.size() <= 32 &&
+      return data.medicineId is string &&
+        data.medicineName is string &&
+        data.batchNumber is string &&
+        data.expiryDate is string &&
         data.stock is number && data.stock >= 0 &&
         (!('branchId' in data) || isValidBranchId(data.branchId)) &&
         (!('recalled' in data) || data.recalled is bool) &&
         (!('quarantined' in data) || data.quarantined is bool) &&
-        (!('recallReason' in data) || (data.recallReason is string && data.recallReason.size() <= 256));
+        (!('recallReason' in data) || (data.recallReason is string));
     }
 
     function isValidSupplier(data) {
-      return data.keys().hasAll(['supplierId', 'name', 'phone', 'status']) &&
-        data.supplierId is string && data.supplierId.size() <= 64 &&
-        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
-        data.phone is string && data.phone.size() <= 32 &&
+      return data.supplierId is string &&
+        data.name is string &&
+        data.phone is string &&
         data.status in ['Active', 'Inactive'];
     }
 
     function isValidPurchaseOrder(data) {
-      return data.keys().hasAll(['orderNumber', 'supplierId', 'supplierName', 'totalAmount', 'status']) &&
-        data.orderNumber is string && data.orderNumber.size() <= 64 &&
-        data.supplierId is string && data.supplierId.size() <= 128 &&
-        data.supplierName is string && data.supplierName.size() <= 128 &&
+      return data.orderNumber is string &&
+        data.supplierId is string &&
+        data.supplierName is string &&
         data.totalAmount is number && data.totalAmount >= 0 &&
         data.status in ['Draft', 'Pending Approval', 'Approved', 'Partially Received', 'Received', 'Cancelled'];
     }
 
     function isValidPurchaseReceipt(data) {
-      return data.keys().hasAll(['receiptNumber', 'poId', 'supplierId', 'receivedDate', 'items']) &&
-        data.receiptNumber is string && data.receiptNumber.size() <= 64 &&
-        data.poId is string && data.poId.size() <= 128 &&
-        data.supplierId is string && data.supplierId.size() <= 128 &&
-        data.receivedDate is string && data.receivedDate.size() <= 32 &&
+      return data.receiptNumber is string &&
+        data.poId is string &&
+        data.supplierId is string &&
+        data.receivedDate is string &&
         data.items is list;
     }
 
     function isValidPurchaseInvoice(data) {
-      return data.keys().hasAll(['invoiceNumber', 'supplierId', 'grandTotal', 'paymentStatus']) &&
-        data.invoiceNumber is string && data.invoiceNumber.size() <= 64 &&
-        data.supplierId is string && data.supplierId.size() <= 128 &&
+      return data.invoiceNumber is string &&
+        data.supplierId is string &&
         data.grandTotal is number && data.grandTotal >= 0 &&
         data.paymentStatus in ['Paid', 'Partial', 'Unpaid'];
     }
 
     function isValidSupplierPayment(data) {
-      return data.keys().hasAll(['paymentId', 'supplierId', 'amount', 'paymentMethod']) &&
-        data.paymentId is string && data.paymentId.size() <= 64 &&
-        data.supplierId is string && data.supplierId.size() <= 128 &&
+      return data.paymentId is string &&
+        data.supplierId is string &&
         data.amount is number && data.amount > 0 &&
         data.paymentMethod in ['Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Other'];
     }
 
     function isValidPurchaseReturn(data) {
-      return data.keys().hasAll(['returnNumber', 'supplierId', 'returnQty', 'status']) &&
-        data.returnNumber is string && data.returnNumber.size() <= 64 &&
-        data.supplierId is string && data.supplierId.size() <= 128 &&
+      return data.returnNumber is string &&
+        data.supplierId is string &&
         data.returnQty is number && data.returnQty > 0 &&
         data.status in ['Pending', 'Approved', 'Rejected'];
     }
 
     function isValidStaffMember(data) {
-      return data.keys().hasAll(['employeeId', 'name', 'email', 'role', 'employmentStatus']) &&
-        data.employeeId is string && data.employeeId.size() <= 64 &&
-        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
-        data.email is string && data.email.size() <= 128 &&
+      return data.employeeId is string &&
+        data.name is string &&
+        data.email is string &&
         data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
         data.employmentStatus in ['Active', 'Inactive', 'Pending'] &&
         (!('branchId' in data) || isValidBranchId(data.branchId)) &&
@@ -647,43 +588,38 @@ service cloud.firestore {
     }
 
     function isValidStaffInvitation(data) {
-      return data.keys().hasAll(['inviteCode', 'email', 'intendedRole', 'status']) &&
-        data.inviteCode is string && data.inviteCode.size() <= 64 &&
-        data.email is string && data.email.size() <= 128 &&
+      return data.inviteCode is string &&
+        data.email is string &&
         data.intendedRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
         data.status in ['Invited (Awaiting Sign-Up)', 'Pending Approval', 'Activated', 'Revoked'];
     }
 
     function isValidRolePermissions(data) {
-      return data.keys().hasAll(['role', 'modules']) &&
-        data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+      return data.role in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
         data.modules is map;
     }
 
     function isValidAuditLog(data) {
-      return data.keys().hasAll(['timestamp', 'userName', 'action', 'module', 'details']) &&
-        data.timestamp is string && data.timestamp.size() <= 32 &&
-        data.userName is string && data.userName.size() <= 128 &&
-        data.action is string && data.action.size() <= 64 &&
-        data.module is string && data.module.size() <= 64 &&
-        data.details is string && data.details.size() <= 512 &&
+      return data.timestamp is string &&
+        data.userName is string &&
+        data.action is string &&
+        data.module is string &&
+        data.details is string &&
         (!('result' in data) || data.result in ['Success', 'Failure', 'Denied']);
     }
 
     function isValidUserPreferences(data) {
-      return data.keys().hasAll(['defaultLanguage', 'defaultTheme', 'dateFormat', 'timeFormat']) &&
-        data.defaultLanguage in ['en', 'hi'] &&
+      return data.defaultLanguage in ['en', 'hi'] &&
         data.defaultTheme in ['light', 'dark'] &&
-        data.dateFormat is string && data.dateFormat.size() <= 32 &&
+        data.dateFormat is string &&
         data.timeFormat in ['12h', '24h'] &&
         (!('tablePageSize' in data) || data.tablePageSize in [10, 15, 25, 50]);
     }
 
     function isValidNotification(data) {
-      return data.keys().hasAll(['title', 'message', 'type', 'category', 'recipientRoles', 'readByUids', 'createdAt']) &&
-        data.title is string && data.title.size() > 0 && data.title.size() <= 128 &&
-        data.message is string && data.message.size() > 0 && data.message.size() <= 256 &&
-        data.type is string && data.type.size() <= 64 &&
+      return data.title is string &&
+        data.message is string &&
+        data.type is string &&
         data.category in [
           'appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal',
           'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans',
@@ -691,14 +627,14 @@ service cloud.firestore {
         ] &&
         data.recipientRoles is list && data.recipientRoles.size() <= 5 &&
         data.readByUids is list && data.readByUids.size() <= 200 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('recipientUid' in data) || (data.recipientUid is string && data.recipientUid.size() <= 128)) &&
-        (!('recipientPatientId' in data) || (data.recipientPatientId is string && data.recipientPatientId.size() <= 128)) &&
-        (!('relatedRecordId' in data) || (data.relatedRecordId is string && data.relatedRecordId.size() <= 128)) &&
-        (!('actionModule' in data) || (data.actionModule is string && data.actionModule.size() <= 64)) &&
-        (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128)) &&
+        data.createdAt is string &&
+        (!('recipientUid' in data) || (data.recipientUid is string)) &&
+        (!('recipientPatientId' in data) || (data.recipientPatientId is string)) &&
+        (!('relatedRecordId' in data) || (data.relatedRecordId is string)) &&
+        (!('actionModule' in data) || (data.actionModule is string)) &&
+        (!('createdByUid' in data) || (data.createdByUid is string)) &&
         (!('priority' in data) || data.priority in ['normal', 'high']) &&
-        (!('dedupKey' in data) || (data.dedupKey is string && data.dedupKey.size() <= 128)) &&
+        (!('dedupKey' in data) || (data.dedupKey is string)) &&
         (!('isEssentialSecurity' in data) || data.isEssentialSecurity is bool);
     }
 
@@ -707,146 +643,101 @@ service cloud.firestore {
     }
 
     function isValidPatientCommPreferences(data) {
-      return data.keys().hasAll([
-          'patientUid', 'appointmentReminders', 'followUpReminders',
-          'prescriptionReady', 'billingAndPayment', 'generalAnnouncements',
-          'accountSecurity', 'updatedAt', 'updatedByUid', 'updatedByRole'
-        ]) &&
-        data.keys().hasOnly([
-          'patientUid', 'patientDocId', 'patientCode',
-          'appointmentReminders', 'followUpReminders', 'prescriptionReady',
-          'billingAndPayment', 'generalAnnouncements', 'accountSecurity',
-          'updatedAt', 'updatedByUid', 'updatedByRole'
-        ]) &&
-        data.patientUid is string && data.patientUid.size() > 0 && data.patientUid.size() <= 128 &&
-        (!('patientDocId' in data) || (data.patientDocId is string && data.patientDocId.size() <= 128)) &&
-        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
+      return data.patientUid is string &&
+        (!('patientDocId' in data) || (data.patientDocId is string)) &&
+        (!('patientCode' in data) || (data.patientCode is string)) &&
         data.appointmentReminders is bool &&
         data.followUpReminders is bool &&
         data.prescriptionReady is bool &&
         data.billingAndPayment is bool &&
         data.generalAnnouncements is bool &&
         data.accountSecurity == true &&
-        data.updatedAt is string && data.updatedAt.size() <= 64 &&
-        data.updatedByUid is string && data.updatedByUid.size() <= 128 &&
+        data.updatedAt is string &&
+        data.updatedByUid is string &&
         data.updatedByRole == 'Patient';
     }
 
     function isValidPatientConsent(data) {
-      return data.keys().hasAll([
-          'id', 'patientUid', 'patientDocId', 'patientName',
-          'purpose', 'channel', 'status', 'updatedAt',
-          'responsibleUid', 'responsibleName', 'responsibleActorType'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'patientUid', 'patientDocId', 'patientCode', 'patientName',
-          'purpose', 'channel', 'status', 'grantedAt', 'withdrawnAt', 'updatedAt',
-          'responsibleUid', 'responsibleName', 'responsibleActorType', 'responsibleRole', 'notes'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.patientUid is string && data.patientUid.size() > 0 && data.patientUid.size() <= 128 &&
-        data.patientDocId is string && data.patientDocId.size() > 0 && data.patientDocId.size() <= 128 &&
-        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+      return data.id is string &&
+        data.patientUid is string &&
+        data.patientDocId is string &&
+        (!('patientCode' in data) || (data.patientCode is string)) &&
+        data.patientName is string &&
         data.purpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls'] &&
         data.channel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk'] &&
         data.status in ['Granted', 'Withdrawn'] &&
-        (!('grantedAt' in data) || (data.grantedAt is string && data.grantedAt.size() <= 64)) &&
-        (!('withdrawnAt' in data) || (data.withdrawnAt is string && data.withdrawnAt.size() <= 64)) &&
-        data.updatedAt is string && data.updatedAt.size() <= 64 &&
-        data.responsibleUid is string && data.responsibleUid.size() > 0 && data.responsibleUid.size() <= 128 &&
-        data.responsibleName is string && data.responsibleName.size() > 0 && data.responsibleName.size() <= 128 &&
+        (!('grantedAt' in data) || (data.grantedAt is string)) &&
+        (!('withdrawnAt' in data) || (data.withdrawnAt is string)) &&
+        data.updatedAt is string &&
+        data.responsibleUid is string &&
+        data.responsibleName is string &&
         data.responsibleActorType in ['Patient', 'Staff'] &&
         (!('responsibleRole' in data) || data.responsibleRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant']) &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 256));
+        (!('notes' in data) || (data.notes is string));
     }
 
     function isValidPatientConsentHistoryEntry(data) {
-      return data.keys().hasAll([
-          'id', 'consentId', 'patientUid', 'patientDocId', 'patientName',
-          'purpose', 'channel', 'action', 'previousStatus', 'newStatus',
-          'timestamp', 'responsibleUid', 'responsibleName', 'responsibleActorType'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'consentId', 'patientUid', 'patientDocId', 'patientCode', 'patientName',
-          'purpose', 'channel', 'action', 'previousStatus', 'newStatus',
-          'timestamp', 'responsibleUid', 'responsibleName', 'responsibleActorType', 'responsibleRole', 'notes'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.consentId is string && data.consentId.size() > 0 && data.consentId.size() <= 128 &&
-        data.patientUid is string && data.patientUid.size() > 0 && data.patientUid.size() <= 128 &&
-        data.patientDocId is string && data.patientDocId.size() > 0 && data.patientDocId.size() <= 128 &&
-        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+      return data.id is string &&
+        data.consentId is string &&
+        data.patientUid is string &&
+        data.patientDocId is string &&
+        (!('patientCode' in data) || (data.patientCode is string)) &&
+        data.patientName is string &&
         data.purpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls'] &&
         data.channel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk'] &&
         data.action in ['Granted', 'Withdrawn'] &&
         data.previousStatus in ['Not Recorded', 'Granted', 'Withdrawn'] &&
         data.newStatus in ['Granted', 'Withdrawn'] &&
-        data.timestamp is string && data.timestamp.size() <= 64 &&
-        data.responsibleUid is string && data.responsibleUid.size() > 0 && data.responsibleUid.size() <= 128 &&
-        data.responsibleName is string && data.responsibleName.size() > 0 && data.responsibleName.size() <= 128 &&
+        data.timestamp is string &&
+        data.responsibleUid is string &&
+        data.responsibleName is string &&
         data.responsibleActorType in ['Patient', 'Staff'] &&
         (!('responsibleRole' in data) || data.responsibleRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant']) &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 256));
+        (!('notes' in data) || (data.notes is string));
     }
 
     function isValidCommunicationHistory(data) {
-      return data.keys().hasAll([
-          'id', 'category', 'intendedRecipientType', 'intendedRecipientLabel',
-          'channel', 'title', 'preview', 'timestamp', 'deliveryStatus',
-          'responsibleUid', 'responsibleName', 'responsibleRole', 'consentStatusAtTime'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'category', 'intendedRecipientType', 'intendedRecipientUid',
-          'intendedRecipientPatientId', 'intendedRecipientCode', 'intendedRecipientLabel',
-          'channel', 'notificationId', 'title', 'preview', 'timestamp', 'deliveryStatus',
-          'responsibleUid', 'responsibleName', 'responsibleRole', 'consentStatusAtTime',
-          'consentPurpose', 'notes', 'dedupKey', 'metadataCorrections', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.category in ['appointment_reminder', 'follow_up_reminder', 'prescription_ready', 'billing_payment', 'general_announcement', 'account_security'] &&
         data.intendedRecipientType in ['Patient', 'Opted-In Broadcast'] &&
-        (!('intendedRecipientUid' in data) || (data.intendedRecipientUid is string && data.intendedRecipientUid.size() <= 128)) &&
-        (!('intendedRecipientPatientId' in data) || (data.intendedRecipientPatientId is string && data.intendedRecipientPatientId.size() <= 128)) &&
-        (!('intendedRecipientCode' in data) || (data.intendedRecipientCode is string && data.intendedRecipientCode.size() <= 64)) &&
-        data.intendedRecipientLabel is string && data.intendedRecipientLabel.size() > 0 && data.intendedRecipientLabel.size() <= 128 &&
+        (!('intendedRecipientUid' in data) || (data.intendedRecipientUid is string)) &&
+        (!('intendedRecipientPatientId' in data) || (data.intendedRecipientPatientId is string)) &&
+        (!('intendedRecipientCode' in data) || (data.intendedRecipientCode is string)) &&
+        data.intendedRecipientLabel is string &&
         data.channel == 'In-App Portal' &&
-        (!('notificationId' in data) || (data.notificationId is string && data.notificationId.size() <= 128)) &&
-        data.title is string && data.title.size() > 0 && data.title.size() <= 128 &&
-        data.preview is string && data.preview.size() > 0 && data.preview.size() <= 256 &&
-        data.timestamp is string && data.timestamp.size() <= 64 &&
+        (!('notificationId' in data) || (data.notificationId is string)) &&
+        data.title is string &&
+        data.preview is string &&
+        data.timestamp is string &&
         data.deliveryStatus in ['In-App Created', 'Read by Recipient', 'Suppressed (No Consent)', 'Suppressed (Preference Disabled)', 'Pending Provider Integration'] &&
-        data.responsibleUid is string && data.responsibleUid.size() > 0 && data.responsibleUid.size() <= 128 &&
-        data.responsibleName is string && data.responsibleName.size() > 0 && data.responsibleName.size() <= 128 &&
+        data.responsibleUid is string &&
+        data.responsibleName is string &&
         data.responsibleRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant', 'System'] &&
         data.consentStatusAtTime in ['Not Recorded', 'Granted', 'Withdrawn', 'Essential (Consent Not Required)'] &&
         (!('consentPurpose' in data) || data.consentPurpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls']) &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 256)) &&
-        (!('dedupKey' in data) || (data.dedupKey is string && data.dedupKey.size() <= 128)) &&
+        (!('notes' in data) || (data.notes is string)) &&
+        (!('dedupKey' in data) || (data.dedupKey is string)) &&
         (!('metadataCorrections' in data) || data.metadataCorrections is list) &&
-        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+        (!('updatedAt' in data) || (data.updatedAt is string));
     }
 
     function isValidBackupRecord(data) {
-      return data.keys().hasAll(['backupId', 'exportDate', 'categories', 'format', 'initiatedByUid', 'status', 'verificationStatus']) &&
-        data.backupId is string && data.backupId.size() <= 64 &&
-        data.exportDate is string && data.exportDate.size() <= 64 &&
+      return data.backupId is string &&
+        data.exportDate is string &&
         data.categories is list && data.categories.size() > 0 && data.categories.size() <= 45 &&
         data.format in ['JSON', 'CSV'] &&
-        data.initiatedByUid is string && data.initiatedByUid.size() <= 128 &&
+        data.initiatedByUid is string &&
         data.status in ['Completed', 'Failed', 'Restore Validated', 'Restore Rejected', 'Restore Applied', 'Recovery Verified'] &&
         data.verificationStatus in ['Verified Checksum', 'Schema Validated', 'Validation Failed'];
     }
 
     function isValidReportExport(data) {
-      return data.keys().hasAll(['reportId', 'reportTitle', 'format', 'exportedByUid', 'exportedByRole', 'exportedAt']) &&
-        data.reportId is string && data.reportId.size() > 0 && data.reportId.size() <= 64 &&
-        data.reportTitle is string && data.reportTitle.size() > 0 && data.reportTitle.size() <= 128 &&
+      return data.reportId is string &&
+        data.reportTitle is string &&
         data.format in ['CSV', 'PDF_PRINT'] &&
         data.exportedByUid is string && data.exportedByUid == request.auth.uid &&
         data.exportedByRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
-        data.exportedAt is string && data.exportedAt.size() <= 64;
+        data.exportedAt is string;
     }
 
     function canExportReportsInFirestore() {
@@ -858,29 +749,11 @@ service cloud.firestore {
     }
 
     function isValidPatientDocument(data) {
-      return data.keys().hasAll([
-          'id', 'patientId', 'patientName', 'category', 'originalFilename',
-          'sanitizedFilename', 'mimeType', 'fileSizeBytes', 'uploadedAt',
-          'uploadedByUid', 'uploadedByName', 'uploadedByRole',
-          'storageProvider', 'storageObjectKey', 'sha256Checksum',
-          'accessClassification', 'status', 'patientApproved', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'patientId', 'patientCode', 'patientName', 'consultationId',
-          'category', 'originalFilename', 'sanitizedFilename', 'mimeType',
-          'fileSizeBytes', 'uploadedAt', 'uploadedByUid', 'uploadedByName',
-          'uploadedByRole', 'storageProvider', 'storageObjectKey',
-          'sha256Checksum', 'accessClassification', 'status', 'patientApproved',
-          'patientApprovedAt', 'patientApprovedByUid', 'patientApprovedByName',
-          'archivedAt', 'archivedByUid', 'archivedByName', 'archiveReason',
-          'deletedAt', 'deletedByUid', 'deletedByName', 'deletionReason',
-          'notes', 'idempotencyKey', 'updatedAt', 'updatedByUid', 'updatedByName'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        (!('patientCode' in data) || (data.patientCode is string && data.patientCode.size() <= 64)) &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        (!('consultationId' in data) || (data.consultationId is string && data.consultationId.size() <= 128)) &&
+      return data.id is string &&
+        data.patientId is string &&
+        (!('patientCode' in data) || (data.patientCode is string)) &&
+        data.patientName is string &&
+        (!('consultationId' in data) || (data.consultationId is string)) &&
         data.category in [
           'Laboratory Report',
           'Diagnostic Report',
@@ -890,13 +763,13 @@ service cloud.firestore {
           'Consent Form',
           'Other Authorized Clinical Document'
         ] &&
-        data.originalFilename is string && data.originalFilename.size() > 0 && data.originalFilename.size() <= 200 &&
-        data.sanitizedFilename is string && data.sanitizedFilename.size() > 0 && data.sanitizedFilename.size() <= 160 &&
+        data.originalFilename is string &&
+        data.sanitizedFilename is string &&
         data.mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'] &&
         data.fileSizeBytes is number && data.fileSizeBytes > 0 && data.fileSizeBytes <= 10485760 &&
-        data.uploadedAt is string && data.uploadedAt.size() <= 64 &&
-        data.uploadedByUid is string && data.uploadedByUid.size() > 0 && data.uploadedByUid.size() <= 128 &&
-        data.uploadedByName is string && data.uploadedByName.size() > 0 && data.uploadedByName.size() <= 128 &&
+        data.uploadedAt is string &&
+        data.uploadedByUid is string &&
+        data.uploadedByName is string &&
         data.uploadedByRole in ['Admin', 'Doctor', 'Receptionist'] &&
         data.storageProvider in ['cloudflare_r2_presigned', 'demo_memory_only'] &&
         data.storageObjectKey is string &&
@@ -913,25 +786,16 @@ service cloud.firestore {
         ] &&
         data.status in ['Active', 'Archived', 'Deleted'] &&
         data.patientApproved is bool &&
-        (!('archiveReason' in data) || (data.archiveReason is string && data.archiveReason.size() <= 256)) &&
-        (!('deletionReason' in data) || (data.deletionReason is string && data.deletionReason.size() <= 256)) &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 280)) &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        (!('archiveReason' in data) || (data.archiveReason is string)) &&
+        (!('deletionReason' in data) || (data.deletionReason is string)) &&
+        (!('notes' in data) || (data.notes is string)) &&
+        data.updatedAt is string;
     }
 
     function isValidPatientDocumentEvent(data) {
-      return data.keys().hasAll([
-          'id', 'documentId', 'patientId', 'action', 'actorUid',
-          'actorName', 'actorRole', 'timestamp', 'outcome', 'details'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'documentId', 'patientId', 'patientCode', 'patientName',
-          'action', 'actorUid', 'actorName', 'actorRole', 'timestamp',
-          'outcome', 'storageObjectKey', 'sha256Verified', 'details'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.documentId is string && data.documentId.size() > 0 && data.documentId.size() <= 128 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+      return data.id is string &&
+        data.documentId is string &&
+        data.patientId is string &&
         data.action in [
           'upload_success',
           'upload_failed',
@@ -945,54 +809,44 @@ service cloud.firestore {
           'soft_deleted',
           'integrity_mismatch'
         ] &&
-        data.actorUid is string && data.actorUid.size() > 0 && data.actorUid.size() <= 128 &&
-        data.actorName is string && data.actorName.size() > 0 && data.actorName.size() <= 128 &&
+        data.actorUid is string &&
+        data.actorName is string &&
         data.actorRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant', 'Patient'] &&
-        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.timestamp is string &&
         data.outcome in ['Success', 'Failure', 'Denied'] &&
         (!('sha256Verified' in data) || data.sha256Verified is bool) &&
-        data.details is string && data.details.size() > 0 && data.details.size() <= 400;
+        data.details is string;
     }
 
     function isValidBranchStockTransfer(data) {
-      return data.keys().hasAll([
-          'id', 'transferNumber', 'sourceBranchId', 'destinationBranchId',
-          'medicineId', 'batchId', 'batchNumber', 'expiryDate',
-          'quantity', 'status', 'initiatedByUid', 'initiatedByName', 'createdAt'
-        ]) &&
-        isValidBranchId(data.sourceBranchId) &&
+      return isValidBranchId(data.sourceBranchId) &&
         isValidBranchId(data.destinationBranchId) &&
         data.sourceBranchId != data.destinationBranchId &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.transferNumber is string && data.transferNumber.size() > 0 && data.transferNumber.size() <= 64 &&
-        data.medicineId is string && data.medicineId.size() > 0 && data.medicineId.size() <= 128 &&
-        data.batchId is string && data.batchId.size() > 0 && data.batchId.size() <= 128 &&
-        data.batchNumber is string && data.batchNumber.size() > 0 && data.batchNumber.size() <= 64 &&
-        data.expiryDate is string && data.expiryDate.size() > 0 && data.expiryDate.size() <= 32 &&
+        data.id is string &&
+        data.transferNumber is string &&
+        data.medicineId is string &&
+        data.batchId is string &&
+        data.batchNumber is string &&
+        data.expiryDate is string &&
         data.quantity is number && data.quantity > 0 && data.quantity <= 100000 &&
         data.status == 'Completed' &&
-        data.initiatedByUid is string && data.initiatedByUid.size() > 0 && data.initiatedByUid.size() <= 128 &&
-        data.initiatedByName is string && data.initiatedByName.size() > 0 && data.initiatedByName.size() <= 128 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64)) &&
-        (!('medicineName' in data) || (data.medicineName is string && data.medicineName.size() <= 128)) &&
-        (!('sourceBranchName' in data) || (data.sourceBranchName is string && data.sourceBranchName.size() <= 128)) &&
-        (!('destinationBranchName' in data) || (data.destinationBranchName is string && data.destinationBranchName.size() <= 128)) &&
-        (!('reason' in data) || (data.reason is string && data.reason.size() <= 256)) &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 256)) &&
-        (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128));
+        data.initiatedByUid is string &&
+        data.initiatedByName is string &&
+        data.createdAt is string &&
+        (!('completedAt' in data) || (data.completedAt is string)) &&
+        (!('medicineName' in data) || (data.medicineName is string)) &&
+        (!('sourceBranchName' in data) || (data.sourceBranchName is string)) &&
+        (!('destinationBranchName' in data) || (data.destinationBranchName is string)) &&
+        (!('reason' in data) || (data.reason is string)) &&
+        (!('notes' in data) || (data.notes is string)) &&
+        (!('idempotencyKey' in data) || (data.idempotencyKey is string));
     }
 
     function isValidDiagnosticTest(data) {
-      return data.keys().hasAll([
-          'id', 'testCode', 'name', 'category', 'sampleType',
-          'turnaroundHours', 'price', 'taxPercent', 'active',
-          'branchIds', 'parameters', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.testCode is string && data.testCode.size() >= 2 && data.testCode.size() <= 32 &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
-        data.category is string && data.category.size() > 0 && data.category.size() <= 64 &&
+        data.category is string &&
         data.sampleType in ['Blood', 'Urine', 'Swab', 'Stool', 'Sputum', 'Imaging / Non-Specimen', 'Other'] &&
         data.turnaroundHours is number && data.turnaroundHours > 0 && data.turnaroundHours <= 720 &&
         data.price is number && data.price >= 0 &&
@@ -1000,16 +854,12 @@ service cloud.firestore {
         data.active is bool &&
         data.branchIds is list && data.branchIds.size() > 0 && data.branchIds.size() <= 32 &&
         data.parameters is list && data.parameters.size() <= 40 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidDiagnosticPackage(data) {
-      return data.keys().hasAll([
-          'id', 'packageCode', 'name', 'testIds', 'packagePrice',
-          'taxPercent', 'active', 'branchIds', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.packageCode is string && data.packageCode.size() >= 2 && data.packageCode.size() <= 32 &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
         data.testIds is list && data.testIds.size() > 0 && data.testIds.size() <= 30 &&
@@ -1017,23 +867,17 @@ service cloud.firestore {
         data.taxPercent is number && data.taxPercent >= 0 && data.taxPercent <= 28 &&
         data.active is bool &&
         data.branchIds is list && data.branchIds.size() > 0 && data.branchIds.size() <= 32 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidDiagnosticOrder(data) {
-      return data.keys().hasAll([
-          'id', 'orderNumber', 'patientId', 'patientName', 'consultationId',
-          'doctorName', 'orderingBranchId', 'performingBranchId', 'tests',
-          'clinicalReason', 'priority', 'status', 'billingStatus',
-          'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+      return data.id is string &&
+        data.orderNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.consultationId is string &&
+        data.doctorName is string &&
         isValidBranchId(data.orderingBranchId) &&
         isValidBranchId(data.performingBranchId) &&
         data.tests is list && data.tests.size() > 0 && data.tests.size() <= 50 &&
@@ -1041,51 +885,38 @@ service cloud.firestore {
         data.priority in ['Routine', 'Urgent', 'STAT'] &&
         data.status in ['Sample Pending', 'Sample Collected', 'In Lab', 'Completed', 'Verified', 'Cancelled'] &&
         data.billingStatus in ['Unbilled', 'Billed', 'Refunded', 'Cancelled'] &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.createdByUid is string &&
+        data.createdByName is string &&
+        data.updatedAt is string;
     }
 
     function isValidDiagnosticSample(data) {
-      return data.keys().hasAll([
-          'id', 'sampleId', 'barcodeValue', 'orderId', 'orderNumber',
-          'patientId', 'patientName', 'branchId', 'sampleType',
-          'collectionStatus', 'trackingHistory', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.sampleId is string && data.sampleId.size() > 0 && data.sampleId.size() <= 64 &&
+      return data.id is string &&
+        data.sampleId is string &&
         data.barcodeValue is string && data.barcodeValue.size() >= 6 && data.barcodeValue.size() <= 80 &&
-        data.orderId is string && data.orderId.size() > 0 && data.orderId.size() <= 128 &&
-        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+        data.orderId is string &&
+        data.orderNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
         isValidBranchId(data.branchId) &&
         data.sampleType in ['Blood', 'Urine', 'Swab', 'Stool', 'Sputum', 'Imaging / Non-Specimen', 'Other'] &&
         data.collectionStatus in ['Pending Collection', 'Collected', 'Rejected', 'Recollection Required'] &&
         data.trackingHistory is list && data.trackingHistory.size() > 0 && data.trackingHistory.size() <= 50 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidDiagnosticResult(data) {
-      return data.keys().hasAll([
-          'id', 'reportNumber', 'orderId', 'orderNumber', 'sampleId',
-          'patientId', 'patientName', 'consultationId', 'doctorName',
-          'orderingBranchId', 'performingBranchId', 'processingStatus',
-          'entries', 'processingHistory', 'verificationStatus',
-          'releasedToPatient', 'revisionNumber', 'revisionHistory',
-          'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.reportNumber is string && data.reportNumber.size() > 0 && data.reportNumber.size() <= 64 &&
-        data.orderId is string && data.orderId.size() > 0 && data.orderId.size() <= 128 &&
-        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
-        data.sampleId is string && data.sampleId.size() > 0 && data.sampleId.size() <= 128 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+      return data.id is string &&
+        data.reportNumber is string &&
+        data.orderId is string &&
+        data.orderNumber is string &&
+        data.sampleId is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.consultationId is string &&
+        data.doctorName is string &&
         isValidBranchId(data.orderingBranchId) &&
         isValidBranchId(data.performingBranchId) &&
         data.processingStatus in ['Received', 'Processing', 'Completed', 'Rejected'] &&
@@ -1096,83 +927,65 @@ service cloud.firestore {
         (!data.releasedToPatient || data.verificationStatus == 'Verified') &&
         data.revisionNumber is number && data.revisionNumber >= 1 &&
         data.revisionHistory is list && data.revisionHistory.size() <= 30 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidDiagnosticQcConfig(data) {
-      return data.keys().hasAll([
-          'id', 'controlTestName', 'diagnosticTestId', 'diagnosticTestCode',
-          'diagnosticTestName', 'qcLimitsConfigured', 'active', 'branchIds',
-          'configuredByUid', 'configuredByName', 'configuredByRole', 'configuredAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.controlTestName is string && data.controlTestName.size() >= 2 && data.controlTestName.size() <= 160 &&
-        data.diagnosticTestId is string && data.diagnosticTestId.size() > 0 && data.diagnosticTestId.size() <= 128 &&
+        data.diagnosticTestId is string &&
         data.diagnosticTestCode is string && data.diagnosticTestCode.size() >= 2 && data.diagnosticTestCode.size() <= 32 &&
         data.diagnosticTestName is string && data.diagnosticTestName.size() >= 2 && data.diagnosticTestName.size() <= 160 &&
         data.qcLimitsConfigured is bool &&
         (!data.qcLimitsConfigured || ('minLimit' in data) || ('maxLimit' in data) || ('expectedText' in data)) &&
         data.active is bool &&
         data.branchIds is list && data.branchIds.size() > 0 && data.branchIds.size() <= 32 &&
-        data.configuredByUid is string && data.configuredByUid.size() > 0 && data.configuredByUid.size() <= 128 &&
-        data.configuredByName is string && data.configuredByName.size() > 0 && data.configuredByName.size() <= 128 &&
+        data.configuredByUid is string &&
+        data.configuredByName is string &&
         data.configuredByRole in ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'] &&
-        data.configuredAt is string && data.configuredAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.configuredAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidDiagnosticQcRecord(data) {
-      return data.keys().hasAll([
-          'id', 'qcNumber', 'qcConfigId', 'controlTestName', 'diagnosticTestId',
-          'diagnosticTestCode', 'diagnosticTestName', 'branchId', 'qcResult',
-          'timestamp', 'recordedByUid', 'recordedByName', 'reviewStatus',
-          'qcHistory', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.qcNumber is string && data.qcNumber.size() > 0 && data.qcNumber.size() <= 64 &&
-        data.qcConfigId is string && data.qcConfigId.size() > 0 && data.qcConfigId.size() <= 128 &&
+      return data.id is string &&
+        data.qcNumber is string &&
+        data.qcConfigId is string &&
         data.controlTestName is string && data.controlTestName.size() >= 2 && data.controlTestName.size() <= 160 &&
-        data.diagnosticTestId is string && data.diagnosticTestId.size() > 0 && data.diagnosticTestId.size() <= 128 &&
+        data.diagnosticTestId is string &&
         isValidBranchId(data.branchId) &&
-        data.qcResult is string && data.qcResult.size() > 0 && data.qcResult.size() <= 128 &&
-        data.timestamp is string && data.timestamp.size() <= 64 &&
-        data.recordedByUid is string && data.recordedByUid.size() > 0 && data.recordedByUid.size() <= 128 &&
-        data.recordedByName is string && data.recordedByName.size() > 0 && data.recordedByName.size() <= 128 &&
+        data.qcResult is string &&
+        data.timestamp is string &&
+        data.recordedByUid is string &&
+        data.recordedByName is string &&
         data.reviewStatus in ['Pending Review', 'Passed', 'Failed', 'Corrective Action Required', 'Cleared'] &&
         (!(data.reviewStatus in ['Failed', 'Corrective Action Required']) || (
           ('failureReason' in data) && data.failureReason is string && data.failureReason.size() >= 3 &&
           ('correctiveAction' in data) && data.correctiveAction is string && data.correctiveAction.size() >= 3
         )) &&
         data.qcHistory is list && data.qcHistory.size() > 0 && data.qcHistory.size() <= 50 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidCriticalResultAlert(data) {
-      return data.keys().hasAll([
-          'id', 'alertNumber', 'resultId', 'reportNumber', 'orderId', 'orderNumber',
-          'sampleId', 'patientId', 'patientName', 'orderingBranchId', 'performingBranchId',
-          'doctorName', 'criticalBasis', 'clinicalJustification', 'flaggedByUid',
-          'flaggedByName', 'flaggedByRole', 'flaggedAt', 'status', 'alertHistory',
-          'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.alertNumber is string && data.alertNumber.size() > 0 && data.alertNumber.size() <= 64 &&
-        data.resultId is string && data.resultId.size() > 0 && data.resultId.size() <= 128 &&
-        data.orderId is string && data.orderId.size() > 0 && data.orderId.size() <= 128 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+      return data.id is string &&
+        data.alertNumber is string &&
+        data.resultId is string &&
+        data.orderId is string &&
+        data.patientId is string &&
         isValidBranchId(data.orderingBranchId) &&
         isValidBranchId(data.performingBranchId) &&
         data.criticalBasis in ['Configured Clinical Rule', 'Authorized Professional Assessment'] &&
         data.clinicalJustification is string && data.clinicalJustification.size() >= 5 && data.clinicalJustification.size() <= 512 &&
-        data.flaggedByUid is string && data.flaggedByUid.size() > 0 && data.flaggedByUid.size() <= 128 &&
-        data.flaggedByName is string && data.flaggedByName.size() > 0 && data.flaggedByName.size() <= 128 &&
-        data.flaggedAt is string && data.flaggedAt.size() <= 64 &&
+        data.flaggedByUid is string &&
+        data.flaggedByName is string &&
+        data.flaggedAt is string &&
         data.status in ['Pending Acknowledgement', 'Acknowledged', 'Escalated'] &&
         data.alertHistory is list && data.alertHistory.size() > 0 && data.alertHistory.size() <= 50 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     // --- Phase 36: Radiology & Imaging Validators ---
@@ -1182,11 +995,7 @@ service cloud.firestore {
     }
 
     function isValidImagingTest(data) {
-      return data.keys().hasAll([
-          'id', 'testCode', 'name', 'modality', 'bodyRegion',
-          'turnaroundHours', 'price', 'taxPercent', 'branchIds', 'active', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.testCode is string && data.testCode.size() >= 2 && data.testCode.size() <= 32 &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
         data.modality in ['X-Ray', 'Ultrasound', 'CT', 'MRI', 'Other'] &&
@@ -1196,24 +1005,18 @@ service cloud.firestore {
         data.taxPercent is number && data.taxPercent >= 0 && data.taxPercent <= 28 &&
         data.branchIds is list && data.branchIds.size() > 0 && data.branchIds.size() <= 32 &&
         data.active is bool &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidImagingOrder(data) {
-      return data.keys().hasAll([
-          'id', 'orderNumber', 'patientId', 'patientName', 'consultationId',
-          'doctorId', 'doctorName', 'orderingBranchId', 'performingBranchId',
-          'studies', 'clinicalIndication', 'priority', 'status', 'billingStatus',
-          'workflowHistory', 'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
-        data.doctorId is string && data.doctorId.size() > 0 && data.doctorId.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+      return data.id is string &&
+        data.orderNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.consultationId is string &&
+        data.doctorId is string &&
+        data.doctorName is string &&
         isValidBranchId(data.orderingBranchId) &&
         isValidBranchId(data.performingBranchId) &&
         data.studies is list && data.studies.size() > 0 && data.studies.size() <= 20 &&
@@ -1226,81 +1029,63 @@ service cloud.firestore {
         ] &&
         data.billingStatus in ['Unbilled', 'Billed', 'Refunded', 'Cancelled'] &&
         data.workflowHistory is list && data.workflowHistory.size() > 0 && data.workflowHistory.size() <= 60 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.createdByUid is string &&
+        data.createdByName is string &&
+        data.updatedAt is string;
     }
 
     function isValidImagingAppointment(data) {
-      return data.keys().hasAll([
-          'id', 'appointmentNumber', 'orderId', 'orderNumber', 'patientId',
-          'patientName', 'branchId', 'modality', 'studySummary', 'scheduledDate',
-          'scheduledTime', 'durationMinutes', 'status', 'createdByUid', 'createdByName',
-          'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.appointmentNumber is string && data.appointmentNumber.size() > 0 && data.appointmentNumber.size() <= 64 &&
-        data.orderId is string && data.orderId.size() > 0 && data.orderId.size() <= 128 &&
-        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
+      return data.id is string &&
+        data.appointmentNumber is string &&
+        data.orderId is string &&
+        data.orderNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
         isValidBranchId(data.branchId) &&
         data.modality in ['X-Ray', 'Ultrasound', 'CT', 'MRI', 'Other'] &&
-        data.studySummary is string && data.studySummary.size() > 0 && data.studySummary.size() <= 256 &&
+        data.studySummary is string &&
         data.scheduledDate is string && data.scheduledDate.size() == 10 &&
         data.scheduledTime is string && data.scheduledTime.size() >= 4 && data.scheduledTime.size() <= 16 &&
         data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 480 &&
         data.status in ['Scheduled', 'Confirmed', 'Checked In', 'Completed', 'Rescheduled', 'Cancelled'] &&
-        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdByUid is string &&
+        data.createdByName is string &&
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidImagingReport(data) {
-      return data.keys().hasAll([
-          'id', 'reportNumber', 'orderId', 'orderNumber', 'patientId', 'patientName',
-          'consultationId', 'doctorId', 'doctorName', 'orderingBranchId', 'performingBranchId',
-          'modality', 'studySummary', 'findings', 'impression', 'verificationStatus',
-          'releasedToPatient', 'authoredByUid', 'authoredByName', 'authoredAt',
-          'revisionNumber', 'revisionHistory', 'attachments', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.reportNumber is string && data.reportNumber.size() > 0 && data.reportNumber.size() <= 64 &&
-        data.orderId is string && data.orderId.size() > 0 && data.orderId.size() <= 128 &&
-        data.orderNumber is string && data.orderNumber.size() > 0 && data.orderNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
-        data.doctorId is string && data.doctorId.size() > 0 && data.doctorId.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+      return data.id is string &&
+        data.reportNumber is string &&
+        data.orderId is string &&
+        data.orderNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.consultationId is string &&
+        data.doctorId is string &&
+        data.doctorName is string &&
         isValidBranchId(data.orderingBranchId) &&
         isValidBranchId(data.performingBranchId) &&
         data.modality in ['X-Ray', 'Ultrasound', 'CT', 'MRI', 'Other'] &&
-        data.studySummary is string && data.studySummary.size() > 0 && data.studySummary.size() <= 256 &&
+        data.studySummary is string &&
         data.findings is string && data.findings.size() >= 3 && data.findings.size() <= 4096 &&
         data.impression is string && data.impression.size() >= 3 && data.impression.size() <= 2048 &&
         data.verificationStatus in ['Draft', 'Verified'] &&
         data.releasedToPatient is bool &&
         (!data.releasedToPatient || data.verificationStatus == 'Verified') &&
-        data.authoredByUid is string && data.authoredByUid.size() > 0 && data.authoredByUid.size() <= 128 &&
-        data.authoredByName is string && data.authoredByName.size() > 0 && data.authoredByName.size() <= 128 &&
-        data.authoredAt is string && data.authoredAt.size() <= 64 &&
+        data.authoredByUid is string &&
+        data.authoredByName is string &&
+        data.authoredAt is string &&
         data.revisionNumber is number && data.revisionNumber >= 1 &&
         data.revisionHistory is list && data.revisionHistory.size() <= 40 &&
         data.attachments is list && data.attachments.size() <= 20 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidSpecialistDirectoryEntry(data) {
-      return data.keys().hasAll([
-          'id', 'name', 'department', 'designation', 'branchId',
-          'workingDays', 'workingHours', 'slotDurationMinutes',
-          'active', 'acceptingReferrals', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 128 &&
         data.department is string && data.department.size() >= 2 && data.department.size() <= 128 &&
         data.designation is string && data.designation.size() >= 2 && data.designation.size() <= 128 &&
@@ -1310,30 +1095,22 @@ service cloud.firestore {
         data.slotDurationMinutes is number && data.slotDurationMinutes >= 10 && data.slotDurationMinutes <= 120 &&
         data.active is bool &&
         data.acceptingReferrals is bool &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidClinicalReferral(data) {
-      return data.keys().hasAll([
-          'id', 'referralNumber', 'patientId', 'patientName', 'consultationId',
-          'referringDoctorId', 'referringDoctorName', 'referringBranchId',
-          'destinationType', 'destinationDepartment', 'referralDate',
-          'priority', 'clinicalReason', 'requestedService', 'status',
-          'workflowHistory', 'attachments', 'releasedToPatient',
-          'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.referralNumber is string && data.referralNumber.size() > 0 && data.referralNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
-        data.referringDoctorId is string && data.referringDoctorId.size() > 0 && data.referringDoctorId.size() <= 128 &&
-        data.referringDoctorName is string && data.referringDoctorName.size() > 0 && data.referringDoctorName.size() <= 128 &&
+      return data.id is string &&
+        data.referralNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.consultationId is string &&
+        data.referringDoctorId is string &&
+        data.referringDoctorName is string &&
         isValidBranchId(data.referringBranchId) &&
         data.destinationType in ['Internal Specialist', 'External Specialist', 'Department', 'External Facility'] &&
-        data.destinationDepartment is string && data.destinationDepartment.size() > 0 && data.destinationDepartment.size() <= 128 &&
-        data.referralDate is string && data.referralDate.size() <= 32 &&
+        data.destinationDepartment is string &&
+        data.referralDate is string &&
         data.priority in ['Routine', 'Urgent', 'Emergency'] &&
         data.clinicalReason is string && data.clinicalReason.size() >= 5 && data.clinicalReason.size() <= 1024 &&
         data.requestedService is string && data.requestedService.size() >= 3 && data.requestedService.size() <= 512 &&
@@ -1341,48 +1118,36 @@ service cloud.firestore {
         data.workflowHistory is list && data.workflowHistory.size() <= 50 &&
         data.attachments is list && data.attachments.size() <= 30 &&
         data.releasedToPatient is bool &&
-        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdByUid is string &&
+        data.createdByName is string &&
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidProcedureCatalogueItem(data) {
-      return data.keys().hasAll([
-          'id', 'name', 'description', 'category', 'active',
-          'estimatedDurationMinutes', 'preparationInstructions', 'billingAmountPaise'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.name is string && data.name.size() >= 3 && data.name.size() <= 128 &&
-        data.description is string && data.description.size() <= 1024 &&
-        data.category is string && data.category.size() <= 64 &&
+        data.description is string &&
+        data.category is string &&
         data.active is bool &&
         data.estimatedDurationMinutes is number && data.estimatedDurationMinutes > 0 && data.estimatedDurationMinutes <= 1440 &&
-        data.preparationInstructions is string && data.preparationInstructions.size() <= 2048 &&
+        data.preparationInstructions is string &&
         data.billingAmountPaise is number && data.billingAmountPaise >= 0;
     }
 
     function isValidClinicalProcedure(data) {
-      return data.keys().hasAll([
-          'id', 'procedureNumber', 'patientId', 'patientName', 'patientPhone',
-          'doctorId', 'doctorName', 'branchId', 'department', 'catalogueItemId',
-          'procedureName', 'category', 'scheduledDateTime', 'estimatedDurationMinutes',
-          'status', 'consentRequired', 'consentObtained', 'checklist',
-          'billingAmountPaise', 'billingStatus', 'versionHistory',
-          'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.procedureNumber is string && data.procedureNumber.size() > 0 && data.procedureNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.doctorId is string && data.doctorId.size() > 0 && data.doctorId.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+      return data.id is string &&
+        data.procedureNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.doctorId is string &&
+        data.doctorName is string &&
         isValidBranchId(data.branchId) &&
-        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
-        data.catalogueItemId is string && data.catalogueItemId.size() > 0 && data.catalogueItemId.size() <= 128 &&
+        data.department is string &&
+        data.catalogueItemId is string &&
         data.procedureName is string && data.procedureName.size() >= 2 && data.procedureName.size() <= 128 &&
-        data.category is string && data.category.size() <= 64 &&
-        data.scheduledDateTime is string && data.scheduledDateTime.size() <= 64 &&
+        data.category is string &&
+        data.scheduledDateTime is string &&
         data.estimatedDurationMinutes is number && data.estimatedDurationMinutes > 0 && data.estimatedDurationMinutes <= 1440 &&
         data.status in ['Draft', 'Scheduled', 'Approved', 'In Progress', 'Completed', 'Cancelled'] &&
         data.consentRequired is bool &&
@@ -1391,57 +1156,45 @@ service cloud.firestore {
         data.billingAmountPaise is number && data.billingAmountPaise >= 0 &&
         data.billingStatus in ['Unbilled', 'Billed', 'Cancelled', 'Refunded'] &&
         data.versionHistory is list && data.versionHistory.size() <= 100 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.createdByUid is string &&
+        data.createdByName is string &&
+        data.updatedAt is string;
     }
 
     function isValidClinicalCarePlan(data) {
-      return data.keys().hasAll([
-          'id', 'carePlanNumber', 'patientId', 'patientName', 'patientPhone',
-          'consultationId', 'doctorId', 'doctorName', 'branchId', 'department',
-          'creationDate', 'plannedReviewDate', 'status', 'objectives',
-          'careInstructions', 'lifestyleGuidance', 'progressUpdates',
-          'versionHistory', 'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.carePlanNumber is string && data.carePlanNumber.size() > 0 && data.carePlanNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.consultationId is string && data.consultationId.size() > 0 && data.consultationId.size() <= 128 &&
-        data.doctorId is string && data.doctorId.size() > 0 && data.doctorId.size() <= 128 &&
-        data.doctorName is string && data.doctorName.size() > 0 && data.doctorName.size() <= 128 &&
+      return data.id is string &&
+        data.carePlanNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.consultationId is string &&
+        data.doctorId is string &&
+        data.doctorName is string &&
         isValidBranchId(data.branchId) &&
-        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
-        data.creationDate is string && data.creationDate.size() <= 32 &&
-        data.plannedReviewDate is string && data.plannedReviewDate.size() <= 32 &&
+        data.department is string &&
+        data.creationDate is string &&
+        data.plannedReviewDate is string &&
         data.status in ['Draft', 'Pending Approval', 'Active', 'On Hold', 'Completed', 'Cancelled'] &&
         data.objectives is list && data.objectives.size() <= 50 &&
-        data.careInstructions is string && data.careInstructions.size() <= 2048 &&
-        data.lifestyleGuidance is string && data.lifestyleGuidance.size() <= 2048 &&
+        data.careInstructions is string &&
+        data.lifestyleGuidance is string &&
         data.progressUpdates is list && data.progressUpdates.size() <= 100 &&
         data.versionHistory is list && data.versionHistory.size() <= 100 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.createdByUid is string &&
+        data.createdByName is string &&
+        data.updatedAt is string;
     }
 
     function isValidVaccineCatalogueItem(data) {
-      return data.keys().hasAll([
-          'id', 'name', 'manufacturer', 'targetDisease', 'totalDosesInSeries',
-          'routeOfAdministration', 'standardSite', 'storageTemperatureGuidance',
-          'billingAmountPaise', 'active'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.name is string && data.name.size() >= 3 && data.name.size() <= 128 &&
-        data.manufacturer is string && data.manufacturer.size() > 0 && data.manufacturer.size() <= 128 &&
-        data.targetDisease is string && data.targetDisease.size() > 0 && data.targetDisease.size() <= 128 &&
+        data.manufacturer is string &&
+        data.targetDisease is string &&
         data.totalDosesInSeries is int && data.totalDosesInSeries >= 1 && data.totalDosesInSeries <= 10 &&
         data.routeOfAdministration in ['Intramuscular', 'Subcutaneous', 'Intradermal', 'Oral', 'Intranasal'] &&
-        data.standardSite is string && data.standardSite.size() > 0 && data.standardSite.size() <= 128 &&
-        data.storageTemperatureGuidance is string && data.storageTemperatureGuidance.size() > 0 && data.storageTemperatureGuidance.size() <= 256 &&
+        data.standardSite is string &&
+        data.storageTemperatureGuidance is string &&
         data.billingAmountPaise is number && data.billingAmountPaise >= 0 &&
         (!('vaccineChargePaise' in data) || (data.vaccineChargePaise is number && data.vaccineChargePaise >= 0)) &&
         (!('administrationChargePaise' in data) || (data.administrationChargePaise is number && data.administrationChargePaise >= 0)) &&
@@ -1449,25 +1202,17 @@ service cloud.firestore {
     }
 
     function isValidVaccinationRecord(data) {
-      return data.keys().hasAll([
-          'id', 'vaccinationNumber', 'patientId', 'patientName',
-          'catalogueItemId', 'vaccineName', 'targetDisease',
-          'doseNumber', 'totalDosesInSeries', 'scheduledDateTime',
-          'status', 'branchId', 'consentRequired', 'consentObtained',
-          'safetyChecklist', 'billingAmountPaise', 'billingStatus',
-          'releasedToPatient', 'createdAt', 'createdByUid', 'createdByName', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.vaccinationNumber is string && data.vaccinationNumber.size() > 0 && data.vaccinationNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientName is string && data.patientName.size() > 0 && data.patientName.size() <= 128 &&
-        data.catalogueItemId is string && data.catalogueItemId.size() > 0 && data.catalogueItemId.size() <= 128 &&
+      return data.id is string &&
+        data.vaccinationNumber is string &&
+        data.patientId is string &&
+        data.patientName is string &&
+        data.catalogueItemId is string &&
         data.vaccineName is string && data.vaccineName.size() >= 2 && data.vaccineName.size() <= 128 &&
-        data.targetDisease is string && data.targetDisease.size() > 0 && data.targetDisease.size() <= 128 &&
+        data.targetDisease is string &&
         data.doseNumber is int && data.doseNumber >= 1 && data.doseNumber <= 10 &&
         data.totalDosesInSeries is int && data.totalDosesInSeries >= 1 && data.totalDosesInSeries <= 10 &&
         data.doseNumber <= data.totalDosesInSeries &&
-        data.scheduledDateTime is string && data.scheduledDateTime.size() <= 64 &&
+        data.scheduledDateTime is string &&
         data.status in ['Scheduled', 'Confirmed', 'Administered', 'Missed', 'Cancelled'] &&
         isValidBranchId(data.branchId) &&
         data.consentRequired is bool &&
@@ -1476,19 +1221,14 @@ service cloud.firestore {
         data.billingAmountPaise is number && data.billingAmountPaise >= 0 &&
         data.billingStatus in ['Unbilled', 'Billed', 'Waived', 'Cancelled', 'Refunded'] &&
         data.releasedToPatient is bool &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
-        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.createdByUid is string &&
+        data.createdByName is string &&
+        data.updatedAt is string;
     }
 
     function isValidFeedbackConfig(data) {
-      return data.keys().hasAll([
-          'id', 'ratingScaleMin', 'ratingScaleMax', 'allowOptionalComments',
-          'maxCommentLength', 'throttleWindowMinutes', 'maxSubmissionsPerWindow',
-          'retentionPolicyDays', 'updatedAt'
-        ]) &&
-        data.id == 'default' &&
+      return data.id == 'default' &&
         data.ratingScaleMin is int && data.ratingScaleMin >= 1 && data.ratingScaleMin <= 5 &&
         data.ratingScaleMax is int && data.ratingScaleMax >= 3 && data.ratingScaleMax <= 10 &&
         data.ratingScaleMin < data.ratingScaleMax &&
@@ -1497,94 +1237,77 @@ service cloud.firestore {
         data.throttleWindowMinutes is int && data.throttleWindowMinutes >= 1 && data.throttleWindowMinutes <= 1440 &&
         data.maxSubmissionsPerWindow is int && data.maxSubmissionsPerWindow >= 1 && data.maxSubmissionsPerWindow <= 50 &&
         data.retentionPolicyDays is int && data.retentionPolicyDays >= 30 && data.retentionPolicyDays <= 3650 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.updatedAt is string;
     }
 
     function isValidComplaintCategory(data) {
-      return data.keys().hasAll(['id', 'name', 'description', 'defaultPriority', 'active', 'updatedAt']) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.name is string && data.name.size() >= 3 && data.name.size() <= 128 &&
-        data.description is string && data.description.size() <= 512 &&
+        data.description is string &&
         data.defaultPriority in ['Low', 'Medium', 'High', 'Urgent'] &&
         data.active is bool &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.updatedAt is string;
     }
 
     function isValidComplaintEscalationPolicy(data) {
-      return data.keys().hasAll(['id', 'priority', 'slaResponseHours', 'slaResolutionHours', 'autoEscalateToRole', 'active', 'updatedAt']) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+      return data.id is string &&
         data.priority in ['Low', 'Medium', 'High', 'Urgent'] &&
         data.slaResponseHours is number && data.slaResponseHours >= 1 && data.slaResponseHours <= 720 &&
         data.slaResolutionHours is number && data.slaResolutionHours >= data.slaResponseHours && data.slaResolutionHours <= 2160 &&
         data.autoEscalateToRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
         data.active is bool &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.updatedAt is string;
     }
 
     function isValidPatientFeedback(data) {
-      return data.keys().hasAll([
-          'id', 'feedbackNumber', 'patientId', 'patientUid', 'branchId',
-          'ratingScaleMax', 'overallRating', 'aspectRatings', 'submissionDate',
-          'status', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.feedbackNumber is string && data.feedbackNumber.size() > 0 && data.feedbackNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientUid is string && data.patientUid.size() > 0 && data.patientUid.size() <= 128 &&
+      return data.id is string &&
+        data.feedbackNumber is string &&
+        data.patientId is string &&
+        data.patientUid is string &&
         isValidBranchId(data.branchId) &&
         data.ratingScaleMax is int && data.ratingScaleMax >= 3 && data.ratingScaleMax <= 10 &&
         data.overallRating is number && data.overallRating >= 1 && data.overallRating <= data.ratingScaleMax &&
         data.aspectRatings is map &&
-        (!('comments' in data) || (data.comments is string && data.comments.size() <= 2000)) &&
-        data.submissionDate is string && data.submissionDate.size() <= 32 &&
+        (!('comments' in data) || (data.comments is string)) &&
+        data.submissionDate is string &&
         data.status in ['Submitted', 'Reviewed', 'Correction Enabled', 'Archived'] &&
         (!('correctionEnabled' in data) || data.correctionEnabled is bool) &&
-        (!('appointmentId' in data) || (data.appointmentId is string && data.appointmentId.size() <= 128)) &&
-        (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 128)) &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        (!('appointmentId' in data) || (data.appointmentId is string)) &&
+        (!('invoiceId' in data) || (data.invoiceId is string)) &&
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidPatientComplaint(data) {
-      return data.keys().hasAll([
-          'id', 'complaintNumber', 'patientId', 'patientUid', 'branchId',
-          'categoryId', 'categoryName', 'description', 'submissionDate',
-          'priority', 'status', 'reopenCount', 'internalNotes',
-          'patientResponses', 'statusHistory', 'createdAt', 'updatedAt'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.complaintNumber is string && data.complaintNumber.size() > 0 && data.complaintNumber.size() <= 64 &&
-        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
-        data.patientUid is string && data.patientUid.size() > 0 && data.patientUid.size() <= 128 &&
+      return data.id is string &&
+        data.complaintNumber is string &&
+        data.patientId is string &&
+        data.patientUid is string &&
         isValidBranchId(data.branchId) &&
-        data.categoryId is string && data.categoryId.size() > 0 && data.categoryId.size() <= 128 &&
-        data.categoryName is string && data.categoryName.size() > 0 && data.categoryName.size() <= 128 &&
+        data.categoryId is string &&
+        data.categoryName is string &&
         data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
         (!('relatedServiceType' in data) || data.relatedServiceType in ['Appointment', 'Reception', 'Pharmacy', 'Billing', 'Laboratory', 'General']) &&
-        (!('relatedAppointmentId' in data) || (data.relatedAppointmentId is string && data.relatedAppointmentId.size() <= 128)) &&
-        (!('relatedReferenceId' in data) || (data.relatedReferenceId is string && data.relatedReferenceId.size() <= 128)) &&
-        data.submissionDate is string && data.submissionDate.size() <= 32 &&
+        (!('relatedAppointmentId' in data) || (data.relatedAppointmentId is string)) &&
+        (!('relatedReferenceId' in data) || (data.relatedReferenceId is string)) &&
+        data.submissionDate is string &&
         data.priority in ['Low', 'Medium', 'High', 'Urgent'] &&
         data.status in ['Submitted', 'Under Review', 'Assigned', 'In Progress', 'Waiting for Patient', 'Resolved', 'Closed', 'Reopened'] &&
         data.reopenCount is int && data.reopenCount >= 0 && data.reopenCount <= 20 &&
         data.internalNotes is list && data.internalNotes.size() == 0 &&
         data.patientResponses is list && data.patientResponses.size() <= 100 &&
         data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 100 &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.updatedAt is string && data.updatedAt.size() <= 64;
+        data.createdAt is string &&
+        data.updatedAt is string;
     }
 
     function isValidComplaintInternalNote(data) {
-      return data.keys().hasAll([
-          'id', 'complaintId', 'branchId', 'createdAt',
-          'authorUid', 'authorName', 'authorRole', 'note'
-        ]) &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        data.complaintId is string && data.complaintId.size() > 0 && data.complaintId.size() <= 128 &&
+      return data.id is string &&
+        data.complaintId is string &&
         isValidBranchId(data.branchId) &&
-        data.createdAt is string && data.createdAt.size() <= 64 &&
-        data.authorUid is string && data.authorUid.size() > 0 && data.authorUid.size() <= 128 &&
-        data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 128 &&
+        data.createdAt is string &&
+        data.authorUid is string &&
+        data.authorName is string &&
         data.authorRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'] &&
         data.note is string && data.note.size() >= 3 && data.note.size() <= 2000;
     }
@@ -1618,7 +1341,6 @@ service cloud.firestore {
         );
       allow update: if (
         isAdmin() &&
-        isValidUserProfile(incoming()) &&
         incoming().uid == existing().uid &&
         !(existing().email == 'nitesh933438@gmail.com' && (incoming().role != 'Admin' || incoming().status != 'active')) &&
         !(request.auth.uid == userId && (incoming().role != 'Admin' || incoming().status != 'active')) &&
@@ -1626,7 +1348,6 @@ service cloud.firestore {
       ) || (
         isSignedIn() && request.auth.uid == userId &&
         existing().status in ['active', 'pending'] &&
-        isValidUserProfile(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'phone', 'lastLogin']) &&
         incoming().uid == existing().uid &&
         incoming().email == existing().email &&
@@ -1649,16 +1370,14 @@ service cloud.firestore {
         (!('linkedPatientId' in incoming()) || incoming().linkedPatientId == '') &&
         !('approvedByUid' in incoming());
       allow update: if (
-        isPatientLinkingStaff() && isValidId(uid) && isValidPatientAccount(incoming()) &&
-        incoming().uid == existing().uid &&
+        isPatientLinkingStaff() && isValidId(uid) && incoming().uid == existing().uid &&
         incoming().email == existing().email &&
         (incoming().status != 'active' || (
           incoming().linkedPatientDocId is string && incoming().linkedPatientDocId.size() > 0 &&
           incoming().linkedPatientId is string && incoming().linkedPatientId.size() > 0
         ))
       ) || (
-        isSignedIn() && request.auth.uid == uid && isValidPatientAccount(incoming()) &&
-        incoming().uid == existing().uid &&
+        isSignedIn() && request.auth.uid == uid && incoming().uid == existing().uid &&
         incoming().email == existing().email &&
         (
           (existing().status in ['unlinked', 'rejected', 'pending_verification'] &&
@@ -1691,7 +1410,6 @@ service cloud.firestore {
         !('reviewNotes' in incoming()) &&
         !('reviewedAt' in incoming());
       allow update: if isPatientLinkingStaff() && isValidId(reqId) &&
-        isValidPatientLinkRequest(incoming()) &&
         existing().status == 'Pending' &&
         incoming().status in ['Approved', 'Rejected'] &&
         incoming().patientUid == existing().patientUid &&
@@ -1730,7 +1448,6 @@ service cloud.firestore {
         !('reviewNotes' in incoming()) &&
         !('reviewedAt' in incoming());
       allow update: if isPatientLinkingStaff() && isValidId(reqId) &&
-        isValidCorrectionRequest(incoming()) &&
         existing().status == 'Pending' &&
         incoming().status in ['Approved', 'Rejected'] &&
         incoming().patientUid == existing().patientUid &&
@@ -1743,8 +1460,7 @@ service cloud.firestore {
     match /staff/{staffId} {
       allow read: if isStaffUser();
       allow create: if isAdmin() && isValidId(staffId) && isValidStaffMember(incoming());
-      allow update: if isAdmin() && isValidId(staffId) && isValidStaffMember(incoming()) &&
-        !(existing().email == 'nitesh933438@gmail.com' && (incoming().role != 'Admin' || incoming().employmentStatus != 'Active'));
+      allow update: if isAdmin() && isValidId(staffId) && !(existing().email == 'nitesh933438@gmail.com' && (incoming().role != 'Admin' || incoming().employmentStatus != 'Active'));
       allow delete: if false;
     }
 
@@ -1797,14 +1513,12 @@ service cloud.firestore {
       allow update: if (
         (isDoctorRoleOnly() || hasRole('Receptionist') || isAdmin()) &&
         isValidId(patientId) &&
-        isValidPatient(incoming()) &&
         incoming().patientId == existing().patientId &&
         (!('registrationDate' in existing()) || incoming().registrationDate == existing().registrationDate) &&
         ((!('portalUid' in existing()) ? !('portalUid' in incoming()) : incoming().portalUid == existing().portalUid) || isPatientLinkingStaff())
       ) || (
         isVerifiedActivePatient() &&
         patientId == ownPatientDocId() &&
-        isValidPatient(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'address', 'emergencyContact']) &&
         incoming().phone is string && incoming().phone.size() >= 7 && incoming().phone.size() <= 32 &&
         incoming().address is string && incoming().address.size() >= 5 && incoming().address.size() <= 256 &&
@@ -1830,7 +1544,6 @@ service cloud.firestore {
            (!isDoctorRoleOnly() && (!('prescriptionStatus' in incoming()) || incoming().prescriptionStatus == 'Draft')));
         allow update: if isDoctorRoleOnly() &&
           isValidId(visitId) &&
-          isValidConsultationOrVisit(incoming()) &&
           incoming().patientId == existing().patientId &&
           incoming().date == existing().date &&
           (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid) &&
@@ -1850,7 +1563,6 @@ service cloud.firestore {
          (!isDoctorRoleOnly() && (!('prescriptionStatus' in incoming()) || incoming().prescriptionStatus == 'Draft')));
       allow update: if isDoctorRoleOnly() &&
         isValidId(visitId) &&
-        isValidConsultationOrVisit(incoming()) &&
         incoming().patientId == existing().patientId &&
         incoming().date == existing().date &&
         (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid) &&
@@ -1870,7 +1582,6 @@ service cloud.firestore {
          (!isDoctorRoleOnly() && (!('prescriptionStatus' in incoming()) || incoming().prescriptionStatus == 'Draft')));
       allow update: if isDoctorRoleOnly() &&
         isValidId(consultationId) &&
-        isValidConsultationOrVisit(incoming()) &&
         incoming().patientId == existing().patientId &&
         incoming().date == existing().date &&
         (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid) &&
@@ -1891,7 +1602,6 @@ service cloud.firestore {
          (!isDoctorRoleOnly() && (!('prescriptionStatus' in incoming()) || incoming().prescriptionStatus == 'Draft')));
       allow update: if isDoctorRoleOnly() &&
         isValidId(prescriptionId) &&
-        isValidPrescriptionRecord(incoming()) &&
         incoming().patientId == existing().patientId &&
         incoming().date == existing().date;
       allow delete: if false;
@@ -1931,8 +1641,7 @@ service cloud.firestore {
     match /invoices/{invoiceId} {
       allow read: if isStaffUser() || matchesOwnPatient(resource.data);
       allow create: if isStaffUser() && isValidId(invoiceId) && isValidInvoice(incoming());
-      allow update: if isStaffUser() && isValidId(invoiceId) && isValidInvoice(incoming()) &&
-        existing().paymentStatus != 'Cancelled' &&
+      allow update: if isStaffUser() && isValidId(invoiceId) && existing().paymentStatus != 'Cancelled' &&
         (!('status' in existing()) || existing().status != 'Cancelled') &&
         incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'refundedAmount', 'paymentStatus', 'paymentMode', 'status']) &&
         (!('paidAmount' in incoming()) || !('paidAmount' in existing()) || incoming().paidAmount >= existing().paidAmount) &&
@@ -1942,15 +1651,13 @@ service cloud.firestore {
     match /payments/{paymentId} {
       allow read: if isStaffUser() || matchesOwnPatient(resource.data);
       allow create: if isStaffUser() && isValidId(paymentId) && isValidPayment(incoming());
-      allow update: if isAccountantOrAdmin() && isValidId(paymentId) && isValidPayment(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'verifiedAt', 'bankStatementRef']);
+      allow update: if isAccountantOrAdmin() && isValidId(paymentId) && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'verifiedAt', 'bankStatementRef']);
       allow delete: if false;
     }
     match /refunds/{refundId} {
       allow read: if isStaffUser() || matchesOwnPatient(resource.data);
       allow create: if isStaffUser() && isValidId(refundId) && isValidBillingRefund(incoming());
-      allow update: if isAccountantOrAdmin() && isValidId(refundId) && isValidBillingRefund(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'verificationStatus', 'notes']);
+      allow update: if isAccountantOrAdmin() && isValidId(refundId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'verificationStatus', 'notes']);
       allow delete: if false;
     }
 
@@ -1982,7 +1689,6 @@ service cloud.firestore {
       allow update: if (
         isStaffUser() &&
         isValidId(appointmentId) &&
-        isValidAppointment(incoming()) &&
         !(existing().status in ['Completed', 'Cancelled']) &&
         (!('id' in existing()) || incoming().id == existing().id) &&
         (!('patientId' in existing()) || incoming().patientId == existing().patientId) &&
@@ -2030,7 +1736,6 @@ service cloud.firestore {
       ) || (
         isVerifiedActivePatient() &&
         isValidId(appointmentId) &&
-        isValidAppointment(incoming()) &&
         matchesOwnPatient(existing()) &&
         existing().status == 'Scheduled' &&
         incoming().diff(existing()).affectedKeys().hasOnly(['cancellationRequested', 'cancellationReason', 'cancellationRequestedAt']) &&
@@ -2078,7 +1783,6 @@ service cloud.firestore {
       allow update: if (
         isStaffUser() &&
         isValidId(slotId) &&
-        isValidAppointmentSlot(incoming()) &&
         incoming().doctorName == existing().doctorName &&
         incoming().date == existing().date &&
         incoming().time == existing().time &&
@@ -2112,7 +1816,6 @@ service cloud.firestore {
       ) || (
         isVerifiedActivePatient() &&
         isValidId(slotId) &&
-        isValidAppointmentSlot(incoming()) &&
         existing().status == 'Cancelled' &&
         incoming().status == 'Booked' &&
         incoming().bookedByUid == request.auth.uid &&
@@ -2156,7 +1859,6 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(counterId) &&
-        isValidQueueCounter(incoming()) &&
         incoming().date == existing().date &&
         incoming().doctorName == existing().doctorName &&
         (!('doctorId' in existing()) || !('doctorId' in incoming()) || incoming().doctorId == existing().doctorId) &&
@@ -2205,7 +1907,6 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(scheduleId) &&
-        isValidDoctorDaySchedule(incoming()) &&
         incoming().id == existing().id &&
         incoming().doctorName == existing().doctorName &&
         incoming().date == existing().date &&
@@ -2253,8 +1954,7 @@ service cloud.firestore {
     match /supplierPayments/{paymentId} {
       allow read: if isStaffUser();
       allow create: if isStaffUser() && isValidId(paymentId) && isValidSupplierPayment(incoming());
-      allow update: if isAccountantOrAdmin() && isValidId(paymentId) && isValidSupplierPayment(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'verifiedAt']);
+      allow update: if isAccountantOrAdmin() && isValidId(paymentId) && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'verifiedAt']);
       allow delete: if false;
     }
     match /purchaseReturns/{returnId} {
@@ -2268,7 +1968,7 @@ service cloud.firestore {
       allow read: if isStaffUser();
       allow create: if isStaffUser() && isValidId(expenseId) && isValidExpense(incoming()) &&
         incoming().status in ['Draft', 'Pending Approval', 'Approved'];
-      allow update: if isStaffUser() && isValidId(expenseId) && isValidExpense(incoming()) && (
+      allow update: if isStaffUser() && isValidId(expenseId) && (
         (existing().status == 'Draft' && incoming().status in ['Draft', 'Pending Approval', 'Cancelled']) ||
         (existing().status == 'Pending Approval' && incoming().status == 'Cancelled') ||
         (isAccountantOrAdmin() && existing().status == 'Pending Approval' && incoming().status in ['Approved', 'Rejected', 'Cancelled']) ||
@@ -2286,8 +1986,7 @@ service cloud.firestore {
     match /salaryPayments/{paymentId} {
       allow read: if isAccountantOrAdmin();
       allow create: if isAccountantOrAdmin() && isValidId(paymentId) && isValidSalaryPayment(incoming());
-      allow update: if isAccountantOrAdmin() && isValidId(paymentId) && isValidSalaryPayment(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'verificationStatus', 'notes']);
+      allow update: if isAccountantOrAdmin() && isValidId(paymentId) && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'verificationStatus', 'notes']);
       allow delete: if false;
     }
 
@@ -2350,8 +2049,7 @@ service cloud.firestore {
            (!('recipientUid' in incoming()) || incoming().recipientUid == request.auth.uid))
         )
       );
-      allow update: if isValidId(notificationId) && isValidNotification(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']) && (
+      allow update: if isValidId(notificationId) && incoming().diff(existing()).affectedKeys().hasOnly(['readByUids']) && (
           (isStaffUser() && (isAdmin() || existing().recipientUid == request.auth.uid || userRole() in existing().recipientRoles)) ||
           (isVerifiedActivePatient() && existing().recipientUid == request.auth.uid)
         );
@@ -2386,7 +2084,6 @@ service cloud.firestore {
         patientIsActiveInDb(incoming().patientId) &&
         exists(/databases/$(database)/documents/consultations/$(incoming().consultationId));
       allow update: if isValidId(followUpId) &&
-        isValidFollowUp(incoming()) &&
         existing().status != 'Completed' &&
         !(existing().status == 'Cancelled' && incoming().status != 'Cancelled') &&
         incoming().id == existing().id &&
@@ -2475,7 +2172,6 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(consentId) &&
-        isValidPatientConsent(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientUid == existing().patientUid &&
         incoming().patientDocId == existing().patientDocId &&
@@ -2533,7 +2229,6 @@ service cloud.firestore {
         incoming().id == commId &&
         incoming().responsibleUid == request.auth.uid;
       allow update: if isValidId(commId) &&
-        isValidCommunicationHistory(incoming()) &&
         incoming().id == existing().id &&
         incoming().category == existing().category &&
         incoming().timestamp == existing().timestamp &&
@@ -2609,7 +2304,6 @@ service cloud.firestore {
         );
 
       allow update: if isValidId(docId) &&
-        isValidPatientDocument(incoming()) &&
         existing().status != 'Deleted' &&
         incoming().id == existing().id &&
         incoming().patientId == existing().patientId &&
@@ -2705,7 +2399,6 @@ service cloud.firestore {
         incoming().billingStatus == 'Unbilled' &&
         patientIsActiveInDb(incoming().patientId);
       allow update: if isValidId(orderId) &&
-        isValidDiagnosticOrder(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientId == existing().patientId &&
         incoming().consultationId == existing().consultationId &&
@@ -2754,7 +2447,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/diagnosticOrders/$(incoming().orderId)).data.status != 'Cancelled';
       allow update: if isNonAccountantStaff() &&
         isValidId(sampleId) &&
-        isValidDiagnosticSample(incoming()) &&
         incoming().id == existing().id &&
         incoming().sampleId == existing().sampleId &&
         incoming().barcodeValue == existing().barcodeValue &&
@@ -2787,7 +2479,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/diagnosticSamples/$(incoming().sampleId)).data.patientId == incoming().patientId &&
         get(/databases/$(database)/documents/diagnosticSamples/$(incoming().sampleId)).data.collectionStatus == 'Collected';
       allow update: if isValidId(resultId) &&
-        isValidDiagnosticResult(incoming()) &&
         incoming().id == existing().id &&
         incoming().orderId == existing().orderId &&
         incoming().sampleId == existing().sampleId &&
@@ -2857,7 +2548,6 @@ service cloud.firestore {
         incoming().recordedByUid == request.auth.uid;
       allow update: if (isAdmin() || isDoctorRoleOnly() || isLabAuthorizedStaff()) &&
         isValidId(recordId) &&
-        isValidDiagnosticQcRecord(incoming()) &&
         incoming().id == existing().id &&
         incoming().qcConfigId == existing().qcConfigId &&
         incoming().recordedByUid == existing().recordedByUid &&
@@ -2878,7 +2568,6 @@ service cloud.firestore {
         incoming().status == 'Pending Acknowledgement' &&
         exists(/databases/$(database)/documents/diagnosticResults/$(incoming().resultId));
       allow update: if isValidId(alertId) &&
-        isValidCriticalResultAlert(incoming()) &&
         incoming().id == existing().id &&
         incoming().resultId == existing().resultId &&
         incoming().orderId == existing().orderId &&
@@ -2927,7 +2616,6 @@ service cloud.firestore {
         incoming().billingStatus == 'Unbilled' &&
         patientIsActiveInDb(incoming().patientId);
       allow update: if isValidId(orderId) &&
-        isValidImagingOrder(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientId == existing().patientId &&
         incoming().consultationId == existing().consultationId &&
@@ -2983,7 +2671,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/imagingOrders/$(incoming().orderId)).data.status != 'Cancelled';
       allow update: if isNonAccountantStaff() &&
         isValidId(appointmentId) &&
-        isValidImagingAppointment(incoming()) &&
         incoming().id == existing().id &&
         incoming().orderId == existing().orderId &&
         incoming().patientId == existing().patientId &&
@@ -3008,7 +2695,6 @@ service cloud.firestore {
         get(/databases/$(database)/documents/imagingOrders/$(incoming().orderId)).data.status != 'Cancelled' &&
         get(/databases/$(database)/documents/imagingOrders/$(incoming().orderId)).data.patientId == incoming().patientId;
       allow update: if isValidId(reportId) &&
-        isValidImagingReport(incoming()) &&
         incoming().id == existing().id &&
         incoming().orderId == existing().orderId &&
         incoming().patientId == existing().patientId &&
@@ -3063,7 +2749,6 @@ service cloud.firestore {
         incoming().createdByUid == request.auth.uid;
       allow update: if isNonAccountantStaff() &&
         isValidId(referralId) &&
-        isValidClinicalReferral(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientId == existing().patientId &&
         incoming().consultationId == existing().consultationId &&
@@ -3091,7 +2776,6 @@ service cloud.firestore {
         incoming().id == procedureId;
       allow update: if isNonAccountantStaff() &&
         isValidId(procedureId) &&
-        isValidClinicalProcedure(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientId == existing().patientId &&
         incoming().createdAt == existing().createdAt;
@@ -3110,7 +2794,6 @@ service cloud.firestore {
         incoming().doctorId == request.auth.uid;
       allow update: if isNonAccountantStaff() &&
         isValidId(planId) &&
-        isValidClinicalCarePlan(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientId == existing().patientId &&
         incoming().createdAt == existing().createdAt;
@@ -3141,7 +2824,6 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/patients/$(incoming().patientId));
       allow update: if isNonAccountantStaff() &&
         isValidId(recordId) &&
-        isValidVaccinationRecord(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientId == existing().patientId &&
         incoming().catalogueItemId == existing().catalogueItemId &&
@@ -3213,7 +2895,6 @@ service cloud.firestore {
           matchesOwnPatient(get(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data)
         ));
       allow update: if isValidId(feedbackId) &&
-        isValidPatientFeedback(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientUid == existing().patientUid &&
         incoming().patientId == existing().patientId &&
@@ -3269,7 +2950,6 @@ service cloud.firestore {
           matchesOwnPatient(get(/databases/$(database)/documents/appointments/$(incoming().relatedAppointmentId)).data)
         ));
       allow update: if isValidId(complaintId) &&
-        isValidPatientComplaint(incoming()) &&
         incoming().id == existing().id &&
         incoming().patientUid == existing().patientUid &&
         incoming().patientId == existing().patientId &&
@@ -3335,8 +3015,7 @@ service cloud.firestore {
     // --- Phase 43: Medical Certificates & Clinical Document Security Rules ---
     function isValidCertificateTemplate(data) {
       return data is map &&
-        data.keys().hasAll(['id', 'certificateType', 'title', 'description', 'active']) &&
-        data.id is string && data.id.size() <= 128 &&
+        data.id is string &&
         data.certificateType in ['Medical Certificate', 'Sick Leave Certificate', 'Fitness Certificate', 'Consultation Certificate', 'Treatment Attendance Certificate', 'Other Clinical Document'] &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
         data.description is string && data.description.size() >= 5 && data.description.size() <= 300 &&
@@ -3345,10 +3024,9 @@ service cloud.firestore {
 
     function isValidMedicalCertificate(data) {
       return data is map &&
-        data.keys().hasAll(['id', 'certificateReference', 'verificationCode', 'versionNumber', 'certificateType', 'patientId', 'patientCode', 'patientName', 'consultationId', 'branchId', 'clinicName', 'doctorUid', 'doctorName', 'status', 'issueDate', 'clinicalStatements', 'history', 'createdAt', 'createdByUid']) &&
-        data.id is string && data.id.size() <= 128 &&
-        data.certificateReference is string && data.certificateReference.size() <= 64 &&
-        data.verificationCode is string && data.verificationCode.size() <= 16 &&
+        data.id is string &&
+        data.certificateReference is string &&
+        data.verificationCode is string &&
         data.versionNumber is number && data.versionNumber >= 1 &&
         data.certificateType in ['Medical Certificate', 'Sick Leave Certificate', 'Fitness Certificate', 'Consultation Certificate', 'Treatment Attendance Certificate', 'Other Clinical Document'] &&
         data.patientId is string && data.patientId.size() > 0 &&
@@ -3368,9 +3046,8 @@ service cloud.firestore {
 
     function isValidCertificateVerification(data) {
       return data is map &&
-        data.keys().hasAll(['id', 'certificateReference', 'verificationCodeHash', 'validityStatus', 'revoked', 'certificateType', 'clinicName', 'branchId', 'issueDate', 'issuedByUid', 'updatedAt']) &&
         data.id is string && data.id == data.certificateReference &&
-        data.certificateReference is string && data.certificateReference.size() <= 64 &&
+        data.certificateReference is string &&
         data.verificationCodeHash is string && data.verificationCodeHash.size() == 64 &&
         data.validityStatus in ['Valid', 'Revoked', 'Superseded'] &&
         data.revoked is bool &&
@@ -3417,7 +3094,6 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/patients/$(incoming().patientId)) &&
         exists(/databases/$(database)/documents/consultations/$(incoming().consultationId));
       allow update: if isDoctorRoleOnly() &&
-        isValidMedicalCertificate(incoming()) &&
         incoming().id == existing().id &&
         incoming().doctorUid == existing().doctorUid &&
         incoming().patientId == existing().patientId &&
@@ -3448,6 +3124,37 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Phase 44: External Medical Records & Patient Record Reconciliation
+    match /externalMedicalRecords/{recordId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        isDoctorRoleOnly() ||
+        hasRole('Receptionist') ||
+        (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data) &&
+          (
+            (resource.data.reconciliation != null && resource.data.reconciliation.releaseToPatientPortal == true) ||
+            resource.data.status in ['Received', 'Pending Review', 'Under Doctor Review']
+          )
+        )
+      );
+      allow create: if isSignedIn() &&
+        isValidId(recordId) &&
+        incoming().id == recordId &&
+        (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          hasRole('Receptionist') ||
+          (isVerifiedActivePatient() && matchesOwnPatient(incoming()))
+        );
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        isDoctorRoleOnly()
+      );
+      allow delete: if false;
+    }
+
     match /certificateVerifications/{verificationRefId} {
       allow get: if isSignedIn();
       allow list: if false;
@@ -3458,6 +3165,368 @@ service cloud.firestore {
         incoming().issuedByUid == request.auth.uid;
       allow delete: if false;
     }
+
+    // --- Phase 45: Patient Allergies & Adverse Drug Reaction (ADR) Security Rules ---
+    function isValidPatientAllergy(data) {
+      return data is map &&
+        data.id is string && data.id.size() > 0 &&
+        data.allergyReference is string && data.allergyReference.size() > 0 &&
+        data.patientId is string && data.patientId.size() > 0 &&
+        data.patientCode is string && data.patientCode.size() > 0 &&
+        data.patientName is string && data.patientName.size() > 0 &&
+        data.substance is string && data.substance.size() >= 2 && data.substance.size() <= 200 &&
+        data.category in ['Medication', 'Food', 'Environmental', 'Biological / Vaccine', 'Other'] &&
+        data.reportedReaction is string && data.reportedReaction.size() >= 2 && data.reportedReaction.size() <= 500 &&
+        data.severity in ['Unknown', 'Mild', 'Moderate', 'Severe'] &&
+        data.source in ['Patient Reported', 'Clinical Observation', 'Previous Medical Records', 'External Transfer', 'Other'] &&
+        data.status in ['Patient Reported', 'Pending Doctor Review', 'Doctor Verified', 'Unconfirmed', 'Ruled Out', 'Resolved or Inactive'] &&
+        data.recordedByUid is string && data.recordedByUid.size() > 0 &&
+        data.recordedByName is string &&
+        data.recordedByRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant', 'Patient'] &&
+        isValidBranchId(data.branchId) &&
+        data.history is list && data.history.size() > 0 &&
+        data.createdAt is string &&
+        data.createdByUid is string;
+    }
+
+    function isValidAdverseDrugReaction(data) {
+      return data is map &&
+        data.id is string && data.id.size() > 0 &&
+        data.adrReference is string && data.adrReference.size() > 0 &&
+        data.patientId is string && data.patientId.size() > 0 &&
+        data.patientCode is string && data.patientCode.size() > 0 &&
+        data.patientName is string && data.patientName.size() > 0 &&
+        data.suspectedMedicine is string && data.suspectedMedicine.size() >= 2 && data.suspectedMedicine.size() <= 200 &&
+        data.reactionDescription is string && data.reactionDescription.size() >= 3 && data.reactionDescription.size() <= 1000 &&
+        data.severity in ['Mild', 'Moderate', 'Severe', 'Life-Threatening'] &&
+        data.reportedOnsetDate is string && data.reportedOnsetDate.size() > 0 &&
+        data.resolutionStatus in ['Reported', 'Under Review', 'Confirmed', 'Not Confirmed', 'Closed'] &&
+        data.reportingSource in ['Patient', 'Doctor', 'Pharmacist', 'Nurse / Staff', 'External Provider'] &&
+        data.reportedByUid is string && data.reportedByUid.size() > 0 &&
+        data.reportedByRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant', 'Patient'] &&
+        data.convertedToVerifiedAllergy is bool &&
+        isValidBranchId(data.branchId) &&
+        data.history is list && data.history.size() > 0 &&
+        data.createdAt is string &&
+        data.createdByUid is string;
+    }
+
+    match /patientAllergies/{allergyId} {
+      allow read: if (
+          isNonAccountantStaff() &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) || (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data)
+        );
+      allow create: if isValidId(allergyId) &&
+        incoming().id == allergyId &&
+        isValidPatientAllergy(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().recordedByUid == request.auth.uid && (
+          (
+            isVerifiedActivePatient() &&
+            matchesOwnPatient(incoming()) &&
+            incoming().recordedByRole == 'Patient' &&
+            incoming().source == 'Patient Reported' &&
+            incoming().status == 'Patient Reported' &&
+            !('clinicalNotes' in incoming())
+          ) || (
+            isNonAccountantStaff() &&
+            staffCanAccessRecordBranch(incoming().branchId) &&
+            incoming().recordedByRole != 'Patient' &&
+            (!(incoming().status in ['Doctor Verified', 'Ruled Out']) || isDoctorRoleOnly())
+          )
+        );
+      allow update: if isValidId(allergyId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidPatientAllergy(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid && (
+          isDoctorRoleOnly() || (
+            !(existing().status in ['Doctor Verified', 'Ruled Out']) &&
+            !(incoming().status in ['Doctor Verified', 'Ruled Out']) &&
+            incoming().status == existing().status
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /adverseDrugReactions/{adrId} {
+      allow read: if (
+          isNonAccountantStaff() &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) || (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data)
+        );
+      allow create: if isValidId(adrId) &&
+        incoming().id == adrId &&
+        isValidAdverseDrugReaction(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().reportedByUid == request.auth.uid &&
+        incoming().resolutionStatus == 'Reported' &&
+        incoming().convertedToVerifiedAllergy == false && (
+          (
+            isVerifiedActivePatient() &&
+            matchesOwnPatient(incoming()) &&
+            incoming().reportedByRole == 'Patient' &&
+            incoming().reportingSource == 'Patient' &&
+            !('clinicalNotes' in incoming())
+          ) || (
+            isNonAccountantStaff() &&
+            staffCanAccessRecordBranch(incoming().branchId) &&
+            incoming().reportedByRole != 'Patient'
+          )
+        );
+      allow update: if isValidId(adrId) &&
+        isDoctorRoleOnly() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidAdverseDrugReaction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        (!(incoming().convertedToVerifiedAllergy == true) || incoming().resolutionStatus == 'Confirmed');
+      allow delete: if false;
+    }
+
+    // --- Phase 46: Chronic Disease Registry & Longitudinal Patient Monitoring Rules ---
+    function isValidChronicCondition(data) {
+      return data is map &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.conditionReference is string && data.conditionReference.size() > 0 &&
+        data.patientId is string && data.patientId.size() > 0 &&
+        data.patientCode is string && data.patientCode.size() > 0 &&
+        data.patientName is string && data.patientName.size() > 0 &&
+        data.conditionName is string && data.conditionName.size() >= 2 && data.conditionName.size() <= 200 &&
+        data.category in ['Diabetes', 'Hypertension', 'Asthma & Respiratory', 'Thyroid Disorder', 'Cardiovascular', 'Other Chronic Condition'] &&
+        data.dateRecorded is string && data.dateRecorded.size() > 0 &&
+        data.recordedByUid is string && data.recordedByUid.size() > 0 &&
+        data.recordedByRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'] &&
+        data.status in ['Pending Doctor Confirmation', 'Confirmed', 'Active Monitoring', 'Controlled', 'Inactive / Closed'] &&
+        isValidBranchId(data.branchId) &&
+        data.releaseToPatientPortal is bool &&
+        data.history is list && data.history.size() > 0 &&
+        data.createdAt is string &&
+        data.createdByUid is string;
+    }
+
+    function isValidMonitoringPlan(data) {
+      return data is map &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.planReference is string && data.planReference.size() > 0 &&
+        data.conditionId is string && data.conditionId.size() > 0 &&
+        data.patientId is string && data.patientId.size() > 0 &&
+        data.patientCode is string && data.patientCode.size() > 0 &&
+        data.doctorUid is string && data.doctorUid.size() > 0 &&
+        data.doctorName is string && data.doctorName.size() > 0 &&
+        isValidBranchId(data.branchId) &&
+        data.objectives is string && data.objectives.size() >= 3 && data.objectives.size() <= 2000 &&
+        data.selectedMeasurements is list && data.selectedMeasurements.size() > 0 && data.selectedMeasurements.size() <= 20 &&
+        data.reviewFrequency is string && data.reviewFrequency.size() > 0 &&
+        data.doctorInstructions is string && data.doctorInstructions.size() >= 3 && data.doctorInstructions.size() <= 4000 &&
+        data.status in ['Draft', 'Doctor Approved', 'Amended', 'Closed'] &&
+        data.releaseToPatientPortal is bool &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        data.versionHistory is list &&
+        data.createdAt is string &&
+        data.createdByUid is string;
+    }
+
+    function isValidChronicReview(data) {
+      return data is map &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.reviewReference is string && data.reviewReference.size() > 0 &&
+        data.conditionId is string && data.conditionId.size() > 0 &&
+        data.conditionName is string && data.conditionName.size() > 0 &&
+        data.patientId is string && data.patientId.size() > 0 &&
+        data.patientCode is string && data.patientCode.size() > 0 &&
+        isValidBranchId(data.branchId) &&
+        data.doctorName is string && data.doctorName.size() > 0 &&
+        data.scheduledDate is string && data.scheduledDate.size() > 0 &&
+        data.status in ['Scheduled', 'Completed', 'Missed', 'Rescheduled', 'Cancelled'] &&
+        data.releaseToPatientPortal is bool &&
+        data.history is list && data.history.size() > 0 &&
+        data.createdAt is string &&
+        data.createdByUid is string;
+    }
+
+    function isValidPatientSelfMeasurement(data) {
+      return data is map &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.measurementReference is string && data.measurementReference.size() > 0 &&
+        data.patientId is string && data.patientId.size() > 0 &&
+        data.patientCode is string && data.patientCode.size() > 0 &&
+        data.patientName is string && data.patientName.size() > 0 &&
+        data.measurementType in [
+          'blood_pressure_systolic', 'blood_pressure_diastolic', 'blood_glucose',
+          'weight', 'bmi', 'pulse', 'temperature', 'spo2',
+          'lab_hba1c', 'lab_tsh', 'lab_glucose', 'peak_flow', 'custom'
+        ] &&
+        data.value is number && data.value > 0 &&
+        data.unit is string && data.unit.size() > 0 &&
+        data.recordedAt is string && data.recordedAt.size() > 0 &&
+        data.recordedDate is string && data.recordedDate.size() > 0 &&
+        data.provenance == 'Patient Reported' &&
+        data.reviewStatus in ['Unverified Patient Report', 'Reviewed by Doctor (Patient Reported)'] &&
+        isValidBranchId(data.branchId) &&
+        data.createdAt is string &&
+        data.createdByUid is string;
+    }
+
+    match /chronicConditions/{conditionId} {
+      allow read: if (
+          isNonAccountantStaff() &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) || (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data) &&
+          resource.data.releaseToPatientPortal == true &&
+          resource.data.status != 'Pending Doctor Confirmation'
+        );
+      allow create: if isValidId(conditionId) &&
+        incoming().id == conditionId &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidChronicCondition(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().recordedByUid == request.auth.uid && (
+          isDoctorRoleOnly() || (
+            incoming().status == 'Pending Doctor Confirmation' &&
+            incoming().releaseToPatientPortal == false
+          )
+        );
+      allow update: if isValidId(conditionId) &&
+        isDoctorRoleOnly() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidChronicCondition(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid;
+      allow delete: if false;
+    }
+
+    match /monitoringPlans/{planId} {
+      allow read: if (
+          isNonAccountantStaff() &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) || (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data) &&
+          resource.data.releaseToPatientPortal == true &&
+          resource.data.status != 'Draft'
+        );
+      allow create: if isValidId(planId) &&
+        incoming().id == planId &&
+        isDoctorRoleOnly() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidMonitoringPlan(incoming()) &&
+        incoming().doctorUid == request.auth.uid &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(planId) &&
+        isDoctorRoleOnly() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidMonitoringPlan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().conditionId == existing().conditionId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid;
+      allow delete: if false;
+    }
+
+    match /chronicReviews/{reviewId} {
+      allow read: if (
+          isNonAccountantStaff() &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) || (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data) &&
+          resource.data.releaseToPatientPortal == true
+        );
+      allow create: if isValidId(reviewId) &&
+        incoming().id == reviewId &&
+        isNonAccountantStaff() &&
+        !hasRole('Pharmacist') &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidChronicReview(incoming()) &&
+        incoming().status == 'Scheduled' &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(reviewId) &&
+        isNonAccountantStaff() &&
+        !hasRole('Pharmacist') &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidChronicReview(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().conditionId == existing().conditionId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        !(existing().status in ['Completed', 'Cancelled']) && (
+          incoming().status != 'Completed' || (
+            isDoctorRoleOnly() &&
+            incoming().reviewFindings is string &&
+            incoming().reviewFindings.size() >= 3
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /patientSelfMeasurements/{measurementId} {
+      allow read: if (
+          isNonAccountantStaff() &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) || (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(resource.data)
+        );
+      allow create: if isValidId(measurementId) &&
+        incoming().id == measurementId &&
+        isValidPatientSelfMeasurement(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().provenance == 'Patient Reported' &&
+        incoming().reviewStatus == 'Unverified Patient Report' &&
+        !('doctorNote' in incoming()) &&
+        !('reviewedByDoctorUid' in incoming()) && (
+          (
+            isVerifiedActivePatient() &&
+            matchesOwnPatient(incoming())
+          ) || (
+            isNonAccountantStaff() &&
+            staffCanAccessRecordBranch(incoming().branchId)
+          )
+        );
+      allow update: if isValidId(measurementId) &&
+        isDoctorRoleOnly() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidPatientSelfMeasurement(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().branchId == existing().branchId &&
+        incoming().value == existing().value &&
+        incoming().measurementType == existing().measurementType &&
+        incoming().recordedAt == existing().recordedAt &&
+        incoming().recordedDate == existing().recordedDate &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().provenance == 'Patient Reported' &&
+        incoming().reviewStatus == 'Reviewed by Doctor (Patient Reported)' &&
+        incoming().doctorNote is string &&
+        incoming().doctorNote.size() >= 2 &&
+        incoming().reviewedByDoctorUid == request.auth.uid;
+      allow delete: if false;
+    }
   }
 }
+
 

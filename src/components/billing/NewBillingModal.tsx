@@ -25,6 +25,8 @@ import {
   FlaskConical,
   Scan,
   Syringe,
+  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { computeDiagnosticOrderTotalsPaise } from '../../lib/laboratory';
 import {
@@ -32,6 +34,7 @@ import {
   validateImagingOrderForBilling,
 } from '../../lib/radiology';
 import { buildVaccinationBillingPayload } from '../../lib/vaccinations';
+import { INGREDIENT_MAPPING_LIMITATION_NOTICE } from '../../lib/allergySafety';
 
 interface NewBillingModalProps {
   isOpen: boolean;
@@ -62,6 +65,9 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
     branches,
     activeBranchId,
     clinicSettings,
+    patientAllergies,
+    adverseDrugReactions,
+    checkPrescriptionAllergiesForPatient,
     addInvoice,
     getClinicToday,
   } = useData();
@@ -172,6 +178,28 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const showDoctorFields =
     billingType === 'both' || billingType === 'consultation_only' || isConsultPlusImagingFlow;
   const showMedicineFields = billingType === 'both' || billingType === 'medicine_only';
+
+  const billingPatientAllergies = !isWalkIn && currentPatient
+    ? patientAllergies.filter(
+        (a) =>
+          (a.patientId === currentPatient.id || a.patientId === currentPatient.patientId) &&
+          a.status !== 'Ruled Out' &&
+          a.status !== 'Resolved or Inactive'
+      )
+    : [];
+  const billingPatientAdrs = !isWalkIn && currentPatient
+    ? adverseDrugReactions.filter(
+        (r) =>
+          (r.patientId === currentPatient.id || r.patientId === currentPatient.patientId) &&
+          r.resolutionStatus !== 'Not Confirmed'
+      )
+    : [];
+  const billingItemAllergyCheck = !isWalkIn && currentPatient && showMedicineFields
+    ? checkPrescriptionAllergiesForPatient(
+        currentPatient.id,
+        items.map((i) => i.medicineName)
+      )
+    : null;
 
   const unbilledDiagnosticOrders = diagnosticOrders.filter(
     (o) =>
@@ -1170,6 +1198,72 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
           {/* 4. Medicines Item Selector */}
           {showMedicineFields && (
             <div className="space-y-3">
+              {!isWalkIn && currentPatient && (billingPatientAllergies.length > 0 || billingPatientAdrs.length > 0 || billingItemAllergyCheck?.hasWarnings) && (
+                <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>
+                        Pharmacy Dispensing Safety Alert — {currentPatient.name}
+                      </span>
+                    </span>
+                    <span className="text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                      Doctor-verified allergies are read-only for Pharmacy
+                    </span>
+                  </div>
+
+                  {billingPatientAllergies.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {billingPatientAllergies.map((a) => (
+                        <span
+                          key={a.id}
+                          className={`px-2 py-0.5 rounded border text-[11px] ${
+                            a.status === 'Doctor Verified'
+                              ? 'bg-rose-100 border-rose-300 text-rose-900 font-semibold'
+                              : 'bg-amber-50 border-amber-300 text-amber-900'
+                          }`}
+                        >
+                          {a.substance} ({a.severity}) · {a.status}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {billingItemAllergyCheck?.hasWarnings && (
+                    <div className="space-y-1">
+                      {billingItemAllergyCheck.warnings.map((w, wi) => (
+                        <div
+                          key={wi}
+                          className="p-2 rounded bg-white/90 dark:bg-slate-900 border border-rose-300 text-[11px] text-rose-900 dark:text-rose-200"
+                        >
+                          <strong>[{w.warningLevel === 'CRITICAL_DOCTOR_VERIFIED' ? 'CRITICAL' : w.severity}]</strong> {w.medicineName} ↔ {w.matchedSubstance} ({w.verificationStatus}) — {w.reportedReaction}{w.matchedIngredient ? ` [${w.matchedIngredient}]` : ''}
+                        </div>
+                      ))}
+                      <div className="text-[10px] text-slate-500 italic">
+                        {INGREDIENT_MAPPING_LIMITATION_NOTICE}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedCons?.allergyWarningAcknowledgement && (
+                    <div className="p-2 rounded bg-white dark:bg-slate-900 border border-teal-200 text-[11px] flex items-start gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Doctor Warning Acknowledgement ({selectedCons.allergyWarningAcknowledgement.acknowledgedByDoctorName}):</strong>{' '}
+                        {selectedCons.allergyWarningAcknowledgement.clinicalJustification}
+                      </div>
+                    </div>
+                  )}
+
+                  {billingPatientAdrs.length > 0 && (
+                    <div className="text-[11px] text-purple-900 dark:text-purple-200">
+                      <strong>Recorded ADRs:</strong>{' '}
+                      {billingPatientAdrs.map((r) => `${r.suspectedMedicine} (${r.severity})`).join(', ')}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {t.billing.dispensedItems}

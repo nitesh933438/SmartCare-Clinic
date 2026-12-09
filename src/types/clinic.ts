@@ -58,6 +58,7 @@ export interface Patient {
     phone: string;
   };
   chronicConditions?: string[];
+  branchId?: string;
   portalUid?: string;
   status?: PatientRecordStatus;
   archivedAt?: string;
@@ -142,6 +143,7 @@ export interface PatientVisit {
     temperature: number;
     weight: number;
     spo2: number;
+    heightCm?: number;
   };
   chiefComplaints: string;
   diagnosis: string;
@@ -166,6 +168,8 @@ export interface PatientVisit {
   lastDispensedByUid?: string;
   lastDispensedByName?: string;
   branchId?: string;
+  allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
+  allergyCheckSnapshot?: AllergyCheckResult;
 }
 
 export type Consultation = PatientVisit & {
@@ -196,6 +200,8 @@ export interface PrescriptionRecord {
   lastDispensedAt?: string;
   lastDispensedByUid?: string;
   lastDispensedByName?: string;
+  allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
+  allergyCheckSnapshot?: AllergyCheckResult;
 }
 
 export type MedicineCategory = 
@@ -826,7 +832,9 @@ export type ClinicModuleId =
   | 'vaccinations'
   | 'serviceQuality'
   | 'medicalCertificates'
-  | 'externalRecords';
+  | 'externalRecords'
+  | 'allergiesAdr'
+  | 'chronicDisease';
 
 export type PermissionAction =
   | 'view'
@@ -1037,7 +1045,15 @@ export type NotificationType =
   | 'external_record_under_review'
   | 'external_record_accepted'
   | 'external_record_rejected'
-  | 'external_record_clarification_requested';
+  | 'external_record_clarification_requested'
+  | 'allergy_verification_pending'
+  | 'allergy_verified'
+  | 'adr_reported'
+  | 'adr_confirmed'
+  | 'chronic_review_scheduled'
+  | 'chronic_review_upcoming'
+  | 'chronic_review_missed'
+  | 'chronic_plan_updated';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1055,7 +1071,9 @@ export type NotificationCategory =
   | 'vaccinations'
   | 'service_quality'
   | 'medical_certificates'
-  | 'external_records';
+  | 'external_records'
+  | 'clinical_safety'
+  | 'chronic_care';
 
 export interface AppNotification {
   id: string;
@@ -1300,6 +1318,8 @@ export type PatientPortalNavTab =
   | 'billing'
   | 'feedback_complaints'
   | 'external_records'
+  | 'allergies_adr'
+  | 'chronic_care'
   | 'profile'
   | 'notifications';
 
@@ -3330,6 +3350,451 @@ export interface ExternalMedicalRecord {
   updatedAt: string;
   updatedByUid?: string;
 }
+
+// ==========================================
+// Phase 45: Patient Allergies & ADR Management
+// ==========================================
+
+export type AllergyCategory =
+  | 'Medication'
+  | 'Food'
+  | 'Environmental'
+  | 'Biological / Vaccine'
+  | 'Other';
+
+export type AllergySeverity = 'Unknown' | 'Mild' | 'Moderate' | 'Severe';
+
+export type AllergyVerificationStatus =
+  | 'Patient Reported'
+  | 'Pending Doctor Review'
+  | 'Doctor Verified'
+  | 'Unconfirmed'
+  | 'Ruled Out'
+  | 'Resolved or Inactive';
+
+export type AllergyInfoSource =
+  | 'Patient Reported'
+  | 'Clinical Observation'
+  | 'Previous Medical Records'
+  | 'External Transfer'
+  | 'Other';
+
+export interface AllergyHistoryEntry {
+  id: string;
+  action:
+    | 'Created'
+    | 'Status Changed'
+    | 'Doctor Verified'
+    | 'Ruled Out'
+    | 'Clinical Assessment Added'
+    | 'Amended'
+    | 'Inactivated';
+  previousStatus?: AllergyVerificationStatus;
+  newStatus: AllergyVerificationStatus;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole | 'Patient';
+  performedAt: string;
+  reason: string;
+  previousSeverity?: AllergySeverity;
+  newSeverity?: AllergySeverity;
+  clinicalNotes?: string;
+}
+
+export interface PatientAllergyRecord {
+  id: string;
+  allergyReference: string; // e.g. ALG-2026-0001
+  patientId: string;        // Permanent patient ID
+  patientCode: string;      // e.g. PAT-001
+  patientName: string;
+  substance: string;        // Substance / Medicine Name (e.g. Amoxicillin, Penicillin, Peanuts)
+  activeIngredients?: string[]; // Generic active ingredients
+  category: AllergyCategory;
+  reportedReaction: string; // e.g. Anaphylaxis, Urticaria, Facial swelling, Rash
+  severity: AllergySeverity;
+  dateFirstReported?: string; // YYYY-MM-DD
+  source: AllergyInfoSource;
+  status: AllergyVerificationStatus;
+  verifiedByDoctorUid?: string;
+  verifiedByDoctorName?: string;
+  verifiedAt?: string;
+  clinicalAssessment?: string;
+  ruledOutReason?: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedByRole: StaffRole | 'Patient';
+  clinicalNotes?: string;
+  branchId?: string;
+  history: AllergyHistoryEntry[];
+  createdAt: string;
+  createdByUid: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+export type AdrSeverity = 'Mild' | 'Moderate' | 'Severe' | 'Life-Threatening';
+
+export type AdrResolutionStatus =
+  | 'Reported'
+  | 'Under Review'
+  | 'Confirmed'
+  | 'Not Confirmed'
+  | 'Closed';
+
+export type AdrReactionType =
+  | 'Type A (Dose-dependent / Predictable)'
+  | 'Type B (Idiosyncratic / Allergic)'
+  | 'Type C (Chronic / Long-term)'
+  | 'Type D (Delayed)'
+  | 'Unknown';
+
+export type AdrReportingSource =
+  | 'Patient'
+  | 'Doctor'
+  | 'Pharmacist'
+  | 'Nurse / Staff'
+  | 'External Provider';
+
+export interface AdrHistoryEntry {
+  id: string;
+  action: 'Reported' | 'Under Review' | 'Confirmed' | 'Rejected' | 'Closed' | 'Clinical Assessment Added';
+  previousStatus?: AdrResolutionStatus;
+  newStatus: AdrResolutionStatus;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole | 'Patient';
+  performedAt: string;
+  reason: string;
+  clinicalNotes?: string;
+}
+
+export interface AdverseDrugReactionRecord {
+  id: string;
+  adrReference: string; // e.g. ADR-2026-0001
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  suspectedMedicine: string;
+  suspectedBatchNumber?: string;
+  prescriptionId?: string;
+  prescriptionReference?: string;
+  dispensingId?: string;
+  dispensingReference?: string;
+  reactionDescription: string;
+  reactionType?: AdrReactionType;
+  severity: AdrSeverity;
+  reportedOnsetDate: string; // YYYY-MM-DD
+  resolutionStatus: AdrResolutionStatus;
+  reportingSource: AdrReportingSource;
+  reportedByUid: string;
+  reportedByName: string;
+  reportedByRole: StaffRole | 'Patient';
+  responsibleDoctorUid?: string;
+  responsibleDoctorName?: string;
+  reviewedAt?: string;
+  causalityAssessment?: 'Certain' | 'Probable' | 'Possible' | 'Unlikely' | 'Unclassifiable';
+  clinicalNotes?: string;
+  convertedToVerifiedAllergy?: boolean;
+  linkedAllergyId?: string;
+  branchId?: string;
+  history: AdrHistoryEntry[];
+  createdAt: string;
+  createdByUid: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+export interface PrescriptionAllergyWarning {
+  medicineName: string;
+  matchedSubstance: string;
+  matchedIngredient?: string;
+  matchType: 'Exact Substance' | 'Ingredient / Class Match';
+  allergyRecordId: string;
+  allergyReference: string;
+  verificationStatus: AllergyVerificationStatus;
+  severity: AllergySeverity;
+  reportedReaction: string;
+  isDoctorVerified: boolean;
+  warningLevel: 'CRITICAL_DOCTOR_VERIFIED' | 'WARNING_PATIENT_REPORTED' | 'CAUTION_UNCONFIRMED';
+}
+
+export interface AllergyCheckResult {
+  hasWarnings: boolean;
+  hasCriticalWarnings: boolean;
+  warnings: PrescriptionAllergyWarning[];
+  ingredientMappingLimitationsNotice: string;
+}
+
+export interface AllergyWarningAcknowledgement {
+  acknowledgedByDoctorUid: string;
+  acknowledgedByDoctorName: string;
+  acknowledgedAt: string;
+  clinicalJustification: string;
+  benefitRiskAssessment: string;
+  proceededDespiteWarning: boolean;
+  warningsAcknowledged: PrescriptionAllergyWarning[];
+}
+
+// ============================================================================
+// PHASE 46: CHRONIC DISEASE REGISTRY & LONGITUDINAL PATIENT MONITORING
+// ============================================================================
+
+export type ChronicConditionCategory =
+  | 'Diabetes'
+  | 'Hypertension'
+  | 'Asthma & Respiratory'
+  | 'Thyroid Disorder'
+  | 'Cardiovascular'
+  | 'Other Chronic Condition';
+
+export type ChronicConditionStatus =
+  | 'Pending Doctor Confirmation'
+  | 'Confirmed'
+  | 'Active Monitoring'
+  | 'Controlled'
+  | 'Inactive / Closed';
+
+export interface ChronicConditionHistoryEntry {
+  id: string;
+  action: 'Created' | 'Confirmed' | 'Updated' | 'Closed';
+  previousStatus?: ChronicConditionStatus;
+  newStatus: ChronicConditionStatus;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole;
+  performedAt: string;
+  reason: string;
+  clinicalNotes?: string;
+}
+
+export interface ChronicConditionRecord {
+  id: string;
+  conditionReference: string; // CHR-YYYY-NNNN
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  conditionName: string;
+  category: ChronicConditionCategory;
+  diagnosisReference?: string; // e.g., ICD/clinical diagnosis reference string
+  consultationId?: string;
+  dateRecorded: string; // YYYY-MM-DD
+  recordedByUid: string;
+  recordedByName: string;
+  recordedByRole: StaffRole;
+  verifiedByDoctorUid?: string;
+  verifiedByDoctorName?: string;
+  verifiedAt?: string;
+  status: ChronicConditionStatus;
+  branchId?: string;
+  clinicalNotes?: string; // Internal clinical notes, excluded from Patient Portal
+  reviewDate?: string; // YYYY-MM-DD
+  releaseToPatientPortal: boolean;
+  closedAt?: string;
+  closedReason?: string;
+  history: ChronicConditionHistoryEntry[];
+  createdAt: string;
+  createdByUid: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+export type MonitoringMeasurementType =
+  | 'blood_pressure_systolic'
+  | 'blood_pressure_diastolic'
+  | 'blood_glucose'
+  | 'weight'
+  | 'bmi'
+  | 'pulse'
+  | 'temperature'
+  | 'spo2'
+  | 'lab_hba1c'
+  | 'lab_tsh'
+  | 'lab_glucose'
+  | 'peak_flow'
+  | 'custom';
+
+export type MeasurementProvenance =
+  | 'Doctor Verified'
+  | 'Staff Recorded'
+  | 'Laboratory Generated'
+  | 'Patient Reported';
+
+export type SelfMeasurementReviewStatus =
+  | 'Unverified Patient Report'
+  | 'Reviewed by Doctor (Patient Reported)';
+
+export interface PatientSelfMeasurementRecord {
+  id: string;
+  measurementReference: string; // MSR-YYYY-NNNN
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  conditionId?: string;
+  measurementType: MonitoringMeasurementType;
+  label: string;
+  value: number;
+  secondaryValue?: number; // e.g. diastolic when paired BP is logged
+  unit: string;
+  recordedAt: string; // ISO datetime or YYYY-MM-DDTHH:mm
+  recordedDate: string; // YYYY-MM-DD
+  provenance: 'Patient Reported';
+  reviewStatus: SelfMeasurementReviewStatus;
+  patientNotes?: string;
+  doctorNote?: string;
+  reviewedByDoctorUid?: string;
+  reviewedByDoctorName?: string;
+  reviewedAt?: string;
+  branchId?: string;
+  createdAt: string;
+  createdByUid: string;
+  updatedAt: string;
+}
+
+export interface LongitudinalObservationPoint {
+  id: string;
+  sourceCollection: 'consultations' | 'diagnosticResults' | 'patientSelfMeasurements';
+  sourceRecordId: string;
+  patientId: string;
+  conditionId?: string;
+  measurementType: MonitoringMeasurementType;
+  label: string;
+  value: number;
+  secondaryValue?: number;
+  unit: string;
+  recordedDate: string; // YYYY-MM-DD
+  recordedAt: string; // ISO
+  provenance: MeasurementProvenance;
+  isClinicallyVerified: boolean;
+  branchId?: string;
+  sourceSummary: string;
+  notes?: string;
+}
+
+export interface ChronicTrendPoint {
+  date: string; // YYYY-MM-DD
+  label: string;
+  value: number | null;
+  secondaryValue?: number | null;
+  unit: string;
+  provenance?: MeasurementProvenance;
+  isClinicallyVerified?: boolean;
+  sourceSummary?: string;
+}
+
+export interface ChronicTrendSeries {
+  measurementType: MonitoringMeasurementType;
+  title: string;
+  unit: string;
+  secondaryLabel?: string;
+  points: ChronicTrendPoint[];
+  validPointCount: number;
+  hasInsufficientData: boolean;
+  latestValue: number | null;
+  latestSecondaryValue?: number | null;
+  latestDate?: string;
+  minValue: number | null;
+  maxValue: number | null;
+  disclaimer: string;
+}
+
+export type MonitoringPlanStatus = 'Draft' | 'Doctor Approved' | 'Amended' | 'Closed';
+
+export interface MonitoringPlanVersionEntry {
+  versionNumber: number;
+  editedAt: string;
+  editedByUid: string;
+  editedByName: string;
+  editedByRole: StaffRole;
+  reason: string;
+  previousObjectives: string;
+  previousFrequency: string;
+  previousInstructions: string;
+  previousMeasurements: MonitoringMeasurementType[];
+}
+
+export interface DoctorMonitoringPlanRecord {
+  id: string;
+  planReference: string; // MON-YYYY-NNNN
+  conditionId: string;
+  conditionName: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  doctorUid: string;
+  doctorName: string;
+  branchId?: string;
+  objectives: string;
+  selectedMeasurements: MonitoringMeasurementType[];
+  reviewFrequency: string; // e.g., Every 4 weeks, Quarterly
+  plannedFollowUpDate?: string; // YYYY-MM-DD
+  doctorInstructions: string;
+  linkedCarePlanId?: string;
+  linkedCarePlanNumber?: string;
+  status: MonitoringPlanStatus;
+  releaseToPatientPortal: boolean;
+  approvedAt?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  versionNumber: number;
+  versionHistory: MonitoringPlanVersionEntry[];
+  createdAt: string;
+  createdByUid: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+export type ChronicReviewStatus =
+  | 'Scheduled'
+  | 'Completed'
+  | 'Missed'
+  | 'Rescheduled'
+  | 'Cancelled';
+
+export interface ChronicReviewHistoryEntry {
+  id: string;
+  action: 'Scheduled' | 'Completed' | 'Missed' | 'Rescheduled' | 'Cancelled';
+  previousStatus?: ChronicReviewStatus;
+  newStatus: ChronicReviewStatus;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole;
+  performedAt: string;
+  notes?: string;
+}
+
+export interface ChronicReviewRecord {
+  id: string;
+  reviewReference: string; // REV-YYYY-NNNN
+  conditionId: string;
+  conditionName: string;
+  monitoringPlanId?: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  branchId?: string;
+  doctorUid?: string;
+  doctorName: string;
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime?: string;
+  appointmentId?: string;
+  followUpId?: string;
+  status: ChronicReviewStatus;
+  reviewFindings?: string; // Doctor-recorded clinical findings
+  objectiveProgressSummary?: string; // Objective progress summary
+  planChangesSummary?: string; // Monitoring plan adjustment summary
+  nextReviewDate?: string; // YYYY-MM-DD
+  releaseToPatientPortal: boolean;
+  completedAt?: string;
+  completedByUid?: string;
+  completedByName?: string;
+  history: ChronicReviewHistoryEntry[];
+  createdAt: string;
+  createdByUid: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+
 
 
 

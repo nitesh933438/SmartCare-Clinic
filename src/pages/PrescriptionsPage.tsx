@@ -2,8 +2,13 @@ import React, { useState, useMemo } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
-import { PrescriptionApprovalStatus, PrescriptionItem } from '../types/clinic';
-import { Search, Printer, X, ShieldCheck, Clock, AlertTriangle } from 'lucide-react';
+import {
+  AllergyCheckResult,
+  AllergyWarningAcknowledgement,
+  PrescriptionApprovalStatus,
+  PrescriptionItem,
+} from '../types/clinic';
+import { Search, Printer, X, ShieldCheck, ShieldAlert, Clock, AlertTriangle } from 'lucide-react';
 
 interface UnifiedRxView {
   id: string;
@@ -19,12 +24,23 @@ interface UnifiedRxView {
   approvedAt?: string;
   revisionNumber?: number;
   items: PrescriptionItem[];
+  allergyCheckSnapshot?: AllergyCheckResult;
+  allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
 }
 
 export const PrescriptionsPage: React.FC = () => {
   const { t } = useLanguage();
   const { currentUser } = useAuth();
-  const { consultations, prescriptions, clinicSettings, doctors, formatDate } = useData();
+  const {
+    consultations,
+    prescriptions,
+    clinicSettings,
+    doctors,
+    patientAllergies,
+    adverseDrugReactions,
+    checkPrescriptionAllergiesForPatient,
+    formatDate,
+  } = useData();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'draft'>('all');
@@ -34,8 +50,6 @@ export const PrescriptionsPage: React.FC = () => {
     currentUser?.role === 'Doctor' || currentUser?.role === 'Admin';
 
   const unifiedRxList = useMemo<UnifiedRxView[]>(() => {
-    // Clinical roles (Doctor/Admin) see consultation Rx (Draft + Approved);
-    // Pharmacy & Reception see only Approved prescription orders from /prescriptions.
     if (canSeeDrafts && consultations.length > 0) {
       return consultations.map((c) => ({
         id: c.id,
@@ -51,6 +65,8 @@ export const PrescriptionsPage: React.FC = () => {
         approvedAt: c.approvedAt,
         revisionNumber: c.revisionNumber,
         items: c.prescriptions,
+        allergyCheckSnapshot: c.allergyCheckSnapshot,
+        allergyWarningAcknowledgement: c.allergyWarningAcknowledgement,
       }));
     }
 
@@ -70,6 +86,8 @@ export const PrescriptionsPage: React.FC = () => {
         approvedAt: rx.approvedAt,
         revisionNumber: rx.revisionNumber,
         items: rx.items,
+        allergyCheckSnapshot: rx.allergyCheckSnapshot,
+        allergyWarningAcknowledgement: rx.allergyWarningAcknowledgement,
       }));
   }, [canSeeDrafts, consultations, prescriptions]);
 
@@ -141,6 +159,23 @@ export const PrescriptionsPage: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filtered.map((c) => {
           const isApproved = c.prescriptionStatus === 'Approved';
+          const liveCheck = checkPrescriptionAllergiesForPatient(
+            c.patientId,
+            c.items.map((i) => i.medicineName)
+          );
+          const warnings = liveCheck.hasWarnings
+            ? liveCheck.warnings
+            : c.allergyCheckSnapshot?.warnings || [];
+          const activeAllergyCount = patientAllergies.filter(
+            (a) =>
+              a.patientId === c.patientId &&
+              a.status !== 'Ruled Out' &&
+              a.status !== 'Resolved or Inactive'
+          ).length;
+          const activeAdrCount = adverseDrugReactions.filter(
+            (r) => r.patientId === c.patientId && r.resolutionStatus !== 'Not Confirmed'
+          ).length;
+
           return (
             <div
               key={c.id}
@@ -167,12 +202,20 @@ export const PrescriptionsPage: React.FC = () => {
                           Rev #{c.revisionNumber}
                         </span>
                       )}
+                      {warnings.length > 0 && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 font-semibold flex items-center gap-1">
+                          <ShieldAlert className="w-3 h-3" />
+                          {warnings.length} Allergy Alert
+                        </span>
+                      )}
                     </div>
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
                       {c.patientName}
                     </h3>
                     <p className="text-xs text-slate-500">
                       {c.doctorName} · {formatDate(c.date)}
+                      {(activeAllergyCount > 0 || activeAdrCount > 0) &&
+                        ` · ${activeAllergyCount} allergy / ${activeAdrCount} ADR on file`}
                     </p>
                   </div>
 
@@ -184,6 +227,26 @@ export const PrescriptionsPage: React.FC = () => {
                     <span>{isApproved ? 'Print Rx' : 'Preview Draft'}</span>
                   </button>
                 </div>
+
+                {warnings.length > 0 && (
+                  <div className="mt-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-[11px] text-rose-900 dark:text-rose-200 space-y-1">
+                    <div className="font-bold flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span>Prescription Allergy Check Alert</span>
+                    </div>
+                    {warnings.map((w, idx) => (
+                      <div key={idx}>
+                        <strong>[{w.warningLevel === 'CRITICAL_DOCTOR_VERIFIED' ? 'CRITICAL' : w.severity}]</strong> {w.medicineName} ↔ {w.matchedSubstance} ({w.verificationStatus}) — {w.reportedReaction}
+                      </div>
+                    ))}
+                    {c.allergyWarningAcknowledgement && (
+                      <div className="pt-1 border-t border-rose-200/70 dark:border-rose-800/70 text-[10px] text-slate-700 dark:text-slate-300">
+                        <strong>Doctor Ack ({c.allergyWarningAcknowledgement.acknowledgedByDoctorName}):</strong>{' '}
+                        {c.allergyWarningAcknowledgement.clinicalJustification}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-3">
                   <span className="text-[11px] font-medium text-slate-500">
@@ -332,6 +395,20 @@ export const PrescriptionsPage: React.FC = () => {
                     </div>
                   ))}
                 </div>
+
+                {selectedRx.allergyWarningAcknowledgement && (
+                  <div className="p-2.5 rounded-lg border border-amber-300 bg-amber-50 text-[11px] text-slate-800 space-y-0.5">
+                    <div className="font-bold text-amber-900">
+                      Doctor Allergy Warning Acknowledgement ({selectedRx.allergyWarningAcknowledgement.acknowledgedByDoctorName})
+                    </div>
+                    <div>
+                      <strong>Justification:</strong> {selectedRx.allergyWarningAcknowledgement.clinicalJustification}
+                    </div>
+                    <div>
+                      <strong>Benefit-Risk:</strong> {selectedRx.allergyWarningAcknowledgement.benefitRiskAssessment}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="pt-6 flex items-end justify-between gap-4 border-t border-slate-200 dark:border-slate-700">

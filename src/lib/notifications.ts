@@ -88,13 +88,17 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'external_record_accepted', label: 'External Record Accepted by Doctor', category: 'external_records' },
   { type: 'external_record_rejected', label: 'External Record Review Concluded', category: 'external_records' },
   { type: 'external_record_clarification_requested', label: 'External Record Clarification Requested', category: 'external_records' },
+  { type: 'chronic_review_scheduled', label: 'Chronic Monitoring Review Scheduled', category: 'chronic_care' },
+  { type: 'chronic_review_upcoming', label: 'Upcoming Chronic Care Review', category: 'chronic_care' },
+  { type: 'chronic_review_missed', label: 'Missed Chronic Care Review', category: 'chronic_care' },
+  { type: 'chronic_plan_updated', label: 'Monitoring Plan Approved or Updated', category: 'chronic_care' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'chronic_care'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'chronic_care'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'chronic_care'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'chronic_care'],
   Accountant: ['finance', 'approvals', 'admin'],
 };
 
@@ -145,6 +149,8 @@ export function getAuthorizedRolesForNotification(
     service_quality: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
     medical_certificates: ['Admin', 'Doctor', 'Receptionist'],
     external_records: ['Admin', 'Doctor', 'Receptionist'],
+    clinical_safety: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+    chronic_care: ['Admin', 'Doctor', 'Receptionist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {

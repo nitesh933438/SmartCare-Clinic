@@ -3,6 +3,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import {
+  AllergyWarningAcknowledgement,
   Consultation,
   DiagnosticOrderPriority,
   DiagnosticResultRecord,
@@ -21,6 +22,8 @@ import {
   X,
   Printer,
   ShieldCheck,
+  ShieldAlert,
+  AlertTriangle,
   Trash2,
   Clock,
   AlertCircle,
@@ -42,6 +45,7 @@ import { PatientDocumentsPanel } from '../components/patients/PatientDocumentsPa
 import { canRoleOpenPatientDocuments } from '../lib/patientDocuments';
 import { DEFAULT_BRANCH_ID, resolveRecordBranchId } from '../lib/branchIsolation';
 import { isImagingTestAvailableAtBranch } from '../lib/radiology';
+import { INGREDIENT_MAPPING_LIMITATION_NOTICE } from '../lib/allergySafety';
 
 interface ConsultationsPageProps {
   onPrescribe?: (consultation: Consultation) => void;
@@ -63,9 +67,12 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     imagingTests,
     imagingOrders,
     imagingReports,
+    patientAllergies,
+    adverseDrugReactions,
     addConsultation,
     updateConsultationRecord,
     setConsultationApprovalStatus,
+    checkPrescriptionAllergiesForPatient,
     createFollowUpRecommendation,
     createDiagnosticOrder,
     createImagingOrder,
@@ -200,6 +207,21 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     isDoctor ? 'Approved' : 'Draft'
   );
 
+  // Phase 45: Allergy Warning Acknowledgement state (New, Amend, and Approve Toggle)
+  const [newAckProceed, setNewAckProceed] = useState(false);
+  const [newAckJustification, setNewAckJustification] = useState('');
+  const [newAckBenefitRisk, setNewAckBenefitRisk] = useState('');
+
+  const [amendAckProceed, setAmendAckProceed] = useState(false);
+  const [amendAckJustification, setAmendAckJustification] = useState('');
+  const [amendAckBenefitRisk, setAmendAckBenefitRisk] = useState('');
+
+  const [isApproveAckModalOpen, setIsApproveAckModalOpen] = useState(false);
+  const [approveAckProceed, setApproveAckProceed] = useState(false);
+  const [approveAckJustification, setApproveAckJustification] = useState('');
+  const [approveAckBenefitRisk, setApproveAckBenefitRisk] = useState('');
+  const [approveAckError, setApproveAckError] = useState<string | null>(null);
+
   // Multi-item prescription builder rows
   const [rxRows, setRxRows] = useState([
     {
@@ -210,6 +232,64 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
       instructions: 'Take with plenty of water',
     },
   ]);
+
+  const activeConsultationAllergies = useMemo(() => {
+    if (!activeConsultation) return [];
+    const targetPat = activeConsultationPatient;
+    return patientAllergies.filter(
+      (a) =>
+        (a.patientId === activeConsultation.patientId ||
+          (targetPat && (a.patientId === targetPat.id || a.patientId === targetPat.patientId))) &&
+        a.status !== 'Ruled Out' &&
+        a.status !== 'Resolved or Inactive'
+    );
+  }, [activeConsultation, activeConsultationPatient, patientAllergies]);
+
+  const activeConsultationAdrs = useMemo(() => {
+    if (!activeConsultation) return [];
+    const targetPat = activeConsultationPatient;
+    return adverseDrugReactions.filter(
+      (r) =>
+        (r.patientId === activeConsultation.patientId ||
+          (targetPat && (r.patientId === targetPat.id || r.patientId === targetPat.patientId))) &&
+        r.resolutionStatus !== 'Not Confirmed'
+    );
+  }, [activeConsultation, activeConsultationPatient, adverseDrugReactions]);
+
+  const activeConsultationAllergyCheck = useMemo(() => {
+    if (!activeConsultation) return null;
+    return checkPrescriptionAllergiesForPatient(
+      activeConsultation.patientId,
+      (activeConsultation.prescriptions || []).map((r) => r.medicineName)
+    );
+  }, [activeConsultation, checkPrescriptionAllergiesForPatient]);
+
+  const newModalAllergyCheck = useMemo(() => {
+    if (!patientId) return null;
+    return checkPrescriptionAllergiesForPatient(
+      patientId,
+      rxRows.map((r) => r.medicineName).filter((n) => n.trim())
+    );
+  }, [checkPrescriptionAllergiesForPatient, patientId, rxRows]);
+
+  const newModalPatientAllergies = useMemo(() => {
+    const p = activePatients.find((pat) => pat.id === patientId);
+    if (!p) return [];
+    return patientAllergies.filter(
+      (a) =>
+        (a.patientId === p.id || a.patientId === p.patientId) &&
+        a.status !== 'Ruled Out' &&
+        a.status !== 'Resolved or Inactive'
+    );
+  }, [activePatients, patientId, patientAllergies]);
+
+  const amendModalAllergyCheck = useMemo(() => {
+    if (!activeConsultation) return null;
+    return checkPrescriptionAllergiesForPatient(
+      activeConsultation.patientId,
+      amendRxRows.map((r) => r.medicineName).filter((n) => n.trim())
+    );
+  }, [activeConsultation, amendRxRows, checkPrescriptionAllergiesForPatient]);
 
   const addRxRow = () => {
     setRxRows((prev) => [
@@ -234,6 +314,9 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
       setPatientId(activePatients[0]?.id || '');
     }
     setInitialRxStatus(isDoctor ? 'Approved' : 'Draft');
+    setNewAckProceed(false);
+    setNewAckJustification('');
+    setNewAckBenefitRisk('');
     setIsNewModalOpen(true);
   };
 
@@ -251,6 +334,9 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     setAmendFollowUpDays(cons.followUpDays || 7);
     setAmendRxRows(cons.prescriptions.map((r) => ({ ...r })));
     setAmendRxStatus(cons.prescriptionStatus || 'Draft');
+    setAmendAckProceed(Boolean(cons.allergyWarningAcknowledgement?.proceededDespiteWarning));
+    setAmendAckJustification(cons.allergyWarningAcknowledgement?.clinicalJustification || '');
+    setAmendAckBenefitRisk(cons.allergyWarningAcknowledgement?.benefitRiskAssessment || '');
     setIsAmendModalOpen(true);
   };
 
@@ -261,6 +347,26 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
       setAmendError('Please provide an amendment reason (minimum 4 characters) for the clinical audit trail.');
       return;
     }
+    const targetRxStatus = isDoctor ? amendRxStatus : 'Draft';
+    let ackPayload: AllergyWarningAcknowledgement | undefined = undefined;
+    if (targetRxStatus === 'Approved' && amendModalAllergyCheck?.hasWarnings) {
+      if (!amendAckProceed || amendAckJustification.trim().length < 5 || amendAckBenefitRisk.trim().length < 5) {
+        setAmendError(
+          'Allergy warning detected: Doctor must confirm clinical override, enter clinical justification (min 5 chars), and enter benefit-risk assessment (min 5 chars) before approving.'
+        );
+        return;
+      }
+      ackPayload = {
+        acknowledgedByDoctorUid: currentUser?.id || 'doctor',
+        acknowledgedByDoctorName: currentUser?.name || activeConsultation.doctorName,
+        acknowledgedAt: new Date().toISOString(),
+        clinicalJustification: amendAckJustification.trim(),
+        benefitRiskAssessment: amendAckBenefitRisk.trim(),
+        proceededDespiteWarning: true,
+        warningsAcknowledged: amendModalAllergyCheck.warnings,
+      };
+    }
+
     isAmendingRef.current = true;
     setIsAmending(true);
     setAmendError(null);
@@ -280,7 +386,8 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
           clinicalNotes: amendNotes.trim(),
           followUpDays: Number(amendFollowUpDays) || 7,
           prescriptions: amendRxRows,
-          prescriptionStatus: isDoctor ? amendRxStatus : 'Draft',
+          prescriptionStatus: targetRxStatus,
+          ...(ackPayload ? { allergyWarningAcknowledgement: ackPayload } : {}),
         },
         amendReason.trim()
       );
@@ -317,6 +424,27 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
       return;
     }
 
+    const targetRxStatus = isDoctor ? initialRxStatus : 'Draft';
+    let ackPayload: AllergyWarningAcknowledgement | undefined = undefined;
+    if (targetRxStatus === 'Approved' && newModalAllergyCheck?.hasWarnings) {
+      if (!newAckProceed || newAckJustification.trim().length < 5 || newAckBenefitRisk.trim().length < 5) {
+        setFormError(
+          'Allergy warning detected: Doctor must confirm clinical override, enter clinical justification (min 5 chars), and enter benefit-risk assessment (min 5 chars) before approving.'
+        );
+        isSubmittingRef.current = false;
+        return;
+      }
+      ackPayload = {
+        acknowledgedByDoctorUid: currentUser?.id || 'doctor',
+        acknowledgedByDoctorName: currentUser?.name || doctorName,
+        acknowledgedAt: new Date().toISOString(),
+        clinicalJustification: newAckJustification.trim(),
+        benefitRiskAssessment: newAckBenefitRisk.trim(),
+        proceededDespiteWarning: true,
+        warningsAcknowledged: newModalAllergyCheck.warnings,
+      };
+    }
+
     setIsSaving(true);
     let newCons: Consultation;
     try {
@@ -337,7 +465,8 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
         clinicalNotes: notes || 'Advised healthy lifestyle and prescribed medication.',
         followUpDays: Number(followUpDays) || 7,
         prescriptions: rxRows,
-        prescriptionStatus: isDoctor ? initialRxStatus : 'Draft',
+        prescriptionStatus: targetRxStatus,
+        ...(ackPayload ? { allergyWarningAcknowledgement: ackPayload } : {}),
         idempotencyKey: idempotencyKeyRef.current,
       });
     } catch (err: any) {
@@ -512,11 +641,23 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         disabled={isTogglingApproval}
                         onClick={async () => {
                           setActionError(null);
-                          setIsTogglingApproval(true);
                           const nextStatus: PrescriptionApprovalStatus =
                             activeConsultation.prescriptionStatus === 'Approved'
                               ? 'Draft'
                               : 'Approved';
+                          if (
+                            nextStatus === 'Approved' &&
+                            activeConsultationAllergyCheck?.hasWarnings &&
+                            !activeConsultation.allergyWarningAcknowledgement?.proceededDespiteWarning
+                          ) {
+                            setApproveAckError(null);
+                            setApproveAckProceed(false);
+                            setApproveAckJustification('');
+                            setApproveAckBenefitRisk('');
+                            setIsApproveAckModalOpen(true);
+                            return;
+                          }
+                          setIsTogglingApproval(true);
                           try {
                             await setConsultationApprovalStatus(activeConsultation.id, nextStatus);
                             setSelectedConsultation((prev) =>
@@ -639,6 +780,76 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   )}
                 </div>
               </div>
+
+              {/* Phase 45: Patient Allergy & ADR Clinical Safety Banner */}
+              {(activeConsultationAllergies.length > 0 ||
+                activeConsultationAdrs.length > 0 ||
+                activeConsultation.allergyWarningAcknowledgement) && (
+                <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-rose-800 dark:text-rose-200">
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>
+                        Patient Allergy &amp; ADR Safety Profile ({activeConsultationAllergies.length} active allergy · {activeConsultationAdrs.length} ADR)
+                      </span>
+                    </div>
+                    {activeConsultationAllergyCheck?.hasWarnings && (
+                      <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                        {activeConsultationAllergyCheck.warnings.length} Rx Match Warning(s)
+                      </span>
+                    )}
+                  </div>
+
+                  {activeConsultationAllergies.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeConsultationAllergies.map((alg) => {
+                        const isVerified = alg.status === 'Doctor Verified';
+                        return (
+                          <span
+                            key={alg.id}
+                            className={`px-2 py-1 rounded border text-[11px] font-medium ${
+                              isVerified
+                                ? 'bg-rose-100 dark:bg-rose-900/50 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100'
+                                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                            }`}
+                          >
+                            <strong>{alg.substance}</strong> ({alg.severity}) ·{' '}
+                            {isVerified ? 'Doctor Verified' : `${alg.status} (Unverified)`}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {activeConsultationAdrs.length > 0 && (
+                    <div className="text-[11px] text-purple-900 dark:text-purple-200 bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 rounded-lg px-2.5 py-1.5">
+                      <strong>ADR History:</strong>{' '}
+                      {activeConsultationAdrs
+                        .map((r) => `${r.suspectedMedicine} (${r.severity} · ${r.resolutionStatus})`)
+                        .join('; ')}
+                    </div>
+                  )}
+
+                  {activeConsultation.allergyWarningAcknowledgement && (
+                    <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/70 text-[11px] space-y-1">
+                      <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
+                        <span>
+                          Doctor Allergy Warning Acknowledgement — {activeConsultation.allergyWarningAcknowledgement.acknowledgedByDoctorName}
+                        </span>
+                      </div>
+                      <div className="text-slate-600 dark:text-slate-300">
+                        <strong>Clinical Justification:</strong>{' '}
+                        {activeConsultation.allergyWarningAcknowledgement.clinicalJustification}
+                      </div>
+                      <div className="text-slate-600 dark:text-slate-300">
+                        <strong>Benefit-Risk Assessment:</strong>{' '}
+                        {activeConsultation.allergyWarningAcknowledgement.benefitRiskAssessment}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Vitals Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 font-mono text-xs">
@@ -1209,6 +1420,106 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 </div>
               </div>
 
+              {/* Live Prescription Allergy Safety Check & Doctor Acknowledgement (New Modal) */}
+              {(newModalPatientAllergies.length > 0 || newModalAllergyCheck?.hasWarnings) && (
+                <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>
+                        Patient Allergy Check ({newModalPatientAllergies.length} active record(s))
+                      </span>
+                    </span>
+                    {newModalAllergyCheck?.hasWarnings && (
+                      <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold">
+                        {newModalAllergyCheck.warnings.length} Rx Warning(s)
+                      </span>
+                    )}
+                  </div>
+
+                  {newModalPatientAllergies.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {newModalPatientAllergies.map((a) => (
+                        <span
+                          key={a.id}
+                          className={`px-2 py-0.5 rounded border text-[11px] ${
+                            a.status === 'Doctor Verified'
+                              ? 'bg-rose-100 border-rose-300 text-rose-900 font-semibold'
+                              : 'bg-amber-50 border-amber-300 text-amber-900'
+                          }`}
+                        >
+                          {a.substance} · {a.severity} [{a.status}]
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {newModalAllergyCheck?.hasWarnings && (
+                    <div className="space-y-2">
+                      {newModalAllergyCheck.warnings.map((w, wi) => (
+                        <div
+                          key={wi}
+                          className={`p-2 rounded-lg border text-[11px] ${
+                            w.warningLevel === 'CRITICAL_DOCTOR_VERIFIED'
+                              ? 'bg-rose-100/90 border-rose-300 text-rose-900'
+                              : 'bg-amber-50 border-amber-300 text-amber-900'
+                          }`}
+                        >
+                          <div className="font-bold">
+                            [{w.warningLevel === 'CRITICAL_DOCTOR_VERIFIED' ? 'CRITICAL' : w.severity}] {w.medicineName} ↔ {w.matchedSubstance} ({w.verificationStatus})
+                          </div>
+                          <div>
+                            {w.matchType}{w.matchedIngredient ? ` · ${w.matchedIngredient}` : ''} — Reaction: {w.reportedReaction}
+                          </div>
+                        </div>
+                      ))}
+
+                      <div className="text-[10px] text-slate-600 dark:text-slate-400 italic">
+                        {INGREDIENT_MAPPING_LIMITATION_NOTICE}
+                      </div>
+
+                      {isDoctor && initialRxStatus === 'Approved' && (
+                        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 space-y-2">
+                          <div className="font-bold text-rose-800 dark:text-rose-300">
+                            Mandatory Doctor Acknowledgement to Approve Prescription
+                          </div>
+                          <div>
+                            <label className="block font-semibold mb-1">Clinical Justification *</label>
+                            <input
+                              type="text"
+                              value={newAckJustification}
+                              onChange={(e) => setNewAckJustification(e.target.value)}
+                              placeholder="Explain why benefit outweighs allergy risk or alternative unavailable"
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold mb-1">Benefit-Risk Assessment *</label>
+                            <input
+                              type="text"
+                              value={newAckBenefitRisk}
+                              onChange={(e) => setNewAckBenefitRisk(e.target.value)}
+                              placeholder="Document monitoring plan / desensitization / clinical risk balance"
+                              className="w-full px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                            />
+                          </div>
+                          <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={newAckProceed}
+                              onChange={(e) => setNewAckProceed(e.target.checked)}
+                            />
+                            <span>
+                              I acknowledge the allergy alert and clinically authorize prescribing this medication.
+                            </span>
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block font-semibold mb-1">Clinical Notes & Advice</label>
@@ -1516,6 +1827,60 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   />
                 </div>
               </div>
+
+              {amendModalAllergyCheck?.hasWarnings && (
+                <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 space-y-2 text-xs">
+                  <div className="font-bold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>
+                      {amendModalAllergyCheck.warnings.length} Allergy Warning(s) Detected for Amended Rx
+                    </span>
+                  </div>
+                  {amendModalAllergyCheck.warnings.map((w, wi) => (
+                    <div
+                      key={wi}
+                      className="p-2 rounded border border-rose-300 bg-white/80 dark:bg-slate-900 text-[11px] text-rose-900 dark:text-rose-200"
+                    >
+                      <strong>[{w.warningLevel === 'CRITICAL_DOCTOR_VERIFIED' ? 'CRITICAL' : w.severity}]</strong> {w.medicineName} ↔ {w.matchedSubstance} ({w.verificationStatus}) — {w.reportedReaction}{w.matchedIngredient ? ` [${w.matchedIngredient}]` : ''}
+                    </div>
+                  ))}
+                  <div className="text-[10px] text-slate-600 dark:text-slate-400 italic">
+                    {INGREDIENT_MAPPING_LIMITATION_NOTICE}
+                  </div>
+                  {amendRxStatus === 'Approved' && (
+                    <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-rose-300 space-y-2">
+                      <div>
+                        <label className="block font-semibold mb-1">Clinical Justification *</label>
+                        <input
+                          type="text"
+                          value={amendAckJustification}
+                          onChange={(e) => setAmendAckJustification(e.target.value)}
+                          placeholder="Clinical rationale for overriding warning"
+                          className="w-full px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold mb-1">Benefit-Risk Assessment *</label>
+                        <input
+                          type="text"
+                          value={amendAckBenefitRisk}
+                          onChange={(e) => setAmendAckBenefitRisk(e.target.value)}
+                          placeholder="Benefit-risk & monitoring plan"
+                          className="w-full px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        />
+                      </div>
+                      <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={amendAckProceed}
+                          onChange={(e) => setAmendAckProceed(e.target.checked)}
+                        />
+                        <span>Confirm Doctor override acknowledgement for amended prescription</span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold mb-1">Prescription Release Status</label>
@@ -2155,6 +2520,18 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
         onApprove={async () => {
           if (!activeConsultation) return;
           setActionError(null);
+          if (
+            activeConsultationAllergyCheck?.hasWarnings &&
+            !activeConsultation.allergyWarningAcknowledgement?.proceededDespiteWarning
+          ) {
+            setIsPrintModalOpen(false);
+            setApproveAckError(null);
+            setApproveAckProceed(false);
+            setApproveAckJustification('');
+            setApproveAckBenefitRisk('');
+            setIsApproveAckModalOpen(true);
+            return;
+          }
           try {
             await setConsultationApprovalStatus(activeConsultation.id, 'Approved');
             setSelectedConsultation((prev) =>
@@ -2166,6 +2543,133 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
           }
         }}
       />
+
+      {/* Doctor Allergy Warning Acknowledgement Modal for Draft -> Approved Transition */}
+      {isApproveAckModalOpen && activeConsultation && activeConsultationAllergyCheck && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden text-xs my-6">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-rose-50/70 dark:bg-rose-950/30">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-rose-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Doctor Allergy Warning Acknowledgement Required
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {activeConsultation.patientName} · {activeConsultationAllergyCheck.warnings.length} warning(s)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsApproveAckModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setApproveAckError(null);
+                if (!approveAckProceed || approveAckJustification.trim().length < 5 || approveAckBenefitRisk.trim().length < 5) {
+                  setApproveAckError('Please enter clinical justification, benefit-risk assessment, and confirm acknowledgement.');
+                  return;
+                }
+                setIsTogglingApproval(true);
+                try {
+                  const ack: AllergyWarningAcknowledgement = {
+                    acknowledgedByDoctorUid: currentUser?.id || 'doctor',
+                    acknowledgedByDoctorName: currentUser?.name || activeConsultation.doctorName,
+                    acknowledgedAt: new Date().toISOString(),
+                    clinicalJustification: approveAckJustification.trim(),
+                    benefitRiskAssessment: approveAckBenefitRisk.trim(),
+                    proceededDespiteWarning: true,
+                    warningsAcknowledged: activeConsultationAllergyCheck.warnings,
+                  };
+                  await setConsultationApprovalStatus(activeConsultation.id, 'Approved', ack);
+                  setSelectedConsultation((prev) =>
+                    prev ? { ...prev, prescriptionStatus: 'Approved', allergyWarningAcknowledgement: ack } : prev
+                  );
+                  setIsApproveAckModalOpen(false);
+                } catch (err: any) {
+                  setApproveAckError(err?.message || 'Unable to approve prescription.');
+                } finally {
+                  setIsTogglingApproval(false);
+                }
+              }}
+              className="p-5 space-y-3"
+            >
+              {approveAckError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">
+                  {approveAckError}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                {activeConsultationAllergyCheck.warnings.map((w, wi) => (
+                  <div key={wi} className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px]">
+                    <strong>[{w.warningLevel === 'CRITICAL_DOCTOR_VERIFIED' ? 'CRITICAL' : w.severity}]</strong> {w.medicineName} ↔ {w.matchedSubstance} ({w.verificationStatus})
+                    <div className="text-slate-600 dark:text-slate-300 mt-0.5">
+                      {w.matchType}{w.matchedIngredient ? ` · ${w.matchedIngredient}` : ''} — Reaction: {w.reportedReaction}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="text-[10px] text-slate-500 italic">
+                {INGREDIENT_MAPPING_LIMITATION_NOTICE}
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Clinical Justification *</label>
+                <textarea
+                  rows={2}
+                  required
+                  minLength={5}
+                  value={approveAckJustification}
+                  onChange={(e) => setApproveAckJustification(e.target.value)}
+                  placeholder="Clinical justification for prescribing despite allergy warning"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Benefit-Risk Assessment *</label>
+                <textarea
+                  rows={2}
+                  required
+                  minLength={5}
+                  value={approveAckBenefitRisk}
+                  onChange={(e) => setApproveAckBenefitRisk(e.target.value)}
+                  placeholder="Document risk mitigation & monitoring"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+              <label className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 cursor-pointer font-semibold">
+                <input
+                  type="checkbox"
+                  checked={approveAckProceed}
+                  onChange={(e) => setApproveAckProceed(e.target.checked)}
+                />
+                <span>I acknowledge the allergy alerts and authorize this prescription</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsApproveAckModalOpen(false)}
+                  className="px-4 py-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isTogglingApproval}
+                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {isTogglingApproval ? 'Approving...' : 'Acknowledge & Approve Rx'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

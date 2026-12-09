@@ -23,6 +23,7 @@ import {
   RefreshCw,
   FileEdit,
   FolderOpen,
+  ShieldAlert,
 } from 'lucide-react';
 
 interface PatientsPageProps {
@@ -41,6 +42,8 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
     patientAccounts,
     patientLinkRequests,
     patientCorrectionRequests,
+    patientAllergies,
+    adverseDrugReactions,
     canPerform,
     approvePatientLinkRequest,
     rejectPatientLinkRequest,
@@ -317,7 +320,28 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredPatients.map((patient) => {
-                const hasAllergy = patient.allergies && patient.allergies.length > 0;
+                const activeStructuredAllergies = patientAllergies.filter(
+                  (a) =>
+                    (a.patientId === patient.id || a.patientId === patient.patientId) &&
+                    a.status !== 'Ruled Out' &&
+                    a.status !== 'Resolved or Inactive'
+                );
+                const verifiedAllergies = activeStructuredAllergies.filter(
+                  (a) => a.status === 'Doctor Verified'
+                );
+                const unverifiedAllergies = activeStructuredAllergies.filter(
+                  (a) => a.status !== 'Doctor Verified'
+                );
+                const patientAdrs = adverseDrugReactions.filter(
+                  (r) =>
+                    (r.patientId === patient.id || r.patientId === patient.patientId) &&
+                    r.resolutionStatus !== 'Closed' &&
+                    r.resolutionStatus !== 'Not Confirmed'
+                );
+                const hasLegacyAllergy =
+                  activeStructuredAllergies.length === 0 &&
+                  patient.allergies &&
+                  patient.allergies.length > 0;
 
                 return (
                   <tr
@@ -328,17 +352,43 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
                       {patient.patientId}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
                         <span>{patient.name}</span>
                         {patient.status === 'Archived' && (
                           <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
                             Archived
                           </span>
                         )}
-                        {hasAllergy && (
+                        {verifiedAllergies.length > 0 && (
                           <span
-                            title={`Allergy Alert: ${patient.allergies.join(', ')}`}
-                            className="text-rose-500 dark:text-rose-400 cursor-help"
+                            title={`Doctor Verified Allergies: ${verifiedAllergies.map((a) => `${a.substance} (${a.severity})`).join(', ')}`}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-semibold cursor-help"
+                          >
+                            <AlertTriangle className="w-3 h-3" />
+                            <span>{verifiedAllergies.length} Verified</span>
+                          </span>
+                        )}
+                        {unverifiedAllergies.length > 0 && (
+                          <span
+                            title={`Unverified / Pending Allergies: ${unverifiedAllergies.map((a) => `${a.substance} (${a.status})`).join(', ')}`}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-semibold cursor-help"
+                          >
+                            <ShieldAlert className="w-3 h-3" />
+                            <span>{unverifiedAllergies.length} Unverified</span>
+                          </span>
+                        )}
+                        {patientAdrs.length > 0 && (
+                          <span
+                            title={`Active ADR Reports: ${patientAdrs.map((r) => `${r.suspectedMedicine} (${r.resolutionStatus})`).join(', ')}`}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-300 text-[10px] font-semibold cursor-help"
+                          >
+                            <span>{patientAdrs.length} ADR</span>
+                          </span>
+                        )}
+                        {hasLegacyAllergy && (
+                          <span
+                            title={`Legacy Allergy Alert (Unverified): ${patient.allergies.join(', ')}`}
+                            className="text-amber-600 dark:text-amber-400 cursor-help"
                           >
                             <AlertTriangle className="w-3.5 h-3.5" />
                           </span>

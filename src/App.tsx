@@ -99,6 +99,12 @@ const MedicalCertificatesPage = lazy(() =>
 const ExternalRecordsPage = lazy(() =>
   import('./pages/ExternalRecordsPage').then((m) => ({ default: m.ExternalRecordsPage }))
 );
+const AllergiesAdrPage = lazy(() =>
+  import('./pages/AllergiesAdrPage').then((m) => ({ default: m.AllergiesAdrPage }))
+);
+const ChronicDiseasePage = lazy(() =>
+  import('./pages/ChronicDiseasePage').then((m) => ({ default: m.ChronicDiseasePage }))
+);
 const StaffPage = lazy(() =>
   import('./pages/StaffPage').then((m) => ({ default: m.StaffPage }))
 );
@@ -383,6 +389,12 @@ const ClinicPortal: React.FC = () => {
         return <ServiceQualityPage />;
       case 'medicalCertificates':
         return <MedicalCertificatesPage />;
+      case 'externalRecords':
+        return <ExternalRecordsPage />;
+      case 'allergiesAdr':
+        return <AllergiesAdrPage />;
+      case 'chronicDisease':
+        return <ChronicDiseasePage />;
       case 'staffRoles':
         return <StaffPage />;
       case 'auditLogs':

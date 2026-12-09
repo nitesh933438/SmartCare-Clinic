@@ -1,4 +1,6 @@
 import {
+  AllergyCheckResult,
+  AllergyWarningAcknowledgement,
   ClinicalRevisionSnapshot,
   Consultation,
   Patient,
@@ -245,6 +247,12 @@ export function buildPrescriptionRecordFromConsultation(
     ...(consultation.lastDispensedByName
       ? { lastDispensedByName: consultation.lastDispensedByName }
       : {}),
+    ...(consultation.allergyWarningAcknowledgement
+      ? { allergyWarningAcknowledgement: consultation.allergyWarningAcknowledgement }
+      : {}),
+    ...(consultation.allergyCheckSnapshot
+      ? { allergyCheckSnapshot: consultation.allergyCheckSnapshot }
+      : {}),
   };
 }
 
@@ -270,6 +278,8 @@ export function buildConsultationRevisionUpdate(params: {
     followUpDays?: number;
     prescriptions?: PrescriptionItem[];
     prescriptionStatus?: PrescriptionApprovalStatus;
+    allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
+    allergyCheckSnapshot?: AllergyCheckResult;
   };
   actor: ClinicalActor & { role: StaffRole; name: string };
   editReason: string;
@@ -350,5 +360,16 @@ export function buildConsultationRevisionUpdate(params: {
       ? { dispensedQtyByItem: { ...existing.dispensedQtyByItem } }
       : {}),
     ...(existing.dispensingStatus ? { dispensingStatus: existing.dispensingStatus } : {}),
+    ...(updates.allergyWarningAcknowledgement || existing.allergyWarningAcknowledgement
+      ? {
+          allergyWarningAcknowledgement:
+            updates.allergyWarningAcknowledgement || existing.allergyWarningAcknowledgement,
+        }
+      : {}),
+    ...(updates.allergyCheckSnapshot || existing.allergyCheckSnapshot
+      ? {
+          allergyCheckSnapshot: updates.allergyCheckSnapshot || existing.allergyCheckSnapshot,
+        }
+      : {}),
   };
 }

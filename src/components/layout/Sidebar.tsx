@@ -30,6 +30,8 @@ import {
   Award,
   FileCheck,
   FolderInput,
+  ShieldAlert,
+  HeartPulse,
 } from 'lucide-react';
 
 export type NavModule =
@@ -55,6 +57,8 @@ export type NavModule =
   | 'serviceQuality'
   | 'medicalCertificates'
   | 'externalRecords'
+  | 'allergiesAdr'
+  | 'chronicDisease'
   | 'staffRoles'
   | 'auditLogs'
   | 'settings';
@@ -105,6 +109,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'serviceQuality', label: t.nav.serviceQuality, icon: Award },
     { id: 'medicalCertificates', label: t.nav.medicalCertificates, icon: FileCheck },
     { id: 'externalRecords', label: t.nav.externalRecords, icon: FolderInput },
+    { id: 'allergiesAdr', label: t.nav.allergiesAdr, icon: ShieldAlert },
+    { id: 'chronicDisease', label: t.nav.chronicDisease, icon: HeartPulse },
     { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },

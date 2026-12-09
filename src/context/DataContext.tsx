@@ -170,6 +170,29 @@ import {
   ExternalRecordReconciliationReview,
   ReconciledMedication,
   ReconciledFinding,
+  AllergyCategory,
+  AllergySeverity,
+  AllergyVerificationStatus,
+  AllergyInfoSource,
+  AllergyHistoryEntry,
+  PatientAllergyRecord,
+  AdrSeverity,
+  AdrResolutionStatus,
+  AdrReactionType,
+  AdrReportingSource,
+  AdrHistoryEntry,
+  AdverseDrugReactionRecord,
+  PrescriptionAllergyWarning,
+  AllergyCheckResult,
+  AllergyWarningAcknowledgement,
+  ChronicConditionCategory,
+  ChronicConditionStatus,
+  ChronicConditionRecord,
+  MonitoringMeasurementType,
+  DoctorMonitoringPlanRecord,
+  ChronicReviewStatus,
+  ChronicReviewRecord,
+  PatientSelfMeasurementRecord,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -230,6 +253,12 @@ import {
   INITIAL_MEDICAL_CERTIFICATES,
   INITIAL_CERTIFICATE_VERIFICATIONS,
   INITIAL_EXTERNAL_RECORDS,
+  INITIAL_PATIENT_ALLERGIES,
+  INITIAL_ADRS,
+  INITIAL_CHRONIC_CONDITIONS,
+  INITIAL_MONITORING_PLANS,
+  INITIAL_CHRONIC_REVIEWS,
+  INITIAL_SELF_MEASUREMENTS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -383,6 +412,25 @@ import {
   listExternalRecordsFromFirestore,
   createExternalRecordInFirestore,
   updateExternalRecordInFirestore,
+  createPatientAllergyInFirestore,
+  updatePatientAllergyInFirestore,
+  listPatientAllergiesFromFirestore,
+  createAdrInFirestore,
+  updateAdrInFirestore,
+  listAdrsFromFirestore,
+  confirmAdrWithAllergyInFirestore,
+  createChronicConditionInFirestore,
+  updateChronicConditionInFirestore,
+  listChronicConditionsFromFirestore,
+  createMonitoringPlanInFirestore,
+  updateMonitoringPlanInFirestore,
+  listMonitoringPlansFromFirestore,
+  createChronicReviewInFirestore,
+  updateChronicReviewInFirestore,
+  listChronicReviewsFromFirestore,
+  createSelfMeasurementInFirestore,
+  updateSelfMeasurementInFirestore,
+  listSelfMeasurementsFromFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -488,6 +536,48 @@ import {
   formatExternalRecordForTimeline,
   DoctorAcceptanceInput,
 } from '../lib/externalRecords';
+import {
+  PHARMACOLOGICAL_INGREDIENT_MAPPINGS,
+  INGREDIENT_MAPPING_LIMITATION_NOTICE,
+  generateAllergyReference,
+  generateAdrReference,
+  buildAllergyHistoryEntry,
+  buildAdrHistoryEntry,
+  validateAllergyRecord,
+  validateAdrRecord,
+  checkPrescriptionAllergies,
+  verifyAllergyHelper,
+  ruleOutAllergyHelper,
+  updateAllergyStatusHelper,
+  reviewAdrHelper,
+  sanitizeAllergyForPatientPortal,
+  sanitizeAdrForPatientPortal,
+} from '../lib/allergySafety';
+import {
+  ChronicCareActor,
+  PortalChronicConditionView,
+  PortalMonitoringPlanView,
+  PortalChronicReviewView,
+  formatChronicConditionReference,
+  formatMonitoringPlanReference,
+  formatChronicReviewReference,
+  formatSelfMeasurementReference,
+  createChronicConditionHelper,
+  confirmChronicConditionHelper,
+  updateChronicConditionHelper,
+  closeChronicConditionHelper,
+  createMonitoringPlanHelper,
+  amendMonitoringPlanHelper,
+  scheduleChronicReviewHelper,
+  transitionChronicReviewHelper,
+  createPatientSelfMeasurementHelper,
+  addDoctorNoteToSelfMeasurementHelper,
+  sanitizeChronicConditionForPortal,
+  sanitizeMonitoringPlanForPortal,
+  sanitizeChronicReviewForPortal,
+  filterSelfMeasurementsForPatientPortal,
+  buildChronicCareNotification,
+} from '../lib/chronicDisease';
 import {
   buildDemoSamplePdfBytes,
   buildDocumentAuditEvent,
@@ -1109,7 +1199,10 @@ interface DataContextType {
     newBranchId?: string
   ) => Promise<Appointment>;
   addConsultation: (
-    cons: Omit<Consultation, 'id' | 'date'> & { idempotencyKey?: string }
+    cons: Omit<Consultation, 'id' | 'date'> & {
+      idempotencyKey?: string;
+      allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
+    }
   ) => Promise<Consultation>;
   updateConsultationRecord: (
     consultationId: string,
@@ -1121,6 +1214,7 @@ interface DataContextType {
       followUpDays?: number;
       prescriptions?: Consultation['prescriptions'];
       prescriptionStatus?: PrescriptionApprovalStatus;
+      allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
     },
     editReason: string
   ) => Promise<Consultation>;
@@ -1342,7 +1436,8 @@ interface DataContextType {
   ) => Promise<void>;
   setConsultationApprovalStatus: (
     consultationId: string,
-    status: PrescriptionApprovalStatus
+    status: PrescriptionApprovalStatus,
+    allergyWarningAcknowledgement?: AllergyWarningAcknowledgement
   ) => Promise<void>;
   markPatientNotificationRead: (notifId: string) => Promise<void>;
   markAllPatientNotificationsRead: () => Promise<void>;
@@ -2039,6 +2134,172 @@ interface DataContextType {
     sha256: string;
     sha256Verified: boolean;
   }>;
+  // Phase 45: Patient Allergies & Adverse Drug Reaction (ADR) Management
+  patientAllergies: PatientAllergyRecord[];
+  adverseDrugReactions: AdverseDrugReactionRecord[];
+  patientScopedAllergies: PatientAllergyRecord[];
+  patientScopedAdrs: AdverseDrugReactionRecord[];
+  createPatientAllergy: (params: {
+    patientId?: string;
+    substance: string;
+    activeIngredients?: string[];
+    category: AllergyCategory;
+    reportedReaction: string;
+    severity: AllergySeverity;
+    dateFirstReported?: string;
+    source?: AllergyInfoSource;
+    initialStatus?: AllergyVerificationStatus;
+    clinicalNotes?: string;
+  }) => Promise<PatientAllergyRecord>;
+  verifyPatientAllergy: (params: {
+    allergyId: string;
+    clinicalAssessment: string;
+    newSeverity?: AllergySeverity;
+  }) => Promise<PatientAllergyRecord>;
+  ruleOutPatientAllergy: (params: {
+    allergyId: string;
+    ruledOutReason: string;
+  }) => Promise<PatientAllergyRecord>;
+  updatePatientAllergyStatus: (params: {
+    allergyId: string;
+    newStatus: AllergyVerificationStatus;
+    reason: string;
+  }) => Promise<PatientAllergyRecord>;
+  amendPatientAllergy: (params: {
+    allergyId: string;
+    reportedReaction?: string;
+    severity?: AllergySeverity;
+    clinicalNotes?: string;
+    reason: string;
+  }) => Promise<PatientAllergyRecord>;
+  reportAdverseDrugReaction: (params: {
+    patientId?: string;
+    suspectedMedicine: string;
+    suspectedBatchNumber?: string;
+    prescriptionId?: string;
+    prescriptionReference?: string;
+    dispensingId?: string;
+    dispensingReference?: string;
+    reactionDescription: string;
+    reactionType?: AdrReactionType;
+    severity: AdrSeverity;
+    reportedOnsetDate: string;
+    clinicalNotes?: string;
+  }) => Promise<AdverseDrugReactionRecord>;
+  reviewAdverseDrugReaction: (params: {
+    adrId: string;
+    status: AdrResolutionStatus;
+    causality: 'Certain' | 'Probable' | 'Possible' | 'Unlikely' | 'Unclassifiable';
+    clinicalNotes: string;
+    convertToVerifiedAllergy?: boolean;
+    allergySeverity?: AllergySeverity;
+  }) => Promise<{ adr: AdverseDrugReactionRecord; newAllergy?: PatientAllergyRecord }>;
+  checkPrescriptionAllergiesForPatient: (
+    patientId: string,
+    medicineNames: string[]
+  ) => AllergyCheckResult;
+  // Phase 46: Chronic Disease Registry & Longitudinal Patient Monitoring
+  chronicConditions: ChronicConditionRecord[];
+  monitoringPlans: DoctorMonitoringPlanRecord[];
+  chronicReviews: ChronicReviewRecord[];
+  patientSelfMeasurements: PatientSelfMeasurementRecord[];
+  patientScopedChronicConditions: PortalChronicConditionView[];
+  patientScopedMonitoringPlans: PortalMonitoringPlanView[];
+  patientScopedChronicReviews: PortalChronicReviewView[];
+  patientScopedSelfMeasurements: PatientSelfMeasurementRecord[];
+  createChronicCondition: (params: {
+    patientId: string;
+    conditionName: string;
+    category: ChronicConditionCategory;
+    diagnosisReference?: string;
+    consultationId?: string;
+    dateRecorded: string;
+    clinicalNotes?: string;
+    reviewDate?: string;
+    confirmImmediately?: boolean;
+    releaseToPatientPortal?: boolean;
+  }) => Promise<ChronicConditionRecord>;
+  confirmChronicCondition: (params: {
+    conditionId: string;
+    diagnosisReference?: string;
+    clinicalNotes?: string;
+    reviewDate?: string;
+    nextStatus?: 'Confirmed' | 'Active Monitoring';
+    releaseToPatientPortal?: boolean;
+    reason?: string;
+  }) => Promise<ChronicConditionRecord>;
+  updateChronicCondition: (params: {
+    conditionId: string;
+    status?: ChronicConditionStatus;
+    diagnosisReference?: string;
+    clinicalNotes?: string;
+    reviewDate?: string;
+    releaseToPatientPortal?: boolean;
+    reason: string;
+  }) => Promise<ChronicConditionRecord>;
+  closeChronicCondition: (params: {
+    conditionId: string;
+    reason: string;
+    clinicalNotes?: string;
+  }) => Promise<ChronicConditionRecord>;
+  createMonitoringPlan: (params: {
+    conditionId: string;
+    objectives: string;
+    selectedMeasurements: MonitoringMeasurementType[];
+    reviewFrequency: string;
+    plannedFollowUpDate?: string;
+    doctorInstructions: string;
+    linkedCarePlanId?: string;
+    releaseToPatientPortal?: boolean;
+  }) => Promise<DoctorMonitoringPlanRecord>;
+  amendMonitoringPlan: (params: {
+    planId: string;
+    objectives?: string;
+    selectedMeasurements?: MonitoringMeasurementType[];
+    reviewFrequency?: string;
+    plannedFollowUpDate?: string;
+    doctorInstructions?: string;
+    linkedCarePlanId?: string;
+    releaseToPatientPortal?: boolean;
+    reason: string;
+  }) => Promise<DoctorMonitoringPlanRecord>;
+  scheduleChronicReview: (params: {
+    conditionId: string;
+    monitoringPlanId?: string;
+    doctorName: string;
+    doctorUid?: string;
+    scheduledDate: string;
+    scheduledTime?: string;
+    bookLinkedAppointment?: boolean;
+    department?: string;
+    releaseToPatientPortal?: boolean;
+    notes?: string;
+  }) => Promise<ChronicReviewRecord>;
+  transitionChronicReview: (params: {
+    reviewId: string;
+    nextStatus: ChronicReviewStatus;
+    reviewFindings?: string;
+    objectiveProgressSummary?: string;
+    planChangesSummary?: string;
+    nextReviewDate?: string;
+    rescheduledDate?: string;
+    rescheduledTime?: string;
+    notes?: string;
+  }) => Promise<ChronicReviewRecord>;
+  submitPatientSelfMeasurement: (params: {
+    patientId?: string;
+    conditionId?: string;
+    measurementType: MonitoringMeasurementType;
+    value: number;
+    secondaryValue?: number;
+    unit?: string;
+    recordedAt: string;
+    patientNotes?: string;
+  }) => Promise<PatientSelfMeasurementRecord>;
+  reviewPatientSelfMeasurement: (params: {
+    measurementId: string;
+    doctorNote: string;
+  }) => Promise<PatientSelfMeasurementRecord>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -2526,6 +2787,190 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     externalMedicalRecords,
   ]);
 
+  const [patientAllergies, setPatientAllergies] = useState<PatientAllergyRecord[]>(
+    INITIAL_PATIENT_ALLERGIES
+  );
+  const [adverseDrugReactions, setAdverseDrugReactions] = useState<AdverseDrugReactionRecord[]>(
+    INITIAL_ADRS
+  );
+  const [patientScopedAllergiesRaw, setPatientScopedAllergiesRaw] = useState<PatientAllergyRecord[]>(
+    []
+  );
+  const [patientScopedAdrsRaw, setPatientScopedAdrsRaw] = useState<AdverseDrugReactionRecord[]>([]);
+
+  const patientScopedAllergies = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedAllergiesRaw
+        : patientAllergies;
+    return source
+      .filter(
+        (a) =>
+          (pid && a.patientId === pid) ||
+          (pCode && a.patientCode === pCode) ||
+          (patientAccount?.uid && a.recordedByUid === patientAccount.uid)
+      )
+      .map(sanitizeAllergyForPatientPortal);
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    patientAccount?.uid,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedAllergiesRaw,
+    patientAllergies,
+  ]);
+
+  const [chronicConditions, setChronicConditions] = useState<ChronicConditionRecord[]>(
+    INITIAL_CHRONIC_CONDITIONS
+  );
+  const [monitoringPlans, setMonitoringPlans] = useState<DoctorMonitoringPlanRecord[]>(
+    INITIAL_MONITORING_PLANS
+  );
+  const [chronicReviews, setChronicReviews] = useState<ChronicReviewRecord[]>(
+    INITIAL_CHRONIC_REVIEWS
+  );
+  const [patientSelfMeasurements, setPatientSelfMeasurements] = useState<
+    PatientSelfMeasurementRecord[]
+  >(INITIAL_SELF_MEASUREMENTS);
+  const [patientScopedChronicRaw, setPatientScopedChronicRaw] = useState<ChronicConditionRecord[]>(
+    []
+  );
+  const [patientScopedMonPlansRaw, setPatientScopedMonPlansRaw] = useState<
+    DoctorMonitoringPlanRecord[]
+  >([]);
+  const [patientScopedReviewsRaw, setPatientScopedReviewsRaw] = useState<ChronicReviewRecord[]>(
+    []
+  );
+  const [patientScopedMeasurementsRaw, setPatientScopedMeasurementsRaw] = useState<
+    PatientSelfMeasurementRecord[]
+  >([]);
+
+  const patientScopedChronicConditions = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient ? patientScopedChronicRaw : chronicConditions;
+    return source
+      .map((r) => sanitizeChronicConditionForPortal(r, pid, pCode))
+      .filter((r): r is PortalChronicConditionView => Boolean(r));
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedChronicRaw,
+    chronicConditions,
+  ]);
+
+  const patientScopedMonitoringPlans = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient ? patientScopedMonPlansRaw : monitoringPlans;
+    return source
+      .map((p) => sanitizeMonitoringPlanForPortal(p, pid, pCode))
+      .filter((p): p is PortalMonitoringPlanView => Boolean(p));
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedMonPlansRaw,
+    monitoringPlans,
+  ]);
+
+  const patientScopedChronicReviews = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient ? patientScopedReviewsRaw : chronicReviews;
+    return source
+      .map((rv) => sanitizeChronicReviewForPortal(rv, pid, pCode))
+      .filter((rv): rv is PortalChronicReviewView => Boolean(rv));
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedReviewsRaw,
+    chronicReviews,
+  ]);
+
+  const patientScopedSelfMeasurements = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedMeasurementsRaw
+        : patientSelfMeasurements;
+    return filterSelfMeasurementsForPatientPortal(source, pid, pCode);
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedMeasurementsRaw,
+    patientSelfMeasurements,
+  ]);
+
+  const patientScopedAdrs = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedAdrsRaw
+        : adverseDrugReactions;
+    return source
+      .filter(
+        (r) =>
+          (pid && r.patientId === pid) ||
+          (pCode && r.patientCode === pCode) ||
+          (patientAccount?.uid && r.reportedByUid === patientAccount.uid)
+      )
+      .map(sanitizeAdrForPatientPortal);
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    patientAccount?.uid,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedAdrsRaw,
+    adverseDrugReactions,
+  ]);
+
   const [patientLoading, setPatientLoading] = useState<boolean>(false);
 
   const demoDocumentStorageRef = useRef<DemoMemoryDocumentStorageAdapter | null>(null);
@@ -2660,6 +3105,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMedicalCertificates([]);
       setCertificateVerifications([]);
       setPatientScopedCertificatesRaw([]);
+      setPatientAllergies([]);
+      setAdverseDrugReactions([]);
+      setPatientScopedAllergiesRaw([]);
+      setPatientScopedAdrsRaw([]);
       return;
     }
 
@@ -2743,6 +3192,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 INITIAL_MEDICAL_CERTIFICATES,
                 demoPatient.id,
                 demoPatient.patientId
+              )
+            );
+            setPatientAllergies([]);
+            setAdverseDrugReactions([]);
+            setPatientScopedAllergiesRaw(
+              INITIAL_PATIENT_ALLERGIES.filter(
+                (a) => a.patientId === demoPatient.id || a.patientCode === demoPatient.patientId
+              )
+            );
+            setPatientScopedAdrsRaw(
+              INITIAL_ADRS.filter(
+                (r) => r.patientId === demoPatient.id || r.patientCode === demoPatient.patientId
               )
             );
             const initialDemoPrefs = INITIAL_PATIENT_COMM_PREFERENCES.find(
@@ -2917,6 +3378,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 setPatientScopedFeedbackRaw(scoped.feedback);
                 setPatientScopedComplaintsRaw(scoped.complaints);
                 setPatientScopedCertificatesRaw(scoped.certificates);
+                setPatientScopedExternalRecordsRaw(scoped.externalRecords);
+                setPatientScopedAllergiesRaw(scoped.allergies);
+                setPatientScopedAdrsRaw(scoped.adverseReactions);
               }
             } else {
               setMyPatientRecord(null);
@@ -2945,6 +3409,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setPatientScopedFeedbackRaw([]);
               setPatientScopedComplaintsRaw([]);
               setPatientScopedCertificatesRaw([]);
+              setPatientScopedExternalRecordsRaw([]);
+              setPatientScopedAllergiesRaw([]);
+              setPatientScopedAdrsRaw([]);
             }
             reportConnectivitySuccess();
           }
@@ -3151,6 +3618,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMedicalCertificates(
         filterCertificatesForStaff(INITIAL_MEDICAL_CERTIFICATES, demoCertActor)
       );
+      setPatientAllergies(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_PATIENT_ALLERGIES
+      );
+      setAdverseDrugReactions(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_ADRS
+      );
+      setPatientScopedAllergiesRaw([]);
+      setPatientScopedAdrsRaw([]);
       return;
     }
 
@@ -3223,6 +3698,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientComplaints([]);
       setPatientScopedFeedbackRaw([]);
       setPatientScopedComplaintsRaw([]);
+      setPatientAllergies([]);
+      setAdverseDrugReactions([]);
+      setPatientScopedAllergiesRaw([]);
+      setPatientScopedAdrsRaw([]);
 
       try {
         await testConnection();
@@ -3426,6 +3905,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteComplaintNotes,
           remoteCertificateTemplates,
           remoteMedicalCertificates,
+          remotePatientAllergies,
+          remoteAdrs,
+          remoteChronicConditions,
+          remoteMonitoringPlans,
+          remoteChronicReviews,
+          remoteSelfMeasurements,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -3466,6 +3951,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           listComplaintInternalNotesFromFirestore(role, 300).catch(() => []),
           listCertificateTemplatesFromFirestore(50).catch(() => []),
           listMedicalCertificatesFromFirestore(role, 250).catch(() => []),
+          role !== 'Accountant'
+            ? listPatientAllergiesFromFirestore({ maxResults: 300 }).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listAdrsFromFirestore({ maxResults: 300 }).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listChronicConditionsFromFirestore({ maxResults: 300 }).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listMonitoringPlansFromFirestore({ maxResults: 300 }).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listChronicReviewsFromFirestore({ maxResults: 300 }).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listSelfMeasurementsFromFirestore({ maxResults: 300 }).catch(() => [])
+            : Promise.resolve([]),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -3589,6 +4092,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setMedicalCertificates(
             filterCertificatesForStaff(remoteMedicalCertificates, liveCertActor)
           );
+          setPatientAllergies(remotePatientAllergies);
+          setAdverseDrugReactions(remoteAdrs);
+          setChronicConditions(remoteChronicConditions);
+          setMonitoringPlans(remoteMonitoringPlans);
+          setChronicReviews(remoteChronicReviews);
+          setPatientSelfMeasurements(remoteSelfMeasurements);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -4006,6 +4515,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteComplaintNotes,
         remoteCertificateTemplates,
         remoteMedicalCertificates,
+        remotePatientAllergies,
+        remoteAdrs,
+        remoteChronicConditions,
+        remoteMonitoringPlans,
+        remoteChronicReviews,
+        remoteSelfMeasurements,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -4042,6 +4557,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         listComplaintInternalNotesFromFirestore(role, 300).catch(() => []),
         listCertificateTemplatesFromFirestore(50).catch(() => []),
         listMedicalCertificatesFromFirestore(role, 250).catch(() => []),
+        role !== 'Accountant'
+          ? listPatientAllergiesFromFirestore({ maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listAdrsFromFirestore({ maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listChronicConditionsFromFirestore({ maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listMonitoringPlansFromFirestore({ maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listChronicReviewsFromFirestore({ maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listSelfMeasurementsFromFirestore({ maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -4163,6 +4696,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           branchIds: currentUser?.branchIds,
         })
       );
+      setPatientAllergies(remotePatientAllergies);
+      setAdverseDrugReactions(remoteAdrs);
+      setChronicConditions(remoteChronicConditions);
+      setMonitoringPlans(remoteMonitoringPlans);
+      setChronicReviews(remoteChronicReviews);
+      setPatientSelfMeasurements(remoteSelfMeasurements);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -7167,7 +7706,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         plan,
         backupId,
         adminUid: currentUser!.id,
-        resolveDoctorMeta: (doctorName, doctorId) => resolveDoctorMeta(doctorName || '', doctorId),
+        resolveDoctorMeta: (doctorName, doctorId) => {
+          const meta = resolveDoctorMeta(doctorName || '', doctorId);
+          return { doctorId: meta.doctorId, doctorName: meta.canonicalDoctorName };
+        },
         defaultSlotDurationMinutes: clinicSettings.defaultSlotDurationMinutes || 15,
         onProgress,
       });
@@ -13022,7 +13564,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const addConsultation = async (
-    data: Omit<Consultation, 'id' | 'date'> & { idempotencyKey?: string }
+    data: Omit<Consultation, 'id' | 'date'> & {
+      idempotencyKey?: string;
+      allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
+    }
   ): Promise<Consultation> => {
     assertOnlineForLiveWrite('save consultation and prescription');
     if (currentUser?.role && !['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)) {
@@ -13043,8 +13588,42 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw authErr;
     }
 
-    const today = getClinicToday();
+    const patAllergies = patientAllergies.filter(
+      (a) =>
+        isRecordOwnedByPatient(a.patientId, targetPatient.id, targetPatient.patientId) ||
+        a.patientId === targetPatient.id
+    );
+    const allergyCheck = checkPrescriptionAllergies(
+      (data.prescriptions || []).map((p) => ({ name: p.medicineName })),
+      patAllergies
+    );
+    let verifiedAck: AllergyWarningAcknowledgement | undefined = undefined;
     const nowIso = new Date().toISOString();
+
+    if (status === 'Approved' && allergyCheck.hasWarnings) {
+      const ack = data.allergyWarningAcknowledgement;
+      if (
+        !ack ||
+        !ack.proceededDespiteWarning ||
+        (ack.clinicalJustification || '').trim().length < 5 ||
+        (ack.benefitRiskAssessment || '').trim().length < 5
+      ) {
+        throw new Error(
+          `Allergy safety alert: ${allergyCheck.warnings.length} potential allergy warning(s) detected. Doctor acknowledgement with clinical justification and benefit-risk assessment is required before approving this prescription.`
+        );
+      }
+      verifiedAck = {
+        acknowledgedByDoctorUid: currentUser?.id || firebaseUser?.uid || 'doctor',
+        acknowledgedByDoctorName: currentUser?.name || data.doctorName,
+        acknowledgedAt: nowIso,
+        clinicalJustification: ack.clinicalJustification.trim(),
+        benefitRiskAssessment: ack.benefitRiskAssessment.trim(),
+        proceededDespiteWarning: true,
+        warningsAcknowledged: allergyCheck.warnings,
+      };
+    }
+
+    const today = getClinicToday();
     const recordId = buildConsultationDocId(data.idempotencyKey, 'con');
     const matchedDoc = doctors.find(
       (d) =>
@@ -13069,6 +13648,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updatedByUid: currentUser?.id || firebaseUser?.uid || 'staff',
       updatedByName: currentUser?.name || data.doctorName,
       revisionNumber: 1,
+      ...(allergyCheck.hasWarnings ? { allergyCheckSnapshot: allergyCheck } : {}),
+      ...(verifiedAck ? { allergyWarningAcknowledgement: verifiedAck } : {}),
       ...(status === 'Approved'
         ? {
             approvedAt: nowIso,
@@ -13176,6 +13757,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     );
 
+    if (verifiedAck) {
+      await logAction(
+        'ALLERGY_WARNING_ACKNOWLEDGED',
+        'Consultations',
+        `Dr. ${verifiedAck.acknowledgedByDoctorName} acknowledged ${verifiedAck.warningsAcknowledged.length} allergy warning(s) for ${targetPatient.name}. Justification: ${verifiedAck.clinicalJustification}`,
+        currentUser?.name,
+        {
+          targetId: newCons.id,
+          metadata: {
+            patientId: targetPatient.id,
+            warningCount: verifiedAck.warningsAcknowledged.length,
+          },
+        }
+      );
+    }
+
     if (newCons.prescriptionStatus === 'Approved') {
       if (targetPatient.portalUid) {
         const safeMsg = buildPrivacySafePatientNotificationText(
@@ -13206,6 +13803,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       followUpDays?: number;
       prescriptions?: Consultation['prescriptions'];
       prescriptionStatus?: PrescriptionApprovalStatus;
+      allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
     },
     editReason: string
   ): Promise<Consultation> => {
@@ -13222,9 +13820,51 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Consultation record not found.');
     }
 
+    const targetPat = patients.find((p) => p.id === existing.patientId);
+    const effectiveRx = updates.prescriptions ?? existing.prescriptions;
+    const effectiveStatus = updates.prescriptionStatus ?? existing.prescriptionStatus ?? 'Draft';
+    const patAllergies = patientAllergies.filter(
+      (a) =>
+        isRecordOwnedByPatient(a.patientId, existing.patientId, targetPat?.patientId) ||
+        a.patientId === existing.patientId
+    );
+    const allergyCheck = checkPrescriptionAllergies(
+      effectiveRx.map((p) => ({ name: p.medicineName })),
+      patAllergies
+    );
+    let verifiedAck = updates.allergyWarningAcknowledgement;
+    if (effectiveStatus === 'Approved' && allergyCheck.hasWarnings) {
+      if (!verifiedAck && !updates.prescriptions && existing.allergyWarningAcknowledgement?.proceededDespiteWarning) {
+        verifiedAck = existing.allergyWarningAcknowledgement;
+      }
+      if (
+        !verifiedAck ||
+        !verifiedAck.proceededDespiteWarning ||
+        (verifiedAck.clinicalJustification || '').trim().length < 5 ||
+        (verifiedAck.benefitRiskAssessment || '').trim().length < 5
+      ) {
+        throw new Error(
+          `Allergy safety alert: ${allergyCheck.warnings.length} potential allergy warning(s) detected. Doctor acknowledgement with clinical justification and benefit-risk assessment is required before approving this prescription.`
+        );
+      }
+      verifiedAck = {
+        acknowledgedByDoctorUid: currentUser!.id,
+        acknowledgedByDoctorName: currentUser!.name,
+        acknowledgedAt: new Date().toISOString(),
+        clinicalJustification: verifiedAck.clinicalJustification.trim(),
+        benefitRiskAssessment: verifiedAck.benefitRiskAssessment.trim(),
+        proceededDespiteWarning: true,
+        warningsAcknowledged: allergyCheck.warnings,
+      };
+    }
+
     const revised = buildConsultationRevisionUpdate({
       existing,
-      updates,
+      updates: {
+        ...updates,
+        ...(allergyCheck.hasWarnings ? { allergyCheckSnapshot: allergyCheck } : {}),
+        ...(verifiedAck ? { allergyWarningAcknowledgement: verifiedAck } : {}),
+      },
       actor: {
         id: currentUser!.id,
         uid: currentUser!.id,
@@ -14361,6 +15001,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPatientScopedFeedbackRaw(scoped.feedback);
           setPatientScopedComplaintsRaw(scoped.complaints);
           setPatientScopedCertificatesRaw(scoped.certificates);
+          setPatientScopedExternalRecordsRaw(scoped.externalRecords);
+          setPatientScopedAllergiesRaw(scoped.allergies);
+          setPatientScopedAdrsRaw(scoped.adverseReactions);
+          setPatientScopedChronicRaw(scoped.chronicConditions);
+          setPatientScopedMonPlansRaw(scoped.monitoringPlans);
+          setPatientScopedReviewsRaw(scoped.chronicReviews);
+          setPatientScopedMeasurementsRaw(scoped.selfMeasurements);
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -15527,7 +16174,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setConsultationApprovalStatus = async (
     consultationId: string,
-    status: PrescriptionApprovalStatus
+    status: PrescriptionApprovalStatus,
+    allergyWarningAcknowledgement?: AllergyWarningAcknowledgement
   ): Promise<void> => {
     assertOnlineForLiveWrite('update prescription approval status');
     try {
@@ -15543,17 +16191,53 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const nowIso = new Date().toISOString();
     const actorUid = currentUser!.id;
     const actorName = currentUser!.name;
+
+    const targetPat = patients.find((p) => p.id === target.patientId);
+    const patAllergies = patientAllergies.filter(
+      (a) =>
+        isRecordOwnedByPatient(a.patientId, target.patientId, targetPat?.patientId) ||
+        a.patientId === target.patientId
+    );
+    const allergyCheck = checkPrescriptionAllergies(
+      (target.prescriptions || []).map((p) => ({ name: p.medicineName })),
+      patAllergies
+    );
+    let verifiedAck = allergyWarningAcknowledgement || target.allergyWarningAcknowledgement;
+    if (status === 'Approved' && allergyCheck.hasWarnings) {
+      if (
+        !verifiedAck ||
+        !verifiedAck.proceededDespiteWarning ||
+        (verifiedAck.clinicalJustification || '').trim().length < 5 ||
+        (verifiedAck.benefitRiskAssessment || '').trim().length < 5
+      ) {
+        throw new Error(
+          `Allergy safety alert: ${allergyCheck.warnings.length} potential allergy warning(s) detected. Doctor acknowledgement with clinical justification and benefit-risk assessment is required before approving this prescription.`
+        );
+      }
+      verifiedAck = {
+        acknowledgedByDoctorUid: actorUid,
+        acknowledgedByDoctorName: actorName,
+        acknowledgedAt: nowIso,
+        clinicalJustification: verifiedAck.clinicalJustification.trim(),
+        benefitRiskAssessment: verifiedAck.benefitRiskAssessment.trim(),
+        proceededDespiteWarning: true,
+        warningsAcknowledged: allergyCheck.warnings,
+      };
+    }
+
     const updatedCons: Consultation = {
       ...target,
       prescriptionStatus: status,
       updatedAt: nowIso,
       updatedByUid: actorUid,
       updatedByName: actorName,
+      ...(allergyCheck.hasWarnings ? { allergyCheckSnapshot: allergyCheck } : {}),
       ...(status === 'Approved'
         ? {
             approvedAt: nowIso,
             approvedByUid: actorUid,
             approvedByName: actorName,
+            ...(verifiedAck ? { allergyWarningAcknowledgement: verifiedAck } : {}),
           }
         : {}),
     };
@@ -15578,16 +16262,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: nowIso,
             updatedByUid: actorUid,
             updatedByName: actorName,
+            ...(allergyCheck.hasWarnings ? { allergyCheckSnapshot: allergyCheck } : {}),
           };
           if (status === 'Approved') {
             patch.approvedAt = nowIso;
             patch.approvedByUid = actorUid;
             patch.approvedByName = actorName;
+            if (verifiedAck) {
+              patch.allergyWarningAcknowledgement = verifiedAck;
+            }
           }
 
-          tx.update(consRef, patch);
+          tx.update(consRef, omitUndefined(patch));
           if (visitSnap.exists()) {
-            tx.update(visitSubRef, patch);
+            tx.update(visitSubRef, omitUndefined(patch));
           }
           tx.set(
             rxRef,
@@ -22374,7 +23062,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!pid || pid !== params.patientId) {
         throw new Error('Access denied: patients may only upload external records to their own profile.');
       }
-      actorBranchId = myPatientRecord?.branchId || clinicSettings.primaryBranchId || 'branch-main';
+      actorBranchId = (myPatientRecord as any)?.branchId || branches[0]?.id || 'branch-1';
     } else {
       if (!currentUser) throw new Error('Unauthenticated staff session.');
       if (currentUser.role === 'Pharmacist' || currentUser.role === 'Accountant') {
@@ -22383,7 +23071,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       actorUid = currentUser.id || firebaseUser?.uid || 'staff-unknown';
       actorName = currentUser.name || 'Clinic Staff';
       actorRole = currentUser.role;
-      actorBranchId = currentUser.branchId || clinicSettings.primaryBranchId || 'branch-main';
+      actorBranchId = currentUser.branchId || branches[0]?.id || 'branch-1';
     }
 
     const patient = patients.find((p) => p.id === params.patientId) || myPatientRecord;
@@ -22422,13 +23110,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       storageObjectKey: storageKey,
       bytes: fileBytes,
       mimeType: params.file.type,
+      sha256Checksum: sha256,
       documentId: recordReference,
       patientId: patient.id,
     });
 
     const nowIso = new Date().toISOString();
     const branchName =
-      branches.find((b) => b.id === (patient.branchId || actorBranchId))?.name ||
+      branches.find((b) => b.id === ((patient as any).branchId || actorBranchId))?.name ||
       clinicSettings.clinicName ||
       'SmartCare Clinic';
 
@@ -22438,9 +23127,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       patientId: patient.id,
       patientCode: patient.patientId,
       patientName: patient.name,
-      patientDob: patient.dob,
+      patientDob: (patient as any).dob || '1990-01-01',
       patientGender: patient.gender,
-      branchId: patient.branchId || actorBranchId,
+      branchId: (patient as any).branchId || actorBranchId,
       branchName,
       category: params.category,
       sourceOrganization: params.sourceOrganization.trim(),
@@ -22784,6 +23473,1304 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   };
 
+  // =========================================================================
+  // PHASE 45: PATIENT ALLERGIES & ADVERSE DRUG REACTION (ADR) MANAGEMENT
+  // =========================================================================
+
+  const createPatientAllergy: DataContextType['createPatientAllergy'] = async (params) => {
+    assertOnlineForLiveWrite('record patient allergy');
+    const nowIso = new Date().toISOString();
+    let targetPatient: Patient | null = null;
+    let actorUid = '';
+    let actorName = '';
+    let actorRole: StaffRole | 'Patient' = 'Receptionist';
+    let resolvedStatus: AllergyVerificationStatus = 'Patient Reported';
+    let resolvedSource: AllergyInfoSource = params.source || 'Patient Reported';
+    let resolvedBranchId = activeBranchId || DEFAULT_BRANCH_ID;
+
+    if (isPatientSession) {
+      if (!isPatientActiveLinked || !patientAccount || !myPatientRecord) {
+        throw new Error('Access denied: verified linked patient portal session required.');
+      }
+      if (params.patientId && params.patientId !== myPatientRecord.id && params.patientId !== myPatientRecord.patientId) {
+        throw new Error('Access denied: patients may only submit allergies for their own profile.');
+      }
+      targetPatient = myPatientRecord;
+      actorUid = patientAccount.uid || firebaseUser?.uid || myPatientRecord.id;
+      actorName = myPatientRecord.name;
+      actorRole = 'Patient';
+      resolvedStatus = 'Patient Reported';
+      resolvedSource = 'Patient Reported';
+      resolvedBranchId = myPatientRecord.branchId || DEFAULT_BRANCH_ID;
+    } else {
+      if (!currentUser || currentUser.role === 'Accountant') {
+        await logAccessDenied('allergiesAdr', 'create', params.patientId, 'Unauthorized role for allergy recording.');
+        throw new Error('Access denied: role cannot create patient allergy records.');
+      }
+      if (!params.patientId) {
+        throw new Error('Patient ID is required to record an allergy.');
+      }
+      targetPatient =
+        patients.find((p) => p.id === params.patientId || p.patientId === params.patientId) || null;
+      if (!targetPatient) {
+        throw new Error('Patient record not found.');
+      }
+      resolvedBranchId = targetPatient.branchId || activeBranchId || DEFAULT_BRANCH_ID;
+      if (!canStaffAccessBranch(currentUser, resolvedBranchId)) {
+        await logAccessDenied('allergiesAdr', 'create', targetPatient.id, 'Cross-branch access denied.');
+        throw new Error('Branch access denied: you are not authorized to record allergies for this branch.');
+      }
+      actorUid = currentUser.id || firebaseUser?.uid || 'staff';
+      actorName = currentUser.name;
+      actorRole = currentUser.role;
+
+      const requestedStatus = params.initialStatus;
+      if (requestedStatus === 'Doctor Verified' || requestedStatus === 'Ruled Out') {
+        if (currentUser.role !== 'Doctor') {
+          await logAccessDenied('allergiesAdr', 'verify', targetPatient.id, `Role ${currentUser.role} attempted direct Doctor verification.`);
+          throw new Error('Doctor authorization required: non-doctor staff cannot create clinically verified or ruled-out allergies.');
+        }
+        resolvedStatus = requestedStatus;
+      } else if (requestedStatus) {
+        resolvedStatus = requestedStatus;
+      } else {
+        resolvedStatus = resolvedSource === 'Patient Reported' ? 'Patient Reported' : 'Pending Doctor Review';
+      }
+    }
+
+    const recordId = `alg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const allergyRef = generateAllergyReference(
+      (isPatientSession ? patientScopedAllergiesRaw.length : patientAllergies.length) + 1
+    );
+    const isDirectDoctorVerify = resolvedStatus === 'Doctor Verified' && actorRole === 'Doctor';
+    const doctorDisplayName = actorName.startsWith('Dr.') ? actorName : `Dr. ${actorName}`;
+
+    const newRecord: PatientAllergyRecord = {
+      id: recordId,
+      allergyReference: allergyRef,
+      patientId: targetPatient.id,
+      patientCode: targetPatient.patientId,
+      patientName: targetPatient.name,
+      substance: params.substance.trim(),
+      ...(params.activeIngredients && params.activeIngredients.length > 0
+        ? { activeIngredients: params.activeIngredients.map((i) => i.trim()).filter(Boolean) }
+        : {}),
+      category: params.category,
+      reportedReaction: params.reportedReaction.trim(),
+      severity: params.severity,
+      ...(params.dateFirstReported ? { dateFirstReported: params.dateFirstReported } : {}),
+      source: resolvedSource,
+      status: resolvedStatus,
+      ...(isDirectDoctorVerify
+        ? {
+            verifiedByDoctorUid: actorUid,
+            verifiedByDoctorName: doctorDisplayName,
+            verifiedAt: nowIso,
+            clinicalAssessment: params.clinicalNotes?.trim() || 'Clinically verified at entry.',
+          }
+        : {}),
+      recordedByUid: actorUid,
+      recordedByName: actorRole === 'Doctor' ? doctorDisplayName : actorName,
+      recordedByRole: actorRole,
+      ...(params.clinicalNotes?.trim() && actorRole !== 'Patient'
+        ? { clinicalNotes: params.clinicalNotes.trim() }
+        : {}),
+      branchId: resolvedBranchId,
+      history: [
+        buildAllergyHistoryEntry(
+          isDirectDoctorVerify ? 'Doctor Verified' : 'Created',
+          undefined,
+          resolvedStatus,
+          {
+            uid: actorUid,
+            name: actorRole === 'Doctor' ? doctorDisplayName : actorName,
+            role: actorRole,
+          },
+          actorRole === 'Patient'
+            ? 'Submitted by patient via Patient Portal (requires doctor review).'
+            : isDirectDoctorVerify
+            ? 'Clinically verified by attending doctor upon recording.'
+            : `Recorded by ${actorRole} (${resolvedSource}).`
+        ),
+      ],
+      createdAt: nowIso,
+      createdByUid: actorUid,
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+    };
+
+    const validation = validateAllergyRecord(newRecord);
+    if (!validation.valid) {
+      throw new Error(validation.errors[0] || 'Invalid allergy record.');
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await createPatientAllergyInFirestore(newRecord);
+      if (!ok) {
+        throw new Error('Failed to persist patient allergy record in Firestore.');
+      }
+    }
+
+    if (isPatientSession) {
+      setPatientScopedAllergiesRaw((prev) => [newRecord, ...prev]);
+    } else {
+      setPatientAllergies((prev) => [newRecord, ...prev]);
+    }
+
+    if (!isPatientSession) {
+      await logAction(
+        isDirectDoctorVerify ? 'ALLERGY_VERIFIED' : 'ALLERGY_RECORDED',
+        'AllergiesAdr',
+        `Recorded ${newRecord.status} allergy (${newRecord.substance} - ${newRecord.severity}) for ${targetPatient.name}.`,
+        actorName,
+        {
+          targetId: newRecord.id,
+          metadata: {
+            patientId: targetPatient.id,
+            status: newRecord.status,
+            severity: newRecord.severity,
+          },
+        }
+      );
+    }
+
+    if (resolvedStatus !== 'Doctor Verified') {
+      createNotification({
+        recipientRoles: ['Doctor'],
+        recipientPatientId: targetPatient.id,
+        title: 'Allergy Verification Pending',
+        message: `${newRecord.substance} (${newRecord.severity}) reported for ${targetPatient.name} awaits doctor verification.`,
+        type: 'allergy_verification_pending',
+        category: 'clinical_safety',
+        relatedRecordId: newRecord.id,
+        actionModule: 'allergiesAdr',
+        priority: newRecord.severity === 'Severe' ? 'high' : 'normal',
+        dedupKey: `alg-pending-${newRecord.id}`,
+      }).catch(() => {});
+    }
+
+    return newRecord;
+  };
+
+  const verifyPatientAllergy: DataContextType['verifyPatientAllergy'] = async (params) => {
+    assertOnlineForLiveWrite('verify patient allergy');
+    if (!currentUser || currentUser.role !== 'Doctor' || currentUser.status !== 'active') {
+      await logAccessDenied('allergiesAdr', 'verify', params.allergyId, 'Only an active Doctor can verify patient allergies.');
+      throw new Error('Doctor authorization required. Only an active physician can clinically verify patient allergies.');
+    }
+
+    const existing = patientAllergies.find((a) => a.id === params.allergyId);
+    if (!existing) throw new Error('Allergy record not found.');
+    if (!canStaffAccessBranch(currentUser, existing.branchId || DEFAULT_BRANCH_ID)) {
+      await logAccessDenied('allergiesAdr', 'verify', existing.id, 'Cross-branch access denied.');
+      throw new Error('Branch access denied.');
+    }
+
+    const { allergy: updated, error } = verifyAllergyHelper(
+      existing,
+      {
+        uid: currentUser.id || firebaseUser?.uid || 'doctor',
+        name: currentUser.name,
+        role: currentUser.role,
+      },
+      params.clinicalAssessment,
+      params.newSeverity
+    );
+    if (error) throw new Error(error);
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await updatePatientAllergyInFirestore(updated.id, {
+        status: updated.status,
+        severity: updated.severity,
+        verifiedByDoctorUid: updated.verifiedByDoctorUid,
+        verifiedByDoctorName: updated.verifiedByDoctorName,
+        verifiedAt: updated.verifiedAt,
+        clinicalAssessment: updated.clinicalAssessment,
+        ruledOutReason: undefined,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+      });
+      if (!ok) throw new Error('Failed to save allergy verification in Firestore.');
+    }
+
+    setPatientAllergies((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await logAction(
+      'ALLERGY_VERIFIED',
+      'AllergiesAdr',
+      `Verified allergy ${updated.allergyReference} (${updated.substance} - ${updated.severity}) for ${updated.patientName}.`,
+      currentUser.name,
+      { targetId: updated.id, metadata: { patientId: updated.patientId, severity: updated.severity } }
+    );
+
+    const pat = patients.find((p) => p.id === updated.patientId);
+    if (pat?.portalUid) {
+      const safeMsg = buildPrivacySafePatientNotificationText(
+        'Allergy Record Verified',
+        `Your recorded allergy (${updated.substance}) has been clinically verified by ${updated.verifiedByDoctorName}.`
+      );
+      createNotification({
+        recipientUid: pat.portalUid,
+        recipientPatientId: pat.id,
+        title: safeMsg.title,
+        message: safeMsg.message,
+        type: 'allergy_verified',
+        category: 'clinical_safety',
+        relatedRecordId: updated.id,
+        dedupKey: `alg-ver-${updated.id}-${updated.updatedAt}`,
+      }).catch(() => {});
+    }
+
+    return updated;
+  };
+
+  const ruleOutPatientAllergy: DataContextType['ruleOutPatientAllergy'] = async (params) => {
+    assertOnlineForLiveWrite('rule out patient allergy');
+    if (!currentUser || currentUser.role !== 'Doctor' || currentUser.status !== 'active') {
+      await logAccessDenied('allergiesAdr', 'verify', params.allergyId, 'Only an active Doctor can rule out allergies.');
+      throw new Error('Doctor authorization required. Only an active physician can rule out an allergy.');
+    }
+
+    const existing = patientAllergies.find((a) => a.id === params.allergyId);
+    if (!existing) throw new Error('Allergy record not found.');
+    if (!canStaffAccessBranch(currentUser, existing.branchId || DEFAULT_BRANCH_ID)) {
+      await logAccessDenied('allergiesAdr', 'verify', existing.id, 'Cross-branch access denied.');
+      throw new Error('Branch access denied.');
+    }
+
+    const { allergy: updated, error } = ruleOutAllergyHelper(
+      existing,
+      {
+        uid: currentUser.id || firebaseUser?.uid || 'doctor',
+        name: currentUser.name,
+        role: currentUser.role,
+      },
+      params.ruledOutReason
+    );
+    if (error) throw new Error(error);
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await updatePatientAllergyInFirestore(updated.id, {
+        status: updated.status,
+        ruledOutReason: updated.ruledOutReason,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+      });
+      if (!ok) throw new Error('Failed to save ruled-out status in Firestore.');
+    }
+
+    setPatientAllergies((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await logAction(
+      'ALLERGY_RULED_OUT',
+      'AllergiesAdr',
+      `Ruled out allergy ${updated.allergyReference} (${updated.substance}) for ${updated.patientName}. Reason: ${params.ruledOutReason.trim()}`,
+      currentUser.name,
+      { targetId: updated.id, metadata: { patientId: updated.patientId } }
+    );
+
+    return updated;
+  };
+
+  const updatePatientAllergyStatus: DataContextType['updatePatientAllergyStatus'] = async (params) => {
+    assertOnlineForLiveWrite('update allergy verification status');
+    if (!currentUser || currentUser.role !== 'Doctor' || currentUser.status !== 'active') {
+      await logAccessDenied('allergiesAdr', 'verify', params.allergyId, 'Only an active Doctor can change allergy verification status.');
+      throw new Error('Doctor authorization required. Only an active physician can change clinical verification status.');
+    }
+
+    const existing = patientAllergies.find((a) => a.id === params.allergyId);
+    if (!existing) throw new Error('Allergy record not found.');
+    if (!canStaffAccessBranch(currentUser, existing.branchId || DEFAULT_BRANCH_ID)) {
+      await logAccessDenied('allergiesAdr', 'verify', existing.id, 'Cross-branch access denied.');
+      throw new Error('Branch access denied.');
+    }
+
+    if (params.newStatus === 'Doctor Verified') {
+      return verifyPatientAllergy({
+        allergyId: params.allergyId,
+        clinicalAssessment: params.reason,
+      });
+    }
+    if (params.newStatus === 'Ruled Out') {
+      return ruleOutPatientAllergy({
+        allergyId: params.allergyId,
+        ruledOutReason: params.reason,
+      });
+    }
+
+    const { allergy: updated, error } = updateAllergyStatusHelper(
+      existing,
+      {
+        uid: currentUser.id || firebaseUser?.uid || 'doctor',
+        name: currentUser.name,
+        role: currentUser.role,
+      },
+      params.newStatus,
+      params.reason
+    );
+    if (error) throw new Error(error);
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await updatePatientAllergyInFirestore(updated.id, {
+        status: updated.status,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+      });
+      if (!ok) throw new Error('Failed to update allergy status in Firestore.');
+    }
+
+    setPatientAllergies((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await logAction(
+      'ALLERGY_STATUS_CHANGED',
+      'AllergiesAdr',
+      `Updated allergy ${updated.allergyReference} (${updated.substance}) status from ${existing.status} to ${updated.status}.`,
+      currentUser.name,
+      { targetId: updated.id, metadata: { patientId: updated.patientId, newStatus: updated.status } }
+    );
+
+    return updated;
+  };
+
+  const amendPatientAllergy: DataContextType['amendPatientAllergy'] = async (params) => {
+    assertOnlineForLiveWrite('amend patient allergy record');
+    if (!currentUser || isPatientSession || currentUser.role === 'Accountant') {
+      await logAccessDenied('allergiesAdr', 'edit', params.allergyId);
+      throw new Error('Access denied: unauthorized to amend allergy records.');
+    }
+
+    const existing = patientAllergies.find((a) => a.id === params.allergyId);
+    if (!existing) throw new Error('Allergy record not found.');
+
+    if (
+      (existing.status === 'Doctor Verified' || existing.status === 'Ruled Out') &&
+      currentUser.role !== 'Doctor'
+    ) {
+      await logAccessDenied(
+        'allergiesAdr',
+        'edit',
+        existing.id,
+        `Role ${currentUser.role} attempted to modify doctor-verified allergy.`
+      );
+      throw new Error('Access denied: only an authorized Doctor can modify a Doctor-verified or Ruled Out allergy record.');
+    }
+
+    if (currentUser.role === 'Pharmacist' && existing.status === 'Doctor Verified') {
+      await logAccessDenied('allergiesAdr', 'edit', existing.id, 'Pharmacist blocked from modifying doctor-verified allergy.');
+      throw new Error('Access denied: pharmacists cannot modify doctor-verified allergies.');
+    }
+
+    const cleanReason = (params.reason || '').trim();
+    if (cleanReason.length < 3) {
+      throw new Error('An amendment reason (at least 3 characters) is required.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const actorUid = currentUser.id || firebaseUser?.uid || 'staff';
+    const nextSeverity = params.severity || existing.severity;
+    const nextReaction = params.reportedReaction?.trim() || existing.reportedReaction;
+    const nextNotes = params.clinicalNotes !== undefined ? params.clinicalNotes.trim() : existing.clinicalNotes;
+
+    const updated: PatientAllergyRecord = {
+      ...existing,
+      reportedReaction: nextReaction,
+      severity: nextSeverity,
+      clinicalNotes: nextNotes,
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+      history: [
+        ...existing.history,
+        buildAllergyHistoryEntry(
+          'Amended',
+          existing.status,
+          existing.status,
+          { uid: actorUid, name: currentUser.name, role: currentUser.role },
+          cleanReason,
+          {
+            previousSeverity: existing.severity,
+            newSeverity: nextSeverity,
+            clinicalNotes: nextNotes,
+          }
+        ),
+      ],
+    };
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await updatePatientAllergyInFirestore(updated.id, {
+        reportedReaction: updated.reportedReaction,
+        severity: updated.severity,
+        clinicalNotes: updated.clinicalNotes,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+      });
+      if (!ok) throw new Error('Failed to save allergy amendment in Firestore.');
+    }
+
+    setPatientAllergies((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await logAction(
+      'ALLERGY_AMENDED',
+      'AllergiesAdr',
+      `Amended allergy ${updated.allergyReference} (${updated.substance}). Reason: ${cleanReason}`,
+      currentUser.name,
+      { targetId: updated.id, metadata: { patientId: updated.patientId } }
+    );
+
+    return updated;
+  };
+
+  const reportAdverseDrugReaction: DataContextType['reportAdverseDrugReaction'] = async (params) => {
+    assertOnlineForLiveWrite('report adverse drug reaction');
+    const nowIso = new Date().toISOString();
+    let targetPatient: Patient | null = null;
+    let actorUid = '';
+    let actorName = '';
+    let actorRole: StaffRole | 'Patient' = 'Doctor';
+    let reportingSource: AdrReportingSource = 'Doctor';
+    let resolvedBranchId = activeBranchId || DEFAULT_BRANCH_ID;
+
+    if (isPatientSession) {
+      if (!isPatientActiveLinked || !patientAccount || !myPatientRecord) {
+        throw new Error('Access denied: verified linked patient portal session required.');
+      }
+      if (params.patientId && params.patientId !== myPatientRecord.id && params.patientId !== myPatientRecord.patientId) {
+        throw new Error('Access denied: patients may only report adverse reactions for their own record.');
+      }
+      targetPatient = myPatientRecord;
+      actorUid = patientAccount.uid || firebaseUser?.uid || myPatientRecord.id;
+      actorName = myPatientRecord.name;
+      actorRole = 'Patient';
+      reportingSource = 'Patient';
+      resolvedBranchId = myPatientRecord.branchId || DEFAULT_BRANCH_ID;
+    } else {
+      if (!currentUser || currentUser.role === 'Accountant') {
+        await logAccessDenied('allergiesAdr', 'create', params.patientId, 'Unauthorized role for ADR reporting.');
+        throw new Error('Access denied: role cannot report adverse drug reactions.');
+      }
+      if (!params.patientId) {
+        throw new Error('Patient ID is required to report an adverse drug reaction.');
+      }
+      targetPatient =
+        patients.find((p) => p.id === params.patientId || p.patientId === params.patientId) || null;
+      if (!targetPatient) throw new Error('Patient record not found.');
+      resolvedBranchId = targetPatient.branchId || activeBranchId || DEFAULT_BRANCH_ID;
+      if (!canStaffAccessBranch(currentUser, resolvedBranchId)) {
+        await logAccessDenied('allergiesAdr', 'create', targetPatient.id, 'Cross-branch ADR reporting denied.');
+        throw new Error('Branch access denied.');
+      }
+      actorUid = currentUser.id || firebaseUser?.uid || 'staff';
+      actorName = currentUser.name;
+      actorRole = currentUser.role;
+      reportingSource =
+        currentUser.role === 'Doctor'
+          ? 'Doctor'
+          : currentUser.role === 'Pharmacist'
+          ? 'Pharmacist'
+          : 'Nurse / Staff';
+    }
+
+    const adrId = `adr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const adrRef = generateAdrReference(
+      (isPatientSession ? patientScopedAdrsRaw.length : adverseDrugReactions.length) + 1
+    );
+
+    const newAdr: AdverseDrugReactionRecord = {
+      id: adrId,
+      adrReference: adrRef,
+      patientId: targetPatient.id,
+      patientCode: targetPatient.patientId,
+      patientName: targetPatient.name,
+      suspectedMedicine: params.suspectedMedicine.trim(),
+      ...(params.suspectedBatchNumber?.trim() ? { suspectedBatchNumber: params.suspectedBatchNumber.trim() } : {}),
+      ...(params.prescriptionId ? { prescriptionId: params.prescriptionId } : {}),
+      ...(params.prescriptionReference ? { prescriptionReference: params.prescriptionReference } : {}),
+      ...(params.dispensingId ? { dispensingId: params.dispensingId } : {}),
+      ...(params.dispensingReference ? { dispensingReference: params.dispensingReference } : {}),
+      reactionDescription: params.reactionDescription.trim(),
+      ...(params.reactionType ? { reactionType: params.reactionType } : {}),
+      severity: params.severity,
+      reportedOnsetDate: params.reportedOnsetDate,
+      resolutionStatus: 'Reported',
+      reportingSource,
+      reportedByUid: actorUid,
+      reportedByName: actorName,
+      reportedByRole: actorRole,
+      ...(params.clinicalNotes?.trim() && actorRole !== 'Patient'
+        ? { clinicalNotes: params.clinicalNotes.trim() }
+        : {}),
+      convertedToVerifiedAllergy: false,
+      branchId: resolvedBranchId,
+      history: [
+        buildAdrHistoryEntry(
+          'Reported',
+          undefined,
+          'Reported',
+          { uid: actorUid, name: actorName, role: actorRole },
+          `Suspected ADR reported for ${params.suspectedMedicine.trim()} (${params.severity}).`
+        ),
+      ],
+      createdAt: nowIso,
+      createdByUid: actorUid,
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+    };
+
+    const validation = validateAdrRecord(newAdr);
+    if (!validation.valid) {
+      throw new Error(validation.errors[0] || 'Invalid ADR record.');
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await createAdrInFirestore(newAdr);
+      if (!ok) {
+        throw new Error('Failed to save ADR report in Firestore.');
+      }
+    }
+
+    if (isPatientSession) {
+      setPatientScopedAdrsRaw((prev) => [newAdr, ...prev]);
+    } else {
+      setAdverseDrugReactions((prev) => [newAdr, ...prev]);
+    }
+
+    if (!isPatientSession) {
+      await logAction(
+        'ADR_REPORTED',
+        'AllergiesAdr',
+        `Reported ADR ${newAdr.adrReference} (${newAdr.suspectedMedicine} - ${newAdr.severity}) for ${targetPatient.name}.`,
+        actorName,
+        {
+          targetId: newAdr.id,
+          metadata: {
+            patientId: targetPatient.id,
+            severity: newAdr.severity,
+            batch: newAdr.suspectedBatchNumber,
+          },
+        }
+      );
+    }
+
+    createNotification({
+      recipientRoles: ['Doctor', 'Admin'],
+      recipientPatientId: targetPatient.id,
+      title: `ADR Reported: ${newAdr.suspectedMedicine}`,
+      message: `${newAdr.severity} suspected adverse drug reaction reported for ${targetPatient.name} (${newAdr.adrReference}) awaiting doctor clinical assessment.`,
+      type: 'adr_reported',
+      category: 'clinical_safety',
+      relatedRecordId: newAdr.id,
+      actionModule: 'allergiesAdr',
+      priority: newAdr.severity === 'Severe' || newAdr.severity === 'Life-Threatening' ? 'high' : 'normal',
+      dedupKey: `adr-rep-${newAdr.id}`,
+    }).catch(() => {});
+
+    return newAdr;
+  };
+
+  const reviewAdverseDrugReaction: DataContextType['reviewAdverseDrugReaction'] = async (params) => {
+    assertOnlineForLiveWrite('review adverse drug reaction');
+    if (!currentUser || currentUser.role !== 'Doctor' || currentUser.status !== 'active') {
+      await logAccessDenied('allergiesAdr', 'verify', params.adrId, 'Only an active Doctor can confirm or close ADR reports.');
+      throw new Error('Doctor authorization required. Only an active physician can confirm or assess ADR causality.');
+    }
+
+    const existing = adverseDrugReactions.find((r) => r.id === params.adrId);
+    if (!existing) throw new Error('ADR record not found.');
+    if (!canStaffAccessBranch(currentUser, existing.branchId || DEFAULT_BRANCH_ID)) {
+      await logAccessDenied('allergiesAdr', 'verify', existing.id, 'Cross-branch access denied.');
+      throw new Error('Branch access denied.');
+    }
+
+    const { adr: updatedAdr, newAllergy, error } = reviewAdrHelper(
+      existing,
+      {
+        uid: currentUser.id || firebaseUser?.uid || 'doctor',
+        name: currentUser.name,
+        role: currentUser.role,
+      },
+      {
+        status: params.status,
+        causality: params.causality,
+        clinicalNotes: params.clinicalNotes,
+        convertToVerifiedAllergy: params.convertToVerifiedAllergy,
+        allergySeverity: params.allergySeverity,
+      }
+    );
+    if (error) throw new Error(error);
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await confirmAdrWithAllergyInFirestore({
+        adr: updatedAdr,
+        newAllergy,
+      });
+      if (!ok) {
+        throw new Error('Failed to save ADR clinical review in Firestore.');
+      }
+    }
+
+    setAdverseDrugReactions((prev) => prev.map((r) => (r.id === updatedAdr.id ? updatedAdr : r)));
+    if (newAllergy) {
+      setPatientAllergies((prev) => [newAllergy, ...prev]);
+    }
+
+    await logAction(
+      'ADR_REVIEWED',
+      'AllergiesAdr',
+      `Reviewed ADR ${updatedAdr.adrReference}: status=${updatedAdr.resolutionStatus}, causality=${updatedAdr.causalityAssessment}${newAllergy ? `, converted to verified allergy ${newAllergy.allergyReference}` : ''}.`,
+      currentUser.name,
+      {
+        targetId: updatedAdr.id,
+        metadata: {
+          patientId: updatedAdr.patientId,
+          status: updatedAdr.resolutionStatus,
+          causality: updatedAdr.causalityAssessment,
+          linkedAllergyId: newAllergy?.id,
+        },
+      }
+    );
+
+    const pat = patients.find((p) => p.id === updatedAdr.patientId);
+    if (pat?.portalUid) {
+      const safeMsg = buildPrivacySafePatientNotificationText(
+        'Adverse Reaction Assessment Complete',
+        `Your reported reaction to ${updatedAdr.suspectedMedicine} (${updatedAdr.adrReference}) has been reviewed (${updatedAdr.resolutionStatus}).`
+      );
+      createNotification({
+        recipientUid: pat.portalUid,
+        recipientPatientId: pat.id,
+        title: safeMsg.title,
+        message: safeMsg.message,
+        type: 'adr_confirmed',
+        category: 'clinical_safety',
+        relatedRecordId: updatedAdr.id,
+        dedupKey: `adr-rev-${updatedAdr.id}-${updatedAdr.updatedAt}`,
+      }).catch(() => {});
+    }
+
+    return { adr: updatedAdr, newAllergy };
+  };
+
+  const checkPrescriptionAllergiesForPatient = useCallback(
+    (patientId: string, medicineNames: string[]): AllergyCheckResult => {
+      const targetPat = patients.find((p) => p.id === patientId || p.patientId === patientId);
+      const patAllergies = patientAllergies.filter(
+        (a) =>
+          a.patientId === patientId ||
+          (targetPat && (a.patientId === targetPat.id || a.patientCode === targetPat.patientId))
+      );
+      return checkPrescriptionAllergies(
+        medicineNames.map((name) => ({ name })),
+        patAllergies
+      );
+    },
+    [patients, patientAllergies]
+  );
+
+  // =========================================================================
+  // PHASE 46: CHRONIC DISEASE REGISTRY & LONGITUDINAL PATIENT MONITORING
+  // =========================================================================
+
+  const buildChronicActor = (): ChronicCareActor => ({
+    uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'staff',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role || 'Receptionist',
+    status: currentUser?.status || 'active',
+    branchId: currentUser?.branchId,
+    branchIds: currentUser?.branchIds,
+  });
+
+  const dispatchChronicPatientNotification = (params: {
+    patientId: string;
+    type:
+      | 'chronic_review_scheduled'
+      | 'chronic_review_upcoming'
+      | 'chronic_review_missed'
+      | 'chronic_plan_updated';
+    relatedRecordId: string;
+    referenceLabel: string;
+    scheduledDate?: string;
+  }) => {
+    const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+    if (!pat?.portalUid) return;
+    const prefs = patientCommPreferencesList.find(
+      (pr) => pr.patientUid === pat.portalUid || pr.patientDocId === pat.id
+    );
+    const consentWithdrawn = patientConsents.some(
+      (c) =>
+        (c.patientUid === pat.portalUid || c.patientDocId === pat.id) &&
+        c.purpose === 'appointment_followup_reminders' &&
+        c.status === 'Withdrawn'
+    );
+    const reminderChannelAllowed =
+      !consentWithdrawn &&
+      (prefs
+        ? params.type === 'chronic_plan_updated'
+          ? prefs.followUpReminders !== false
+          : prefs.followUpReminders !== false && prefs.appointmentReminders !== false
+        : true);
+    if (!reminderChannelAllowed) return;
+
+    const built = buildChronicCareNotification({
+      type: params.type,
+      recipientUid: pat.portalUid,
+      recipientPatientId: pat.id,
+      relatedRecordId: params.relatedRecordId,
+      referenceLabel: params.referenceLabel,
+      scheduledDate: params.scheduledDate,
+      createdByUid: firebaseUser?.uid || currentUser?.id,
+    });
+    createNotification({
+      recipientUid: built.recipientUid,
+      recipientPatientId: built.recipientPatientId,
+      recipientRoles: [],
+      title: built.title,
+      message: built.message,
+      type: built.type,
+      category: 'chronic_care',
+      relatedRecordId: built.relatedRecordId,
+      actionModule: 'chronicDisease',
+      dedupKey: built.dedupKey,
+      priority: built.priority,
+    }).catch(() => {});
+  };
+
+  const createChronicCondition: DataContextType['createChronicCondition'] = async (params) => {
+    assertOnlineForLiveWrite('register chronic condition');
+    const actor = buildChronicActor();
+    const patient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    if (!patient) {
+      throw new Error('Selected patient could not be found.');
+    }
+    const year = new Date().getFullYear();
+    const ref = formatChronicConditionReference(chronicConditions.length + 1, year);
+    let created: ChronicConditionRecord;
+    try {
+      created = createChronicConditionHelper({
+        actor,
+        conditionReference: ref,
+        patient,
+        conditionName: params.conditionName,
+        category: params.category,
+        diagnosisReference: params.diagnosisReference,
+        consultationId: params.consultationId,
+        dateRecorded: params.dateRecorded,
+        clinicalNotes: params.clinicalNotes,
+        reviewDate: params.reviewDate,
+        branchId: patient.branchId || activeBranchId,
+        confirmImmediately: params.confirmImmediately,
+        releaseToPatientPortal: params.releaseToPatientPortal,
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Only an authorized Doctor')) {
+        await logAccessDenied('chronicDisease', 'confirm_chronic_condition', patient.id);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createChronicConditionInFirestore(created);
+      if (!ok) {
+        throw new Error('Failed to save chronic condition record to Firestore.');
+      }
+      reportConnectivitySuccess();
+    }
+    setChronicConditions((prev) => [created, ...prev]);
+
+    await logAction(
+      'CREATE_CHRONIC_CONDITION',
+      'chronicDisease',
+      `Registered chronic condition ${created.conditionReference} (${created.status}) for ${patient.patientId}.`,
+      actor.name,
+      { targetId: created.id }
+    );
+    return created;
+  };
+
+  const confirmChronicCondition: DataContextType['confirmChronicCondition'] = async (params) => {
+    assertOnlineForLiveWrite('confirm chronic condition');
+    const actor = buildChronicActor();
+    const existing = chronicConditions.find((c) => c.id === params.conditionId);
+    if (!existing) throw new Error('Chronic condition record not found.');
+
+    let updated: ChronicConditionRecord;
+    try {
+      updated = confirmChronicConditionHelper({
+        actor,
+        record: existing,
+        diagnosisReference: params.diagnosisReference,
+        clinicalNotes: params.clinicalNotes,
+        reviewDate: params.reviewDate,
+        nextStatus: params.nextStatus,
+        releaseToPatientPortal: params.releaseToPatientPortal,
+        reason: params.reason,
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Access denied')) {
+        await logAccessDenied('chronicDisease', 'confirm_chronic_condition', existing.id);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateChronicConditionInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to confirm chronic condition in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setChronicConditions((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'CONFIRM_CHRONIC_CONDITION',
+      'chronicDisease',
+      `Doctor confirmed ${updated.conditionReference} (${updated.status}).`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const updateChronicCondition: DataContextType['updateChronicCondition'] = async (params) => {
+    assertOnlineForLiveWrite('update chronic condition');
+    const actor = buildChronicActor();
+    const existing = chronicConditions.find((c) => c.id === params.conditionId);
+    if (!existing) throw new Error('Chronic condition record not found.');
+
+    let updated: ChronicConditionRecord;
+    try {
+      updated = updateChronicConditionHelper({
+        actor,
+        record: existing,
+        status: params.status,
+        diagnosisReference: params.diagnosisReference,
+        clinicalNotes: params.clinicalNotes,
+        reviewDate: params.reviewDate,
+        releaseToPatientPortal: params.releaseToPatientPortal,
+        reason: params.reason,
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Access denied')) {
+        await logAccessDenied('chronicDisease', 'update_chronic_condition', existing.id);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateChronicConditionInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update chronic condition in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setChronicConditions((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'UPDATE_CHRONIC_CONDITION',
+      'chronicDisease',
+      `Updated ${updated.conditionReference} (${updated.status}).`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const closeChronicCondition: DataContextType['closeChronicCondition'] = async (params) => {
+    assertOnlineForLiveWrite('close chronic condition');
+    const actor = buildChronicActor();
+    const existing = chronicConditions.find((c) => c.id === params.conditionId);
+    if (!existing) throw new Error('Chronic condition record not found.');
+
+    let updated: ChronicConditionRecord;
+    try {
+      updated = closeChronicConditionHelper({
+        actor,
+        record: existing,
+        reason: params.reason,
+        clinicalNotes: params.clinicalNotes,
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Access denied')) {
+        await logAccessDenied('chronicDisease', 'close_chronic_condition', existing.id);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateChronicConditionInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to close chronic condition in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setChronicConditions((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'CLOSE_CHRONIC_CONDITION',
+      'chronicDisease',
+      `Closed ${updated.conditionReference}: ${params.reason}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const createMonitoringPlan: DataContextType['createMonitoringPlan'] = async (params) => {
+    assertOnlineForLiveWrite('create monitoring plan');
+    const actor = buildChronicActor();
+    const condition = chronicConditions.find((c) => c.id === params.conditionId);
+    if (!condition) throw new Error('Linked chronic condition record not found.');
+    const linkedCarePlan = params.linkedCarePlanId
+      ? carePlans.find((cp) => cp.id === params.linkedCarePlanId)
+      : undefined;
+
+    const ref = formatMonitoringPlanReference(monitoringPlans.length + 1, new Date().getFullYear());
+    let created: DoctorMonitoringPlanRecord;
+    try {
+      created = createMonitoringPlanHelper({
+        actor,
+        planReference: ref,
+        condition,
+        objectives: params.objectives,
+        selectedMeasurements: params.selectedMeasurements,
+        reviewFrequency: params.reviewFrequency,
+        plannedFollowUpDate: params.plannedFollowUpDate,
+        doctorInstructions: params.doctorInstructions,
+        linkedCarePlanId: linkedCarePlan?.id,
+        linkedCarePlanNumber: linkedCarePlan?.carePlanNumber,
+        approveImmediately: true,
+        releaseToPatientPortal: params.releaseToPatientPortal,
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Access denied')) {
+        await logAccessDenied('chronicDisease', 'create_monitoring_plan', condition.id);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createMonitoringPlanInFirestore(created);
+      if (!ok) throw new Error('Failed to save monitoring plan in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setMonitoringPlans((prev) => [created, ...prev]);
+
+    if (created.releaseToPatientPortal) {
+      dispatchChronicPatientNotification({
+        patientId: created.patientId,
+        type: 'chronic_plan_updated',
+        relatedRecordId: created.id,
+        referenceLabel: created.planReference,
+        scheduledDate: created.plannedFollowUpDate,
+      });
+    }
+
+    await logAction(
+      'CREATE_MONITORING_PLAN',
+      'chronicDisease',
+      `Created doctor monitoring plan ${created.planReference} for ${condition.conditionReference}.`,
+      actor.name,
+      { targetId: created.id }
+    );
+    return created;
+  };
+
+  const amendMonitoringPlan: DataContextType['amendMonitoringPlan'] = async (params) => {
+    assertOnlineForLiveWrite('amend monitoring plan');
+    const actor = buildChronicActor();
+    const existing = monitoringPlans.find((p) => p.id === params.planId);
+    if (!existing) throw new Error('Monitoring plan not found.');
+    const linkedCarePlan =
+      params.linkedCarePlanId !== undefined
+        ? carePlans.find((cp) => cp.id === params.linkedCarePlanId)
+        : undefined;
+
+    let updated: DoctorMonitoringPlanRecord;
+    try {
+      updated = amendMonitoringPlanHelper({
+        actor,
+        plan: existing,
+        objectives: params.objectives,
+        selectedMeasurements: params.selectedMeasurements,
+        reviewFrequency: params.reviewFrequency,
+        plannedFollowUpDate: params.plannedFollowUpDate,
+        doctorInstructions: params.doctorInstructions,
+        linkedCarePlanId: params.linkedCarePlanId,
+        linkedCarePlanNumber: linkedCarePlan?.carePlanNumber,
+        releaseToPatientPortal: params.releaseToPatientPortal,
+        reason: params.reason,
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Access denied')) {
+        await logAccessDenied('chronicDisease', 'amend_monitoring_plan', existing.id);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateMonitoringPlanInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update monitoring plan in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setMonitoringPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+    if (updated.releaseToPatientPortal) {
+      dispatchChronicPatientNotification({
+        patientId: updated.patientId,
+        type: 'chronic_plan_updated',
+        relatedRecordId: updated.id,
+        referenceLabel: updated.planReference,
+        scheduledDate: updated.plannedFollowUpDate,
+      });
+    }
+
+    await logAction(
+      'AMEND_MONITORING_PLAN',
+      'chronicDisease',
+      `Amended monitoring plan ${updated.planReference} (v${updated.versionNumber}): ${params.reason}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const scheduleChronicReview: DataContextType['scheduleChronicReview'] = async (params) => {
+    assertOnlineForLiveWrite('schedule chronic review');
+    const actor = buildChronicActor();
+    const condition = chronicConditions.find((c) => c.id === params.conditionId);
+    if (!condition) throw new Error('Linked chronic condition record not found.');
+
+    const patient = patients.find(
+      (p) => p.id === condition.patientId || p.patientId === condition.patientCode
+    );
+    const docSetting = doctors.find(
+      (d) =>
+        (params.doctorUid && (d.staffId === params.doctorUid || d.id === params.doctorUid)) ||
+        d.name.trim().toLowerCase() === params.doctorName.trim().toLowerCase()
+    );
+
+    const ref = formatChronicReviewReference(chronicReviews.length + 1, new Date().getFullYear());
+
+    // Pre-validate schedule rule before booking any linked OPD appointment so we never create orphan appointments on duplicate dates
+    scheduleChronicReviewHelper({
+      actor,
+      reviewReference: ref,
+      condition,
+      monitoringPlanId: params.monitoringPlanId,
+      doctorUid: params.doctorUid,
+      doctorName: params.doctorName,
+      scheduledDate: params.scheduledDate,
+      scheduledTime: params.scheduledTime,
+      releaseToPatientPortal: params.releaseToPatientPortal,
+      existingReviews: chronicReviews,
+      notes: params.notes,
+    });
+
+    let linkedAppointmentId: string | undefined;
+    if (params.bookLinkedAppointment && patient && params.scheduledTime) {
+      const booked = await bookAppointment({
+        patientId: patient.id,
+        patientName: patient.name,
+        patientPhone: patient.phone,
+        doctorId: docSetting?.id,
+        doctorName: docSetting?.name || params.doctorName,
+        department: params.department || docSetting?.department || 'General OPD',
+        date: params.scheduledDate,
+        time: params.scheduledTime,
+        type: 'Follow-up',
+        symptoms: `Chronic Care Monitoring Review (${condition.conditionReference})`,
+        fee: docSetting?.consultationFee || clinicSettings.defaultConsultationFee || 400,
+        bookingSource: 'Follow-up',
+        branchId: condition.branchId || activeBranchId,
+        idempotencyKey: `chr_rev_${condition.id}_${params.scheduledDate.replace(/-/g, '')}`,
+      });
+      linkedAppointmentId = booked.id;
+    }
+
+    const created = scheduleChronicReviewHelper({
+      actor,
+      reviewReference: ref,
+      condition,
+      monitoringPlanId: params.monitoringPlanId,
+      doctorUid: params.doctorUid,
+      doctorName: params.doctorName,
+      scheduledDate: params.scheduledDate,
+      scheduledTime: params.scheduledTime,
+      appointmentId: linkedAppointmentId,
+      releaseToPatientPortal: params.releaseToPatientPortal,
+      existingReviews: chronicReviews,
+      notes: params.notes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createChronicReviewInFirestore(created);
+      if (!ok) throw new Error('Failed to save chronic review schedule to Firestore.');
+      reportConnectivitySuccess();
+    }
+    setChronicReviews((prev) => [created, ...prev]);
+
+    dispatchChronicPatientNotification({
+      patientId: created.patientId,
+      type: 'chronic_review_scheduled',
+      relatedRecordId: created.id,
+      referenceLabel: created.reviewReference,
+      scheduledDate: created.scheduledDate,
+    });
+
+    await logAction(
+      'SCHEDULE_CHRONIC_REVIEW',
+      'chronicDisease',
+      `Scheduled chronic review ${created.reviewReference} for ${condition.conditionReference} on ${created.scheduledDate}.`,
+      actor.name,
+      { targetId: created.id }
+    );
+    return created;
+  };
+
+  const transitionChronicReview: DataContextType['transitionChronicReview'] = async (params) => {
+    assertOnlineForLiveWrite('update chronic review status');
+    const actor = buildChronicActor();
+    const existing = chronicReviews.find((r) => r.id === params.reviewId);
+    if (!existing) throw new Error('Chronic review record not found.');
+
+    let updated: ChronicReviewRecord;
+    try {
+      updated = transitionChronicReviewHelper({
+        actor,
+        review: existing,
+        nextStatus: params.nextStatus,
+        reviewFindings: params.reviewFindings,
+        objectiveProgressSummary: params.objectiveProgressSummary,
+        planChangesSummary: params.planChangesSummary,
+        nextReviewDate: params.nextReviewDate,
+        rescheduledDate: params.rescheduledDate,
+        rescheduledTime: params.rescheduledTime,
+        notes: params.notes,
+        existingReviews: chronicReviews,
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Access denied')) {
+        await logAccessDenied('chronicDisease', 'transition_chronic_review', existing.id);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateChronicReviewInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update chronic review in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setChronicReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    if (updated.status === 'Missed') {
+      dispatchChronicPatientNotification({
+        patientId: updated.patientId,
+        type: 'chronic_review_missed',
+        relatedRecordId: updated.id,
+        referenceLabel: updated.reviewReference,
+        scheduledDate: updated.scheduledDate,
+      });
+    }
+
+    await logAction(
+      'UPDATE_CHRONIC_REVIEW',
+      'chronicDisease',
+      `Updated review ${updated.reviewReference} to ${updated.status}.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const submitPatientSelfMeasurement: DataContextType['submitPatientSelfMeasurement'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('submit home measurement');
+    const targetPatient = isPatientSession
+      ? myPatientRecord ||
+        patients.find((p) => p.id === patientAccount?.linkedPatientDocId)
+      : patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+
+    if (!targetPatient) {
+      throw new Error('Linked patient record not found.');
+    }
+    const actorUid = isPatientSession
+      ? firebaseUser?.uid || patientAccount?.uid || targetPatient.id
+      : firebaseUser?.uid || currentUser?.id || 'staff';
+
+    const ref = formatSelfMeasurementReference(
+      (isPatientSession ? patientScopedMeasurementsRaw.length : patientSelfMeasurements.length) + 1,
+      new Date().getFullYear()
+    );
+
+    const created = createPatientSelfMeasurementHelper({
+      actorUid,
+      measurementReference: ref,
+      patient: targetPatient,
+      conditionId: params.conditionId,
+      measurementType: params.measurementType,
+      value: params.value,
+      secondaryValue: params.secondaryValue,
+      unit: params.unit,
+      recordedAt: params.recordedAt,
+      patientNotes: params.patientNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createSelfMeasurementInFirestore(created);
+      if (!ok) throw new Error('Failed to save self-reported measurement to Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    if (isPatientSession) {
+      setPatientScopedMeasurementsRaw((prev) => [created, ...prev]);
+    }
+    setPatientSelfMeasurements((prev) => [created, ...prev]);
+
+    await logAction(
+      'SUBMIT_PATIENT_SELF_MEASUREMENT',
+      'chronicDisease',
+      `Submitted unverified patient-reported ${created.label} (${created.measurementReference}).`,
+      isPatientSession ? targetPatient.name : currentUser?.name || 'Staff',
+      { targetId: created.id }
+    );
+    return created;
+  };
+
+  const reviewPatientSelfMeasurement: DataContextType['reviewPatientSelfMeasurement'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('review patient measurement');
+    const actor = buildChronicActor();
+    const existing = patientSelfMeasurements.find((m) => m.id === params.measurementId);
+    if (!existing) throw new Error('Self-reported measurement record not found.');
+
+    let updated: PatientSelfMeasurementRecord;
+    try {
+      updated = addDoctorNoteToSelfMeasurementHelper({
+        actor,
+        record: existing,
+        doctorNote: params.doctorNote,
+      });
+    } catch (err) {
+      if (String((err as Error)?.message || '').includes('Access denied')) {
+        await logAccessDenied('chronicDisease', 'review_self_measurement', existing.id);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateSelfMeasurementInFirestore(updated.id, updated);
+      if (!ok) throw new Error('Failed to update self-measurement review in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setPatientSelfMeasurements((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+    await logAction(
+      'REVIEW_PATIENT_SELF_MEASUREMENT',
+      'chronicDisease',
+      `Doctor noted patient-reported ${updated.measurementReference}.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
   return (
     <DataContext.Provider
       value={{
@@ -23097,6 +25084,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rejectExternalRecord,
         requestExternalRecordClarification,
         downloadExternalRecordDocument,
+        patientAllergies,
+        adverseDrugReactions,
+        patientScopedAllergies,
+        patientScopedAdrs,
+        createPatientAllergy,
+        verifyPatientAllergy,
+        ruleOutPatientAllergy,
+        updatePatientAllergyStatus,
+        amendPatientAllergy,
+        reportAdverseDrugReaction,
+        reviewAdverseDrugReaction,
+        checkPrescriptionAllergiesForPatient,
+        chronicConditions,
+        monitoringPlans,
+        chronicReviews,
+        patientSelfMeasurements,
+        patientScopedChronicConditions,
+        patientScopedMonitoringPlans,
+        patientScopedChronicReviews,
+        patientScopedSelfMeasurements,
+        createChronicCondition,
+        confirmChronicCondition,
+        updateChronicCondition,
+        closeChronicCondition,
+        createMonitoringPlan,
+        amendMonitoringPlan,
+        scheduleChronicReview,
+        transitionChronicReview,
+        submitPatientSelfMeasurement,
+        reviewPatientSelfMeasurement,
       }}
     >
       {children}

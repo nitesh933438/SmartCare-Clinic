@@ -1,274 +1,285 @@
-/**
- * SmartCare Clinic - Firestore Data Access Layer
- * Typed helper functions for Users, Staff Directory, Invitations, Role Permissions, and Audit Logs.
- */
-
+import { User as FirebaseUser } from 'firebase/auth';
 import {
+  arrayUnion,
+  collection,
   doc,
   getDoc,
-  setDoc,
-  updateDoc,
-  collection,
-  query,
   getDocs,
   limit,
   orderBy,
+  query,
   runTransaction,
-  documentId,
+  setDoc,
   startAfter,
-  writeBatch,
-  arrayUnion,
+  updateDoc,
   where,
+  writeBatch,
+  QueryConstraint,
+  QueryDocumentSnapshot,
+  DocumentData,
 } from 'firebase/firestore';
-import { User as FirebaseUser } from 'firebase/auth';
 import { db } from './firebase';
+import { OperationType, handleFirestoreError } from './errorHandling';
+import { PRIMARY_ADMIN_LOCKED_EMAIL } from './staffGuards';
 import {
-  UserProfile,
-  StaffRole,
+  BACKUP_SCHEMA_VERSION,
+  IMMUTABLE_BACKUP_CATEGORIES,
+  RestoreExecutionProgress,
+  RestoreExecutionSummary,
+  RestoreExecutionPlan,
+} from './backupManager';
+import {
+  createDefaultPatientCommunicationPreferences,
+  normalizePatientCommunicationPreferences,
+} from './communicationConsent';
+import {
+  VaccinationActor,
+  buildVaccinationStockDeduction,
+  validateAndRecordAdministration,
+} from './vaccinations';
+import { sanitizeComplaintForPatient } from './serviceQuality';
+import { buildAppointmentSlotId, isValidClinicDateString } from './patientPortal';
+import {
   AccountStatus,
-  StaffMember,
-  StaffInvitation,
-  RoleModulePermissions,
-  RolePermissionsMatrix,
-  AuditLog,
-  ClinicSettings,
-  ClinicBranch,
-  DepartmentSetting,
-  DoctorSetting,
-  AppPreferences,
+  AdverseDrugReactionRecord,
   AppNotification,
+  AppPreferences,
+  Appointment,
+  AppointmentSlotRecord,
+  AuditLog,
   BackupCategory,
   BackupRecord,
-  ReportExportAuditRecord,
-  Appointment,
-  Invoice,
-  PaymentRecord,
   BillingRefund,
+  CertificateTemplateConfig,
+  CertificateVerificationRecord,
+  ClinicBranch,
+  ClinicSettings,
+  ClinicalCarePlanRecord,
+  ClinicalProcedureRecord,
+  ClinicalReferralRecord,
+  CommunicationHistoryRecord,
+  ComplaintCategoryConfig,
+  ComplaintEscalationPolicy,
+  ComplaintInternalNoteRecord,
+  Consultation,
+  CriticalEscalationPolicy,
+  CriticalResultAlert,
+  DepartmentSetting,
+  DiagnosticOrder,
+  DiagnosticQcConfig,
+  DiagnosticQcRecord,
+  DiagnosticResultRecord,
+  DiagnosticSample,
+  DiagnosticTestCatalogItem,
+  DiagnosticTestPackage,
+  DoctorSetting,
+  ExternalMedicalRecord,
+  FeedbackConfig,
+  FollowUpRecommendation,
+  ImagingAppointment,
+  ImagingOrder,
+  ImagingReportRecord,
+  ImagingTestCatalogItem,
+  Invoice,
+  MedicalCertificateRecord,
+  Medicine,
+  MedicineBatch,
+  Patient,
+  PatientAccount,
+  PatientAllergyRecord,
+  PatientCommunicationPreferences,
+  PatientComplaintPortalView,
+  PatientComplaintRecord,
+  PatientConsentHistoryEntry,
+  PatientConsentRecord,
+  PatientCorrectionRequest,
+  PatientDocumentAuditEvent,
+  PatientDocumentRecord,
+  PatientFeedbackRecord,
+  PatientLinkRequest,
+  PaymentRecord,
+  ProcedureCatalogueItem,
+  ReportExportAuditRecord,
+  RoleModulePermissions,
+  RolePermissionsMatrix,
+  SpecialistDirectoryEntry,
+  StaffInvitation,
+  StaffMember,
+  StaffRole,
+  UserProfile,
+  VaccinationRecord,
+  VaccineAdministrationRoute,
+  VaccineCatalogueItem,
   Expense,
   PurchaseOrder,
   SupplierPayment,
-  Patient,
-  Consultation,
-  PatientAccount,
-  PatientLinkRequest,
-  PatientLinkLock,
-  PatientCorrectionRequest,
-  AppointmentSlotRecord,
-  FollowUpRecommendation,
-  PatientCommunicationPreferences,
-  PatientConsentRecord,
-  PatientConsentHistoryEntry,
-  CommunicationHistoryRecord,
-  CommunicationDeliveryStatus,
-  PatientDocumentRecord,
-  PatientDocumentAuditEvent,
-  DiagnosticTestCatalogItem,
-  DiagnosticTestPackage,
-  DiagnosticOrder,
-  DiagnosticSample,
-  DiagnosticResultRecord,
-  DiagnosticQcConfig,
-  DiagnosticQcRecord,
-  CriticalResultAlert,
-  CriticalEscalationPolicy,
-  ImagingTestCatalogItem,
-  ImagingOrder,
-  ImagingAppointment,
-  ImagingReportRecord,
-  SpecialistDirectoryEntry,
-  ClinicalReferralRecord,
-  ClinicalProcedureRecord,
-  ProcedureCatalogueItem,
-  ClinicalCarePlanRecord,
-  VaccineCatalogueItem,
-  VaccinationRecord,
-  Medicine,
-  MedicineBatch,
-  StockMovementRecord,
-  VaccineAdministrationRoute,
-  FeedbackConfig,
-  ComplaintCategoryConfig,
-  ComplaintEscalationPolicy,
-  PatientFeedbackRecord,
-  PatientComplaintRecord,
-  PatientComplaintPortalView,
-  ComplaintInternalNoteRecord,
-  CertificateTemplateConfig,
-  MedicalCertificateRecord,
-  CertificateVerificationRecord,
-  ExternalMedicalRecord,
+  DoctorDayScheduleInterval,
+  ChronicConditionRecord,
+  DoctorMonitoringPlanRecord,
+  ChronicReviewRecord,
+  PatientSelfMeasurementRecord,
 } from '../types/clinic';
-import { filterCertificatesForPatient } from './medicalCertificates';
-import {
-  filterComplaintsForPatient,
-  filterFeedbackForPatient,
-} from './serviceQuality';
-import { sanitizeDiagnosticResultForPatient } from './laboratory';
-import {
-  filterImagingAppointmentsForPatient,
-  filterReleasedImagingReportsForPatient,
-} from './radiology';
-import {
-  VaccinationActor,
-  validateAndRecordAdministration,
-  buildVaccinationStockDeduction,
-  filterVaccinationsForPatient,
-} from './vaccinations';
-import { handleFirestoreError, OperationType } from './errorHandling';
-import { STAFF_ROLES, normalizeRolePermissions } from './permissions';
-import { normalizePatientCommunicationPreferences } from './communicationConsent';
-import { RECEPTIONIST_ALLOWED_DOC_CATEGORIES } from './patientDocuments';
-import {
-  BackupPaginationTelemetry,
-  IMMUTABLE_BACKUP_CATEGORIES,
-  RestoreExecutionPlan,
-  RestoreExecutionProgress,
-  RestoreExecutionSummary,
-  sanitizeBackupValue,
-} from './backupManager';
-import {
-  buildPrescriptionRecordFromConsultation,
-  stripConsultationPrescriptionsToVisit,
-} from './medicalRecords';
-import {
-  getAppointmentCoveredSlots,
-  normalizeAppointmentTime,
-} from './patientPortal';
 
-export const PRIMARY_ADMIN_EMAIL = 'nitesh933438@gmail.com';
+export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
 export const CLINIC_ID = 'smartcare-clinic-eabc0';
 
-const PUBLIC_SELF_SIGNUP_ROLES: StaffRole[] = ['Doctor', 'Receptionist', 'Pharmacist'];
+export function stripUndefinedFields<T>(input: T): T {
+  if (input === null || input === undefined) return input;
+  if (Array.isArray(input)) {
+    return input.map((item) => stripUndefinedFields(item)) as unknown as T;
+  }
+  if (typeof input === 'object' && !(input instanceof Date)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedFields(v);
+      }
+    }
+    return out as T;
+  }
+  return input;
+}
 
 export function sanitizePublicRequestedRole(role?: StaffRole): StaffRole {
-  if (role && PUBLIC_SELF_SIGNUP_ROLES.includes(role)) {
+  if (role === 'Doctor' || role === 'Pharmacist' || role === 'Receptionist') {
     return role;
   }
   return 'Receptionist';
 }
 
-/**
- * Fetch a user's verified staff profile from Firestore /users/{uid}.
- */
+// ============================================================================
+// STAFF PROFILES, INVITATIONS & ROLE PERMISSIONS
+// ============================================================================
+
 export async function getStaffProfile(uid: string): Promise<UserProfile | null> {
+  if (!db || !uid) return null;
   try {
-    const userDocRef = doc(db, 'users', uid);
-    const snap = await getDoc(userDocRef);
-    if (!snap.exists()) {
-      return null;
-    }
-    const data = snap.data();
-    return {
-      uid: data.uid || uid,
-      name: data.name || 'Staff User',
-      email: data.email || '',
-      photoURL: data.photoURL || undefined,
-      role: (data.role as StaffRole) || 'Receptionist',
-      status: (data.status as AccountStatus) || 'pending',
-      department: data.department || 'Outpatient Clinical Department',
-      clinicId: data.clinicId || CLINIC_ID,
-      branchId: data.branchId || 'branch-main',
-      branchIds: Array.isArray(data.branchIds)
-        ? data.branchIds.filter((b: unknown): b is string => typeof b === 'string' && b.trim().length > 0)
-        : data.branchId
-        ? [data.branchId]
-        : ['branch-main'],
-      createdAt: data.createdAt || new Date().toISOString(),
-      lastLogin: data.lastLogin || new Date().toISOString(),
-      phone: data.phone || '',
-      labAuthorized: Boolean(data.labAuthorized),
-    };
+    const snap = await getDoc(doc(db, 'users', uid));
+    return snap.exists() ? (snap.data() as UserProfile) : null;
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `users/${uid}`);
     return null;
   }
 }
 
-/**
- * Handles initial user profile creation or lastLogin update when an authenticated
- * Firebase user signs in.
- *
- * Security invariants:
- * - Public registration can never self-assign 'Admin' or 'Accountant'.
- * - Non-primary accounts always initialize with status: 'pending'.
- * - Existing profiles preserve their server-stored role and status.
- */
 export async function syncUserProfileOnLogin(
   fbUser: FirebaseUser,
-  requestedRole: StaffRole = 'Receptionist'
+  requestedRole?: StaffRole
 ): Promise<UserProfile> {
-  const uid = fbUser.uid;
-  const email = fbUser.email?.toLowerCase() || '';
-  const isPrimaryAdmin = email === PRIMARY_ADMIN_EMAIL.toLowerCase();
+  const email = (fbUser.email || '').trim().toLowerCase();
+  const nowIso = new Date().toISOString();
+  const isPrimaryAdmin =
+    email === PRIMARY_ADMIN_EMAIL.toLowerCase() && Boolean(fbUser.emailVerified);
 
+  const userRef = doc(db, 'users', fbUser.uid);
   try {
-    const existing = await getStaffProfile(uid);
-
-    if (existing) {
-      try {
-        const userDocRef = doc(db, 'users', uid);
-        await updateDoc(userDocRef, {
-          lastLogin: new Date().toISOString(),
-          photoURL: fbUser.photoURL || existing.photoURL || '',
-        });
-      } catch (updateErr) {
-        console.warn('Could not update lastLogin timestamp:', updateErr);
+    const existingSnap = await getDoc(userRef);
+    if (existingSnap.exists()) {
+      const existing = existingSnap.data() as UserProfile;
+      const patch: Partial<UserProfile> = {
+        lastLogin: nowIso,
+        ...(fbUser.displayName && !existing.name ? { name: fbUser.displayName } : {}),
+        ...(fbUser.photoURL && !existing.photoURL ? { photoURL: fbUser.photoURL } : {}),
+      };
+      if (isPrimaryAdmin && (existing.role !== 'Admin' || existing.status !== 'active')) {
+        patch.role = 'Admin';
+        patch.status = 'active';
       }
-      return existing;
+      await updateDoc(userRef, stripUndefinedFields(patch)).catch(() => {});
+      return { ...existing, ...patch };
     }
 
-    const safeRequestedRole = sanitizePublicRequestedRole(requestedRole);
-    const initialRole: StaffRole = isPrimaryAdmin ? 'Admin' : safeRequestedRole;
-    const initialStatus: AccountStatus = isPrimaryAdmin ? 'active' : 'pending';
-
-    const newProfile: UserProfile = {
-      uid,
-      name: fbUser.displayName || email.split('@')[0] || 'Clinic Staff',
+    const safeRole = isPrimaryAdmin ? 'Admin' : sanitizePublicRequestedRole(requestedRole);
+    const profile: UserProfile = stripUndefinedFields({
+      uid: fbUser.uid,
+      name:
+        fbUser.displayName ||
+        (email ? email.split('@')[0].replace(/[._-]+/g, ' ') : 'Clinic Staff'),
       email,
-      photoURL: fbUser.photoURL || '',
-      role: initialRole,
-      status: initialStatus,
-      department: isPrimaryAdmin ? 'Clinic Administration' : 'Pending Department Assignment',
+      ...(fbUser.photoURL ? { photoURL: fbUser.photoURL } : {}),
+      role: safeRole,
+      status: isPrimaryAdmin ? 'active' : 'pending',
+      department: isPrimaryAdmin ? 'Administration' : 'Pending Verification',
       clinicId: CLINIC_ID,
       branchId: 'branch-main',
       branchIds: ['branch-main'],
-      createdAt: new Date().toISOString(),
-      lastLogin: new Date().toISOString(),
-      phone: fbUser.phoneNumber || '',
-    };
-
-    const userDocRef = doc(db, 'users', uid);
-    await setDoc(userDocRef, newProfile);
-    return newProfile;
+      labAuthorized: isPrimaryAdmin,
+      createdAt: nowIso,
+      lastLogin: nowIso,
+    });
+    await setDoc(userRef, profile);
+    return profile;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `users/${uid}`);
-    return {
-      uid,
-      name: fbUser.displayName || email.split('@')[0] || 'Clinic Staff',
-      email,
-      photoURL: fbUser.photoURL || undefined,
-      role: isPrimaryAdmin ? 'Admin' : sanitizePublicRequestedRole(requestedRole),
-      status: isPrimaryAdmin ? 'active' : 'pending',
-      department: 'Pending Verification',
-      clinicId: CLINIC_ID,
-      createdAt: new Date().toISOString(),
-    };
+    handleFirestoreError(err, OperationType.WRITE, `users/${fbUser.uid}`);
+    throw err;
   }
 }
 
-/**
- * Update own contact details (phone, name, photoURL) — never modifies role or status.
- */
-export async function updateStaffContact(
-  uid: string,
-  updates: { name?: string; phone?: string; photoURL?: string }
-): Promise<boolean> {
+export async function listAllStaff(maxResults: number = 100): Promise<UserProfile[]> {
+  if (!db) return [];
   try {
-    const userDocRef = doc(db, 'users', uid);
-    await updateDoc(userDocRef, {
-      ...updates,
-      lastLogin: new Date().toISOString(),
-    });
+    const snap = await getDocs(query(collection(db, 'users'), limit(maxResults)));
+    return snap.docs.map((d) => d.data() as UserProfile);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users');
+    return [];
+  }
+}
+
+export async function saveStaffMemberInFirestore(member: StaffMember): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'staff', member.id), stripUndefinedFields(member), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staff/${member.id}`);
+    return false;
+  }
+}
+
+export async function listStaffMembersFromFirestore(maxResults: number = 100): Promise<StaffMember[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'staff'), limit(maxResults)));
+    return snap.docs.map((d) => d.data() as StaffMember);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staff');
+    return [];
+  }
+}
+
+export async function saveStaffInvitationInFirestore(inv: StaffInvitation): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'staffInvitations', inv.id), stripUndefinedFields(inv), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffInvitations/${inv.id}`);
+    return false;
+  }
+}
+
+export async function listStaffInvitationsFromFirestore(
+  maxResults: number = 100
+): Promise<StaffInvitation[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'staffInvitations'), limit(maxResults)));
+    return snap.docs.map((d) => d.data() as StaffInvitation);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffInvitations');
+    return [];
+  }
+}
+
+export async function updateStaffRoleAndStatus(
+  uid: string,
+  role: StaffRole,
+  status: AccountStatus
+): Promise<boolean> {
+  if (!db || !uid) return false;
+  try {
+    await updateDoc(doc(db, 'users', uid), stripUndefinedFields({ role, status }));
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
@@ -276,94 +287,755 @@ export async function updateStaffContact(
   }
 }
 
-/**
- * Admin action: Approve, suspend, reactivate, or change a staff user's role/status in /users/{uid}.
- */
-export async function updateStaffRoleAndStatus(
-  targetUid: string,
-  newRole: StaffRole,
-  newStatus: AccountStatus
-): Promise<boolean> {
-  try {
-    const userDocRef = doc(db, 'users', targetUid);
-    await updateDoc(userDocRef, {
-      role: newRole,
-      status: newStatus,
-    });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
-    return false;
-  }
-}
-
-/**
- * Admin action: Update a staff user's assigned clinic branches in /users/{uid}.
- */
 export async function updateStaffBranchAssignment(
-  targetUid: string,
+  uid: string,
   branchId: string,
   branchIds: string[]
 ): Promise<boolean> {
+  if (!db || !uid) return false;
   try {
-    const userDocRef = doc(db, 'users', targetUid);
-    await updateDoc(userDocRef, {
-      branchId,
-      branchIds,
-    });
+    await updateDoc(doc(db, 'users', uid), stripUndefinedFields({ branchId, branchIds }));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
     return false;
   }
 }
 
 export async function updateStaffLabAuthorization(
-  targetUid: string,
+  uid: string,
   labAuthorized: boolean
 ): Promise<boolean> {
+  if (!db || !uid) return false;
   try {
-    const userDocRef = doc(db, 'users', targetUid);
-    await updateDoc(userDocRef, {
-      labAuthorized: Boolean(labAuthorized),
-    });
+    await updateDoc(doc(db, 'users', uid), { labAuthorized: Boolean(labAuthorized) });
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
     return false;
   }
 }
 
-/**
- * List user authorization records from /users.
- */
-export async function listAllStaff(maxResults: number = 100): Promise<UserProfile[]> {
+export async function loadRolePermissionsFromFirestore(): Promise<Partial<RolePermissionsMatrix> | null> {
+  if (!db) return null;
   try {
-    const usersCol = collection(db, 'users');
-    const q = query(usersCol, limit(maxResults));
-    const snap = await getDocs(q);
-    const list: UserProfile[] = [];
-    snap.forEach((d) => {
-      list.push(d.data() as UserProfile);
-    });
-    return list;
+    const snap = await getDocs(query(collection(db, 'rolePermissions'), limit(20)));
+    if (snap.empty) return null;
+    const out: Partial<RolePermissionsMatrix> = {};
+    for (const d of snap.docs) {
+      const data = d.data() as { role?: StaffRole; modules?: RoleModulePermissions };
+      const roleKey = data.role || (d.id as StaffRole);
+      if (data.modules) {
+        out[roleKey] = data.modules;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : null;
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'users');
-    return [];
+    handleFirestoreError(err, OperationType.LIST, 'rolePermissions');
+    return null;
+  }
+}
+
+export async function saveRolePermissionsInFirestore(
+  role: StaffRole,
+  modules: RoleModulePermissions,
+  updatedByUid: string
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(
+      doc(db, 'rolePermissions', role),
+      stripUndefinedFields({
+        role,
+        modules,
+        updatedByUid,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `rolePermissions/${role}`);
+    return false;
   }
 }
 
 // ============================================================================
-// PHASE 13: SECURE PATIENT PORTAL FIRESTORE OPERATIONS
+// AUDIT LOGS, REPORT EXPORTS, BACKUP HISTORY & NOTIFICATIONS
 // ============================================================================
 
-export async function getPatientAccountFromFirestore(
+export async function appendAuditLogInFirestore(log: AuditLog): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'auditLogs', log.id), stripUndefinedFields(log));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `auditLogs/${log.id}`);
+    return false;
+  }
+}
+
+export async function listAuditLogsFromFirestore(maxResults: number = 250): Promise<AuditLog[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'auditLogs'), orderBy('timestamp', 'desc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as AuditLog);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'auditLogs');
+    return [];
+  }
+}
+
+export async function appendReportExportAuditInFirestore(
+  rec: ReportExportAuditRecord
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'reportExports', rec.id), stripUndefinedFields(rec));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `reportExports/${rec.id}`);
+    return false;
+  }
+}
+
+export async function appendBackupHistoryInFirestore(rec: BackupRecord): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'backupHistory', rec.id), stripUndefinedFields(rec));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `backupHistory/${rec.id}`);
+    return false;
+  }
+}
+
+export async function listBackupHistoryFromFirestore(
+  maxResults: number = 100
+): Promise<BackupRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'backupHistory'), orderBy('exportDate', 'desc'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as BackupRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'backupHistory');
+    return [];
+  }
+}
+
+export async function createNotificationInFirestore(notif: AppNotification): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'notifications', notif.id), stripUndefinedFields(notif));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `notifications/${notif.id}`);
+    return false;
+  }
+}
+
+export async function listNotificationsFromFirestore(
+  uid: string,
+  role: StaffRole | 'Patient',
+  maxResults: number = 150
+): Promise<AppNotification[]> {
+  if (!db) return [];
+  try {
+    if (role === 'Admin') {
+      const snap = await getDocs(
+        query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(maxResults))
+      );
+      return snap.docs.map((d) => d.data() as AppNotification);
+    }
+
+    const queries = [
+      getDocs(
+        query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(maxResults))
+      ).catch(() => null),
+    ];
+    if (role !== 'Patient') {
+      queries.push(
+        getDocs(
+          query(
+            collection(db, 'notifications'),
+            where('recipientRoles', 'array-contains', role),
+            limit(maxResults)
+          )
+        ).catch(() => null)
+      );
+    }
+    const snaps = await Promise.all(queries);
+    const map = new Map<string, AppNotification>();
+    for (const snap of snaps) {
+      if (!snap) continue;
+      for (const d of snap.docs) {
+        const item = d.data() as AppNotification;
+        map.set(item.id, item);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'notifications');
+    return [];
+  }
+}
+
+export async function markNotificationReadInFirestore(
+  notifId: string,
   uid: string
-): Promise<PatientAccount | null> {
+): Promise<boolean> {
+  if (!db || !notifId || !uid) return false;
+  try {
+    await updateDoc(doc(db, 'notifications', notifId), {
+      readByUids: arrayUnion(uid),
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// CLINIC SETTINGS, CLINICAL CONFIG & USER PREFERENCES
+// ============================================================================
+
+export async function loadClinicSettingsFromFirestore(): Promise<ClinicSettings | null> {
+  if (!db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'clinicSettings', 'general'));
+    return snap.exists() ? (snap.data() as ClinicSettings) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'clinicSettings/general');
+    return null;
+  }
+}
+
+export async function saveClinicSettingsInFirestore(settings: ClinicSettings): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'clinicSettings', 'general'), stripUndefinedFields(settings), {
+      merge: true,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'clinicSettings/general');
+    return false;
+  }
+}
+
+export async function loadClinicalConfigFromFirestore(): Promise<{
+  departments?: DepartmentSetting[];
+  doctors?: DoctorSetting[];
+  branches?: ClinicBranch[];
+} | null> {
+  if (!db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'clinicSettings', 'clinicalConfig'));
+    return snap.exists()
+      ? (snap.data() as {
+          departments?: DepartmentSetting[];
+          doctors?: DoctorSetting[];
+          branches?: ClinicBranch[];
+        })
+      : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'clinicSettings/clinicalConfig');
+    return null;
+  }
+}
+
+export async function saveClinicalConfigInFirestore(cfg: {
+  departments?: DepartmentSetting[];
+  doctors?: DoctorSetting[];
+  branches?: ClinicBranch[];
+  updatedBy: string;
+}): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(
+      doc(db, 'clinicSettings', 'clinicalConfig'),
+      stripUndefinedFields({
+        ...cfg,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'clinicSettings/clinicalConfig');
+    return false;
+  }
+}
+
+export async function loadClinicDefaultPreferencesFromFirestore(): Promise<Partial<AppPreferences> | null> {
+  if (!db) return null;
+  try {
+    const snap = await getDoc(doc(db, 'clinicSettings', 'preferences'));
+    return snap.exists() ? (snap.data() as Partial<AppPreferences>) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'clinicSettings/preferences');
+    return null;
+  }
+}
+
+export async function saveClinicDefaultPreferencesInFirestore(
+  prefs: AppPreferences,
+  updatedBy: string
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(
+      doc(db, 'clinicSettings', 'preferences'),
+      stripUndefinedFields({
+        ...prefs,
+        updatedBy,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'clinicSettings/preferences');
+    return false;
+  }
+}
+
+export async function loadUserPreferencesFromFirestore(
+  uid: string
+): Promise<Partial<AppPreferences> | null> {
+  if (!db || !uid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'userPreferences', uid));
+    return snap.exists() ? (snap.data() as Partial<AppPreferences>) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `userPreferences/${uid}`);
+    return null;
+  }
+}
+
+export async function saveUserPreferencesInFirestore(
+  uid: string,
+  prefs: AppPreferences
+): Promise<boolean> {
+  if (!db || !uid) return false;
+  try {
+    await setDoc(
+      doc(db, 'userPreferences', uid),
+      stripUndefinedFields({
+        ...prefs,
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `userPreferences/${uid}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// ANALYTICS & PAGINATED BACKUP / STAGED RESTORE (PHASE 31)
+// ============================================================================
+
+export async function queryAnalyticsWindowFromFirestore(
+  startDate: string,
+  endDate: string,
+  maxPerCollection: number = 200
+): Promise<{
+  appointments: Appointment[];
+  invoices: Invoice[];
+  payments: PaymentRecord[];
+  refunds: BillingRefund[];
+  expenses: Expense[];
+  purchases: PurchaseOrder[];
+  supplierPayments: SupplierPayment[];
+}> {
+  if (!db) {
+    return {
+      appointments: [],
+      invoices: [],
+      payments: [],
+      refunds: [],
+      expenses: [],
+      purchases: [],
+      supplierPayments: [],
+    };
+  }
+  try {
+    const rangeQuery = (colName: string, dateField: string = 'date') =>
+      getDocs(
+        query(
+          collection(db, colName),
+          where(dateField, '>=', startDate),
+          where(dateField, '<=', endDate),
+          limit(maxPerCollection)
+        )
+      ).catch(() => getDocs(query(collection(db, colName), limit(maxPerCollection))));
+
+    const [aptSnap, invSnap, paySnap, refSnap, expSnap, poSnap, spaySnap] = await Promise.all([
+      rangeQuery('appointments', 'date'),
+      rangeQuery('invoices', 'date'),
+      rangeQuery('payments', 'date'),
+      rangeQuery('refunds', 'date'),
+      rangeQuery('expenses', 'date'),
+      rangeQuery('purchases', 'date'),
+      rangeQuery('supplierPayments', 'date'),
+    ]);
+
+    return {
+      appointments: aptSnap.docs.map((d) => d.data() as Appointment),
+      invoices: invSnap.docs.map((d) => d.data() as Invoice),
+      payments: paySnap.docs.map((d) => d.data() as PaymentRecord),
+      refunds: refSnap.docs.map((d) => d.data() as BillingRefund),
+      expenses: expSnap.docs.map((d) => d.data() as Expense),
+      purchases: poSnap.docs.map((d) => d.data() as PurchaseOrder),
+      supplierPayments: spaySnap.docs.map((d) => d.data() as SupplierPayment),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'analyticsWindow');
+    return {
+      appointments: [],
+      invoices: [],
+      payments: [],
+      refunds: [],
+      expenses: [],
+      purchases: [],
+      supplierPayments: [],
+    };
+  }
+}
+
+async function readCollectionPaginated(
+  collectionName: string,
+  pageSize: number,
+  maxPages: number
+): Promise<{ docs: Record<string, unknown>[]; truncated: boolean }> {
+  const out: Record<string, unknown>[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let truncated = false;
+
+  for (let page = 0; page < maxPages; page++) {
+    const constraints: QueryConstraint[] = cursor
+      ? [startAfter(cursor), limit(pageSize)]
+      : [limit(pageSize)];
+    const snap = await getDocs(query(collection(db, collectionName), ...constraints));
+    if (snap.empty) break;
+    snap.docs.forEach((d) => {
+      out.push({ id: d.id, ...(d.data() as Record<string, unknown>) });
+    });
+    if (snap.docs.length < pageSize) break;
+    cursor = snap.docs[snap.docs.length - 1];
+    if (page === maxPages - 1) truncated = true;
+  }
+
+  return { docs: out, truncated };
+}
+
+export async function exportClinicCollectionsPaginatedFromFirestore(params: {
+  categories: BackupCategory[];
+  adminUid: string;
+  pageSize?: number;
+  maxPagesPerCollection?: number;
+  onProgress?: (label: string, completed: number, total: number) => void;
+}): Promise<{
+  datasets: Partial<Record<BackupCategory, unknown[]>>;
+  pagination: {
+    mode: 'firestore_cursor_paginated';
+    pageSize: number;
+    maxPagesPerCollection: number;
+    truncatedCollections: string[];
+  };
+  warnings: string[];
+}> {
+  const pageSize = Math.min(250, Math.max(25, params.pageSize || 200));
+  const maxPagesPerCollection = Math.min(30, Math.max(1, params.maxPagesPerCollection || 20));
+  const datasets: Partial<Record<BackupCategory, unknown[]>> = {};
+  const truncatedCollections: string[] = [];
+  const warnings: string[] = [];
+
+  const total = params.categories.length;
+  for (let i = 0; i < total; i++) {
+    const cat = params.categories[i];
+    params.onProgress?.(`Exporting ${cat}`, i, total);
+
+    try {
+      if (cat === 'queueRecords') {
+        const [slots, counters, schedules] = await Promise.all([
+          readCollectionPaginated('appointmentSlots', pageSize, maxPagesPerCollection),
+          readCollectionPaginated('queueCounters', pageSize, maxPagesPerCollection),
+          readCollectionPaginated('doctorDaySchedules', pageSize, maxPagesPerCollection),
+        ]);
+        if (slots.truncated) truncatedCollections.push('appointmentSlots');
+        if (counters.truncated) truncatedCollections.push('queueCounters');
+        if (schedules.truncated) truncatedCollections.push('doctorDaySchedules');
+        datasets[cat] = [
+          ...slots.docs.map((d) => ({ ...d, _sourceCollection: 'appointmentSlots' })),
+          ...counters.docs.map((d) => ({ ...d, _sourceCollection: 'queueCounters' })),
+          ...schedules.docs.map((d) => ({ ...d, _sourceCollection: 'doctorDaySchedules' })),
+        ];
+      } else if (cat === 'visits') {
+        const rootVisits = await readCollectionPaginated('visits', pageSize, maxPagesPerCollection);
+        if (rootVisits.truncated) truncatedCollections.push('visits');
+        const patList = datasets.patients
+          ? (datasets.patients as Array<{ id?: string }>)
+          : (await readCollectionPaginated('patients', pageSize, maxPagesPerCollection)).docs;
+        const subVisits: Record<string, unknown>[] = [];
+        for (const pat of patList) {
+          if (!pat?.id) continue;
+          const svSnap = await getDocs(
+            query(collection(db, 'patients', String(pat.id), 'visits'), limit(200))
+          ).catch(() => null);
+          if (svSnap) {
+            svSnap.docs.forEach((d) =>
+              subVisits.push({
+                id: d.id,
+                _parentPatientDocId: pat.id,
+                ...(d.data() as Record<string, unknown>),
+              })
+            );
+          }
+        }
+        const merged = new Map<string, Record<string, unknown>>();
+        rootVisits.docs.forEach((v) => merged.set(String(v.id), v));
+        subVisits.forEach((v) => {
+          if (!merged.has(String(v.id))) merged.set(String(v.id), v);
+        });
+        datasets[cat] = Array.from(merged.values());
+      } else if (cat === 'staff') {
+        const [staffDocs, userDocs, invDocs, permDocs] = await Promise.all([
+          readCollectionPaginated('staff', pageSize, maxPagesPerCollection),
+          readCollectionPaginated('users', pageSize, maxPagesPerCollection),
+          readCollectionPaginated('staffInvitations', pageSize, maxPagesPerCollection),
+          readCollectionPaginated('rolePermissions', pageSize, maxPagesPerCollection),
+        ]);
+        datasets[cat] = [
+          ...staffDocs.docs.map((d) => ({ ...d, _sourceCollection: 'staff' })),
+          ...userDocs.docs.map((d) => ({ ...d, _sourceCollection: 'users' })),
+          ...invDocs.docs.map((d) => ({ ...d, _sourceCollection: 'staffInvitations' })),
+          ...permDocs.docs.map((d) => ({ ...d, _sourceCollection: 'rolePermissions' })),
+        ];
+      } else if (cat === 'auditLogs') {
+        const [audDocs, repDocs, bkpDocs] = await Promise.all([
+          readCollectionPaginated('auditLogs', pageSize, maxPagesPerCollection),
+          readCollectionPaginated('reportExports', pageSize, maxPagesPerCollection),
+          readCollectionPaginated('backupHistory', pageSize, maxPagesPerCollection),
+        ]);
+        if (audDocs.truncated) truncatedCollections.push('auditLogs');
+        datasets[cat] = [
+          ...audDocs.docs.map((d) => ({ ...d, _sourceCollection: 'auditLogs' })),
+          ...repDocs.docs.map((d) => ({ ...d, _sourceCollection: 'reportExports' })),
+          ...bkpDocs.docs.map((d) => ({ ...d, _sourceCollection: 'backupHistory' })),
+        ];
+      } else if (cat === 'settings') {
+        const [csSnap, adminPrefSnap] = await Promise.all([
+          getDocs(query(collection(db, 'clinicSettings'), limit(50))).catch(() => null),
+          params.adminUid
+            ? getDoc(doc(db, 'userPreferences', params.adminUid)).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        const settingsRows: Record<string, unknown>[] = [];
+        csSnap?.docs.forEach((d) => {
+          settingsRows.push({
+            id: `clinicSettings-${d.id}`,
+            _sourceCollection: 'clinicSettings',
+            _docId: d.id,
+            ...(d.data() as Record<string, unknown>),
+          });
+        });
+        if (adminPrefSnap && adminPrefSnap.exists()) {
+          settingsRows.push({
+            id: `userPreferences-${params.adminUid}`,
+            _sourceCollection: 'userPreferences',
+            _docId: params.adminUid,
+            ...(adminPrefSnap.data() as Record<string, unknown>),
+          });
+        }
+        datasets[cat] = settingsRows;
+      } else {
+        const res = await readCollectionPaginated(cat, pageSize, maxPagesPerCollection);
+        if (res.truncated) truncatedCollections.push(cat);
+        datasets[cat] = res.docs;
+      }
+    } catch (catErr: any) {
+      warnings.push(`Skipped or partial read on ${cat}: ${catErr?.message || 'permission/network notice'}`);
+      datasets[cat] = datasets[cat] || [];
+    }
+  }
+  params.onProgress?.('Complete', total, total);
+
+  return {
+    datasets,
+    pagination: {
+      mode: 'firestore_cursor_paginated',
+      pageSize,
+      maxPagesPerCollection,
+      truncatedCollections,
+    },
+    warnings,
+  };
+}
+
+export async function executeStagedRestoreBatchesInFirestore(params: {
+  plan: RestoreExecutionPlan;
+  backupId: string;
+  adminUid: string;
+  resolveDoctorMeta?: (doctorName: string, doctorId?: string) => { doctorId?: string; doctorName: string };
+  defaultSlotDurationMinutes?: number;
+  onProgress?: (progress: RestoreExecutionProgress) => void;
+}): Promise<RestoreExecutionSummary> {
+  if (!db) {
+    throw new Error('Firestore connection is unavailable for backup restore.');
+  }
+
+  const writeOps: Array<{
+    path: [string, ...string[]];
+    data: Record<string, unknown>;
+    kind: 'create' | 'update';
+  }> = [];
+
+  let skippedCount = 0;
+  (Object.values(params.plan.skippedCountByCategory || {}) as number[]).forEach((c) => {
+    skippedCount += Number(c) || 0;
+  });
+
+  const nowIso = new Date().toISOString();
+
+  (Object.keys(params.plan.creationsByCategory) as BackupCategory[]).forEach((cat) => {
+    if (IMMUTABLE_BACKUP_CATEGORIES.has(cat)) return;
+    const rows = params.plan.creationsByCategory[cat] || [];
+    for (const raw of rows) {
+      const row = { ...raw };
+      const sourceCol =
+        typeof row._sourceCollection === 'string' && row._sourceCollection
+          ? row._sourceCollection
+          : cat;
+      const docId = String(row._docId || row.id || row.uid || row.role || '');
+      if (!docId) continue;
+      delete row._sourceCollection;
+      delete row._docId;
+
+      if (cat === 'settings') {
+        if (sourceCol === 'clinicSettings') {
+          const cleanId = docId.replace(/^clinicSettings-/, '');
+          writeOps.push({ path: ['clinicSettings', cleanId], data: stripUndefinedFields(row), kind: 'create' });
+        }
+        continue;
+      }
+
+      if (cat === 'visits' && typeof row._parentPatientDocId === 'string' && row._parentPatientDocId) {
+        const pid = row._parentPatientDocId;
+        delete row._parentPatientDocId;
+        writeOps.push({ path: ['patients', pid, 'visits', docId], data: stripUndefinedFields(row), kind: 'create' });
+        continue;
+      }
+
+      writeOps.push({
+        path: [sourceCol, docId],
+        data: stripUndefinedFields({ ...row, _restoredFromBackupId: params.backupId, _restoredAt: nowIso }),
+        kind: 'create',
+      });
+    }
+  });
+
+  (Object.keys(params.plan.safeUpdatesByCategory) as BackupCategory[]).forEach((cat) => {
+    const rows = params.plan.safeUpdatesByCategory[cat] || [];
+    for (const raw of rows) {
+      const row = { ...raw };
+      const sourceCol =
+        typeof row._sourceCollection === 'string' && row._sourceCollection
+          ? row._sourceCollection
+          : 'clinicSettings';
+      const docId = String(row._docId || row.id || 'general').replace(/^clinicSettings-/, '').replace(/^userPreferences-/, '');
+      delete row._sourceCollection;
+      delete row._docId;
+      if (sourceCol === 'clinicSettings') {
+        writeOps.push({ path: ['clinicSettings', docId], data: stripUndefinedFields(row), kind: 'update' });
+      } else if (sourceCol === 'userPreferences' && docId === params.adminUid) {
+        writeOps.push({ path: ['userPreferences', docId], data: stripUndefinedFields(row), kind: 'update' });
+      }
+    }
+  });
+
+  const CHUNK_SIZE = 400;
+  const totalBatches = Math.max(1, Math.ceil(writeOps.length / CHUNK_SIZE));
+  let completedBatches = 0;
+  let addedCount = 0;
+  let updatedCount = 0;
+  const errors: string[] = [];
+
+  params.onProgress?.({
+    stage: 'preparing',
+    completedBatches: 0,
+    totalBatches,
+    addedCount: 0,
+    updatedCount: 0,
+    skippedCount,
+    errorCount: 0,
+  });
+
+  for (let i = 0; i < writeOps.length; i += CHUNK_SIZE) {
+    const chunk = writeOps.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    let chunkAdds = 0;
+    let chunkUpdates = 0;
+
+    for (const op of chunk) {
+      const ref = doc(db, ...(op.path as [string, ...string[]]));
+      batch.set(ref, op.data, { merge: op.kind === 'update' });
+      if (op.kind === 'create') chunkAdds += 1;
+      else chunkUpdates += 1;
+    }
+
+    try {
+      await batch.commit();
+      addedCount += chunkAdds;
+      updatedCount += chunkUpdates;
+    } catch (err: any) {
+      errors.push(`Batch ${completedBatches + 1} failed: ${err?.message || 'Firestore write error'}`);
+    }
+
+    completedBatches += 1;
+    params.onProgress?.({
+      stage: completedBatches === totalBatches ? 'finalizing' : 'writing_batches',
+      completedBatches,
+      totalBatches,
+      addedCount,
+      updatedCount,
+      skippedCount,
+      errorCount: errors.length,
+    });
+  }
+
+  return {
+    status: errors.length > 0 ? 'Completed With Partial Errors' : 'Completed',
+    backupId: params.backupId,
+    addedCount,
+    updatedCount,
+    skippedDuplicates: skippedCount,
+    completedBatches,
+    totalBatches,
+    errors,
+    notes: `Staged restore schema=${BACKUP_SCHEMA_VERSION}: ${addedCount} created, ${updatedCount} updated, ${skippedCount} skipped/protected (${errors.length} batch errors).`,
+  };
+}
+
+// ============================================================================
+// PATIENT PORTAL, LINKING, CORRECTION REQUESTS & SCOPED WORKSPACE
+// ============================================================================
+
+export async function getPatientAccountFromFirestore(uid: string): Promise<PatientAccount | null> {
+  if (!db || !uid) return null;
   try {
     const snap = await getDoc(doc(db, 'patientAccounts', uid));
-    if (!snap.exists()) return null;
-    return snap.data() as PatientAccount;
+    return snap.exists() ? (snap.data() as PatientAccount) : null;
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `patientAccounts/${uid}`);
     return null;
@@ -374,58 +1046,45 @@ export async function syncPatientAccountOnLogin(
   fbUser: FirebaseUser,
   displayNameOverride?: string
 ): Promise<PatientAccount> {
-  const uid = fbUser.uid;
-  const email = fbUser.email?.toLowerCase() || '';
+  const email = (fbUser.email || '').trim().toLowerCase();
   const nowIso = new Date().toISOString();
+  const acctRef = doc(db, 'patientAccounts', fbUser.uid);
 
   try {
-    const existing = await getPatientAccountFromFirestore(uid);
-    if (existing) {
-      await updateDoc(doc(db, 'patientAccounts', uid), {
+    const snap = await getDoc(acctRef);
+    if (snap.exists()) {
+      const existing = snap.data() as PatientAccount;
+      const patch: Partial<PatientAccount> = {
         lastLogin: nowIso,
-        ...(displayNameOverride?.trim() ? { name: displayNameOverride.trim() } : {}),
-      }).catch(() => {});
-      return {
-        ...existing,
-        lastLogin: nowIso,
+        ...(displayNameOverride ? { name: displayNameOverride.trim() } : {}),
       };
+      await updateDoc(acctRef, stripUndefinedFields(patch)).catch(() => {});
+      return { ...existing, ...patch };
     }
 
-    const initialAccount: PatientAccount = {
-      uid,
+    const acct: PatientAccount = stripUndefinedFields({
+      uid: fbUser.uid,
       email,
       name:
         displayNameOverride?.trim() ||
         fbUser.displayName ||
-        email.split('@')[0] ||
-        'Patient User',
+        (email ? email.split('@')[0] : 'Patient User'),
       status: 'unlinked',
       createdAt: nowIso,
       lastLogin: nowIso,
-    };
-
-    await setDoc(doc(db, 'patientAccounts', uid), stripUndefinedFields(initialAccount));
-    return initialAccount;
+    });
+    await setDoc(acctRef, acct);
+    return acct;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `patientAccounts/${uid}`);
-    return {
-      uid,
-      email,
-      name:
-        displayNameOverride?.trim() ||
-        fbUser.displayName ||
-        email.split('@')[0] ||
-        'Patient User',
-      status: 'unlinked',
-      createdAt: nowIso,
-      lastLogin: nowIso,
-    };
+    handleFirestoreError(err, OperationType.WRITE, `patientAccounts/${fbUser.uid}`);
+    throw err;
   }
 }
 
 export async function listPatientAccountsFromFirestore(
   maxResults: number = 100
 ): Promise<PatientAccount[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(query(collection(db, 'patientAccounts'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as PatientAccount);
@@ -438,13 +1097,12 @@ export async function listPatientAccountsFromFirestore(
 export async function listMyPatientLinkRequestsFromFirestore(
   uid: string
 ): Promise<PatientLinkRequest[]> {
+  if (!db || !uid) return [];
   try {
     const snap = await getDocs(
-      query(collection(db, 'patientLinkRequests'), where('patientUid', '==', uid), limit(25))
+      query(collection(db, 'patientLinkRequests'), where('patientUid', '==', uid), limit(50))
     );
-    return snap.docs
-      .map((d) => d.data() as PatientLinkRequest)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return snap.docs.map((d) => d.data() as PatientLinkRequest);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'patientLinkRequests');
     return [];
@@ -454,11 +1112,10 @@ export async function listMyPatientLinkRequestsFromFirestore(
 export async function listAllPatientLinkRequestsFromFirestore(
   maxResults: number = 100
 ): Promise<PatientLinkRequest[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(query(collection(db, 'patientLinkRequests'), limit(maxResults)));
-    return snap.docs
-      .map((d) => d.data() as PatientLinkRequest)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return snap.docs.map((d) => d.data() as PatientLinkRequest);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'patientLinkRequests');
     return [];
@@ -468,18 +1125,24 @@ export async function listAllPatientLinkRequestsFromFirestore(
 export async function submitPatientLinkRequestInFirestore(
   req: PatientLinkRequest
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'patientLinkRequests', req.id), stripUndefinedFields(req));
-    await updateDoc(doc(db, 'patientAccounts', req.patientUid), {
-      status: 'pending_verification',
-      claimedPatientCode: req.claimedPatientCode || '',
-      claimedPhone: req.claimedPhone,
-      claimedDobOrAge: req.claimedDobOrAge || '',
-      linkRequestedAt: req.createdAt,
-    });
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'patientLinkRequests', req.id), stripUndefinedFields(req));
+    batch.update(
+      doc(db, 'patientAccounts', req.patientUid),
+      stripUndefinedFields({
+        status: 'pending_verification',
+        claimedPatientCode: req.claimedPatientCode,
+        claimedPhone: req.claimedPhone,
+        claimedDobOrAge: req.claimedDobOrAge,
+        linkRequestedAt: req.createdAt,
+      })
+    );
+    await batch.commit();
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `patientLinkRequests/${req.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `patientLinkRequests/${req.id}`);
     return false;
   }
 }
@@ -492,52 +1155,57 @@ export async function approvePatientLinkInFirestore(params: {
   reviewerName: string;
   reviewNotes?: string;
 }): Promise<void> {
-  const { requestId, patientUid, patientDoc, reviewerUid, reviewerName, reviewNotes } = params;
+  if (!db) throw new Error('Firestore unavailable.');
   const nowIso = new Date().toISOString();
+  try {
+    await runTransaction(db, async (tx) => {
+      const lockRef = doc(db, 'patientLinkLocks', params.patientDoc.id);
+      const lockSnap = await tx.get(lockRef);
+      if (lockSnap.exists()) {
+        const lockData = lockSnap.data() as { status?: string; portalUid?: string };
+        if (lockData.status === 'active' && lockData.portalUid !== params.patientUid) {
+          throw new Error('This patient profile is already linked to another active portal account.');
+        }
+      }
 
-  // Check duplicate binding lock first
-  const lockRef = doc(db, 'patientLinkLocks', patientDoc.id);
-  const existingLock = await getDoc(lockRef);
-  if (existingLock.exists()) {
-    const lockData = existingLock.data() as PatientLinkLock;
-    if (lockData.status === 'active' && lockData.portalUid !== patientUid) {
-      throw new Error(
-        `Patient ${patientDoc.patientId} (${patientDoc.name}) is already linked to another active portal account.`
+      tx.update(
+        doc(db, 'patientLinkRequests', params.requestId),
+        stripUndefinedFields({
+          status: 'Approved',
+          resolvedPatientDocId: params.patientDoc.id,
+          resolvedPatientId: params.patientDoc.patientId,
+          reviewedByUid: params.reviewerUid,
+          reviewedByName: params.reviewerName,
+          reviewNotes: params.reviewNotes || 'Verified against clinic registry',
+          reviewedAt: nowIso,
+        })
       );
-    }
-  }
-
-  const lockPayload: PatientLinkLock = {
-    patientDocId: patientDoc.id,
-    patientId: patientDoc.patientId,
-    portalUid: patientUid,
-    status: 'active',
-    linkedAt: nowIso,
-  };
-
-  await setDoc(lockRef, lockPayload);
-  await updateDoc(doc(db, 'patients', patientDoc.id), {
-    portalUid: patientUid,
-  });
-  await updateDoc(doc(db, 'patientAccounts', patientUid), {
-    status: 'active',
-    linkedPatientDocId: patientDoc.id,
-    linkedPatientId: patientDoc.patientId,
-    approvedByUid: reviewerUid,
-    approvedByName: reviewerName,
-    approvedAt: nowIso,
-    rejectionReason: '',
-  });
-  if (requestId) {
-    await updateDoc(doc(db, 'patientLinkRequests', requestId), {
-      status: 'Approved',
-      resolvedPatientDocId: patientDoc.id,
-      resolvedPatientId: patientDoc.patientId,
-      reviewedByUid: reviewerUid,
-      reviewedByName: reviewerName,
-      reviewNotes: reviewNotes || 'Verified against clinic registry',
-      reviewedAt: nowIso,
+      tx.update(
+        doc(db, 'patientAccounts', params.patientUid),
+        stripUndefinedFields({
+          status: 'active',
+          linkedPatientDocId: params.patientDoc.id,
+          linkedPatientId: params.patientDoc.patientId,
+          approvedByUid: params.reviewerUid,
+          approvedByName: params.reviewerName,
+          approvedAt: nowIso,
+        })
+      );
+      tx.update(doc(db, 'patients', params.patientDoc.id), {
+        portalUid: params.patientUid,
+        updatedAt: nowIso,
+      });
+      tx.set(lockRef, {
+        patientDocId: params.patientDoc.id,
+        patientCode: params.patientDoc.patientId,
+        portalUid: params.patientUid,
+        status: 'active',
+        linkedAt: nowIso,
+        linkedByUid: params.reviewerUid,
+      });
     });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientLinkRequests/${params.requestId}`);
   }
 }
 
@@ -548,25 +1216,31 @@ export async function rejectPatientLinkInFirestore(params: {
   reviewerName: string;
   reason: string;
 }): Promise<void> {
-  const { requestId, patientUid, reviewerUid, reviewerName, reason } = params;
+  if (!db) throw new Error('Firestore unavailable.');
   const nowIso = new Date().toISOString();
-
-  await updateDoc(doc(db, 'patientAccounts', patientUid), {
-    status: 'rejected',
-    rejectionReason: reason,
-    approvedByUid: reviewerUid,
-    approvedByName: reviewerName,
-    approvedAt: nowIso,
-  });
-
-  if (requestId) {
-    await updateDoc(doc(db, 'patientLinkRequests', requestId), {
-      status: 'Rejected',
-      reviewedByUid: reviewerUid,
-      reviewedByName: reviewerName,
-      reviewNotes: reason,
-      reviewedAt: nowIso,
-    });
+  try {
+    const batch = writeBatch(db);
+    batch.update(
+      doc(db, 'patientLinkRequests', params.requestId),
+      stripUndefinedFields({
+        status: 'Rejected',
+        reviewedByUid: params.reviewerUid,
+        reviewedByName: params.reviewerName,
+        reviewNotes: params.reason,
+        reviewedAt: nowIso,
+      })
+    );
+    batch.update(
+      doc(db, 'patientAccounts', params.patientUid),
+      stripUndefinedFields({
+        status: 'rejected',
+        rejectionReason: params.reason,
+        approvedAt: nowIso,
+      })
+    );
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `patientLinkRequests/${params.requestId}`);
   }
 }
 
@@ -578,40 +1252,42 @@ export async function updatePatientPortalAccessStatusInFirestore(params: {
   reviewerName: string;
   reason?: string;
 }): Promise<void> {
-  const { patientUid, linkedPatientDocId, status, reviewerUid, reviewerName, reason } = params;
+  if (!db) throw new Error('Firestore unavailable.');
   const nowIso = new Date().toISOString();
-
-  if (status === 'unlinked') {
-    await updateDoc(doc(db, 'patientAccounts', patientUid), {
-      status: 'unlinked',
-      linkedPatientDocId: '',
-      linkedPatientId: '',
-      rejectionReason: reason || 'Unlinked by clinic staff',
-    });
-    if (linkedPatientDocId) {
-      await updateDoc(doc(db, 'patientLinkLocks', linkedPatientDocId), {
-        status: 'unlinked',
-        linkedAt: nowIso,
-      }).catch(() => {});
-      await updateDoc(doc(db, 'patients', linkedPatientDocId), {
-        portalUid: '',
-      }).catch(() => {});
+  try {
+    const batch = writeBatch(db);
+    batch.update(
+      doc(db, 'patientAccounts', params.patientUid),
+      stripUndefinedFields({
+        status: params.status,
+        ...(params.status === 'unlinked' ? { linkedPatientDocId: '', linkedPatientId: '' } : {}),
+        ...(params.reason ? { rejectionReason: params.reason } : {}),
+        reviewedByUid: params.reviewerUid,
+        reviewedByName: params.reviewerName,
+        updatedAt: nowIso,
+      })
+    );
+    if (params.linkedPatientDocId) {
+      batch.set(
+        doc(db, 'patientLinkLocks', params.linkedPatientDocId),
+        {
+          patientDocId: params.linkedPatientDocId,
+          portalUid: params.patientUid,
+          status: params.status,
+          linkedAt: nowIso,
+        },
+        { merge: true }
+      );
+      if (params.status === 'unlinked') {
+        batch.update(doc(db, 'patients', params.linkedPatientDocId), {
+          portalUid: '',
+          updatedAt: nowIso,
+        });
+      }
     }
-    return;
-  }
-
-  await updateDoc(doc(db, 'patientAccounts', patientUid), {
-    status,
-    approvedByUid: reviewerUid,
-    approvedByName: reviewerName,
-    approvedAt: nowIso,
-    ...(reason ? { rejectionReason: reason } : {}),
-  });
-  if (linkedPatientDocId) {
-    await updateDoc(doc(db, 'patientLinkLocks', linkedPatientDocId), {
-      status,
-      linkedAt: nowIso,
-    }).catch(() => {});
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `patientAccounts/${params.patientUid}`);
   }
 }
 
@@ -641,379 +1317,340 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   feedback: PatientFeedbackRecord[];
   complaints: PatientComplaintPortalView[];
   certificates: MedicalCertificateRecord[];
+  externalRecords: ExternalMedicalRecord[];
+  allergies: PatientAllergyRecord[];
+  adverseReactions: AdverseDrugReactionRecord[];
+  chronicConditions: ChronicConditionRecord[];
+  monitoringPlans: DoctorMonitoringPlanRecord[];
+  chronicReviews: ChronicReviewRecord[];
+  selfMeasurements: PatientSelfMeasurementRecord[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
+  const emptyPrefs = createDefaultPatientCommunicationPreferences({
+    patientUid: uid,
+    patientDocId: linkedPatientDocId,
+    patientCode: linkedPatientCode,
+  });
+
+  if (!db || !uid || !linkedPatientDocId) {
+    return {
+      patient: null,
+      appointments: [],
+      consultations: [],
+      invoices: [],
+      payments: [],
+      refunds: [],
+      slotLocks: [],
+      correctionRequests: [],
+      notifications: [],
+      followUps: [],
+      communicationPreferences: emptyPrefs,
+      consents: [],
+      consentHistory: [],
+      documents: [],
+      labResults: [],
+      imagingAppointments: [],
+      imagingReports: [],
+      vaccinations: [],
+      feedback: [],
+      complaints: [],
+      certificates: [],
+      externalRecords: [],
+      allergies: [],
+      adverseReactions: [],
+      chronicConditions: [],
+      monitoringPlans: [],
+      chronicReviews: [],
+      selfMeasurements: [],
+    };
+  }
+
+  const safeQuery = async <T>(colName: string, constraints: QueryConstraint[]): Promise<T[]> => {
+    try {
+      const snap = await getDocs(query(collection(db, colName), ...constraints));
+      return snap.docs.map((d) => d.data() as T);
+    } catch {
+      return [];
+    }
+  };
 
   const [
     patSnap,
-    aptsSnap,
-    consSnap,
-    invsSnap,
-    paysSnap,
-    refsSnap,
-    slotsSnap,
-    corrSnap,
-    notifSnap,
-    followUpsSnap,
-    commPrefsSnap,
-    patConsentsSnap,
-    patConsentHistSnap,
-    patDocsSnap,
-    patLabResultsSnap,
-    patImagingAppointmentsSnap,
-    patImagingReportsSnap,
-    patVaccinationsSnap,
-    patFeedbackSnap,
-    patComplaintsSnap,
-    patCertificatesSnap,
-    patExternalRecordsSnap,
+    appointments,
+    consultations,
+    invoices,
+    payments,
+    refunds,
+    slotLocks,
+    correctionRequests,
+    notifications,
+    followUps,
+    prefsSnap,
+    consents,
+    consentHistory,
+    documents,
+    labResults,
+    imagingAppointments,
+    imagingReports,
+    vaccinations,
+    feedback,
+    complaintsRaw,
+    certificates,
+    externalRecords,
+    allergies,
+    adverseReactions,
+    chronicConditions,
+    monitoringPlans,
+    chronicReviews,
+    selfMeasurements,
   ] = await Promise.all([
-    getDoc(doc(db, 'patients', linkedPatientDocId)).catch((err) => {
-      handleFirestoreError(err, OperationType.GET, `patients/${linkedPatientDocId}`);
-      return null;
-    }),
-    getDocs(
-      query(collection(db, 'appointments'), where('patientId', '==', linkedPatientDocId), limit(100))
-    ).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'appointments');
-      return null;
-    }),
-    getDocs(
-      query(
-        collection(db, 'consultations'),
-        where('patientId', '==', linkedPatientDocId),
-        where('prescriptionStatus', '==', 'Approved'),
-        limit(100)
-      )
-    ).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'consultations');
-      return null;
-    }),
-    getDocs(
-      query(collection(db, 'invoices'), where('patientId', '==', linkedPatientDocId), limit(100))
-    ).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'invoices');
-      return null;
-    }),
-    getDocs(
-      query(collection(db, 'payments'), where('patientId', '==', linkedPatientDocId), limit(100))
-    ).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'payments');
-      return null;
-    }),
-    getDocs(
-      query(collection(db, 'refunds'), where('patientId', '==', linkedPatientDocId), limit(100))
-    ).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'refunds');
-      return null;
-    }),
-    getDocs(query(collection(db, 'appointmentSlots'), limit(200))).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'appointmentSlots');
-      return null;
-    }),
-    getDocs(
-      query(
-        collection(db, 'patientCorrectionRequests'),
-        where('patientUid', '==', uid),
-        where('patientDocId', '==', linkedPatientDocId),
-        limit(50)
-      )
-    ).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'patientCorrectionRequests');
-      return null;
-    }),
-    getDocs(
-      query(
-        collection(db, 'notifications'),
-        where('recipientUid', '==', uid),
-        where('category', 'in', ['appointments', 'finance', 'patient_portal', 'laboratory', 'radiology', 'vaccinations', 'service_quality']),
-        limit(50)
-      )
-    ).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'notifications');
-      return null;
-    }),
-    getDocs(
-      query(
-        collection(db, 'followUps'),
-        where('patientId', '==', linkedPatientDocId),
-        where('doctorApproved', '==', true),
-        limit(100)
-      )
-    ).catch((err) => {
-      handleFirestoreError(err, OperationType.LIST, 'followUps');
-      return null;
-    }),
+    getDoc(doc(db, 'patients', linkedPatientDocId)).catch(() => null),
+    safeQuery<Appointment>('appointments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
+    safeQuery<Consultation>('consultations', [
+      where('patientId', '==', linkedPatientDocId),
+      where('prescriptionStatus', '==', 'Approved'),
+      limit(100),
+    ]),
+    safeQuery<Invoice>('invoices', [where('patientId', '==', linkedPatientDocId), limit(100)]),
+    safeQuery<PaymentRecord>('payments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
+    safeQuery<BillingRefund>('refunds', [where('patientId', '==', linkedPatientDocId), limit(100)]),
+    safeQuery<AppointmentSlotRecord>('appointmentSlots', [limit(200)]),
+    safeQuery<PatientCorrectionRequest>('patientCorrectionRequests', [
+      where('patientUid', '==', uid),
+      limit(50),
+    ]),
+    safeQuery<AppNotification>('notifications', [where('recipientUid', '==', uid), limit(100)]),
+    safeQuery<FollowUpRecommendation>('followUps', [
+      where('patientId', '==', linkedPatientDocId),
+      limit(100),
+    ]),
     getDoc(doc(db, 'patientCommunicationPreferences', uid)).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'patientConsents'),
-        where('patientUid', '==', uid),
-        limit(25)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'patientConsentHistory'),
-        where('patientUid', '==', uid),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'patientDocuments'),
-        where('patientId', '==', linkedPatientDocId),
-        where('patientApproved', '==', true),
-        where('accessClassification', '==', 'Patient Portal Approved'),
-        where('status', '==', 'Active'),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'diagnosticResults'),
-        where('patientId', '==', linkedPatientDocId),
-        where('processingStatus', '==', 'Completed'),
-        where('verificationStatus', '==', 'Verified'),
-        where('releasedToPatient', '==', true),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'imagingAppointments'),
-        where('patientId', '==', linkedPatientDocId),
-        where('status', 'in', ['Scheduled', 'Confirmed', 'Checked In', 'Rescheduled', 'Completed']),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'imagingReports'),
-        where('patientId', '==', linkedPatientDocId),
-        where('verificationStatus', '==', 'Verified'),
-        where('releasedToPatient', '==', true),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'vaccinationRecords'),
-        where('patientId', '==', linkedPatientDocId),
-        where('releasedToPatient', '==', true),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'patientFeedback'),
-        where('patientUid', '==', uid),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'patientComplaints'),
-        where('patientUid', '==', uid),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'medicalCertificates'),
-        where('patientId', '==', linkedPatientDocId),
-        where('status', 'in', ['Issued', 'Revoked']),
-        limit(100)
-      )
-    ).catch(() => null),
-    getDocs(
-      query(
-        collection(db, 'externalMedicalRecords'),
-        where('patientId', '==', linkedPatientDocId),
-        limit(100)
-      )
-    ).catch(() => null),
+    safeQuery<PatientConsentRecord>('patientConsents', [where('patientUid', '==', uid), limit(50)]),
+    safeQuery<PatientConsentHistoryEntry>('patientConsentHistory', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<PatientDocumentRecord>('patientDocuments', [
+      where('patientId', '==', linkedPatientDocId),
+      where('status', '==', 'Active'),
+      where('patientApproved', '==', true),
+      where('accessClassification', '==', 'Patient Portal Approved'),
+      limit(100),
+    ]),
+    safeQuery<DiagnosticResultRecord>('diagnosticResults', [
+      where('patientId', '==', linkedPatientDocId),
+      where('releasedToPatient', '==', true),
+      limit(100),
+    ]),
+    safeQuery<ImagingAppointment>('imagingAppointments', [
+      where('patientId', '==', linkedPatientDocId),
+      limit(100),
+    ]),
+    safeQuery<ImagingReportRecord>('imagingReports', [
+      where('patientId', '==', linkedPatientDocId),
+      where('releasedToPatient', '==', true),
+      limit(100),
+    ]),
+    safeQuery<VaccinationRecord>('vaccinationRecords', [
+      where('patientId', '==', linkedPatientDocId),
+      limit(100),
+    ]),
+    safeQuery<PatientFeedbackRecord>('patientFeedback', [where('patientUid', '==', uid), limit(100)]),
+    safeQuery<PatientComplaintRecord>('patientComplaints', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<MedicalCertificateRecord>('medicalCertificates', [
+      where('patientId', '==', linkedPatientDocId),
+      where('status', 'in', ['Issued', 'Revoked']),
+      limit(100),
+    ]),
+    safeQuery<ExternalMedicalRecord>('externalMedicalRecords', [
+      where('patientId', '==', linkedPatientDocId),
+      limit(100),
+    ]),
+    safeQuery<PatientAllergyRecord>('patientAllergies', [
+      where('patientId', '==', linkedPatientDocId),
+      limit(100),
+    ]),
+    safeQuery<AdverseDrugReactionRecord>('adverseDrugReactions', [
+      where('patientId', '==', linkedPatientDocId),
+      limit(100),
+    ]),
+    safeQuery<ChronicConditionRecord>('chronicConditions', [
+      where('patientId', '==', linkedPatientDocId),
+      where('releaseToPatientPortal', '==', true),
+      limit(100),
+    ]),
+    safeQuery<DoctorMonitoringPlanRecord>('monitoringPlans', [
+      where('patientId', '==', linkedPatientDocId),
+      where('releaseToPatientPortal', '==', true),
+      limit(100),
+    ]),
+    safeQuery<ChronicReviewRecord>('chronicReviews', [
+      where('patientId', '==', linkedPatientDocId),
+      where('releaseToPatientPortal', '==', true),
+      limit(100),
+    ]),
+    safeQuery<PatientSelfMeasurementRecord>('patientSelfMeasurements', [
+      where('createdByUid', '==', uid),
+      limit(200),
+    ]),
   ]);
+
+  const rawPrefs = prefsSnap && prefsSnap.exists() ? (prefsSnap.data() as PatientCommunicationPreferences) : undefined;
+  const communicationPreferences = normalizePatientCommunicationPreferences(
+    rawPrefs,
+    uid,
+    linkedPatientDocId,
+    linkedPatientCode
+  );
 
   return {
     patient: patSnap && patSnap.exists() ? (patSnap.data() as Patient) : null,
-    appointments: aptsSnap
-      ? aptsSnap.docs
-          .map((d) => d.data() as Appointment)
-          .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
-      : [],
-    consultations: consSnap
-      ? consSnap.docs
-          .map((d) => d.data() as Consultation)
-          .sort((a, b) => b.date.localeCompare(a.date))
-      : [],
-    invoices: invsSnap
-      ? invsSnap.docs
-          .map((d) => d.data() as Invoice)
-          .sort((a, b) => b.date.localeCompare(a.date))
-      : [],
-    payments: paysSnap
-      ? paysSnap.docs
-          .map((d) => d.data() as PaymentRecord)
-          .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-      : [],
-    refunds: refsSnap
-      ? refsSnap.docs
-          .map((d) => d.data() as BillingRefund)
-          .sort((a, b) => b.date.localeCompare(a.date))
-      : [],
-    slotLocks: slotsSnap ? slotsSnap.docs.map((d) => d.data() as AppointmentSlotRecord) : [],
-    correctionRequests: corrSnap
-      ? corrSnap.docs
-          .map((d) => d.data() as PatientCorrectionRequest)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      : [],
-    notifications: notifSnap
-      ? notifSnap.docs
-          .map((d) => d.data() as AppNotification)
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      : [],
-    followUps: followUpsSnap
-      ? followUpsSnap.docs
-          .map((d) => d.data() as FollowUpRecommendation)
-          .sort((a, b) => a.recommendedDate.localeCompare(b.recommendedDate))
-      : [],
-    communicationPreferences: normalizePatientCommunicationPreferences(
-      commPrefsSnap && commPrefsSnap.exists()
-        ? (commPrefsSnap.data() as Partial<PatientCommunicationPreferences>)
-        : null,
-      uid,
-      linkedPatientDocId,
-      linkedPatientCode
-    ),
-    consents: patConsentsSnap
-      ? patConsentsSnap.docs.map((d) => d.data() as PatientConsentRecord)
-      : [],
-    consentHistory: patConsentHistSnap
-      ? patConsentHistSnap.docs
-          .map((d) => d.data() as PatientConsentHistoryEntry)
-          .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-      : [],
-    documents: patDocsSnap
-      ? patDocsSnap.docs
-          .map((d) => d.data() as PatientDocumentRecord)
-          .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
-      : [],
-    labResults: patLabResultsSnap
-      ? patLabResultsSnap.docs
-          .map((d) => sanitizeDiagnosticResultForPatient(d.data() as DiagnosticResultRecord))
-          .sort((a, b) => (b.verifiedAt || b.updatedAt).localeCompare(a.verifiedAt || a.updatedAt))
-      : [],
-    imagingAppointments: patImagingAppointmentsSnap
-      ? filterImagingAppointmentsForPatient(
-          patImagingAppointmentsSnap.docs.map((d) => d.data() as ImagingAppointment),
-          linkedPatientDocId
-        )
-      : [],
-    imagingReports: patImagingReportsSnap
-      ? filterReleasedImagingReportsForPatient(
-          patImagingReportsSnap.docs.map((d) => d.data() as ImagingReportRecord),
-          linkedPatientDocId
-        )
-      : [],
-    vaccinations: patVaccinationsSnap
-      ? filterVaccinationsForPatient(
-          patVaccinationsSnap.docs.map((d) => d.data() as VaccinationRecord),
-          linkedPatientDocId,
-          linkedPatientDocId
-        )
-      : [],
-    feedback: patFeedbackSnap
-      ? filterFeedbackForPatient(
-          patFeedbackSnap.docs.map((d) => d.data() as PatientFeedbackRecord),
-          uid,
-          linkedPatientDocId
-        )
-      : [],
-    complaints: patComplaintsSnap
-      ? filterComplaintsForPatient(
-          patComplaintsSnap.docs.map((d) => d.data() as PatientComplaintRecord),
-          uid,
-          linkedPatientDocId
-        )
-      : [],
-    certificates: patCertificatesSnap
-      ? filterCertificatesForPatient(
-          patCertificatesSnap.docs.map((d) => d.data() as MedicalCertificateRecord),
-          linkedPatientDocId,
-          linkedPatientCode
-        )
-      : [],
-    externalRecords: patExternalRecordsSnap
-      ? patExternalRecordsSnap.docs
-          .map((d) => d.data() as ExternalMedicalRecord)
-          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-      : [],
+    appointments,
+    consultations,
+    invoices,
+    payments,
+    refunds,
+    slotLocks,
+    correctionRequests,
+    notifications,
+    followUps,
+    communicationPreferences,
+    consents,
+    consentHistory,
+    documents,
+    labResults,
+    imagingAppointments,
+    imagingReports,
+    vaccinations,
+    feedback,
+    complaints: complaintsRaw.map((c) => sanitizeComplaintForPatient(c)),
+    certificates,
+    externalRecords,
+    allergies,
+    adverseReactions,
+    chronicConditions,
+    monitoringPlans,
+    chronicReviews,
+    selfMeasurements,
   };
 }
 
 export async function updateOwnPatientContactInFirestore(
   patientDocId: string,
-  updates: Pick<Patient, 'phone' | 'address' | 'emergencyContact'>
-): Promise<void> {
-  await updateDoc(doc(db, 'patients', patientDocId), {
-    phone: updates.phone,
-    address: updates.address,
-    emergencyContact: updates.emergencyContact,
-  });
-}
-
-export async function createPatientSlotAndAppointmentInFirestore(
-  appointment: Appointment,
-  slot: AppointmentSlotRecord
-): Promise<void> {
-  // Create/claim zero-PII slot lock first so concurrent double-booking is blocked by Firestore rules
-  const slotRef = doc(db, 'appointmentSlots', slot.id);
-  const existingSlot = await getDoc(slotRef);
-  if (existingSlot.exists() && (existingSlot.data() as AppointmentSlotRecord).status === 'Booked') {
-    throw new Error('This appointment slot was just booked by another patient. Please pick another time.');
-  }
-  await setDoc(slotRef, stripUndefinedFields(slot));
-  await setDoc(doc(db, 'appointments', appointment.id), stripUndefinedFields(appointment));
-}
-
-export async function syncSlotLockFromStaffAppointment(
-  slot: AppointmentSlotRecord
-): Promise<void> {
+  sanitized: Partial<Patient>
+): Promise<boolean> {
+  if (!db || !patientDocId) return false;
   try {
-    await setDoc(doc(db, 'appointmentSlots', slot.id), stripUndefinedFields(slot));
+    await updateDoc(
+      doc(db, 'patients', patientDocId),
+      stripUndefinedFields({
+        ...sanitized,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `patients/${patientDocId}`);
+    return false;
+  }
+}
+
+export async function createPatientSlotAndAppointmentInFirestore(params: {
+  appointment: Appointment;
+  slotLocks: AppointmentSlotRecord[];
+  scheduleInterval?: DoctorDayScheduleInterval;
+  doctorId?: string;
+}): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'appointments', params.appointment.id),
+      stripUndefinedFields(params.appointment)
+    );
+    for (const lock of params.slotLocks) {
+      batch.set(doc(db, 'appointmentSlots', lock.id), stripUndefinedFields(lock));
+    }
+    await batch.commit();
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `appointments/${params.appointment.id}`);
+    return false;
+  }
+}
+
+export async function syncSlotLockFromStaffAppointment(params: {
+  doctorName: string;
+  date: string;
+  time: string;
+  status: 'Booked' | 'Available';
+  appointmentId?: string;
+}): Promise<boolean> {
+  if (!db || !isValidClinicDateString(params.date)) return false;
+  const slotId = buildAppointmentSlotId(params.doctorName, params.date, params.time);
+  try {
+    await setDoc(
+      doc(db, 'appointmentSlots', slotId),
+      stripUndefinedFields({
+        id: slotId,
+        doctorName: params.doctorName,
+        date: params.date,
+        time: params.time,
+        status: params.status,
+        ...(params.appointmentId ? { appointmentId: params.appointmentId } : {}),
+        updatedAt: new Date().toISOString(),
+      }),
+      { merge: true }
+    );
+    return true;
   } catch {
-    // Non-blocking mirror sync
+    return false;
   }
 }
 
 export async function requestAppointmentCancellationInFirestore(
   appointmentId: string,
-  reason: string
-): Promise<void> {
-  await updateDoc(doc(db, 'appointments', appointmentId), {
-    cancellationRequested: true,
-    cancellationReason: reason,
-    cancellationRequestedAt: new Date().toISOString(),
-  });
+  cleanReason: string
+): Promise<boolean> {
+  if (!db || !appointmentId) return false;
+  try {
+    await updateDoc(doc(db, 'appointments', appointmentId), {
+      cancellationRequested: true,
+      cancellationReason: cleanReason,
+      cancellationRequestedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `appointments/${appointmentId}`);
+    return false;
+  }
 }
 
 export async function submitPatientCorrectionRequestInFirestore(
   req: PatientCorrectionRequest
-): Promise<void> {
-  await setDoc(doc(db, 'patientCorrectionRequests', req.id), stripUndefinedFields(req));
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'patientCorrectionRequests', req.id), stripUndefinedFields(req));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `patientCorrectionRequests/${req.id}`);
+    return false;
+  }
 }
 
 export async function listAllCorrectionRequestsFromFirestore(
   maxResults: number = 100
 ): Promise<PatientCorrectionRequest[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(
       query(collection(db, 'patientCorrectionRequests'), limit(maxResults))
     );
-    return snap.docs
-      .map((d) => d.data() as PatientCorrectionRequest)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return snap.docs.map((d) => d.data() as PatientCorrectionRequest);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'patientCorrectionRequests');
     return [];
@@ -1027,513 +1664,55 @@ export async function reviewCorrectionRequestInFirestore(params: {
   reviewNotes: string;
   patientDocId?: string;
   patientUpdates?: Partial<Patient>;
-}): Promise<void> {
-  const { requestId, decision, reviewerName, reviewNotes, patientDocId, patientUpdates } = params;
-  const nowIso = new Date().toISOString();
-
-  if (decision === 'Approved' && patientDocId && patientUpdates && Object.keys(patientUpdates).length > 0) {
-    await updateDoc(doc(db, 'patients', patientDocId), stripUndefinedFields(patientUpdates));
-  }
-
-  await updateDoc(doc(db, 'patientCorrectionRequests', requestId), {
-    status: decision,
-    reviewedByName: reviewerName,
-    reviewNotes,
-    reviewedAt: nowIso,
-  });
-}
-
-
-/**
- * Staff Directory persistence (/staff/{staffId})
- */
-export async function saveStaffMemberInFirestore(member: StaffMember): Promise<boolean> {
-  try {
-    const ref = doc(db, 'staff', member.id);
-    await setDoc(ref, member, { merge: true });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `staff/${member.id}`);
-    return false;
-  }
-}
-
-export async function listStaffMembersFromFirestore(
-  maxResults: number = 100
-): Promise<StaffMember[]> {
-  try {
-    const snap = await getDocs(query(collection(db, 'staff'), limit(maxResults)));
-    const items: StaffMember[] = [];
-    snap.forEach((d) => {
-      items.push(d.data() as StaffMember);
-    });
-    return items;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'staff');
-    return [];
-  }
-}
-
-/**
- * Staff Invitations persistence (/staffInvitations/{inviteId})
- */
-export async function saveStaffInvitationInFirestore(inv: StaffInvitation): Promise<boolean> {
-  try {
-    const ref = doc(db, 'staffInvitations', inv.id);
-    await setDoc(ref, inv, { merge: true });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `staffInvitations/${inv.id}`);
-    return false;
-  }
-}
-
-export async function listStaffInvitationsFromFirestore(
-  maxResults: number = 100
-): Promise<StaffInvitation[]> {
-  try {
-    const snap = await getDocs(query(collection(db, 'staffInvitations'), limit(maxResults)));
-    const items: StaffInvitation[] = [];
-    snap.forEach((d) => {
-      items.push(d.data() as StaffInvitation);
-    });
-    return items;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'staffInvitations');
-    return [];
-  }
-}
-
-/**
- * Role Permissions Matrix persistence (/rolePermissions/{role})
- */
-export async function saveRolePermissionsInFirestore(
-  role: StaffRole,
-  permissions: RoleModulePermissions,
-  updatedByUid: string
-): Promise<boolean> {
-  try {
-    const ref = doc(db, 'rolePermissions', role);
-    await setDoc(
-      ref,
-      {
-        role,
-        modules: permissions,
-        updatedByUid,
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `rolePermissions/${role}`);
-    return false;
-  }
-}
-
-export async function loadRolePermissionsFromFirestore(): Promise<
-  Partial<RolePermissionsMatrix> | null
-> {
-  try {
-    const snap = await getDocs(query(collection(db, 'rolePermissions'), limit(20)));
-    if (snap.empty) return null;
-    const partial: Partial<RolePermissionsMatrix> = {};
-    snap.forEach((d) => {
-      const roleKey = d.id as StaffRole;
-      if (STAFF_ROLES.includes(roleKey)) {
-        const data = d.data();
-        partial[roleKey] = normalizeRolePermissions(roleKey, data?.modules);
-      }
-    });
-    return Object.keys(partial).length > 0 ? partial : null;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'rolePermissions');
-    return null;
-  }
-}
-
-/**
- * Append-only Audit Logs (/auditLogs/{logId})
- */
-export async function appendAuditLogInFirestore(log: AuditLog): Promise<boolean> {
-  try {
-    const ref = doc(db, 'auditLogs', log.id);
-    await setDoc(ref, log);
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `auditLogs/${log.id}`);
-    return false;
-  }
-}
-
-export async function listAuditLogsFromFirestore(
-  maxResults: number = 250
-): Promise<AuditLog[]> {
-  try {
-    const snap = await getDocs(
-      query(collection(db, 'auditLogs'), orderBy('timestamp', 'desc'), limit(maxResults))
-    );
-    const items: AuditLog[] = [];
-    snap.forEach((d) => {
-      items.push(d.data() as AuditLog);
-    });
-    return items;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'auditLogs');
-    return [];
-  }
-}
-
-function stripUndefinedFields<T extends Record<string, any>>(obj: T): T {
-  const clean: Record<string, any> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) clean[k] = v;
-  }
-  return clean as T;
-}
-
-/**
- * Clinic Profile Settings (/clinicSettings/general)
- */
-export async function loadClinicSettingsFromFirestore(): Promise<Partial<ClinicSettings> | null> {
-  try {
-    const snap = await getDoc(doc(db, 'clinicSettings', 'general'));
-    if (!snap.exists()) return null;
-    return snap.data() as Partial<ClinicSettings>;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'clinicSettings/general');
-    return null;
-  }
-}
-
-export async function saveClinicSettingsInFirestore(settings: ClinicSettings): Promise<boolean> {
-  try {
-    await setDoc(
-      doc(db, 'clinicSettings', 'general'),
-      stripUndefinedFields({ ...settings, id: 'general' }),
-      { merge: true }
-    );
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'clinicSettings/general');
-    return false;
-  }
-}
-
-/**
- * Doctor & Department Settings (/clinicSettings/clinicalConfig)
- */
-export async function loadClinicalConfigFromFirestore(): Promise<{
-  doctors?: DoctorSetting[];
-  departments?: DepartmentSetting[];
-  branches?: ClinicBranch[];
-} | null> {
-  try {
-    const snap = await getDoc(doc(db, 'clinicSettings', 'clinicalConfig'));
-    if (!snap.exists()) return null;
-    return snap.data() as {
-      doctors?: DoctorSetting[];
-      departments?: DepartmentSetting[];
-      branches?: ClinicBranch[];
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'clinicSettings/clinicalConfig');
-    return null;
-  }
-}
-
-export async function saveClinicalConfigInFirestore(payload: {
-  doctors: DoctorSetting[];
-  departments: DepartmentSetting[];
-  branches?: ClinicBranch[];
-  updatedBy: string;
 }): Promise<boolean> {
+  if (!db) return false;
+  const nowIso = new Date().toISOString();
   try {
-    await setDoc(
-      doc(db, 'clinicSettings', 'clinicalConfig'),
-      {
-        doctors: payload.doctors.map((d) => stripUndefinedFields(d)),
-        departments: payload.departments.map((dep) => stripUndefinedFields(dep)),
-        ...(payload.branches
-          ? { branches: payload.branches.map((b) => stripUndefinedFields(b)) }
-          : {}),
-        updatedBy: payload.updatedBy,
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'clinicSettings/clinicalConfig');
-    return false;
-  }
-}
-
-/**
- * Clinic Default Application Preferences (/clinicSettings/preferences)
- * & Individual User Preferences (/userPreferences/{uid})
- */
-export async function loadClinicDefaultPreferencesFromFirestore(): Promise<Partial<AppPreferences> | null> {
-  try {
-    const snap = await getDoc(doc(db, 'clinicSettings', 'preferences'));
-    if (!snap.exists()) return null;
-    return snap.data() as Partial<AppPreferences>;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'clinicSettings/preferences');
-    return null;
-  }
-}
-
-export async function saveClinicDefaultPreferencesInFirestore(
-  prefs: AppPreferences,
-  updatedBy: string
-): Promise<boolean> {
-  try {
-    await setDoc(
-      doc(db, 'clinicSettings', 'preferences'),
+    const batch = writeBatch(db);
+    batch.update(
+      doc(db, 'patientCorrectionRequests', params.requestId),
       stripUndefinedFields({
-        ...prefs,
-        updatedBy,
-        updatedAt: new Date().toISOString(),
-      }),
-      { merge: true }
+        status: params.decision,
+        reviewedByName: params.reviewerName,
+        reviewNotes: params.reviewNotes,
+        reviewedAt: nowIso,
+      })
     );
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'clinicSettings/preferences');
-    return false;
-  }
-}
-
-export async function loadUserPreferencesFromFirestore(
-  uid: string
-): Promise<Partial<AppPreferences> | null> {
-  try {
-    const snap = await getDoc(doc(db, 'userPreferences', uid));
-    if (!snap.exists()) return null;
-    return snap.data() as Partial<AppPreferences>;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `userPreferences/${uid}`);
-    return null;
-  }
-}
-
-export async function saveUserPreferencesInFirestore(
-  uid: string,
-  prefs: AppPreferences
-): Promise<boolean> {
-  try {
-    await setDoc(
-      doc(db, 'userPreferences', uid),
-      stripUndefinedFields({
-        ...prefs,
-        uid,
-        updatedAt: new Date().toISOString(),
-      }),
-      { merge: true }
-    );
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `userPreferences/${uid}`);
-    return false;
-  }
-}
-
-/**
- * Role & UID-scoped In-App Notifications (/notifications/{notificationId})
- */
-export async function listNotificationsFromFirestore(
-  uid: string,
-  role: StaffRole
-): Promise<AppNotification[]> {
-  try {
-    if (role === 'Admin') {
-      const snap = await getDocs(
-        query(collection(db, 'notifications'), orderBy('createdAt', 'desc'), limit(150))
+    if (
+      params.decision === 'Approved' &&
+      params.patientDocId &&
+      params.patientUpdates &&
+      Object.keys(params.patientUpdates).length > 0
+    ) {
+      batch.update(
+        doc(db, 'patients', params.patientDocId),
+        stripUndefinedFields({
+          ...params.patientUpdates,
+          updatedAt: nowIso,
+          updatedBy: params.reviewerName,
+        })
       );
-      return snap.docs.map((d) => d.data() as AppNotification);
     }
-
-    const [roleSnap, uidSnap] = await Promise.all([
-      getDocs(
-        query(
-          collection(db, 'notifications'),
-          where('recipientRoles', 'array-contains', role),
-          limit(100)
-        )
-      ),
-      getDocs(
-        query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(50))
-      ),
-    ]);
-
-    const merged = new Map<string, AppNotification>();
-    roleSnap.forEach((d) => merged.set(d.id, d.data() as AppNotification));
-    uidSnap.forEach((d) => merged.set(d.id, d.data() as AppNotification));
-    return Array.from(merged.values()).sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt)
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'notifications');
-    return [];
-  }
-}
-
-export async function createNotificationInFirestore(notif: AppNotification): Promise<boolean> {
-  try {
-    await setDoc(doc(db, 'notifications', notif.id), stripUndefinedFields(notif));
+    await batch.commit();
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `notifications/${notif.id}`);
+    handleFirestoreError(err, OperationType.UPDATE, `patientCorrectionRequests/${params.requestId}`);
     return false;
-  }
-}
-
-export async function markNotificationReadInFirestore(
-  notifId: string,
-  uid: string
-): Promise<boolean> {
-  try {
-    await updateDoc(doc(db, 'notifications', notifId), {
-      readByUids: arrayUnion(uid),
-    });
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
-    return false;
-  }
-}
-
-/**
- * Admin-Only Backup & Restore History (/backupHistory/{backupId})
- */
-export async function listBackupHistoryFromFirestore(
-  maxResults: number = 100
-): Promise<BackupRecord[]> {
-  try {
-    const snap = await getDocs(
-      query(collection(db, 'backupHistory'), orderBy('exportDate', 'desc'), limit(maxResults))
-    );
-    return snap.docs.map((d) => d.data() as BackupRecord);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'backupHistory');
-    return [];
-  }
-}
-
-export async function appendBackupHistoryInFirestore(record: BackupRecord): Promise<boolean> {
-  try {
-    await setDoc(doc(db, 'backupHistory', record.id), stripUndefinedFields(record));
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `backupHistory/${record.id}`);
-    return false;
-  }
-}
-
-/**
- * Bounded Single-Field Date-Range Query Helper (Zero Composite Index Required)
- */
-export async function queryDateRangeCollection<T>(
-  collectionName: string,
-  dateField: string,
-  startDate: string,
-  endDate: string,
-  maxResults: number = 150
-): Promise<T[]> {
-  try {
-    const q = query(
-      collection(db, collectionName),
-      where(dateField, '>=', startDate),
-      where(dateField, '<=', endDate),
-      orderBy(dateField, 'desc'),
-      limit(maxResults)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as T);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, collectionName);
-    return [];
-  }
-}
-
-export interface BoundedAnalyticsWindowResult {
-  appointments: Appointment[];
-  invoices: Invoice[];
-  payments: PaymentRecord[];
-  refunds: BillingRefund[];
-  expenses: Expense[];
-  purchases: PurchaseOrder[];
-  supplierPayments: SupplierPayment[];
-}
-
-export async function queryAnalyticsWindowFromFirestore(
-  startDate: string,
-  endDate: string,
-  maxPerCollection: number = 200
-): Promise<BoundedAnalyticsWindowResult> {
-  const [appointments, invoices, payments, refunds, expenses, purchases, supplierPayments] =
-    await Promise.all([
-      queryDateRangeCollection<Appointment>('appointments', 'date', startDate, endDate, maxPerCollection),
-      queryDateRangeCollection<Invoice>('invoices', 'date', startDate, endDate, maxPerCollection),
-      queryDateRangeCollection<PaymentRecord>('payments', 'date', startDate, endDate, maxPerCollection),
-      queryDateRangeCollection<BillingRefund>('refunds', 'date', startDate, endDate, maxPerCollection),
-      queryDateRangeCollection<Expense>('expenses', 'date', startDate, endDate, maxPerCollection),
-      queryDateRangeCollection<PurchaseOrder>('purchases', 'date', startDate, endDate, maxPerCollection),
-      queryDateRangeCollection<SupplierPayment>('supplierPayments', 'date', startDate, endDate, maxPerCollection),
-    ]);
-
-  return {
-    appointments,
-    invoices,
-    payments,
-    refunds,
-    expenses,
-    purchases,
-    supplierPayments,
-  };
-}
-
-/**
- * Immutable Report Export Audit Log (/reportExports/{exportId})
- */
-export async function appendReportExportAuditInFirestore(
-  record: ReportExportAuditRecord
-): Promise<boolean> {
-  try {
-    await setDoc(doc(db, 'reportExports', record.id), stripUndefinedFields(record));
-    return true;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `reportExports/${record.id}`);
-    return false;
-  }
-}
-
-export async function listReportExportAuditsFromFirestore(
-  maxResults: number = 100
-): Promise<ReportExportAuditRecord[]> {
-  try {
-    const snap = await getDocs(
-      query(collection(db, 'reportExports'), orderBy('exportedAt', 'desc'), limit(maxResults))
-    );
-    return snap.docs.map((d) => d.data() as ReportExportAuditRecord);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'reportExports');
-    return [];
   }
 }
 
 // ============================================================================
-// PHASE 29: PATIENT COMMUNICATION PREFERENCES, CONSENT & HISTORY
+// PHASE 29: COMMUNICATION PREFERENCES, CONSENTS & HISTORY
 // ============================================================================
 
 export async function savePatientCommPreferencesInFirestore(
   prefs: PatientCommunicationPreferences
 ): Promise<boolean> {
+  if (!db || !prefs.patientUid) return false;
   try {
     await setDoc(
       doc(db, 'patientCommunicationPreferences', prefs.patientUid),
-      stripUndefinedFields({ ...prefs, accountSecurity: true }),
+      stripUndefinedFields(prefs),
       { merge: true }
     );
     return true;
@@ -1550,6 +1729,7 @@ export async function savePatientCommPreferencesInFirestore(
 export async function listPatientCommPreferencesForStaffFromFirestore(
   maxResults: number = 150
 ): Promise<PatientCommunicationPreferences[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(
       query(collection(db, 'patientCommunicationPreferences'), limit(maxResults))
@@ -1565,21 +1745,22 @@ export async function savePatientConsentChangeInFirestore(params: {
   record: PatientConsentRecord;
   historyEntry: PatientConsentHistoryEntry;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const consentRef = doc(db, 'patientConsents', params.record.id);
-      const historyRef = doc(db, 'patientConsentHistory', params.historyEntry.id);
-      await tx.get(consentRef);
-      tx.set(consentRef, stripUndefinedFields(params.record));
-      tx.set(historyRef, stripUndefinedFields(params.historyEntry));
-    });
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'patientConsents', params.record.id),
+      stripUndefinedFields(params.record),
+      { merge: true }
+    );
+    batch.set(
+      doc(db, 'patientConsentHistory', params.historyEntry.id),
+      stripUndefinedFields(params.historyEntry)
+    );
+    await batch.commit();
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.WRITE,
-      `patientConsents/${params.record.id}`
-    );
+    handleFirestoreError(err, OperationType.WRITE, `patientConsents/${params.record.id}`);
     return false;
   }
 }
@@ -1587,6 +1768,7 @@ export async function savePatientConsentChangeInFirestore(params: {
 export async function listPatientConsentsForStaffFromFirestore(
   maxResults: number = 150
 ): Promise<PatientConsentRecord[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(query(collection(db, 'patientConsents'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as PatientConsentRecord);
@@ -1599,14 +1781,9 @@ export async function listPatientConsentsForStaffFromFirestore(
 export async function listPatientConsentHistoryForStaffFromFirestore(
   maxResults: number = 200
 ): Promise<PatientConsentHistoryEntry[]> {
+  if (!db) return [];
   try {
-    const snap = await getDocs(
-      query(
-        collection(db, 'patientConsentHistory'),
-        orderBy('timestamp', 'desc'),
-        limit(maxResults)
-      )
-    );
+    const snap = await getDocs(query(collection(db, 'patientConsentHistory'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as PatientConsentHistoryEntry);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'patientConsentHistory');
@@ -1615,13 +1792,14 @@ export async function listPatientConsentHistoryForStaffFromFirestore(
 }
 
 export async function createCommunicationHistoryInFirestore(
-  record: CommunicationHistoryRecord
+  rec: CommunicationHistoryRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'communicationHistory', record.id), stripUndefinedFields(record));
+    await setDoc(doc(db, 'communicationHistory', rec.id), stripUndefinedFields(rec));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `communicationHistory/${record.id}`);
+    handleFirestoreError(err, OperationType.CREATE, `communicationHistory/${rec.id}`);
     return false;
   }
 }
@@ -1629,13 +1807,10 @@ export async function createCommunicationHistoryInFirestore(
 export async function listCommunicationHistoryFromFirestore(
   maxResults: number = 200
 ): Promise<CommunicationHistoryRecord[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(
-      query(
-        collection(db, 'communicationHistory'),
-        orderBy('timestamp', 'desc'),
-        limit(maxResults)
-      )
+      query(collection(db, 'communicationHistory'), orderBy('createdAt', 'desc'), limit(maxResults))
     );
     return snap.docs.map((d) => d.data() as CommunicationHistoryRecord);
   } catch (err) {
@@ -1646,9 +1821,10 @@ export async function listCommunicationHistoryFromFirestore(
 
 export async function markCommunicationHistoryStatusInFirestore(params: {
   commId: string;
-  deliveryStatus: CommunicationDeliveryStatus;
+  deliveryStatus: CommunicationHistoryRecord['deliveryStatus'];
   updatedAt: string;
 }): Promise<boolean> {
+  if (!db || !params.commId) return false;
   try {
     await updateDoc(doc(db, 'communicationHistory', params.commId), {
       deliveryStatus: params.deliveryStatus,
@@ -1662,68 +1838,48 @@ export async function markCommunicationHistoryStatusInFirestore(params: {
 }
 
 export async function correctCommunicationMetadataInFirestore(
-  updatedRecord: CommunicationHistoryRecord
+  updated: CommunicationHistoryRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const ref = doc(db, 'communicationHistory', updatedRecord.id);
-      const snap = await tx.get(ref);
-      if (!snap.exists()) {
-        throw new Error('Communication history record not found.');
-      }
-      tx.update(ref, {
-        deliveryStatus: updatedRecord.deliveryStatus,
-        ...(updatedRecord.notes !== undefined ? { notes: updatedRecord.notes } : {}),
-        metadataCorrections: updatedRecord.metadataCorrections || [],
-        updatedAt: updatedRecord.updatedAt || new Date().toISOString(),
-      });
-    });
+    await updateDoc(
+      doc(db, 'communicationHistory', updated.id),
+      stripUndefinedFields({
+        deliveryStatus: updated.deliveryStatus,
+        notes: updated.notes,
+        metadataCorrections: updated.metadataCorrections,
+        updatedAt: updated.updatedAt,
+      })
+    );
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.UPDATE,
-      `communicationHistory/${updatedRecord.id}`
-    );
+    handleFirestoreError(err, OperationType.UPDATE, `communicationHistory/${updated.id}`);
     return false;
   }
 }
 
 // ============================================================================
-// PHASE 30: PATIENT DOCUMENTS & AUDIT EVENTS
+// PHASE 30: PATIENT DOCUMENTS & DOCUMENT AUDIT EVENTS
 // ============================================================================
 
 export async function listPatientDocumentsForStaffFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   maxResults: number = 150
 ): Promise<PatientDocumentRecord[]> {
-  if (!role || role === 'Pharmacist' || role === 'Accountant') {
-    return [];
-  }
+  if (!db || !role || role === 'Pharmacist' || role === 'Accountant') return [];
   try {
-    let q;
-    if (role === 'Admin') {
-      q = query(collection(db, 'patientDocuments'), limit(maxResults));
-    } else if (role === 'Doctor') {
-      q = query(
-        collection(db, 'patientDocuments'),
-        where('status', 'in', ['Active', 'Archived']),
-        limit(maxResults)
-      );
-    } else {
-      // Receptionist: strictly scoped to active Reception Administrative permitted categories
-      q = query(
-        collection(db, 'patientDocuments'),
-        where('accessClassification', '==', 'Reception Administrative'),
+    const constraints: QueryConstraint[] = [];
+    if (role === 'Receptionist') {
+      constraints.push(
         where('status', '==', 'Active'),
-        where('category', 'in', RECEPTIONIST_ALLOWED_DOC_CATEGORIES),
-        limit(maxResults)
+        where('accessClassification', '==', 'Reception Administrative')
       );
+    } else if (role === 'Doctor') {
+      constraints.push(where('status', 'in', ['Active', 'Archived']));
     }
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => d.data() as PatientDocumentRecord)
-      .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'patientDocuments'), ...constraints));
+    return snap.docs.map((d) => d.data() as PatientDocumentRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'patientDocuments');
     return [];
@@ -1734,38 +1890,18 @@ export async function createPatientDocumentWithAuditInFirestore(params: {
   document: PatientDocumentRecord;
   auditEvent: PatientDocumentAuditEvent;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const docRef = doc(db, 'patientDocuments', params.document.id);
-      const patRef = doc(db, 'patients', params.document.patientId);
-      const evtRef = doc(db, 'patientDocumentEvents', params.auditEvent.id);
-
-      const [existingDocSnap, patSnap] = await Promise.all([
-        tx.get(docRef),
-        tx.get(patRef),
-      ]);
-
-      if (existingDocSnap.exists()) {
-        throw new Error('Duplicate document ID detected during atomic write.');
-      }
-      if (!patSnap.exists()) {
-        throw new Error('Selected patient record does not exist in Firestore.');
-      }
-      const patData = patSnap.data() as Patient;
-      if (patData.status === 'Archived') {
-        throw new Error('Cannot attach new documents to an archived patient.');
-      }
-
-      tx.set(docRef, stripUndefinedFields(params.document));
-      tx.set(evtRef, stripUndefinedFields(params.auditEvent));
-    });
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'patientDocuments', params.document.id), stripUndefinedFields(params.document));
+    batch.set(
+      doc(db, 'patientDocumentEvents', params.auditEvent.id),
+      stripUndefinedFields(params.auditEvent)
+    );
+    await batch.commit();
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.CREATE,
-      `patientDocuments/${params.document.id}`
-    );
+    handleFirestoreError(err, OperationType.CREATE, `patientDocuments/${params.document.id}`);
     return false;
   }
 }
@@ -1774,29 +1910,22 @@ export async function updatePatientDocumentWithAuditInFirestore(params: {
   updatedDoc: PatientDocumentRecord;
   auditEvent: PatientDocumentAuditEvent;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const docRef = doc(db, 'patientDocuments', params.updatedDoc.id);
-      const evtRef = doc(db, 'patientDocumentEvents', params.auditEvent.id);
-      const existingSnap = await tx.get(docRef);
-      if (!existingSnap.exists()) {
-        throw new Error('Patient document record no longer exists.');
-      }
-      const existingData = existingSnap.data() as PatientDocumentRecord;
-      if (existingData.status === 'Deleted') {
-        throw new Error('Deleted document records are locked and cannot be modified.');
-      }
-
-      tx.set(docRef, stripUndefinedFields(params.updatedDoc));
-      tx.set(evtRef, stripUndefinedFields(params.auditEvent));
-    });
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'patientDocuments', params.updatedDoc.id),
+      stripUndefinedFields(params.updatedDoc),
+      { merge: true }
+    );
+    batch.set(
+      doc(db, 'patientDocumentEvents', params.auditEvent.id),
+      stripUndefinedFields(params.auditEvent)
+    );
+    await batch.commit();
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.UPDATE,
-      `patientDocuments/${params.updatedDoc.id}`
-    );
+    handleFirestoreError(err, OperationType.UPDATE, `patientDocuments/${params.updatedDoc.id}`);
     return false;
   }
 }
@@ -1804,33 +1933,24 @@ export async function updatePatientDocumentWithAuditInFirestore(params: {
 export async function appendDocumentAuditEventInFirestore(
   event: PatientDocumentAuditEvent
 ): Promise<boolean> {
+  if (!db) return false;
   try {
     await setDoc(doc(db, 'patientDocumentEvents', event.id), stripUndefinedFields(event));
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.CREATE,
-      `patientDocumentEvents/${event.id}`
-    );
+    handleFirestoreError(err, OperationType.CREATE, `patientDocumentEvents/${event.id}`);
     return false;
   }
 }
 
 export async function listDocumentAuditEventsForStaffFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   maxResults: number = 200
 ): Promise<PatientDocumentAuditEvent[]> {
-  if (!role || (role !== 'Admin' && role !== 'Doctor')) {
-    return [];
-  }
+  if (!db || (role !== 'Admin' && role !== 'Doctor')) return [];
   try {
     const snap = await getDocs(
-      query(
-        collection(db, 'patientDocumentEvents'),
-        orderBy('timestamp', 'desc'),
-        limit(maxResults)
-      )
+      query(collection(db, 'patientDocumentEvents'), orderBy('timestamp', 'desc'), limit(maxResults))
     );
     return snap.docs.map((d) => d.data() as PatientDocumentAuditEvent);
   } catch (err) {
@@ -1840,827 +1960,38 @@ export async function listDocumentAuditEventsForStaffFromFirestore(
 }
 
 // ============================================================================
-// PHASE 31: PAGINATED BACKUP EXPORT & STAGED NON-DESTRUCTIVE BATCHED RESTORE
-// ============================================================================
-
-export interface PaginatedFetchResult<T = Record<string, unknown>> {
-  rows: T[];
-  pagesFetched: number;
-  truncated: boolean;
-  error?: string;
-}
-
-export async function fetchCollectionPaginatedFromFirestore<T = Record<string, unknown>>(params: {
-  collectionName: string;
-  pageSize?: number;
-  maxPages?: number;
-}): Promise<PaginatedFetchResult<T>> {
-  const pageSize = Math.max(10, Math.min(500, params.pageSize ?? 200));
-  const maxPages = Math.max(1, Math.min(50, params.maxPages ?? 20));
-  const rows: T[] = [];
-  let pagesFetched = 0;
-  let lastVisible: any = null;
-  let truncated = false;
-
-  try {
-    while (pagesFetched < maxPages) {
-      const constraints: any[] = [orderBy(documentId()), limit(pageSize)];
-      if (lastVisible) {
-        constraints.splice(1, 0, startAfter(lastVisible));
-      }
-      const q = query(collection(db, params.collectionName), ...constraints);
-      const snap = await getDocs(q);
-      pagesFetched += 1;
-
-      if (snap.empty) {
-        break;
-      }
-
-      for (const docSnap of snap.docs) {
-        const rawData = docSnap.data() as Record<string, unknown>;
-        const sanitized = sanitizeBackupValue({
-          id: typeof rawData.id === 'string' && rawData.id.trim() ? rawData.id : docSnap.id,
-          ...rawData,
-        }) as T;
-        rows.push(sanitized);
-      }
-
-      if (snap.docs.length < pageSize) {
-        break;
-      }
-      lastVisible = snap.docs[snap.docs.length - 1];
-      if (pagesFetched === maxPages) {
-        truncated = true;
-      }
-    }
-
-    return { rows, pagesFetched, truncated };
-  } catch (err: any) {
-    return {
-      rows,
-      pagesFetched,
-      truncated,
-      error: err?.message || `Failed paginated read on '${params.collectionName}'.`,
-    };
-  }
-}
-
-const SINGLE_COLLECTION_CATEGORY_MAP: Partial<Record<BackupCategory, string>> = {
-  patients: 'patients',
-  appointments: 'appointments',
-  consultations: 'consultations',
-  prescriptions: 'prescriptions',
-  followUps: 'followUps',
-  followUpRecalls: 'followUpRecalls',
-  medicines: 'medicines',
-  medicineBatches: 'medicineBatches',
-  stockMovements: 'stockMovements',
-  dispensings: 'dispensings',
-  invoices: 'invoices',
-  payments: 'payments',
-  refunds: 'refunds',
-  suppliers: 'suppliers',
-  purchases: 'purchases',
-  purchaseReceipts: 'purchaseReceipts',
-  purchaseInvoices: 'purchaseInvoices',
-  supplierPayments: 'supplierPayments',
-  purchaseReturns: 'purchaseReturns',
-  expenses: 'expenses',
-  expenseApprovals: 'expenseApprovals',
-  salaryPayments: 'salaryPayments',
-  dutySchedules: 'dutySchedules',
-  staffAttendance: 'staffAttendance',
-  staffLeaves: 'staffLeaves',
-  notifications: 'notifications',
-  patientCommunicationPreferences: 'patientCommunicationPreferences',
-  patientConsents: 'patientConsents',
-  patientConsentHistory: 'patientConsentHistory',
-  communicationHistory: 'communicationHistory',
-  patientDocuments: 'patientDocuments',
-  patientDocumentEvents: 'patientDocumentEvents',
-};
-
-export async function exportClinicCollectionsPaginatedFromFirestore(params: {
-  categories: BackupCategory[];
-  adminUid: string;
-  pageSize?: number;
-  maxPagesPerCollection?: number;
-  onProgress?: (label: string, completedCount: number, totalCount: number) => void;
-}): Promise<{
-  datasets: Partial<Record<BackupCategory, unknown[]>>;
-  pagination: BackupPaginationTelemetry;
-  warnings: string[];
-}> {
-  const pageSize = params.pageSize ?? 200;
-  const maxPagesPerCollection = params.maxPagesPerCollection ?? 20;
-  const datasets: Partial<Record<BackupCategory, unknown[]>> = {};
-  const truncatedCollections = new Set<string>();
-  const warnings: string[] = [];
-  let cachedPatientIds: string[] | null = null;
-
-  const ensurePatientIds = async (): Promise<string[]> => {
-    if (cachedPatientIds) return cachedPatientIds;
-    const patRes = await fetchCollectionPaginatedFromFirestore<{ id: string }>({
-      collectionName: 'patients',
-      pageSize,
-      maxPages: maxPagesPerCollection,
-    });
-    if (patRes.truncated) truncatedCollections.add('patients');
-    if (patRes.error) {
-      warnings.push(`patients read warning: ${patRes.error}`);
-    }
-    cachedPatientIds = patRes.rows.map((p) => p.id).filter(Boolean);
-    if (params.categories.includes('patients') && !datasets.patients) {
-      datasets.patients = patRes.rows;
-    }
-    return cachedPatientIds;
-  };
-
-  for (let i = 0; i < params.categories.length; i += 1) {
-    const cat = params.categories[i];
-    params.onProgress?.(cat, i, params.categories.length);
-
-    if (cat === 'patients' && datasets.patients) {
-      continue;
-    }
-
-    if (cat === 'visits') {
-      const visitMap = new Map<string, Record<string, unknown>>();
-      const rootVisits = await fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-        collectionName: 'visits',
-        pageSize,
-        maxPages: maxPagesPerCollection,
-      });
-      if (rootVisits.truncated) truncatedCollections.add('visits');
-      if (rootVisits.error) warnings.push(`visits read warning: ${rootVisits.error}`);
-      rootVisits.rows.forEach((v) => {
-        if (typeof v.id === 'string' && v.id) visitMap.set(v.id, v);
-      });
-
-      const patientIds = await ensurePatientIds();
-      const maxPatientsForSubcollectionScan = Math.min(patientIds.length, 300);
-      if (patientIds.length > maxPatientsForSubcollectionScan) {
-        truncatedCollections.add('patients/{patientId}/visits');
-        warnings.push(
-          `Patient subcollection visit scan capped at ${maxPatientsForSubcollectionScan} patients; root /visits collection exported up to pagination cap.`
-        );
-      }
-
-      const chunkSize = 15;
-      for (let idx = 0; idx < maxPatientsForSubcollectionScan; idx += chunkSize) {
-        const chunk = patientIds.slice(idx, idx + chunkSize);
-        const snaps = await Promise.all(
-          chunk.map((pid) =>
-            getDocs(
-              query(
-                collection(db, 'patients', pid, 'visits'),
-                orderBy(documentId()),
-                limit(200)
-              )
-            ).catch(() => null)
-          )
-        );
-        snaps.forEach((snap, offset) => {
-          if (!snap) return;
-          const pid = chunk[offset];
-          snap.forEach((d) => {
-            const safe = sanitizeBackupValue({
-              id: d.id,
-              patientId: pid,
-              _subcollection: `patients/${pid}/visits`,
-              ...(d.data() as Record<string, unknown>),
-            }) as Record<string, unknown>;
-            const vid = String(safe.id || d.id);
-            if (!visitMap.has(vid)) {
-              visitMap.set(vid, safe);
-            }
-          });
-        });
-      }
-
-      datasets.visits = Array.from(visitMap.values());
-      continue;
-    }
-
-    if (cat === 'queueRecords') {
-      const [slotsRes, countersRes, schedulesRes] = await Promise.all([
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'appointmentSlots',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'queueCounters',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'doctorDaySchedules',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-      ]);
-      if (slotsRes.truncated) truncatedCollections.add('appointmentSlots');
-      if (countersRes.truncated) truncatedCollections.add('queueCounters');
-      if (schedulesRes.truncated) truncatedCollections.add('doctorDaySchedules');
-      [slotsRes, countersRes, schedulesRes].forEach((r, idx) => {
-        if (r.error) {
-          const names = ['appointmentSlots', 'queueCounters', 'doctorDaySchedules'];
-          warnings.push(`${names[idx]} read warning: ${r.error}`);
-        }
-      });
-      datasets.queueRecords = [
-        ...slotsRes.rows.map((r) => ({ ...r, _sourceCollection: 'appointmentSlots' })),
-        ...countersRes.rows.map((r) => ({ ...r, _sourceCollection: 'queueCounters' })),
-        ...schedulesRes.rows.map((r) => ({ ...r, _sourceCollection: 'doctorDaySchedules' })),
-      ];
-      continue;
-    }
-
-    if (cat === 'staff') {
-      const [staffRes, usersRes, invitesRes, permsRes] = await Promise.all([
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'staff',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'users',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'staffInvitations',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'rolePermissions',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-      ]);
-      if (staffRes.truncated) truncatedCollections.add('staff');
-      if (usersRes.truncated) truncatedCollections.add('users');
-      if (invitesRes.truncated) truncatedCollections.add('staffInvitations');
-      if (permsRes.truncated) truncatedCollections.add('rolePermissions');
-
-      datasets.staff = [
-        ...staffRes.rows.map((r) => ({ ...r, _sourceCollection: 'staff' })),
-        ...usersRes.rows.map((r) => ({
-          ...r,
-          id: `user-${r.uid || r.id}`,
-          _sourceCollection: 'users',
-        })),
-        ...invitesRes.rows.map((r) => ({ ...r, _sourceCollection: 'staffInvitations' })),
-        ...permsRes.rows.map((r) => ({
-          ...r,
-          id: `roleperm-${r.role || r.id}`,
-          _sourceCollection: 'rolePermissions',
-        })),
-      ];
-      continue;
-    }
-
-    if (cat === 'auditLogs') {
-      const [audRes, repRes, bkpRes] = await Promise.all([
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'auditLogs',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'reportExports',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-        fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-          collectionName: 'backupHistory',
-          pageSize,
-          maxPages: maxPagesPerCollection,
-        }),
-      ]);
-      if (audRes.truncated) truncatedCollections.add('auditLogs');
-      if (repRes.truncated) truncatedCollections.add('reportExports');
-      if (bkpRes.truncated) truncatedCollections.add('backupHistory');
-      datasets.auditLogs = [
-        ...audRes.rows.map((r) => ({ ...r, _sourceCollection: 'auditLogs' })),
-        ...repRes.rows.map((r) => ({ ...r, _sourceCollection: 'reportExports' })),
-        ...bkpRes.rows.map((r) => ({ ...r, _sourceCollection: 'backupHistory' })),
-      ];
-      continue;
-    }
-
-    if (cat === 'settings') {
-      const settingsOut: Record<string, unknown>[] = [];
-      const [genSnap, clinSnap, prefSnap, adminPrefSnap] = await Promise.all([
-        getDoc(doc(db, 'clinicSettings', 'general')).catch(() => null),
-        getDoc(doc(db, 'clinicSettings', 'clinicalConfig')).catch(() => null),
-        getDoc(doc(db, 'clinicSettings', 'preferences')).catch(() => null),
-        params.adminUid
-          ? getDoc(doc(db, 'userPreferences', params.adminUid)).catch(() => null)
-          : Promise.resolve(null),
-      ]);
-      if (genSnap?.exists()) {
-        settingsOut.push(
-          sanitizeBackupValue({
-            id: 'clinicSettings-general',
-            _sourceCollection: 'clinicSettings',
-            _docId: 'general',
-            ...(genSnap.data() as Record<string, unknown>),
-          }) as Record<string, unknown>
-        );
-      }
-      if (clinSnap?.exists()) {
-        settingsOut.push(
-          sanitizeBackupValue({
-            id: 'clinicSettings-clinicalConfig',
-            _sourceCollection: 'clinicSettings',
-            _docId: 'clinicalConfig',
-            ...(clinSnap.data() as Record<string, unknown>),
-          }) as Record<string, unknown>
-        );
-      }
-      if (prefSnap?.exists()) {
-        settingsOut.push(
-          sanitizeBackupValue({
-            id: 'clinicSettings-preferences',
-            _sourceCollection: 'clinicSettings',
-            _docId: 'preferences',
-            ...(prefSnap.data() as Record<string, unknown>),
-          }) as Record<string, unknown>
-        );
-      }
-      if (adminPrefSnap?.exists()) {
-        settingsOut.push(
-          sanitizeBackupValue({
-            id: `userPreferences-${params.adminUid}`,
-            _sourceCollection: 'userPreferences',
-            _docId: params.adminUid,
-            ...(adminPrefSnap.data() as Record<string, unknown>),
-          }) as Record<string, unknown>
-        );
-      }
-      datasets.settings = settingsOut;
-      continue;
-    }
-
-    const colName = SINGLE_COLLECTION_CATEGORY_MAP[cat];
-    if (!colName) {
-      datasets[cat] = [];
-      continue;
-    }
-
-    const res = await fetchCollectionPaginatedFromFirestore<Record<string, unknown>>({
-      collectionName: colName,
-      pageSize,
-      maxPages: maxPagesPerCollection,
-    });
-    if (res.truncated) truncatedCollections.add(colName);
-    if (res.error) warnings.push(`${colName} read warning: ${res.error}`);
-    datasets[cat] = res.rows;
-    if (cat === 'patients') {
-      cachedPatientIds = res.rows
-        .map((r) => (typeof r.id === 'string' ? r.id : ''))
-        .filter(Boolean);
-    }
-  }
-
-  params.onProgress?.('Complete', params.categories.length, params.categories.length);
-
-  return {
-    datasets,
-    pagination: {
-      mode: 'firestore_cursor_paginated',
-      pageSize,
-      maxPagesPerCollection,
-      truncatedCollections: Array.from(truncatedCollections),
-    },
-    warnings,
-  };
-}
-
-export async function executeStagedRestoreBatchesInFirestore(params: {
-  plan: RestoreExecutionPlan;
-  backupId: string;
-  adminUid: string;
-  resolveDoctorMeta: (doctorName?: string, doctorId?: string) => {
-    docSetting?: DoctorSetting;
-    canonicalDoctorName: string;
-    doctorId?: string;
-  };
-  defaultSlotDurationMinutes: number;
-  onProgress?: (progress: RestoreExecutionProgress) => void;
-}): Promise<RestoreExecutionSummary> {
-  const orderedCategories: BackupCategory[] = [
-    'patients',
-    'staff',
-    'dutySchedules',
-    'staffAttendance',
-    'staffLeaves',
-    'medicines',
-    'medicineBatches',
-    'suppliers',
-    'purchases',
-    'purchaseReceipts',
-    'purchaseInvoices',
-    'supplierPayments',
-    'purchaseReturns',
-    'stockMovements',
-    'dispensings',
-    'appointments',
-    'queueRecords',
-    'consultations',
-    'visits',
-    'prescriptions',
-    'followUps',
-    'followUpRecalls',
-    'invoices',
-    'payments',
-    'refunds',
-    'expenses',
-    'salaryPayments',
-    'notifications',
-    'patientDocuments',
-    'settings',
-  ];
-
-  interface PlannedWriteOp {
-    category: BackupCategory;
-    colPath: string;
-    docId: string;
-    data: Record<string, unknown>;
-    mode: 'create_if_missing' | 'safe_merge';
-  }
-
-  const ops: PlannedWriteOp[] = [];
-  let preSkipped = 0;
-
-  for (const cat of Object.keys(params.plan.skippedCountByCategory) as BackupCategory[]) {
-    preSkipped += params.plan.skippedCountByCategory[cat] || 0;
-  }
-
-  for (const cat of orderedCategories) {
-    if (IMMUTABLE_BACKUP_CATEGORIES.has(cat)) {
-      const skippedImmutable = params.plan.creationsByCategory[cat]?.length || 0;
-      preSkipped += skippedImmutable;
-      continue;
-    }
-
-    const creations = params.plan.creationsByCategory[cat] || [];
-    for (const rawRow of creations) {
-      const clean = sanitizeBackupValue(rawRow) as Record<string, unknown>;
-      const id = String(clean.id || '').trim();
-      if (!id) continue;
-
-      if (cat === 'staff') {
-        const src = String(clean._sourceCollection || 'staff');
-        if (src !== 'staff') {
-          preSkipped += 1;
-          continue;
-        }
-        const { _sourceCollection: _ignored, ...payload } = clean;
-        ops.push({
-          category: cat,
-          colPath: 'staff',
-          docId: id,
-          data: stripUndefinedFields(payload),
-          mode: 'create_if_missing',
-        });
-        continue;
-      }
-
-      if (cat === 'queueRecords') {
-        const src = String(clean._sourceCollection || '');
-        if (!['appointmentSlots', 'queueCounters', 'doctorDaySchedules'].includes(src)) {
-          preSkipped += 1;
-          continue;
-        }
-        const { _sourceCollection: _ignored, ...payload } = clean;
-        ops.push({
-          category: cat,
-          colPath: src,
-          docId: id,
-          data: stripUndefinedFields(payload),
-          mode: 'create_if_missing',
-        });
-        continue;
-      }
-
-      if (cat === 'settings') {
-        const docId =
-          clean._docId && typeof clean._docId === 'string'
-            ? clean._docId
-            : id.replace(/^clinicSettings-/, '');
-        const colPath =
-          clean._sourceCollection === 'userPreferences' ? 'userPreferences' : 'clinicSettings';
-        if (colPath === 'userPreferences' && docId !== params.adminUid) {
-          preSkipped += 1;
-          continue;
-        }
-        const {
-          _sourceCollection: _sc,
-          _docId: _di,
-          id: _id,
-          ...payload
-        } = clean;
-        ops.push({
-          category: cat,
-          colPath,
-          docId,
-          data: stripUndefinedFields(payload),
-          mode: 'safe_merge',
-        });
-        continue;
-      }
-
-      if (cat === 'appointments') {
-        const apt = clean as unknown as Appointment;
-        ops.push({
-          category: cat,
-          colPath: 'appointments',
-          docId: id,
-          data: stripUndefinedFields(clean),
-          mode: 'create_if_missing',
-        });
-        if (apt.status === 'Scheduled' && apt.time && apt.date) {
-          const { docSetting, canonicalDoctorName, doctorId } = params.resolveDoctorMeta(
-            apt.doctorName,
-            apt.doctorId
-          );
-          const duration = Math.max(
-            5,
-            Number(apt.durationMinutes) ||
-              docSetting?.slotDurationMinutes ||
-              params.defaultSlotDurationMinutes ||
-              15
-          );
-          const step =
-            docSetting?.slotDurationMinutes || params.defaultSlotDurationMinutes || 15;
-          const normalized = normalizeAppointmentTime(apt.time) || apt.time;
-          const covered = getAppointmentCoveredSlots(
-            canonicalDoctorName,
-            apt.date,
-            normalized,
-            duration,
-            step
-          );
-          covered.forEach((slotObj) => {
-            ops.push({
-              category: 'queueRecords',
-              colPath: 'appointmentSlots',
-              docId: slotObj.slotId,
-              data: stripUndefinedFields({
-                id: slotObj.slotId,
-                doctorId,
-                doctorName: canonicalDoctorName,
-                date: apt.date,
-                time: slotObj.time,
-                status: 'Booked',
-                appointmentId: apt.id,
-                updatedAt: new Date().toISOString(),
-              }),
-              mode: 'create_if_missing',
-            });
-          });
-        }
-        continue;
-      }
-
-      if (cat === 'consultations') {
-        const cons = clean as unknown as Consultation;
-        ops.push({
-          category: 'consultations',
-          colPath: 'consultations',
-          docId: id,
-          data: stripUndefinedFields(clean),
-          mode: 'create_if_missing',
-        });
-        if (cons.patientId) {
-          ops.push({
-            category: 'visits',
-            colPath: `patients/${cons.patientId}/visits`,
-            docId: id,
-            data: stripUndefinedFields(stripConsultationPrescriptionsToVisit(cons)),
-            mode: 'create_if_missing',
-          });
-        }
-        if (cons.prescriptionStatus === 'Approved') {
-          ops.push({
-            category: 'prescriptions',
-            colPath: 'prescriptions',
-            docId: id,
-            data: stripUndefinedFields(
-              buildPrescriptionRecordFromConsultation(cons) as unknown as Record<string, unknown>
-            ),
-            mode: 'create_if_missing',
-          });
-        }
-        continue;
-      }
-
-      if (cat === 'visits') {
-        const { _subcollection: _sc, ...visitPayload } = clean;
-        const pid = typeof clean.patientId === 'string' ? clean.patientId : '';
-        ops.push({
-          category: 'visits',
-          colPath: 'visits',
-          docId: id,
-          data: stripUndefinedFields(visitPayload),
-          mode: 'create_if_missing',
-        });
-        if (pid) {
-          ops.push({
-            category: 'visits',
-            colPath: `patients/${pid}/visits`,
-            docId: id,
-            data: stripUndefinedFields(visitPayload),
-            mode: 'create_if_missing',
-          });
-        }
-        continue;
-      }
-
-      const targetCol = SINGLE_COLLECTION_CATEGORY_MAP[cat];
-      if (targetCol) {
-        ops.push({
-          category: cat,
-          colPath: targetCol,
-          docId: id,
-          data: stripUndefinedFields(clean),
-          mode: 'create_if_missing',
-        });
-      }
-    }
-
-    // Newer safe metadata updates (settings only)
-    const safeUpdates = params.plan.safeUpdatesByCategory[cat] || [];
-    for (const rawRow of safeUpdates) {
-      if (cat !== 'settings') continue;
-      const clean = sanitizeBackupValue(rawRow) as Record<string, unknown>;
-      const id = String(clean.id || '').trim();
-      const docId =
-        clean._docId && typeof clean._docId === 'string'
-          ? clean._docId
-          : id.replace(/^clinicSettings-/, '');
-      const colPath =
-        clean._sourceCollection === 'userPreferences' ? 'userPreferences' : 'clinicSettings';
-      if (colPath === 'userPreferences' && docId !== params.adminUid) {
-        preSkipped += 1;
-        continue;
-      }
-      const {
-        _sourceCollection: _sc,
-        _docId: _di,
-        id: _id,
-        ...payload
-      } = clean;
-      ops.push({
-        category: 'settings',
-        colPath,
-        docId,
-        data: stripUndefinedFields(payload),
-        mode: 'safe_merge',
-      });
-    }
-  }
-
-  const CHUNK_SIZE = 100;
-  const totalBatches = Math.max(1, Math.ceil(ops.length / CHUNK_SIZE));
-  let addedCount = 0;
-  let updatedCount = 0;
-  let skippedDuplicates = preSkipped;
-  let completedBatches = 0;
-  const errors: string[] = [];
-
-  params.onProgress?.({
-    stage: 'preparing',
-    completedBatches: 0,
-    totalBatches,
-    addedCount: 0,
-    updatedCount: 0,
-    skippedCount: skippedDuplicates,
-    errorCount: 0,
-  });
-
-  for (let start = 0; start < ops.length; start += CHUNK_SIZE) {
-    const chunk = ops.slice(start, start + CHUNK_SIZE);
-    try {
-      const batch = writeBatch(db);
-      let chunkAdded = 0;
-      let chunkUpdated = 0;
-      let batchOps = 0;
-
-      // Re-verify target docs do not already exist before committing creates
-      const snaps = await Promise.all(
-        chunk.map((op) => getDoc(doc(db, op.colPath, op.docId)).catch(() => null))
-      );
-
-      chunk.forEach((op, idx) => {
-        const snap = snaps[idx];
-        const targetRef = doc(db, op.colPath, op.docId);
-        if (op.mode === 'create_if_missing') {
-          if (snap && snap.exists()) {
-            skippedDuplicates += 1;
-            return;
-          }
-          batch.set(targetRef, op.data);
-          chunkAdded += 1;
-          batchOps += 1;
-        } else {
-          batch.set(targetRef, op.data, { merge: true });
-          if (snap && snap.exists()) {
-            chunkUpdated += 1;
-          } else {
-            chunkAdded += 1;
-          }
-          batchOps += 1;
-        }
-      });
-
-      if (batchOps > 0) {
-        await batch.commit();
-        addedCount += chunkAdded;
-        updatedCount += chunkUpdated;
-      }
-    } catch (err: any) {
-      errors.push(
-        `Batch ${completedBatches + 1} (${chunk[0]?.colPath || 'unknown'}): ${err?.message || 'Firestore write rejected (rules or network).'}`
-      );
-    }
-
-    completedBatches += 1;
-    params.onProgress?.({
-      stage: 'writing_batches',
-      completedBatches,
-      totalBatches,
-      addedCount,
-      updatedCount,
-      skippedCount: skippedDuplicates,
-      errorCount: errors.length,
-    });
-  }
-
-  params.onProgress?.({
-    stage: 'finalizing',
-    completedBatches: totalBatches,
-    totalBatches,
-    addedCount,
-    updatedCount,
-    skippedCount: skippedDuplicates,
-    errorCount: errors.length,
-  });
-
-  return {
-    status: errors.length > 0 ? 'Completed With Partial Errors' : 'Completed',
-    backupId: params.backupId,
-    addedCount,
-    updatedCount,
-    skippedDuplicates,
-    completedBatches,
-    totalBatches,
-    errors,
-    notes:
-      errors.length > 0
-        ? `Partial restore completed with ${errors.length} batch warning(s). Existing records and immutable audit logs remained intact.`
-        : `Non-destructive batched restore applied across ${completedBatches} batch(es). Existing records and audit logs remained intact.`,
-  };
-}
-
-// ============================================================================
-// PHASE 34: LABORATORY & DIAGNOSTIC MANAGEMENT FIRESTORE OPERATIONS
+// PHASE 34-35: DIAGNOSTIC LABORATORY, QC & CRITICAL RESULT ALERTS
 // ============================================================================
 
 export async function listDiagnosticCatalogFromFirestore(): Promise<{
   tests: DiagnosticTestCatalogItem[];
   packages: DiagnosticTestPackage[];
 }> {
-  const [testsSnap, pkgsSnap] = await Promise.all([
-    getDocs(query(collection(db, 'diagnosticTests'), limit(200))).catch(() => null),
-    getDocs(query(collection(db, 'diagnosticPackages'), limit(100))).catch(() => null),
-  ]);
-  return {
-    tests: testsSnap
-      ? testsSnap.docs
-          .map((d) => d.data() as DiagnosticTestCatalogItem)
-          .sort((a, b) => a.testCode.localeCompare(b.testCode))
-      : [],
-    packages: pkgsSnap
-      ? pkgsSnap.docs
-          .map((d) => d.data() as DiagnosticTestPackage)
-          .sort((a, b) => a.packageCode.localeCompare(b.packageCode))
-      : [],
-  };
+  if (!db) return { tests: [], packages: [] };
+  try {
+    const [testsSnap, pkgsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'diagnosticTests'), limit(200))),
+      getDocs(query(collection(db, 'diagnosticPackages'), limit(100))),
+    ]);
+    return {
+      tests: testsSnap.docs.map((d) => d.data() as DiagnosticTestCatalogItem),
+      packages: pkgsSnap.docs.map((d) => d.data() as DiagnosticTestPackage),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'diagnosticTests');
+    return { tests: [], packages: [] };
+  }
 }
 
 export async function upsertDiagnosticTestInFirestore(
-  test: DiagnosticTestCatalogItem
+  item: DiagnosticTestCatalogItem
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'diagnosticTests', test.id), stripUndefinedFields(test));
+    await setDoc(doc(db, 'diagnosticTests', item.id), stripUndefinedFields(item), { merge: true });
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `diagnosticTests/${test.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticTests/${item.id}`);
     return false;
   }
 }
@@ -2668,8 +1999,9 @@ export async function upsertDiagnosticTestInFirestore(
 export async function upsertDiagnosticPackageInFirestore(
   pkg: DiagnosticTestPackage
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'diagnosticPackages', pkg.id), stripUndefinedFields(pkg));
+    await setDoc(doc(db, 'diagnosticPackages', pkg.id), stripUndefinedFields(pkg), { merge: true });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `diagnosticPackages/${pkg.id}`);
@@ -2678,14 +2010,12 @@ export async function upsertDiagnosticPackageInFirestore(
 }
 
 export async function listDiagnosticOrdersFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   maxResults: number = 150
 ): Promise<DiagnosticOrder[]> {
-  if (!role || role === 'Accountant') return [];
+  if (!db || role === 'Accountant') return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, 'diagnosticOrders'), orderBy('createdAt', 'desc'), limit(maxResults))
-    );
+    const snap = await getDocs(query(collection(db, 'diagnosticOrders'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as DiagnosticOrder);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'diagnosticOrders');
@@ -2693,9 +2023,8 @@ export async function listDiagnosticOrdersFromFirestore(
   }
 }
 
-export async function createDiagnosticOrderInFirestore(
-  order: DiagnosticOrder
-): Promise<boolean> {
+export async function createDiagnosticOrderInFirestore(order: DiagnosticOrder): Promise<boolean> {
+  if (!db) return false;
   try {
     await setDoc(doc(db, 'diagnosticOrders', order.id), stripUndefinedFields(order));
     return true;
@@ -2705,13 +2034,10 @@ export async function createDiagnosticOrderInFirestore(
   }
 }
 
-export async function updateDiagnosticOrderInFirestore(
-  order: DiagnosticOrder
-): Promise<boolean> {
+export async function updateDiagnosticOrderInFirestore(order: DiagnosticOrder): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'diagnosticOrders', order.id), stripUndefinedFields(order), {
-      merge: true,
-    });
+    await setDoc(doc(db, 'diagnosticOrders', order.id), stripUndefinedFields(order), { merge: true });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `diagnosticOrders/${order.id}`);
@@ -2720,14 +2046,12 @@ export async function updateDiagnosticOrderInFirestore(
 }
 
 export async function listDiagnosticSamplesFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   maxResults: number = 200
 ): Promise<DiagnosticSample[]> {
-  if (!role || role === 'Accountant') return [];
+  if (!db || role === 'Accountant') return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, 'diagnosticSamples'), orderBy('updatedAt', 'desc'), limit(maxResults))
-    );
+    const snap = await getDocs(query(collection(db, 'diagnosticSamples'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as DiagnosticSample);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'diagnosticSamples');
@@ -2737,22 +2061,22 @@ export async function listDiagnosticSamplesFromFirestore(
 
 export async function upsertDiagnosticSampleWithOrderSyncInFirestore(params: {
   sample: DiagnosticSample;
-  nextOrderStatus?: DiagnosticOrder['status'];
+  nextOrderStatus: DiagnosticOrder['status'];
   updatedAt: string;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const sampleRef = doc(db, 'diagnosticSamples', params.sample.id);
-      const orderRef = doc(db, 'diagnosticOrders', params.sample.orderId);
-      const orderSnap = await tx.get(orderRef);
-      tx.set(sampleRef, stripUndefinedFields(params.sample), { merge: true });
-      if (orderSnap.exists() && params.nextOrderStatus) {
-        tx.update(orderRef, {
-          status: params.nextOrderStatus,
-          updatedAt: params.updatedAt,
-        });
-      }
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'diagnosticSamples', params.sample.id),
+      stripUndefinedFields(params.sample),
+      { merge: true }
+    );
+    batch.update(doc(db, 'diagnosticOrders', params.sample.orderId), {
+      status: params.nextOrderStatus,
+      updatedAt: params.updatedAt,
     });
+    await batch.commit();
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `diagnosticSamples/${params.sample.id}`);
@@ -2761,21 +2085,20 @@ export async function upsertDiagnosticSampleWithOrderSyncInFirestore(params: {
 }
 
 export async function listDiagnosticResultsFromFirestore(params: {
-  role: StaffRole | undefined;
+  role?: StaffRole;
   labAuthorized?: boolean;
   maxResults?: number;
 }): Promise<DiagnosticResultRecord[]> {
-  if (!params.role || params.role === 'Accountant' || (params.role === 'Receptionist' && !params.labAuthorized)) {
-    return [];
-  }
+  const { role, labAuthorized, maxResults = 150 } = params;
+  if (!db || role === 'Accountant') return [];
+  if (role === 'Pharmacist' && !labAuthorized) return [];
   try {
-    const snap = await getDocs(
-      query(
-        collection(db, 'diagnosticResults'),
-        orderBy('updatedAt', 'desc'),
-        limit(params.maxResults ?? 150)
-      )
-    );
+    const constraints: QueryConstraint[] = [];
+    if (role === 'Receptionist') {
+      constraints.push(where('verificationStatus', 'in', ['Verified', 'Amended']));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'diagnosticResults'), ...constraints));
     return snap.docs.map((d) => d.data() as DiagnosticResultRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'diagnosticResults');
@@ -2787,19 +2110,19 @@ export async function saveDiagnosticResultWithOrderSyncInFirestore(params: {
   result: DiagnosticResultRecord;
   nextOrderStatus: DiagnosticOrder['status'];
 }): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const resRef = doc(db, 'diagnosticResults', params.result.id);
-      const orderRef = doc(db, 'diagnosticOrders', params.result.orderId);
-      const orderSnap = await tx.get(orderRef);
-      tx.set(resRef, stripUndefinedFields(params.result), { merge: true });
-      if (orderSnap.exists()) {
-        tx.update(orderRef, {
-          status: params.nextOrderStatus,
-          updatedAt: params.result.updatedAt,
-        });
-      }
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'diagnosticResults', params.result.id),
+      stripUndefinedFields(params.result),
+      { merge: true }
+    );
+    batch.update(doc(db, 'diagnosticOrders', params.result.orderId), {
+      status: params.nextOrderStatus,
+      updatedAt: params.result.updatedAt,
     });
+    await batch.commit();
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `diagnosticResults/${params.result.id}`);
@@ -2807,26 +2130,15 @@ export async function saveDiagnosticResultWithOrderSyncInFirestore(params: {
   }
 }
 
-// ============================================================================
-// PHASE 35: LABORATORY QC, CRITICAL RESULTS & ESCALATION POLICY FIRESTORE OPS
-// ============================================================================
-
 export async function listDiagnosticQcConfigsFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   labAuthorized?: boolean,
   maxResults: number = 100
 ): Promise<DiagnosticQcConfig[]> {
-  if (!role || role === 'Accountant' || (role === 'Receptionist' && !labAuthorized)) {
-    return [];
-  }
+  if (!db || role === 'Accountant' || role === 'Receptionist') return [];
+  if (role === 'Pharmacist' && !labAuthorized) return [];
   try {
-    const snap = await getDocs(
-      query(
-        collection(db, 'diagnosticQcConfigs'),
-        orderBy('updatedAt', 'desc'),
-        limit(maxResults)
-      )
-    );
+    const snap = await getDocs(query(collection(db, 'diagnosticQcConfigs'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as DiagnosticQcConfig);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'diagnosticQcConfigs');
@@ -2835,33 +2147,29 @@ export async function listDiagnosticQcConfigsFromFirestore(
 }
 
 export async function upsertDiagnosticQcConfigInFirestore(
-  config: DiagnosticQcConfig
+  cfg: DiagnosticQcConfig
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'diagnosticQcConfigs', config.id), stripUndefinedFields(config));
+    await setDoc(doc(db, 'diagnosticQcConfigs', cfg.id), stripUndefinedFields(cfg), {
+      merge: true,
+    });
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `diagnosticQcConfigs/${config.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticQcConfigs/${cfg.id}`);
     return false;
   }
 }
 
 export async function listDiagnosticQcRecordsFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   labAuthorized?: boolean,
   maxResults: number = 200
 ): Promise<DiagnosticQcRecord[]> {
-  if (!role || role === 'Accountant' || (role === 'Receptionist' && !labAuthorized)) {
-    return [];
-  }
+  if (!db || role === 'Accountant' || role === 'Receptionist') return [];
+  if (role === 'Pharmacist' && !labAuthorized) return [];
   try {
-    const snap = await getDocs(
-      query(
-        collection(db, 'diagnosticQcRecords'),
-        orderBy('timestamp', 'desc'),
-        limit(maxResults)
-      )
-    );
+    const snap = await getDocs(query(collection(db, 'diagnosticQcRecords'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as DiagnosticQcRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'diagnosticQcRecords');
@@ -2870,35 +2178,29 @@ export async function listDiagnosticQcRecordsFromFirestore(
 }
 
 export async function upsertDiagnosticQcRecordInFirestore(
-  record: DiagnosticQcRecord
+  rec: DiagnosticQcRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'diagnosticQcRecords', record.id), stripUndefinedFields(record), {
+    await setDoc(doc(db, 'diagnosticQcRecords', rec.id), stripUndefinedFields(rec), {
       merge: true,
     });
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `diagnosticQcRecords/${record.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `diagnosticQcRecords/${rec.id}`);
     return false;
   }
 }
 
 export async function listCriticalResultAlertsFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   labAuthorized?: boolean,
   maxResults: number = 150
 ): Promise<CriticalResultAlert[]> {
-  if (!role || role === 'Accountant' || (role === 'Receptionist' && !labAuthorized)) {
-    return [];
-  }
+  if (!db || role === 'Accountant' || role === 'Receptionist') return [];
+  if (role === 'Pharmacist' && !labAuthorized) return [];
   try {
-    const snap = await getDocs(
-      query(
-        collection(db, 'diagnosticCriticalAlerts'),
-        orderBy('flaggedAt', 'desc'),
-        limit(maxResults)
-      )
-    );
+    const snap = await getDocs(query(collection(db, 'diagnosticCriticalAlerts'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as CriticalResultAlert);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'diagnosticCriticalAlerts');
@@ -2910,16 +2212,22 @@ export async function upsertCriticalResultAlertWithResultSyncInFirestore(params:
   alert: CriticalResultAlert;
   resultSync?: Partial<DiagnosticResultRecord>;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const alertRef = doc(db, 'diagnosticCriticalAlerts', params.alert.id);
-      const resRef = doc(db, 'diagnosticResults', params.alert.resultId);
-      const resSnap = await tx.get(resRef);
-      tx.set(alertRef, stripUndefinedFields(params.alert), { merge: true });
-      if (resSnap.exists() && params.resultSync) {
-        tx.update(resRef, stripUndefinedFields(params.resultSync));
-      }
-    });
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'diagnosticCriticalAlerts', params.alert.id),
+      stripUndefinedFields(params.alert),
+      { merge: true }
+    );
+    if (params.resultSync && params.alert.resultId) {
+      batch.set(
+        doc(db, 'diagnosticResults', params.alert.resultId),
+        stripUndefinedFields(params.resultSync),
+        { merge: true }
+      );
+    }
+    await batch.commit();
     return true;
   } catch (err) {
     handleFirestoreError(
@@ -2932,6 +2240,7 @@ export async function upsertCriticalResultAlertWithResultSyncInFirestore(params:
 }
 
 export async function loadLabSafetyPolicyFromFirestore(): Promise<CriticalEscalationPolicy | null> {
+  if (!db) return null;
   try {
     const snap = await getDoc(doc(db, 'clinicSettings', 'labSafetyPolicy'));
     return snap.exists() ? (snap.data() as CriticalEscalationPolicy) : null;
@@ -2944,8 +2253,11 @@ export async function loadLabSafetyPolicyFromFirestore(): Promise<CriticalEscala
 export async function saveLabSafetyPolicyInFirestore(
   policy: CriticalEscalationPolicy
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'clinicSettings', 'labSafetyPolicy'), stripUndefinedFields(policy));
+    await setDoc(doc(db, 'clinicSettings', 'labSafetyPolicy'), stripUndefinedFields(policy), {
+      merge: true,
+    });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'clinicSettings/labSafetyPolicy');
@@ -2954,18 +2266,16 @@ export async function saveLabSafetyPolicyInFirestore(
 }
 
 // ============================================================================
-// PHASE 36: RADIOLOGY & IMAGING MANAGEMENT FIRESTORE OPS
+// PHASE 36: RADIOLOGY & IMAGING MANAGEMENT
 // ============================================================================
 
 export async function listImagingTestsFromFirestore(
-  role: StaffRole | undefined,
+  _role?: StaffRole,
   maxResults: number = 150
 ): Promise<ImagingTestCatalogItem[]> {
-  if (!role) return [];
+  if (!db) return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, 'imagingTests'), orderBy('name', 'asc'), limit(maxResults))
-    );
+    const snap = await getDocs(query(collection(db, 'imagingTests'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ImagingTestCatalogItem);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'imagingTests');
@@ -2973,27 +2283,24 @@ export async function listImagingTestsFromFirestore(
   }
 }
 
-export async function upsertImagingTestInFirestore(
-  test: ImagingTestCatalogItem
-): Promise<boolean> {
+export async function upsertImagingTestInFirestore(item: ImagingTestCatalogItem): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'imagingTests', test.id), stripUndefinedFields(test), { merge: true });
+    await setDoc(doc(db, 'imagingTests', item.id), stripUndefinedFields(item), { merge: true });
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `imagingTests/${test.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `imagingTests/${item.id}`);
     return false;
   }
 }
 
 export async function listImagingOrdersFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   maxResults: number = 150
 ): Promise<ImagingOrder[]> {
-  if (!role || role === 'Accountant') return [];
+  if (!db || role === 'Accountant' || role === 'Pharmacist') return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, 'imagingOrders'), orderBy('createdAt', 'desc'), limit(maxResults))
-    );
+    const snap = await getDocs(query(collection(db, 'imagingOrders'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ImagingOrder);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'imagingOrders');
@@ -3002,6 +2309,7 @@ export async function listImagingOrdersFromFirestore(
 }
 
 export async function createImagingOrderInFirestore(order: ImagingOrder): Promise<boolean> {
+  if (!db) return false;
   try {
     await setDoc(doc(db, 'imagingOrders', order.id), stripUndefinedFields(order));
     return true;
@@ -3012,10 +2320,9 @@ export async function createImagingOrderInFirestore(order: ImagingOrder): Promis
 }
 
 export async function updateImagingOrderInFirestore(order: ImagingOrder): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'imagingOrders', order.id), stripUndefinedFields(order), {
-      merge: true,
-    });
+    await setDoc(doc(db, 'imagingOrders', order.id), stripUndefinedFields(order), { merge: true });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `imagingOrders/${order.id}`);
@@ -3024,18 +2331,12 @@ export async function updateImagingOrderInFirestore(order: ImagingOrder): Promis
 }
 
 export async function listImagingAppointmentsFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   maxResults: number = 200
 ): Promise<ImagingAppointment[]> {
-  if (!role || role === 'Accountant') return [];
+  if (!db || role === 'Accountant' || role === 'Pharmacist') return [];
   try {
-    const snap = await getDocs(
-      query(
-        collection(db, 'imagingAppointments'),
-        orderBy('scheduledDate', 'desc'),
-        limit(maxResults)
-      )
-    );
+    const snap = await getDocs(query(collection(db, 'imagingAppointments'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ImagingAppointment);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'imagingAppointments');
@@ -3047,16 +2348,22 @@ export async function upsertImagingAppointmentWithOrderSyncInFirestore(params: {
   appointment: ImagingAppointment;
   orderUpdate?: Partial<ImagingOrder>;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const aptRef = doc(db, 'imagingAppointments', params.appointment.id);
-      const orderRef = doc(db, 'imagingOrders', params.appointment.orderId);
-      const orderSnap = await tx.get(orderRef);
-      tx.set(aptRef, stripUndefinedFields(params.appointment), { merge: true });
-      if (orderSnap.exists() && params.orderUpdate) {
-        tx.update(orderRef, stripUndefinedFields(params.orderUpdate));
-      }
-    });
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'imagingAppointments', params.appointment.id),
+      stripUndefinedFields(params.appointment),
+      { merge: true }
+    );
+    if (params.orderUpdate && params.appointment.orderId) {
+      batch.set(
+        doc(db, 'imagingOrders', params.appointment.orderId),
+        stripUndefinedFields(params.orderUpdate),
+        { merge: true }
+      );
+    }
+    await batch.commit();
     return true;
   } catch (err) {
     handleFirestoreError(
@@ -3069,25 +2376,20 @@ export async function upsertImagingAppointmentWithOrderSyncInFirestore(params: {
 }
 
 export async function listImagingReportsFromFirestore(params: {
-  role: StaffRole | undefined;
+  role?: StaffRole;
   labAuthorized?: boolean;
   maxResults?: number;
 }): Promise<ImagingReportRecord[]> {
-  if (
-    !params.role ||
-    params.role === 'Accountant' ||
-    (params.role === 'Receptionist' && !params.labAuthorized)
-  ) {
-    return [];
-  }
+  const { role, labAuthorized, maxResults = 150 } = params;
+  if (!db || role === 'Accountant') return [];
+  if (role === 'Pharmacist' && !labAuthorized) return [];
   try {
-    const snap = await getDocs(
-      query(
-        collection(db, 'imagingReports'),
-        orderBy('updatedAt', 'desc'),
-        limit(params.maxResults ?? 150)
-      )
-    );
+    const constraints: QueryConstraint[] = [];
+    if (role === 'Receptionist') {
+      constraints.push(where('verificationStatus', 'in', ['Verified', 'Amended']));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'imagingReports'), ...constraints));
     return snap.docs.map((d) => d.data() as ImagingReportRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'imagingReports');
@@ -3099,16 +2401,22 @@ export async function saveImagingReportWithOrderSyncInFirestore(params: {
   report: ImagingReportRecord;
   orderUpdate?: Partial<ImagingOrder>;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
-    await runTransaction(db, async (tx) => {
-      const repRef = doc(db, 'imagingReports', params.report.id);
-      const orderRef = doc(db, 'imagingOrders', params.report.orderId);
-      const orderSnap = await tx.get(orderRef);
-      tx.set(repRef, stripUndefinedFields(params.report), { merge: true });
-      if (orderSnap.exists() && params.orderUpdate) {
-        tx.update(orderRef, stripUndefinedFields(params.orderUpdate));
-      }
-    });
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'imagingReports', params.report.id),
+      stripUndefinedFields(params.report),
+      { merge: true }
+    );
+    if (params.orderUpdate && params.report.orderId) {
+      batch.set(
+        doc(db, 'imagingOrders', params.report.orderId),
+        stripUndefinedFields(params.orderUpdate),
+        { merge: true }
+      );
+    }
+    await batch.commit();
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `imagingReports/${params.report.id}`);
@@ -3116,17 +2424,16 @@ export async function saveImagingReportWithOrderSyncInFirestore(params: {
   }
 }
 
-// ==========================================
-// Phase 38: Clinical Referrals & Specialist Directory
-// ==========================================
+// ============================================================================
+// PHASE 38-41: REFERRALS, CARE PLANS, PROCEDURES & VACCINATIONS
+// ============================================================================
 
 export async function listSpecialistDirectoryFromFirestore(
   maxResults: number = 100
 ): Promise<SpecialistDirectoryEntry[]> {
+  if (!db) return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, 'specialistDirectory'), orderBy('name', 'asc'), limit(maxResults))
-    );
+    const snap = await getDocs(query(collection(db, 'specialistDirectory'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as SpecialistDirectoryEntry);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'specialistDirectory');
@@ -3137,6 +2444,7 @@ export async function listSpecialistDirectoryFromFirestore(
 export async function upsertSpecialistDirectoryEntryInFirestore(
   entry: SpecialistDirectoryEntry
 ): Promise<boolean> {
+  if (!db) return false;
   try {
     await setDoc(doc(db, 'specialistDirectory', entry.id), stripUndefinedFields(entry), {
       merge: true,
@@ -3149,14 +2457,12 @@ export async function upsertSpecialistDirectoryEntryInFirestore(
 }
 
 export async function listClinicalReferralsFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   maxResults: number = 150
 ): Promise<ClinicalReferralRecord[]> {
-  if (!role || role === 'Accountant') return [];
+  if (!db || role === 'Accountant' || role === 'Pharmacist') return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, 'clinicalReferrals'), orderBy('createdAt', 'desc'), limit(maxResults))
-    );
+    const snap = await getDocs(query(collection(db, 'clinicalReferrals'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ClinicalReferralRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'clinicalReferrals');
@@ -3165,43 +2471,39 @@ export async function listClinicalReferralsFromFirestore(
 }
 
 export async function createClinicalReferralInFirestore(
-  referral: ClinicalReferralRecord
+  rec: ClinicalReferralRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'clinicalReferrals', referral.id), stripUndefinedFields(referral));
+    await setDoc(doc(db, 'clinicalReferrals', rec.id), stripUndefinedFields(rec));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `clinicalReferrals/${referral.id}`);
+    handleFirestoreError(err, OperationType.CREATE, `clinicalReferrals/${rec.id}`);
     return false;
   }
 }
 
 export async function updateClinicalReferralInFirestore(
-  referralId: string,
-  updates: Partial<ClinicalReferralRecord>
+  id: string,
+  patch: Partial<ClinicalReferralRecord>
 ): Promise<boolean> {
+  if (!db || !id) return false;
   try {
-    await updateDoc(doc(db, 'clinicalReferrals', referralId), stripUndefinedFields(updates));
+    await updateDoc(doc(db, 'clinicalReferrals', id), stripUndefinedFields(patch));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `clinicalReferrals/${referralId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `clinicalReferrals/${id}`);
     return false;
   }
 }
 
-// ==========================================
-// Phase 39: Clinical Care Plans & Treatment Plan Management
-// ==========================================
-
 export async function listClinicalCarePlansFromFirestore(
-  role: StaffRole | undefined,
+  role?: StaffRole,
   maxResults: number = 150
 ): Promise<ClinicalCarePlanRecord[]> {
-  if (!role || role === 'Accountant') return [];
+  if (!db || role === 'Accountant' || role === 'Pharmacist') return [];
   try {
-    const snap = await getDocs(
-      query(collection(db, 'clinicalCarePlans'), orderBy('createdAt', 'desc'), limit(maxResults))
-    );
+    const snap = await getDocs(query(collection(db, 'clinicalCarePlans'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ClinicalCarePlanRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'clinicalCarePlans');
@@ -3210,41 +2512,39 @@ export async function listClinicalCarePlansFromFirestore(
 }
 
 export async function createClinicalCarePlanInFirestore(
-  carePlan: ClinicalCarePlanRecord
+  plan: ClinicalCarePlanRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'clinicalCarePlans', carePlan.id), stripUndefinedFields(carePlan));
+    await setDoc(doc(db, 'clinicalCarePlans', plan.id), stripUndefinedFields(plan));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `clinicalCarePlans/${carePlan.id}`);
+    handleFirestoreError(err, OperationType.CREATE, `clinicalCarePlans/${plan.id}`);
     return false;
   }
 }
 
 export async function updateClinicalCarePlanInFirestore(
-  carePlanId: string,
-  updates: Partial<ClinicalCarePlanRecord>
+  id: string,
+  patch: Partial<ClinicalCarePlanRecord>
 ): Promise<boolean> {
+  if (!db || !id) return false;
   try {
-    await updateDoc(doc(db, 'clinicalCarePlans', carePlanId), stripUndefinedFields(updates));
+    await updateDoc(doc(db, 'clinicalCarePlans', id), stripUndefinedFields(patch));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `clinicalCarePlans/${carePlanId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `clinicalCarePlans/${id}`);
     return false;
   }
 }
 
-// Phase 40: Clinical Procedures & Catalogue
 export async function listClinicalProceduresFromFirestore(
-  role?: string,
-  maxResults = 150
+  role?: StaffRole,
+  maxResults: number = 150
 ): Promise<ClinicalProcedureRecord[]> {
+  if (!db || role === 'Accountant') return [];
   try {
-    if (role === 'Accountant') {
-      return [];
-    }
-    const q = query(collection(db, 'clinicalProcedures'), orderBy('createdAt', 'desc'), limit(maxResults));
-    const snap = await getDocs(q);
+    const snap = await getDocs(query(collection(db, 'clinicalProcedures'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ClinicalProcedureRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'clinicalProcedures');
@@ -3253,33 +2553,38 @@ export async function listClinicalProceduresFromFirestore(
 }
 
 export async function createClinicalProcedureInFirestore(
-  procedure: ClinicalProcedureRecord
+  rec: ClinicalProcedureRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'clinicalProcedures', procedure.id), stripUndefinedFields(procedure));
+    await setDoc(doc(db, 'clinicalProcedures', rec.id), stripUndefinedFields(rec));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `clinicalProcedures/${procedure.id}`);
+    handleFirestoreError(err, OperationType.CREATE, `clinicalProcedures/${rec.id}`);
     return false;
   }
 }
 
 export async function updateClinicalProcedureInFirestore(
-  procedureId: string,
-  updates: Partial<ClinicalProcedureRecord>
+  id: string,
+  patch: Partial<ClinicalProcedureRecord>
 ): Promise<boolean> {
+  if (!db || !id) return false;
   try {
-    await updateDoc(doc(db, 'clinicalProcedures', procedureId), stripUndefinedFields(updates));
+    await updateDoc(doc(db, 'clinicalProcedures', id), stripUndefinedFields(patch));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `clinicalProcedures/${procedureId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `clinicalProcedures/${id}`);
     return false;
   }
 }
 
-export async function listProcedureCatalogueFromFirestore(): Promise<ProcedureCatalogueItem[]> {
+export async function listProcedureCatalogueFromFirestore(
+  maxResults: number = 100
+): Promise<ProcedureCatalogueItem[]> {
+  if (!db) return [];
   try {
-    const snap = await getDocs(collection(db, 'procedureCatalogue'));
+    const snap = await getDocs(query(collection(db, 'procedureCatalogue'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ProcedureCatalogueItem);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'procedureCatalogue');
@@ -3290,22 +2595,22 @@ export async function listProcedureCatalogueFromFirestore(): Promise<ProcedureCa
 export async function saveProcedureCatalogueItemInFirestore(
   item: ProcedureCatalogueItem
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'procedureCatalogue', item.id), stripUndefinedFields(item));
+    await setDoc(doc(db, 'procedureCatalogue', item.id), stripUndefinedFields(item), {
+      merge: true,
+    });
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `procedureCatalogue/${item.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `procedureCatalogue/${item.id}`);
     return false;
   }
 }
 
-// ==========================================
-// Phase 41: Vaccination & Immunization Management
-// ==========================================
-
 export async function listVaccineCatalogueFromFirestore(
-  maxResults = 100
+  maxResults: number = 100
 ): Promise<VaccineCatalogueItem[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(query(collection(db, 'vaccineCatalogue'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as VaccineCatalogueItem);
@@ -3318,12 +2623,11 @@ export async function listVaccineCatalogueFromFirestore(
 export async function saveVaccineCatalogueItemInFirestore(
   item: VaccineCatalogueItem
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(
-      doc(db, 'vaccineCatalogue', item.id),
-      stripUndefinedFields(item),
-      { merge: true }
-    );
+    await setDoc(doc(db, 'vaccineCatalogue', item.id), stripUndefinedFields(item), {
+      merge: true,
+    });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `vaccineCatalogue/${item.id}`);
@@ -3332,19 +2636,12 @@ export async function saveVaccineCatalogueItemInFirestore(
 }
 
 export async function listVaccinationRecordsFromFirestore(
-  role?: string,
-  maxResults = 200
+  role?: StaffRole,
+  maxResults: number = 200
 ): Promise<VaccinationRecord[]> {
+  if (!db || role === 'Accountant') return [];
   try {
-    if (role === 'Accountant') {
-      return [];
-    }
-    const q = query(
-      collection(db, 'vaccinationRecords'),
-      orderBy('createdAt', 'desc'),
-      limit(maxResults)
-    );
-    const snap = await getDocs(q);
+    const snap = await getDocs(query(collection(db, 'vaccinationRecords'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as VaccinationRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'vaccinationRecords');
@@ -3353,26 +2650,28 @@ export async function listVaccinationRecordsFromFirestore(
 }
 
 export async function createVaccinationRecordInFirestore(
-  record: VaccinationRecord
+  rec: VaccinationRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'vaccinationRecords', record.id), stripUndefinedFields(record));
+    await setDoc(doc(db, 'vaccinationRecords', rec.id), stripUndefinedFields(rec));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `vaccinationRecords/${record.id}`);
+    handleFirestoreError(err, OperationType.CREATE, `vaccinationRecords/${rec.id}`);
     return false;
   }
 }
 
 export async function updateVaccinationRecordInFirestore(
-  recordId: string,
-  updates: Partial<VaccinationRecord>
+  id: string,
+  patch: Partial<VaccinationRecord>
 ): Promise<boolean> {
+  if (!db || !id) return false;
   try {
-    await updateDoc(doc(db, 'vaccinationRecords', recordId), stripUndefinedFields(updates));
+    await updateDoc(doc(db, 'vaccinationRecords', id), stripUndefinedFields(patch));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `vaccinationRecords/${recordId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `vaccinationRecords/${id}`);
     return false;
   }
 }
@@ -3386,98 +2685,83 @@ export async function administerVaccinationInFirestore(params: {
   administrationSite: string;
   route?: VaccineAdministrationRoute;
   doseVolumeMl?: string;
-  screeningObservations: string;
+  screeningObservations?: string;
   clinicalNotes?: string;
   currentDateStr: string;
 }): Promise<{
   updatedRecord: VaccinationRecord;
   updatedBatch: MedicineBatch;
   updatedMedicine?: Medicine;
-  stockMovement: StockMovementRecord;
+  stockMovement: any;
 }> {
-  const {
-    recordId,
-    batchId,
-    actor,
-    doctorAuthorizer,
-    manufacturer,
-    administrationSite,
-    route,
-    doseVolumeMl,
-    screeningObservations,
-    clinicalNotes,
-    currentDateStr,
-  } = params;
+  if (!db) throw new Error('Firestore connection unavailable.');
+  try {
+    return await runTransaction(db, async (tx) => {
+      const recRef = doc(db, 'vaccinationRecords', params.recordId);
+      const batchRef = doc(db, 'medicineBatches', params.batchId);
+      const [recSnap, batchSnap] = await Promise.all([tx.get(recRef), tx.get(batchRef)]);
+      if (!recSnap.exists()) throw new Error('Vaccination record not found in Firestore.');
+      if (!batchSnap.exists()) {
+        throw new Error(`Vaccine batch (${params.batchId}) not found in Firestore.`);
+      }
+      const existing = recSnap.data() as VaccinationRecord;
+      const batch = batchSnap.data() as MedicineBatch;
+      const medRef = doc(db, 'medicines', batch.medicineId);
+      const medSnap = await tx.get(medRef);
+      const medicine = medSnap.exists() ? (medSnap.data() as Medicine) : null;
 
-  return runTransaction(db, async (tx) => {
-    const recRef = doc(db, 'vaccinationRecords', recordId);
-    const batchRef = doc(db, 'medicineBatches', batchId);
+      const nowIso = new Date().toISOString();
+      const updatedRecord = validateAndRecordAdministration({
+        record: existing,
+        actor: params.actor,
+        doctorAuthorizer: params.doctorAuthorizer,
+        batch,
+        manufacturer: params.manufacturer,
+        administeredAt: nowIso,
+        administrationSite: params.administrationSite,
+        route: params.route,
+        doseVolumeMl: params.doseVolumeMl,
+        screeningObservations: params.screeningObservations,
+        clinicalNotes: params.clinicalNotes,
+        currentDateStr: params.currentDateStr,
+      });
 
-    // 1. Transaction READS first
-    const [recSnap, batchSnap] = await Promise.all([tx.get(recRef), tx.get(batchRef)]);
-    if (!recSnap.exists()) {
-      throw new Error(`Vaccination record ${recordId} not found in Firestore.`);
-    }
-    if (!batchSnap.exists()) {
-      throw new Error(`Vaccine batch ${batchId} not found in Firestore.`);
-    }
+      const deduction = buildVaccinationStockDeduction({
+        record: updatedRecord,
+        batch,
+        medicine,
+        actor: params.actor,
+        nowIso,
+      });
 
-    const liveRecord = recSnap.data() as VaccinationRecord;
-    const liveBatch = batchSnap.data() as MedicineBatch;
+      tx.set(recRef, stripUndefinedFields(updatedRecord), { merge: true });
+      tx.set(batchRef, stripUndefinedFields(deduction.updatedBatch), { merge: true });
+      if (deduction.updatedMedicine) {
+        tx.update(medRef, { stock: deduction.updatedMedicine.stock });
+      }
+      tx.set(
+        doc(db, 'stockMovements', deduction.stockMovement.id),
+        stripUndefinedFields(deduction.stockMovement)
+      );
 
-    const medRef = doc(db, 'medicines', liveBatch.medicineId);
-    const medSnap = await tx.get(medRef);
-    const liveMedicine = medSnap.exists() ? (medSnap.data() as Medicine) : null;
-
-    // 2. Pure validations (consent, checklist, Doctor auth, batch expiry/recall/quarantine/branch/stock)
-    const nowIso = new Date().toISOString();
-    const updatedRecord = validateAndRecordAdministration({
-      record: liveRecord,
-      actor,
-      doctorAuthorizer,
-      batch: liveBatch,
-      manufacturer,
-      administeredAt: nowIso,
-      administrationSite,
-      route,
-      doseVolumeMl,
-      screeningObservations,
-      clinicalNotes,
-      currentDateStr,
+      return {
+        updatedRecord,
+        updatedBatch: deduction.updatedBatch,
+        updatedMedicine: deduction.updatedMedicine,
+        stockMovement: deduction.stockMovement,
+      };
     });
-
-    const deduction = buildVaccinationStockDeduction({
-      record: updatedRecord,
-      batch: liveBatch,
-      medicine: liveMedicine,
-      actor,
-      nowIso,
-    });
-
-    // 3. Transaction WRITES after all reads
-    tx.update(batchRef, { stock: deduction.updatedBatch.stock });
-    if (deduction.updatedMedicine) {
-      tx.update(medRef, { stock: deduction.updatedMedicine.stock });
-    }
-    tx.set(
-      doc(db, 'stockMovements', deduction.stockMovement.id),
-      stripUndefinedFields(deduction.stockMovement)
-    );
-    tx.set(recRef, stripUndefinedFields(updatedRecord), { merge: true });
-
-    return {
-      updatedRecord,
-      updatedBatch: deduction.updatedBatch,
-      updatedMedicine: deduction.updatedMedicine,
-      stockMovement: deduction.stockMovement,
-    };
-  });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `vaccinationRecords/${params.recordId}`);
+    throw err;
+  }
 }
 
 export async function toggleBatchRecallOrQuarantineInFirestore(
   batchId: string,
   updates: { recalled?: boolean; quarantined?: boolean; recallReason?: string }
 ): Promise<boolean> {
+  if (!db || !batchId) return false;
   try {
     await updateDoc(doc(db, 'medicineBatches', batchId), stripUndefinedFields(updates));
     return true;
@@ -3487,11 +2771,12 @@ export async function toggleBatchRecallOrQuarantineInFirestore(
   }
 }
 
-// ==========================================
-// Phase 42: Patient Feedback, Complaints & Service Quality Management
-// ==========================================
+// ============================================================================
+// PHASE 42: PATIENT FEEDBACK, COMPLAINTS & SERVICE QUALITY
+// ============================================================================
 
 export async function loadFeedbackConfigFromFirestore(): Promise<FeedbackConfig | null> {
+  if (!db) return null;
   try {
     const snap = await getDoc(doc(db, 'feedbackConfig', 'default'));
     return snap.exists() ? (snap.data() as FeedbackConfig) : null;
@@ -3501,11 +2786,10 @@ export async function loadFeedbackConfigFromFirestore(): Promise<FeedbackConfig 
   }
 }
 
-export async function saveFeedbackConfigInFirestore(
-  config: FeedbackConfig
-): Promise<boolean> {
+export async function saveFeedbackConfigInFirestore(cfg: FeedbackConfig): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'feedbackConfig', 'default'), stripUndefinedFields(config), {
+    await setDoc(doc(db, 'feedbackConfig', 'default'), stripUndefinedFields(cfg), {
       merge: true,
     });
     return true;
@@ -3516,8 +2800,9 @@ export async function saveFeedbackConfigInFirestore(
 }
 
 export async function listComplaintCategoriesFromFirestore(
-  maxResults = 100
+  maxResults: number = 100
 ): Promise<ComplaintCategoryConfig[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(query(collection(db, 'complaintCategories'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ComplaintCategoryConfig);
@@ -3528,24 +2813,24 @@ export async function listComplaintCategoriesFromFirestore(
 }
 
 export async function saveComplaintCategoryInFirestore(
-  category: ComplaintCategoryConfig
+  cat: ComplaintCategoryConfig
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(
-      doc(db, 'complaintCategories', category.id),
-      stripUndefinedFields(category),
-      { merge: true }
-    );
+    await setDoc(doc(db, 'complaintCategories', cat.id), stripUndefinedFields(cat), {
+      merge: true,
+    });
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `complaintCategories/${category.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `complaintCategories/${cat.id}`);
     return false;
   }
 }
 
 export async function listComplaintEscalationPoliciesFromFirestore(
-  maxResults = 25
+  maxResults: number = 25
 ): Promise<ComplaintEscalationPolicy[]> {
+  if (!db) return [];
   try {
     const snap = await getDocs(
       query(collection(db, 'complaintEscalationPolicies'), limit(maxResults))
@@ -3560,33 +2845,24 @@ export async function listComplaintEscalationPoliciesFromFirestore(
 export async function saveComplaintEscalationPolicyInFirestore(
   policy: ComplaintEscalationPolicy
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(
-      doc(db, 'complaintEscalationPolicies', policy.id),
-      stripUndefinedFields(policy),
-      { merge: true }
-    );
+    await setDoc(doc(db, 'complaintEscalationPolicies', policy.id), stripUndefinedFields(policy), {
+      merge: true,
+    });
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.WRITE,
-      `complaintEscalationPolicies/${policy.id}`
-    );
+    handleFirestoreError(err, OperationType.WRITE, `complaintEscalationPolicies/${policy.id}`);
     return false;
   }
 }
 
 export async function listPatientFeedbackFromFirestore(
-  maxResults = 250
+  maxResults: number = 250
 ): Promise<PatientFeedbackRecord[]> {
+  if (!db) return [];
   try {
-    const q = query(
-      collection(db, 'patientFeedback'),
-      orderBy('createdAt', 'desc'),
-      limit(maxResults)
-    );
-    const snap = await getDocs(q);
+    const snap = await getDocs(query(collection(db, 'patientFeedback'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as PatientFeedbackRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'patientFeedback');
@@ -3595,11 +2871,12 @@ export async function listPatientFeedbackFromFirestore(
 }
 
 export async function savePatientFeedbackInFirestore(
-  feedback: PatientFeedbackRecord,
+  record: PatientFeedbackRecord,
   isUpdate: boolean = false
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(doc(db, 'patientFeedback', feedback.id), stripUndefinedFields(feedback), {
+    await setDoc(doc(db, 'patientFeedback', record.id), stripUndefinedFields(record), {
       merge: isUpdate,
     });
     return true;
@@ -3607,22 +2884,18 @@ export async function savePatientFeedbackInFirestore(
     handleFirestoreError(
       err,
       isUpdate ? OperationType.UPDATE : OperationType.CREATE,
-      `patientFeedback/${feedback.id}`
+      `patientFeedback/${record.id}`
     );
     return false;
   }
 }
 
 export async function listPatientComplaintsFromFirestore(
-  maxResults = 250
+  maxResults: number = 250
 ): Promise<PatientComplaintRecord[]> {
+  if (!db) return [];
   try {
-    const q = query(
-      collection(db, 'patientComplaints'),
-      orderBy('createdAt', 'desc'),
-      limit(maxResults)
-    );
-    const snap = await getDocs(q);
+    const snap = await getDocs(query(collection(db, 'patientComplaints'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as PatientComplaintRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'patientComplaints');
@@ -3631,51 +2904,39 @@ export async function listPatientComplaintsFromFirestore(
 }
 
 export async function createPatientComplaintInFirestore(
-  complaint: PatientComplaintRecord
+  record: PatientComplaintRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    // Database-level privacy: never store internal staff notes inside patient-readable document
-    const sanitizedDoc: PatientComplaintRecord = {
-      ...complaint,
-      internalNotes: [],
-    };
-    await setDoc(doc(db, 'patientComplaints', complaint.id), stripUndefinedFields(sanitizedDoc));
+    await setDoc(doc(db, 'patientComplaints', record.id), stripUndefinedFields(record));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `patientComplaints/${complaint.id}`);
+    handleFirestoreError(err, OperationType.CREATE, `patientComplaints/${record.id}`);
     return false;
   }
 }
 
 export async function updatePatientComplaintInFirestore(
-  complaintId: string,
-  updates: Partial<PatientComplaintRecord>
+  id: string,
+  patch: Partial<PatientComplaintRecord>
 ): Promise<boolean> {
+  if (!db || !id) return false;
   try {
-    // Never write internalNotes onto the patient-readable patientComplaints document
-    const { internalNotes: _ignoredInternalNotes, ...safeUpdates } = updates;
-    await updateDoc(doc(db, 'patientComplaints', complaintId), stripUndefinedFields(safeUpdates));
+    await updateDoc(doc(db, 'patientComplaints', id), stripUndefinedFields(patch));
     return true;
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `patientComplaints/${complaintId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `patientComplaints/${id}`);
     return false;
   }
 }
 
 export async function listComplaintInternalNotesFromFirestore(
-  role: StaffRole | undefined,
-  maxResults = 300
+  role?: StaffRole,
+  maxResults: number = 300
 ): Promise<ComplaintInternalNoteRecord[]> {
-  if (!role || role === 'Accountant') {
-    return [];
-  }
+  if (!db || role === 'Accountant') return [];
   try {
-    const q = query(
-      collection(db, 'complaintInternalNotes'),
-      orderBy('createdAt', 'asc'),
-      limit(maxResults)
-    );
-    const snap = await getDocs(q);
+    const snap = await getDocs(query(collection(db, 'complaintInternalNotes'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as ComplaintInternalNoteRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'complaintInternalNotes');
@@ -3686,6 +2947,7 @@ export async function listComplaintInternalNotesFromFirestore(
 export async function createComplaintInternalNoteInFirestore(
   note: ComplaintInternalNoteRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
     await setDoc(doc(db, 'complaintInternalNotes', note.id), stripUndefinedFields(note));
     return true;
@@ -3695,18 +2957,16 @@ export async function createComplaintInternalNoteInFirestore(
   }
 }
 
-// --- Phase 43: Medical Certificates & Verification Firestore Helpers ---
+// ============================================================================
+// PHASE 43: MEDICAL CERTIFICATES & VERIFICATION
+// ============================================================================
 
 export async function listCertificateTemplatesFromFirestore(
-  maxResults = 50
+  maxResults: number = 50
 ): Promise<CertificateTemplateConfig[]> {
+  if (!db) return [];
   try {
-    const q = query(
-      collection(db, 'certificateTemplates'),
-      orderBy('certificateType', 'asc'),
-      limit(maxResults)
-    );
-    const snap = await getDocs(q);
+    const snap = await getDocs(query(collection(db, 'certificateTemplates'), limit(maxResults)));
     return snap.docs.map((d) => d.data() as CertificateTemplateConfig);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'certificateTemplates');
@@ -3715,48 +2975,33 @@ export async function listCertificateTemplatesFromFirestore(
 }
 
 export async function saveCertificateTemplateInFirestore(
-  template: CertificateTemplateConfig,
-  isUpdate: boolean = false
+  tpl: CertificateTemplateConfig,
+  exists: boolean = false
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(
-      doc(db, 'certificateTemplates', template.id),
-      stripUndefinedFields(template),
-      { merge: isUpdate }
-    );
+    await setDoc(doc(db, 'certificateTemplates', tpl.id), stripUndefinedFields(tpl), {
+      merge: exists,
+    });
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      isUpdate ? OperationType.UPDATE : OperationType.CREATE,
-      `certificateTemplates/${template.id}`
-    );
+    handleFirestoreError(err, OperationType.WRITE, `certificateTemplates/${tpl.id}`);
     return false;
   }
 }
 
 export async function listMedicalCertificatesFromFirestore(
-  role: StaffRole | undefined,
-  maxResults = 250
+  role?: StaffRole,
+  maxResults: number = 250
 ): Promise<MedicalCertificateRecord[]> {
-  if (!role || role === 'Pharmacist' || role === 'Accountant') {
-    return [];
-  }
+  if (!db || role === 'Accountant' || role === 'Pharmacist') return [];
   try {
-    const q =
-      role === 'Receptionist'
-        ? query(
-            collection(db, 'medicalCertificates'),
-            where('status', 'in', ['Issued', 'Revoked']),
-            orderBy('createdAt', 'desc'),
-            limit(maxResults)
-          )
-        : query(
-            collection(db, 'medicalCertificates'),
-            orderBy('createdAt', 'desc'),
-            limit(maxResults)
-          );
-    const snap = await getDocs(q);
+    const constraints: QueryConstraint[] = [];
+    if (role === 'Receptionist') {
+      constraints.push(where('status', 'in', ['Issued', 'Revoked']));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'medicalCertificates'), ...constraints));
     return snap.docs.map((d) => d.data() as MedicalCertificateRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'medicalCertificates');
@@ -3765,40 +3010,28 @@ export async function listMedicalCertificatesFromFirestore(
 }
 
 export async function createMedicalCertificateDraftInFirestore(
-  certificate: MedicalCertificateRecord
+  rec: MedicalCertificateRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    await setDoc(
-      doc(db, 'medicalCertificates', certificate.id),
-      stripUndefinedFields(certificate)
-    );
+    await setDoc(doc(db, 'medicalCertificates', rec.id), stripUndefinedFields(rec));
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.CREATE,
-      `medicalCertificates/${certificate.id}`
-    );
+    handleFirestoreError(err, OperationType.CREATE, `medicalCertificates/${rec.id}`);
     return false;
   }
 }
 
 export async function updateMedicalCertificateInFirestore(
-  certificateId: string,
-  updates: Partial<MedicalCertificateRecord>
+  id: string,
+  patch: Partial<MedicalCertificateRecord>
 ): Promise<boolean> {
+  if (!db || !id) return false;
   try {
-    await updateDoc(
-      doc(db, 'medicalCertificates', certificateId),
-      stripUndefinedFields(updates)
-    );
+    await updateDoc(doc(db, 'medicalCertificates', id), stripUndefinedFields(patch));
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.UPDATE,
-      `medicalCertificates/${certificateId}`
-    );
+    handleFirestoreError(err, OperationType.UPDATE, `medicalCertificates/${id}`);
     return false;
   }
 }
@@ -3809,16 +3042,9 @@ export async function issueCertificateWithVerificationInFirestore(params: {
   patientDocument: PatientDocumentRecord;
   documentAuditEvent: PatientDocumentAuditEvent;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
     const batch = writeBatch(db);
-    batch.set(
-      doc(db, 'patientDocuments', params.patientDocument.id),
-      stripUndefinedFields(params.patientDocument)
-    );
-    batch.set(
-      doc(db, 'patientDocumentEvents', params.documentAuditEvent.id),
-      stripUndefinedFields(params.documentAuditEvent)
-    );
     batch.set(
       doc(db, 'medicalCertificates', params.certificate.id),
       stripUndefinedFields(params.certificate),
@@ -3828,14 +3054,18 @@ export async function issueCertificateWithVerificationInFirestore(params: {
       doc(db, 'certificateVerifications', params.verificationRecord.id),
       stripUndefinedFields(params.verificationRecord)
     );
+    batch.set(
+      doc(db, 'patientDocuments', params.patientDocument.id),
+      stripUndefinedFields(params.patientDocument)
+    );
+    batch.set(
+      doc(db, 'patientDocumentEvents', params.documentAuditEvent.id),
+      stripUndefinedFields(params.documentAuditEvent)
+    );
     await batch.commit();
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.UPDATE,
-      `medicalCertificates/${params.certificate.id}`
-    );
+    handleFirestoreError(err, OperationType.WRITE, `medicalCertificates/${params.certificate.id}`);
     return false;
   }
 }
@@ -3850,16 +3080,9 @@ export async function replaceCertificateWithVerificationInFirestore(params: {
   patientDocument: PatientDocumentRecord;
   documentAuditEvent: PatientDocumentAuditEvent;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
     const batch = writeBatch(db);
-    batch.set(
-      doc(db, 'patientDocuments', params.patientDocument.id),
-      stripUndefinedFields(params.patientDocument)
-    );
-    batch.set(
-      doc(db, 'patientDocumentEvents', params.documentAuditEvent.id),
-      stripUndefinedFields(params.documentAuditEvent)
-    );
     batch.update(
       doc(db, 'medicalCertificates', params.originalId),
       stripUndefinedFields(params.originalUpdates)
@@ -3876,14 +3099,18 @@ export async function replaceCertificateWithVerificationInFirestore(params: {
       doc(db, 'certificateVerifications', params.replacementVerification.id),
       stripUndefinedFields(params.replacementVerification)
     );
+    batch.set(
+      doc(db, 'patientDocuments', params.patientDocument.id),
+      stripUndefinedFields(params.patientDocument)
+    );
+    batch.set(
+      doc(db, 'patientDocumentEvents', params.documentAuditEvent.id),
+      stripUndefinedFields(params.documentAuditEvent)
+    );
     await batch.commit();
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.UPDATE,
-      `medicalCertificates/${params.originalId}`
-    );
+    handleFirestoreError(err, OperationType.WRITE, `medicalCertificates/${params.replacement.id}`);
     return false;
   }
 }
@@ -3897,6 +3124,7 @@ export async function revokeCertificateWithVerificationInFirestore(params: {
   documentArchiveUpdates?: Partial<PatientDocumentRecord>;
   documentAuditEvent?: PatientDocumentAuditEvent;
 }): Promise<boolean> {
+  if (!db) return false;
   try {
     const batch = writeBatch(db);
     batch.update(
@@ -3922,54 +3150,37 @@ export async function revokeCertificateWithVerificationInFirestore(params: {
     await batch.commit();
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.UPDATE,
-      `medicalCertificates/${params.certificateId}`
-    );
+    handleFirestoreError(err, OperationType.UPDATE, `medicalCertificates/${params.certificateId}`);
     return false;
   }
 }
 
 export async function getCertificateVerificationFromFirestore(
-  certificateReference: string
+  cleanRef: string
 ): Promise<CertificateVerificationRecord | null> {
-  const cleanRef = certificateReference.trim().toUpperCase();
-  if (!cleanRef) return null;
+  if (!db || !cleanRef) return null;
   try {
     const snap = await getDoc(doc(db, 'certificateVerifications', cleanRef));
-    if (!snap.exists()) return null;
-    return snap.data() as CertificateVerificationRecord;
+    return snap.exists() ? (snap.data() as CertificateVerificationRecord) : null;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.GET,
-      `certificateVerifications/${cleanRef}`
-    );
+    handleFirestoreError(err, OperationType.GET, `certificateVerifications/${cleanRef}`);
     return null;
   }
 }
 
-// --- Phase 44: External Records & Clinical Reconciliation ---
+// ============================================================================
+// PHASE 44: EXTERNAL MEDICAL RECORDS & RECONCILIATION
+// ============================================================================
 
-export async function listExternalRecordsFromFirestore(params?: {
-  branchId?: string;
-  patientId?: string;
-  maxResults?: number;
-}): Promise<ExternalMedicalRecord[]> {
-  if (isFirestoreConfiguredClientOnly()) {
-    return [];
-  }
-  const maxResults = params?.maxResults || 200;
+export async function listExternalRecordsFromFirestore(
+  role?: StaffRole,
+  maxResults: number = 200
+): Promise<ExternalMedicalRecord[]> {
+  if (!db || role === 'Accountant' || role === 'Pharmacist') return [];
   try {
-    const constraints: any[] = [orderBy('createdAt', 'desc'), limit(maxResults)];
-    if (params?.patientId) {
-      constraints.unshift(where('patientId', '==', params.patientId));
-    } else if (params?.branchId) {
-      constraints.unshift(where('branchId', '==', params.branchId));
-    }
-    const q = query(collection(db, 'externalMedicalRecords'), ...constraints);
-    const snap = await getDocs(q);
+    const snap = await getDocs(
+      query(collection(db, 'externalMedicalRecords'), limit(maxResults))
+    );
     return snap.docs.map((d) => d.data() as ExternalMedicalRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'externalMedicalRecords');
@@ -3978,74 +3189,400 @@ export async function listExternalRecordsFromFirestore(params?: {
 }
 
 export async function createExternalRecordInFirestore(
-  record: ExternalMedicalRecord,
-  auditEvent?: PatientDocumentAuditEvent
+  record: ExternalMedicalRecord
 ): Promise<boolean> {
+  if (!db) return false;
   try {
-    if (auditEvent) {
-      const batch = writeBatch(db);
-      batch.set(
-        doc(db, 'externalMedicalRecords', record.id),
-        stripUndefinedFields(record)
-      );
-      batch.set(
-        doc(db, 'patientDocumentEvents', auditEvent.id),
-        stripUndefinedFields(auditEvent)
-      );
-      await batch.commit();
-    } else {
-      await setDoc(
-        doc(db, 'externalMedicalRecords', record.id),
-        stripUndefinedFields(record)
-      );
-    }
+    await setDoc(doc(db, 'externalMedicalRecords', record.id), stripUndefinedFields(record));
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.CREATE,
-      `externalMedicalRecords/${record.id}`
-    );
+    handleFirestoreError(err, OperationType.CREATE, `externalMedicalRecords/${record.id}`);
     return false;
   }
 }
 
 export async function updateExternalRecordInFirestore(
   recordId: string,
-  updates: Partial<ExternalMedicalRecord>,
-  auditEvent?: PatientDocumentAuditEvent
+  updates: Partial<ExternalMedicalRecord>
 ): Promise<boolean> {
+  if (!db || !recordId) return false;
   try {
-    if (auditEvent) {
-      const batch = writeBatch(db);
-      batch.update(
-        doc(db, 'externalMedicalRecords', recordId),
-        stripUndefinedFields(updates)
-      );
-      batch.set(
-        doc(db, 'patientDocumentEvents', auditEvent.id),
-        stripUndefinedFields(auditEvent)
-      );
-      await batch.commit();
-    } else {
-      await updateDoc(
-        doc(db, 'externalMedicalRecords', recordId),
-        stripUndefinedFields(updates)
-      );
-    }
+    await updateDoc(doc(db, 'externalMedicalRecords', recordId), stripUndefinedFields(updates));
     return true;
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.UPDATE,
-      `externalMedicalRecords/${recordId}`
-    );
+    handleFirestoreError(err, OperationType.UPDATE, `externalMedicalRecords/${recordId}`);
     return false;
   }
 }
 
+// ============================================================================
+// PHASE 45: PATIENT ALLERGIES & ADVERSE DRUG REACTIONS (ADR)
+// ============================================================================
 
+export async function createPatientAllergyInFirestore(
+  record: PatientAllergyRecord
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'patientAllergies', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `patientAllergies/${record.id}`);
+    return false;
+  }
+}
 
+export async function updatePatientAllergyInFirestore(
+  allergyId: string,
+  updates: Partial<PatientAllergyRecord>
+): Promise<boolean> {
+  if (!db || !allergyId) return false;
+  try {
+    await updateDoc(doc(db, 'patientAllergies', allergyId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `patientAllergies/${allergyId}`);
+    return false;
+  }
+}
 
+export async function listPatientAllergiesFromFirestore(params?: {
+  patientId?: string;
+  branchId?: string;
+  maxResults?: number;
+}): Promise<PatientAllergyRecord[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    const hasFilter = Boolean(params?.patientId || params?.branchId);
+    if (params?.patientId) {
+      constraints.push(where('patientId', '==', params.patientId));
+    } else if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    }
+    if (!hasFilter) {
+      constraints.push(orderBy('createdAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'patientAllergies'), ...constraints));
+    const list = snap.docs.map((d) => d.data() as PatientAllergyRecord);
+    return list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientAllergies');
+    return [];
+  }
+}
 
+export async function createAdrInFirestore(
+  record: AdverseDrugReactionRecord
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'adverseDrugReactions', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `adverseDrugReactions/${record.id}`);
+    return false;
+  }
+}
+
+export async function updateAdrInFirestore(
+  adrId: string,
+  updates: Partial<AdverseDrugReactionRecord>
+): Promise<boolean> {
+  if (!db || !adrId) return false;
+  try {
+    await updateDoc(doc(db, 'adverseDrugReactions', adrId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `adverseDrugReactions/${adrId}`);
+    return false;
+  }
+}
+
+export async function listAdrsFromFirestore(params?: {
+  patientId?: string;
+  branchId?: string;
+  maxResults?: number;
+}): Promise<AdverseDrugReactionRecord[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    const hasFilter = Boolean(params?.patientId || params?.branchId);
+    if (params?.patientId) {
+      constraints.push(where('patientId', '==', params.patientId));
+    } else if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    }
+    if (!hasFilter) {
+      constraints.push(orderBy('createdAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'adverseDrugReactions'), ...constraints));
+    const list = snap.docs.map((d) => d.data() as AdverseDrugReactionRecord);
+    return list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'adverseDrugReactions');
+    return [];
+  }
+}
+
+export async function confirmAdrWithAllergyInFirestore(params: {
+  adr: AdverseDrugReactionRecord;
+  newAllergy?: PatientAllergyRecord;
+}): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'adverseDrugReactions', params.adr.id),
+      stripUndefinedFields(params.adr),
+      { merge: true }
+    );
+    if (params.newAllergy) {
+      batch.set(
+        doc(db, 'patientAllergies', params.newAllergy.id),
+        stripUndefinedFields(params.newAllergy)
+      );
+    }
+    await batch.commit();
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `adverseDrugReactions/${params.adr.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 46: CHRONIC DISEASE REGISTRY & LONGITUDINAL PATIENT MONITORING
+// ============================================================================
+
+export async function createChronicConditionInFirestore(
+  record: ChronicConditionRecord
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'chronicConditions', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `chronicConditions/${record.id}`);
+    return false;
+  }
+}
+
+export async function updateChronicConditionInFirestore(
+  conditionId: string,
+  updates: Partial<ChronicConditionRecord>
+): Promise<boolean> {
+  if (!db || !conditionId) return false;
+  try {
+    await updateDoc(doc(db, 'chronicConditions', conditionId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `chronicConditions/${conditionId}`);
+    return false;
+  }
+}
+
+export async function listChronicConditionsFromFirestore(params?: {
+  patientId?: string;
+  branchId?: string;
+  maxResults?: number;
+}): Promise<ChronicConditionRecord[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    const hasFilter = Boolean(params?.patientId || params?.branchId);
+    if (params?.patientId) {
+      constraints.push(where('patientId', '==', params.patientId));
+    } else if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    }
+    if (!hasFilter) {
+      constraints.push(orderBy('createdAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'chronicConditions'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as ChronicConditionRecord)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'chronicConditions');
+    return [];
+  }
+}
+
+export async function createMonitoringPlanInFirestore(
+  record: DoctorMonitoringPlanRecord
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'monitoringPlans', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `monitoringPlans/${record.id}`);
+    return false;
+  }
+}
+
+export async function updateMonitoringPlanInFirestore(
+  planId: string,
+  updates: Partial<DoctorMonitoringPlanRecord>
+): Promise<boolean> {
+  if (!db || !planId) return false;
+  try {
+    await updateDoc(doc(db, 'monitoringPlans', planId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `monitoringPlans/${planId}`);
+    return false;
+  }
+}
+
+export async function listMonitoringPlansFromFirestore(params?: {
+  patientId?: string;
+  branchId?: string;
+  maxResults?: number;
+}): Promise<DoctorMonitoringPlanRecord[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    const hasFilter = Boolean(params?.patientId || params?.branchId);
+    if (params?.patientId) {
+      constraints.push(where('patientId', '==', params.patientId));
+    } else if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    }
+    if (!hasFilter) {
+      constraints.push(orderBy('createdAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'monitoringPlans'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as DoctorMonitoringPlanRecord)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'monitoringPlans');
+    return [];
+  }
+}
+
+export async function createChronicReviewInFirestore(
+  record: ChronicReviewRecord
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'chronicReviews', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `chronicReviews/${record.id}`);
+    return false;
+  }
+}
+
+export async function updateChronicReviewInFirestore(
+  reviewId: string,
+  updates: Partial<ChronicReviewRecord>
+): Promise<boolean> {
+  if (!db || !reviewId) return false;
+  try {
+    await updateDoc(doc(db, 'chronicReviews', reviewId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `chronicReviews/${reviewId}`);
+    return false;
+  }
+}
+
+export async function listChronicReviewsFromFirestore(params?: {
+  patientId?: string;
+  branchId?: string;
+  maxResults?: number;
+}): Promise<ChronicReviewRecord[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    const hasFilter = Boolean(params?.patientId || params?.branchId);
+    if (params?.patientId) {
+      constraints.push(where('patientId', '==', params.patientId));
+    } else if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    }
+    if (!hasFilter) {
+      constraints.push(orderBy('createdAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'chronicReviews'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as ChronicReviewRecord)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'chronicReviews');
+    return [];
+  }
+}
+
+export async function createSelfMeasurementInFirestore(
+  record: PatientSelfMeasurementRecord
+): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'patientSelfMeasurements', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `patientSelfMeasurements/${record.id}`);
+    return false;
+  }
+}
+
+export async function updateSelfMeasurementInFirestore(
+  measurementId: string,
+  updates: Partial<PatientSelfMeasurementRecord>
+): Promise<boolean> {
+  if (!db || !measurementId) return false;
+  try {
+    await updateDoc(
+      doc(db, 'patientSelfMeasurements', measurementId),
+      stripUndefinedFields(updates)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `patientSelfMeasurements/${measurementId}`);
+    return false;
+  }
+}
+
+export async function listSelfMeasurementsFromFirestore(params?: {
+  patientId?: string;
+  branchId?: string;
+  maxResults?: number;
+}): Promise<PatientSelfMeasurementRecord[]> {
+  if (!db) return [];
+  const maxResults = params?.maxResults || 300;
+  try {
+    const constraints: QueryConstraint[] = [];
+    const hasFilter = Boolean(params?.patientId || params?.branchId);
+    if (params?.patientId) {
+      constraints.push(where('patientId', '==', params.patientId));
+    } else if (params?.branchId) {
+      constraints.push(where('branchId', '==', params.branchId));
+    }
+    if (!hasFilter) {
+      constraints.push(orderBy('recordedAt', 'desc'));
+    }
+    constraints.push(limit(maxResults));
+    const snap = await getDocs(query(collection(db, 'patientSelfMeasurements'), ...constraints));
+    return snap.docs
+      .map((d) => d.data() as PatientSelfMeasurementRecord)
+      .sort((a, b) => (b.recordedAt || '').localeCompare(a.recordedAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientSelfMeasurements');
+    return [];
+  }
+}
 

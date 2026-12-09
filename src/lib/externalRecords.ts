@@ -222,7 +222,7 @@ export function detectDuplicateExternalRecord(
     const metaMatch = patientRecords.find(
       (r) =>
         r.documentDate === candidate.documentDate &&
-        r.sourceOrganization.trim().toLowerCase() === candidate.sourceOrganization.trim().toLowerCase() &&
+        (r.sourceOrganization || '').trim().toLowerCase() === candidate.sourceOrganization!.trim().toLowerCase() &&
         r.category === candidate.category
     );
     if (metaMatch) {
@@ -279,7 +279,7 @@ export function claimRecordForReviewHelper(
     ...record,
     status: 'Under Doctor Review',
     assignedDoctorUid: doctor.uid,
-    assignedDoctorName: doctor.name,
+    assignedDoctorName: doctor.name.startsWith('Dr.') ? doctor.name : `Dr. ${doctor.name}`,
     reviewClaimedAt: now,
     updatedAt: now,
     updatedByUid: doctor.uid,
@@ -348,15 +348,16 @@ export function acceptExternalRecordHelper(
     releasedByDoctorUid: input.releaseToPatientPortal !== false ? doctor.uid : undefined,
   };
 
+  const doctorDisplayName = doctor.name.startsWith('Dr.') ? doctor.name : `Dr. ${doctor.name}`;
   const updated: ExternalMedicalRecord = {
     ...record,
     status: 'Accepted',
     assignedDoctorUid: doctor.uid,
-    assignedDoctorName: doctor.name,
+    assignedDoctorName: doctorDisplayName,
     reconciliation,
     rejectionReason: undefined,
     clarificationRequest: undefined,
-    timelineBadgeLabel: `[EXTERNAL RECORD — Verified by Dr. ${doctor.name}]`,
+    timelineBadgeLabel: `[EXTERNAL RECORD — Verified by ${doctorDisplayName}]`,
     updatedAt: now,
     updatedByUid: doctor.uid,
     history: [
@@ -365,8 +366,8 @@ export function acceptExternalRecordHelper(
         'Doctor Acceptance',
         record.status,
         'Accepted',
-        doctor,
-        input.notes || `Reconciled and accepted into patient timeline by Dr. ${doctor.name}.`,
+        { ...doctor, name: doctorDisplayName },
+        input.notes || `Reconciled and accepted into patient timeline by ${doctorDisplayName}.`,
         input.summary.trim()
       ),
     ],

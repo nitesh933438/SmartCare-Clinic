@@ -31,6 +31,8 @@ export const hi: TranslationKey = {
     serviceQuality: 'फीडबैक एवं सेवा गुणवत्ता',
     medicalCertificates: 'चिकित्सा प्रमाणपत्र',
     externalRecords: 'बाहरी मेडिकल रिकॉर्ड्स (External Records)',
+    allergiesAdr: 'एलर्जी एवं दवा प्रतिक्रिया (ADR)',
+    chronicDisease: 'दीर्घकालिक रोग रजिस्ट्री',
     staffRoles: 'कर्मचारी एवं भूमिकाएं',
     auditLogs: 'ऑडिट लॉग्स',
     settings: 'सेटिंग्स',
