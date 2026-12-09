@@ -55,6 +55,9 @@ const PATIENT_2: Patient = {
 const DOCTOR_SHARMA: DoctorSetting = {
   id: 'doc-1',
   name: 'Dr. Rajesh Sharma',
+  qualification: 'MBBS, MD (Medicine)',
+  registrationNumber: 'MCI-2016-44120',
+  specialization: 'Internal Medicine',
   department: 'General Internal Medicine',
   workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
   workingHours: '09:00 AM - 02:00 PM',
@@ -64,14 +67,28 @@ const DOCTOR_SHARMA: DoctorSetting = {
   active: true,
   branchIds: ['branch-main'],
   roomNumber: 'Consultation Room 101',
+  updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
 const SETTINGS: ClinicSettings = {
   id: 'settings',
   clinicName: 'SmartCare Clinic',
+  tagline: 'Integrated OPD Clinic',
+  phone: '+91 22 4000 1000',
+  email: 'info@smartcareclinic.example.com',
+  address: '101 Healthcare Plaza, Mumbai',
+  gstin: '27AABCS1429B1Z5',
+  drugLicense: 'MH-MZ2-104212',
+  openingHours: '08:00',
+  closingHours: '20:00',
+  weeklyHolidays: ['Sunday'],
+  timezone: 'Asia/Kolkata',
+  currency: 'INR',
+  invoicePrefix: 'SC-INV',
+  prescriptionHeader: 'SmartCare Clinic OPD',
+  prescriptionFooter: 'Valid with doctor signature',
   defaultConsultationFee: 500,
   defaultSlotDurationMinutes: 15,
-  currencySymbol: '₹',
 };
 
 describe('Phase 57 — Patient Portal Self-Service & Appointment Management', () => {

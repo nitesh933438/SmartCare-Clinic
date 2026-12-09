@@ -725,7 +725,9 @@ service cloud.firestore {
           'appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal',
           'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans',
           'procedures', 'vaccinations', 'service_quality', 'medical_certificates',
-          'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa'
+          'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa',
+          'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control',
+          'quality_management', 'legal_documents', 'procurement'
         ] &&
         data.recipientRoles is list && data.recipientRoles.size() <= 5 &&
         data.readByUids is list && data.readByUids.size() <= 200 &&
@@ -4040,6 +4042,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // --- Phase 59 & Phase 60: Clinic Assets, Maintenance Requests, Work Orders & Service Vendors ---
+    function isValidClinicAsset(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.assetCode is string && data.assetCode.size() > 0 && data.assetCode.size() <= 64 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        data.category in ['Diagnostic Equipment', 'Imaging Device', 'Laboratory Analyzer', 'IT & Computing', 'Surgical & Procedural', 'General Facility', 'Emergency & Resuscitation'] &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
+        data.purchaseCostPaise is int && data.purchaseCostPaise >= 0 &&
+        data.operationalStatus in ['Active', 'Under Maintenance', 'Under Repair', 'Out of Service', 'Retired', 'Disposed'] &&
+        data.requiresCalibration is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     function isValidMaintenanceRequest(data) {
       return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
         data.requestCode is string && data.requestCode.size() > 0 && data.requestCode.size() <= 64 &&
@@ -4049,11 +4066,13 @@ service cloud.firestore {
         isValidBranchId(data.branchId) &&
         data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
         data.location is string && data.location.size() > 0 && data.location.size() <= 128 &&
-        data.requesterUid is string && data.requesterUid.size() <= 128 &&
-        data.requesterName is string && data.requesterName.size() <= 128 &&
+        data.requesterUid is string && data.requesterUid.size() > 0 && data.requesterUid.size() <= 128 &&
+        data.requesterName is string && data.requesterName.size() > 0 && data.requesterName.size() <= 128 &&
+        data.requesterRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
         data.status in ['Submitted', 'Under Review', 'Approved', 'Rejected', 'Assigned', 'In Progress', 'On Hold', 'Completed', 'Cancelled'] &&
-        data.statusHistory is list &&
-        data.createdAt is string && data.createdAt.size() <= 64;
+        data.statusHistory is list && data.statusHistory.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
     function isValidWorkOrder(data) {
@@ -4062,15 +4081,16 @@ service cloud.firestore {
         data.requestId is string && data.requestId.size() > 0 && data.requestId.size() <= 128 &&
         isValidBranchId(data.branchId) &&
         data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
-        data.expectedCompletionDate is string && data.expectedCompletionDate.size() <= 32 &&
+        data.expectedCompletionDate is string && data.expectedCompletionDate.size() > 0 && data.expectedCompletionDate.size() <= 32 &&
         data.partsUsed is list &&
-        data.partsCostPaise is number && data.partsCostPaise >= 0 &&
-        data.serviceCostPaise is number && data.serviceCostPaise >= 0 &&
-        data.estimatedCostPaise is number && data.estimatedCostPaise >= 0 &&
-        data.actualCostPaise is number && data.actualCostPaise >= 0 &&
+        data.partsCostPaise is int && data.partsCostPaise >= 0 &&
+        data.serviceCostPaise is int && data.serviceCostPaise >= 0 &&
+        data.estimatedCostPaise is int && data.estimatedCostPaise >= 0 &&
+        data.actualCostPaise is int && data.actualCostPaise >= 0 &&
         data.status in ['Draft', 'Assigned', 'In Progress', 'Awaiting Parts', 'Completed', 'Cancelled'] &&
-        data.statusHistory is list &&
-        data.createdAt is string && data.createdAt.size() <= 64;
+        data.statusHistory is list && data.statusHistory.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
     function isValidServiceVendor(data) {
@@ -4081,41 +4101,88 @@ service cloud.firestore {
         data.contactPerson is string && data.contactPerson.size() > 0 && data.contactPerson.size() <= 128 &&
         data.phone is string && data.phone.size() > 0 && data.phone.size() <= 32 &&
         data.email is string && data.email.size() > 0 && data.email.size() <= 128 &&
+        data.address is string && data.address.size() > 0 && data.address.size() <= 256 &&
         isValidBranchId(data.branchId) &&
         data.status in ['Active', 'Inactive'] &&
-        data.createdAt is string && data.createdAt.size() <= 64;
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /clinicAssets/{assetId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(assetId) &&
+        isStaffUser() &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidClinicAsset(incoming()) &&
+        incoming().id == assetId;
+      allow update: if isValidId(assetId) &&
+        isStaffUser() &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidClinicAsset(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().assetCode == existing().assetCode &&
+        (!(incoming().operationalStatus in ['Retired', 'Disposed']) || isAdmin());
+      allow delete: if false;
     }
 
     match /maintenanceRequests/{reqId} {
-      allow read: if isStaffUser();
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
       allow create: if isValidId(reqId) &&
-        isStaffUser() &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
         isValidMaintenanceRequest(incoming()) &&
-        incoming().id == reqId;
+        incoming().id == reqId &&
+        incoming().status == 'Submitted' &&
+        (isAdmin() || incoming().requesterUid == request.auth.uid) &&
+        (userRole() != 'Receptionist' || incoming().category != 'Medical Equipment');
       allow update: if isValidId(reqId) &&
         isStaffUser() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
         isValidMaintenanceRequest(incoming()) &&
-        incoming().id == existing().id;
+        incoming().id == existing().id &&
+        incoming().requestCode == existing().requestCode &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().statusHistory.size() >= existing().statusHistory.size() &&
+        (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          (
+            isNonAccountantStaff() &&
+            existing().requesterUid == request.auth.uid &&
+            existing().status == 'Submitted' &&
+            incoming().status == 'Cancelled'
+          )
+        );
       allow delete: if false;
     }
 
     match /workOrders/{woId} {
-      allow read: if isStaffUser();
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
       allow create: if isValidId(woId) &&
         isStaffUser() &&
-        (isAdmin() || userRole() == 'Doctor') &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
         isValidWorkOrder(incoming()) &&
         incoming().id == woId;
       allow update: if isValidId(woId) &&
         isStaffUser() &&
-        (isAdmin() || userRole() == 'Doctor') &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
         isValidWorkOrder(incoming()) &&
-        incoming().id == existing().id;
+        incoming().id == existing().id &&
+        incoming().workOrderCode == existing().workOrderCode &&
+        incoming().requestId == existing().requestId &&
+        incoming().statusHistory.size() >= existing().statusHistory.size();
       allow delete: if false;
     }
 
     match /serviceVendors/{vendorId} {
-      allow read: if isStaffUser();
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
       allow create: if isValidId(vendorId) &&
         isAdmin() &&
         isValidServiceVendor(incoming()) &&
@@ -4123,10 +4190,1826 @@ service cloud.firestore {
       allow update: if isValidId(vendorId) &&
         isAdmin() &&
         isValidServiceVendor(incoming()) &&
-        incoming().id == existing().id;
+        incoming().id == existing().id &&
+        incoming().vendorCode == existing().vendorCode;
       allow delete: if false;
+    }
+
+    // --- Phase 61: Biomedical Waste Management & Disposal Tracking (LOCAL RULES ONLY) ---
+    function isValidWasteUnit(unit) {
+      return unit in ['kg', 'g', 'liters', 'containers', 'bags', 'boxes'];
+    }
+
+    function isValidWasteCategoryConfig(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.categoryCode is string && data.categoryCode.size() > 0 && data.categoryCode.size() <= 64 &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 120 &&
+        data.categoryType in [
+          'General Non-Hazardous Waste',
+          'Biomedical Infectious Waste',
+          'Sharps Waste',
+          'Contaminated Recyclable Waste',
+          'Pharmaceutical Waste',
+          'Other Configured Clinic Waste'
+        ] &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 500 &&
+        data.segregationInstructions is string && data.segregationInstructions.size() >= 5 && data.segregationInstructions.size() <= 1000 &&
+        isValidWasteUnit(data.defaultUnit) &&
+        data.maxStorageHours is number && data.maxStorageHours >= 1 && data.maxStorageHours <= 720 &&
+        data.active is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWasteCollection(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.collectionCode is string && data.collectionCode.size() > 0 && data.collectionCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.room is string && data.room.size() >= 1 && data.room.size() <= 80 &&
+        data.collectionDate is string && data.collectionDate.size() == 10 &&
+        data.collectionTime is string && data.collectionTime.size() == 5 &&
+        data.categoryId is string && data.categoryId.size() > 0 && data.categoryId.size() <= 128 &&
+        data.categoryName is string && data.categoryName.size() > 0 && data.categoryName.size() <= 120 &&
+        data.categoryType in [
+          'General Non-Hazardous Waste',
+          'Biomedical Infectious Waste',
+          'Sharps Waste',
+          'Contaminated Recyclable Waste',
+          'Pharmaceutical Waste',
+          'Other Configured Clinic Waste'
+        ] &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000 &&
+        isValidWasteUnit(data.unit) &&
+        data.responsibleStaffUid is string && data.responsibleStaffUid.size() > 0 && data.responsibleStaffUid.size() <= 128 &&
+        data.responsibleStaffName is string && data.responsibleStaffName.size() > 0 && data.responsibleStaffName.size() <= 128 &&
+        data.status in ['Recorded', 'Verified', 'In Temporary Storage', 'Pending Handover', 'Handed Over', 'Disposal Confirmed', 'Exception'] &&
+        data.verified is bool &&
+        data.custodyHistory is list && data.custodyHistory.size() >= 1 &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWasteStorageLocation(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.locationCode is string && data.locationCode.size() > 0 && data.locationCode.size() <= 64 &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 120 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.roomOrArea is string && data.roomOrArea.size() >= 2 && data.roomOrArea.size() <= 120 &&
+        data.maxHoldingHours is number && data.maxHoldingHours >= 1 && data.maxHoldingHours <= 720 &&
+        data.active is bool &&
+        data.categoryStock is map &&
+        data.stockHistory is list &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWasteAgency(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.agencyCode is string && data.agencyCode.size() > 0 && data.agencyCode.size() <= 64 &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 128 &&
+        data.authorizationReference is string && data.authorizationReference.size() >= 3 && data.authorizationReference.size() <= 100 &&
+        data.contactPerson is string && data.contactPerson.size() >= 2 && data.contactPerson.size() <= 128 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+        data.email is string && data.email.size() <= 128 &&
+        data.address is string && data.address.size() >= 5 && data.address.size() <= 256 &&
+        data.branchIds is list && data.branchIds.size() >= 1 && data.branchIds.size() <= 50 &&
+        data.acceptedCategoryIds is list && data.acceptedCategoryIds.size() >= 1 && data.acceptedCategoryIds.size() <= 50 &&
+        data.serviceFeePaisePerPickup is int && data.serviceFeePaisePerPickup >= 0 &&
+        data.active is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWasteHandover(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.handoverCode is string && data.handoverCode.size() > 0 && data.handoverCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.agencyId is string && data.agencyId.size() > 0 && data.agencyId.size() <= 128 &&
+        data.agencyName is string && data.agencyName.size() > 0 && data.agencyName.size() <= 128 &&
+        data.collectionIds is list && data.collectionIds.size() >= 1 && data.collectionIds.size() <= 100 &&
+        data.categoryId is string && data.categoryId.size() > 0 && data.categoryId.size() <= 128 &&
+        data.categoryName is string && data.categoryName.size() > 0 && data.categoryName.size() <= 120 &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000 &&
+        isValidWasteUnit(data.unit) &&
+        data.handoverDate is string && data.handoverDate.size() == 10 &&
+        data.handoverTime is string && data.handoverTime.size() == 5 &&
+        data.receivingPersonName is string && data.receivingPersonName.size() >= 2 && data.receivingPersonName.size() <= 120 &&
+        data.manifestReferenceNumber is string && data.manifestReferenceNumber.size() >= 3 && data.manifestReferenceNumber.size() <= 80 &&
+        data.documentStorageKeys is list && data.documentStorageKeys.size() >= 1 && data.documentStorageKeys.size() <= 10 &&
+        data.serviceChargePaise is int && data.serviceChargePaise >= 0 &&
+        data.status in ['Pending Handover', 'Handed Over', 'Disposal Confirmed', 'Exception'] &&
+        data.approvedByUid is string && data.approvedByUid.size() > 0 && data.approvedByUid.size() <= 128 &&
+        data.chainOfCustody is list && data.chainOfCustody.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWasteDisposal(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.disposalCode is string && data.disposalCode.size() > 0 && data.disposalCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.handoverId is string && data.handoverId.size() > 0 && data.handoverId.size() <= 128 &&
+        data.handoverCode is string && data.handoverCode.size() > 0 && data.handoverCode.size() <= 64 &&
+        data.collectionIds is list && data.collectionIds.size() >= 1 && data.collectionIds.size() <= 100 &&
+        data.agencyId is string && data.agencyId.size() > 0 && data.agencyId.size() <= 128 &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000 &&
+        isValidWasteUnit(data.unit) &&
+        data.disposalDate is string && data.disposalDate.size() == 10 &&
+        data.disposalMethodReference is string && data.disposalMethodReference.size() >= 3 && data.disposalMethodReference.size() <= 200 &&
+        data.certificateOrManifestRef is string && data.certificateOrManifestRef.size() >= 3 && data.certificateOrManifestRef.size() <= 100 &&
+        data.documentStorageKeys is list && data.documentStorageKeys.size() >= 1 && data.documentStorageKeys.size() <= 10 &&
+        data.disposalFeePaise is int && data.disposalFeePaise >= 0 &&
+        data.status in ['Disposal Confirmed', 'Exception'] &&
+        data.verifiedByUid is string && data.verifiedByUid.size() > 0 && data.verifiedByUid.size() <= 128 &&
+        data.auditHistory is list && data.auditHistory.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWasteChecklist(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.checklistCode is string && data.checklistCode.size() > 0 && data.checklistCode.size() <= 64 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.inspectionDate is string && data.inspectionDate.size() == 10 &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        data.status in ['Active Template', 'Completed Snapshot'] &&
+        data.immutableSnapshot is bool &&
+        data.internalOperationalOnlyNotice == true &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidWasteException(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.exceptionCode is string && data.exceptionCode.size() > 0 && data.exceptionCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.exceptionType in [
+          'Missing Document',
+          'Segregation Mistake',
+          'Delayed Collection',
+          'Overdue Temporary Storage',
+          'Quantity Discrepancy',
+          'Safety Hazard',
+          'Other Exception'
+        ] &&
+        data.severity in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1000 &&
+        data.reportedByUid is string && data.reportedByUid.size() > 0 && data.reportedByUid.size() <= 128 &&
+        data.status in ['Open', 'Corrective Action Assigned', 'In Progress', 'Resolved', 'Closed'] &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /wasteCategories/{categoryId} {
+      allow read: if isStaffUser();
+      allow create: if isValidId(categoryId) &&
+        isAdmin() &&
+        isValidWasteCategoryConfig(incoming()) &&
+        incoming().id == categoryId;
+      allow update: if isValidId(categoryId) &&
+        isAdmin() &&
+        isValidWasteCategoryConfig(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().categoryCode == existing().categoryCode;
+      allow delete: if false;
+    }
+
+    match /wasteCollections/{collectionId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(collectionId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWasteCollection(incoming()) &&
+        incoming().id == collectionId &&
+        incoming().status == 'Recorded' &&
+        incoming().verified == false &&
+        (isAdmin() || incoming().createdByUid == request.auth.uid) &&
+        (userRole() != 'Receptionist' || incoming().categoryType == 'General Non-Hazardous Waste') &&
+        (userRole() != 'Pharmacist' || incoming().categoryType in ['Pharmaceutical Waste', 'General Non-Hazardous Waste']);
+      allow update: if isValidId(collectionId) &&
+        isStaffUser() &&
+        (isAdmin() || isDoctorRoleOnly() || (hasRole('Pharmacist') && existing().categoryType == 'Pharmaceutical Waste' && incoming().status == 'In Temporary Storage')) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWasteCollection(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().collectionCode == existing().collectionCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().categoryId == existing().categoryId &&
+        incoming().quantity == existing().quantity &&
+        incoming().unit == existing().unit &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().custodyHistory.size() >= existing().custodyHistory.size() &&
+        (incoming().status != 'Disposal Confirmed' || isAdmin() || isDoctorRoleOnly());
+      allow delete: if false;
+    }
+
+    match /wasteStorageLocations/{locationId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(locationId) &&
+        isAdmin() &&
+        isValidWasteStorageLocation(incoming()) &&
+        incoming().id == locationId;
+      allow update: if isValidId(locationId) &&
+        isStaffUser() &&
+        (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWasteStorageLocation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().locationCode == existing().locationCode &&
+        incoming().stockHistory.size() >= existing().stockHistory.size();
+      allow delete: if false;
+    }
+
+    match /wasteAgencies/{agencyId} {
+      allow read: if isStaffUser();
+      allow create: if isValidId(agencyId) &&
+        isAdmin() &&
+        isValidWasteAgency(incoming()) &&
+        incoming().id == agencyId;
+      allow update: if isValidId(agencyId) &&
+        isAdmin() &&
+        isValidWasteAgency(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().agencyCode == existing().agencyCode;
+      allow delete: if false;
+    }
+
+    match /wasteHandovers/{handoverId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(handoverId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWasteHandover(incoming()) &&
+        incoming().id == handoverId &&
+        incoming().status == 'Handed Over' &&
+        (isAdmin() || incoming().approvedByUid == request.auth.uid);
+      allow update: if isValidId(handoverId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWasteHandover(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().handoverCode == existing().handoverCode &&
+        incoming().agencyId == existing().agencyId &&
+        incoming().chainOfCustody.size() >= existing().chainOfCustody.size();
+      allow delete: if false;
+    }
+
+    match /wasteDisposals/{disposalId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(disposalId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWasteDisposal(incoming()) &&
+        incoming().id == disposalId &&
+        (isAdmin() || incoming().verifiedByUid == request.auth.uid);
+      allow update, delete: if false;
+    }
+
+    match /wasteComplianceChecklists/{checklistId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(checklistId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWasteChecklist(incoming()) &&
+        incoming().id == checklistId;
+      allow update: if isValidId(checklistId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        existing().immutableSnapshot == false &&
+        isValidWasteChecklist(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().checklistCode == existing().checklistCode;
+      allow delete: if false;
+    }
+
+    match /wasteExceptions/{exceptionId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(exceptionId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidWasteException(incoming()) &&
+        incoming().id == exceptionId &&
+        incoming().status == 'Open' &&
+        (isAdmin() || incoming().reportedByUid == request.auth.uid);
+      allow update: if isValidId(exceptionId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Closed' &&
+        isValidWasteException(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().exceptionCode == existing().exceptionCode &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          ('assignedToUid' in existing() && existing().assignedToUid == request.auth.uid && incoming().status == 'Resolved')
+        );
+      allow delete: if false;
+    }
+
+    // --- Phase 62: Clinic Fire Safety, Emergency Preparedness & Incident Management (LOCAL RULES ONLY) ---
+    function isValidBranchEmergencyProfile(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.profileCode is string && data.profileCode.size() > 0 && data.profileCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.branchName is string && data.branchName.size() >= 2 && data.branchName.size() <= 128 &&
+        data.emergencyContacts is list && data.emergencyContacts.size() >= 1 && data.emergencyContacts.size() <= 50 &&
+        data.procedures is list && data.procedures.size() <= 50 &&
+        data.assemblyPoints is list && data.assemblyPoints.size() <= 30 &&
+        data.evacuationRoutes is list && data.evacuationRoutes.size() <= 50 &&
+        data.emergencyExits is list && data.emergencyExits.size() <= 50 &&
+        data.informationalOnlyNotice == true &&
+        data.internalComplianceDisclaimer is string && data.internalComplianceDisclaimer.size() <= 600 &&
+        data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEmergencyEquipment(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.equipmentCode is string && data.equipmentCode.size() > 0 && data.equipmentCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 120 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        data.equipmentType in [
+          'Fire Extinguisher', 'Fire Alarm Panel', 'Smoke / Heat Detector',
+          'Emergency Lighting', 'First-Aid Kit', 'Fire Blanket / Hydrant',
+          'Exit Signage', 'Other Safety Equipment'
+        ] &&
+        data.maintenanceStatus in ['Normal', 'Maintenance Required', 'Under Maintenance', 'Pending Verification', 'Decommissioned'] &&
+        data.status in ['Operational', 'Inspection Due', 'Overdue', 'Deficiency Reported', 'Maintenance Requested', 'Out of Service'] &&
+        data.nextInspectionDate is string && data.nextInspectionDate.size() == 10 &&
+        data.inspectionIntervalDays is int && data.inspectionIntervalDays > 0 && data.inspectionIntervalDays <= 3650 &&
+        data.verifiedSafeAfterMaintenance is bool &&
+        data.inspectionHistory is list &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidFireSafetyInspection(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.inspectionCode is string && data.inspectionCode.size() > 0 && data.inspectionCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.inspectionMode in ['Scheduled', 'Ad-Hoc'] &&
+        data.scheduledDate is string && data.scheduledDate.size() == 10 &&
+        data.status in ['Scheduled', 'In Progress', 'Completed', 'Failed', 'Cancelled'] &&
+        data.checklistItems is list && data.checklistItems.size() >= 1 && data.checklistItems.size() <= 60 &&
+        data.responsibleStaffUid is string && data.responsibleStaffUid.size() > 0 && data.responsibleStaffUid.size() <= 128 &&
+        data.verifiedPassed is bool &&
+        data.immutableSnapshot is bool &&
+        data.internalOperationalOnlyNotice == true &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEmergencyIncident(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.incidentCode is string && data.incidentCode.size() > 0 && data.incidentCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.roomOrLocation is string && data.roomOrLocation.size() >= 2 && data.roomOrLocation.size() <= 120 &&
+        data.category in [
+          'Fire / Smoke', 'Evacuation', 'Critical Equipment Failure',
+          'Power / Utility Failure', 'Medical Gas / Oxygen Alert',
+          'Facility Hazard', 'Other Clinic Emergency'
+        ] &&
+        data.incidentDate is string && data.incidentDate.size() == 10 &&
+        data.incidentTime is string && data.incidentTime.size() == 5 &&
+        data.severity in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+        data.immediateResponse is string && data.immediateResponse.size() >= 4 && data.immediateResponse.size() <= 600 &&
+        data.reportedByUid is string && data.reportedByUid.size() > 0 && data.reportedByUid.size() <= 128 &&
+        data.status in ['Reported', 'Under Review', 'Response Active', 'Resolved', 'Closed'] &&
+        data.escalationLevel in [1, 2, 3] &&
+        data.responseActions is list && data.responseActions.size() >= 1 &&
+        (!('safetyCostPaise' in data) || (data.safetyCostPaise is int && data.safetyCostPaise >= 0)) &&
+        data.informationalNoAutoDispatchNotice == true &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEmergencyDrill(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.drillCode is string && data.drillCode.size() > 0 && data.drillCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.drillType in [
+          'Fire Evacuation', 'Smoke & Extinguisher Response',
+          'Power Failure Contingency', 'Emergency Triage & Exit', 'Other Safety Drill'
+        ] &&
+        data.scenarioTitle is string && data.scenarioTitle.size() >= 4 && data.scenarioTitle.size() <= 160 &&
+        data.scenarioDescription is string && data.scenarioDescription.size() >= 5 && data.scenarioDescription.size() <= 1000 &&
+        data.scheduledDate is string && data.scheduledDate.size() == 10 &&
+        data.scheduledTime is string && data.scheduledTime.size() == 5 &&
+        data.status in ['Scheduled', 'In Progress', 'Completed', 'Cancelled'] &&
+        data.leadCoordinatorUid is string && data.leadCoordinatorUid.size() > 0 && data.leadCoordinatorUid.size() <= 128 &&
+        data.participatingStaffUids is list &&
+        data.internalTrainingOnlyNotice == true &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidStaffSafetyTraining(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.trainingCode is string && data.trainingCode.size() > 0 && data.trainingCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.staffUid is string && data.staffUid.size() > 0 && data.staffUid.size() <= 128 &&
+        data.staffName is string && data.staffName.size() >= 2 && data.staffName.size() <= 128 &&
+        data.staffRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.topicTitle is string && data.topicTitle.size() >= 4 && data.topicTitle.size() <= 160 &&
+        data.trainingCategory in [
+          'Fire Safety & Extinguisher Use', 'Evacuation & Assembly Procedures',
+          'Emergency Equipment Familiarization', 'Power / Oxygen Contingency',
+          'General Emergency Preparedness'
+        ] &&
+        data.sessionDate is string && data.sessionDate.size() == 10 &&
+        data.trainerName is string && data.trainerName.size() >= 2 && data.trainerName.size() <= 128 &&
+        data.deliveryMode in ['In-Person Briefing', 'Practical Drill', 'SOP Walkthrough'] &&
+        data.completed is bool &&
+        data.acknowledgedByStaff is bool &&
+        (!('safetyExpensePaise' in data) || (data.safetyExpensePaise is int && data.safetyExpensePaise >= 0)) &&
+        data.internalTrainingOnlyNotice == true &&
+        data.recordedByUid is string && data.recordedByUid.size() > 0 && data.recordedByUid.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidSafetyCorrectiveAction(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.actionCode is string && data.actionCode.size() > 0 && data.actionCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.sourceType in ['Inspection', 'Incident', 'Drill', 'Equipment'] &&
+        data.sourceId is string && data.sourceId.size() > 0 && data.sourceId.size() <= 128 &&
+        data.sourceCode is string && data.sourceCode.size() > 0 && data.sourceCode.size() <= 64 &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+        data.priority in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.assignedToUid is string && data.assignedToUid.size() > 0 && data.assignedToUid.size() <= 128 &&
+        data.targetDate is string && data.targetDate.size() == 10 &&
+        data.status in ['Pending', 'In Progress', 'Completed', 'Verified'] &&
+        data.immutableClosed is bool &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /emergencyPreparednessProfiles/{profileId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(profileId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidBranchEmergencyProfile(incoming()) &&
+        incoming().id == profileId;
+      allow update: if isValidId(profileId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidBranchEmergencyProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().branchId == existing().branchId;
+      allow delete: if false;
+    }
+
+    match /emergencyEquipment/{equipmentId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(equipmentId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEmergencyEquipment(incoming()) &&
+        incoming().id == equipmentId;
+      allow update: if isValidId(equipmentId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEmergencyEquipment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().equipmentCode == existing().equipmentCode &&
+        incoming().branchId == existing().branchId &&
+        (
+          isAdmin() ||
+          (
+            incoming().verifiedSafeAfterMaintenance == false &&
+            incoming().status in ['Deficiency Reported', 'Maintenance Requested', 'Inspection Due']
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /fireSafetyInspections/{inspectionId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(inspectionId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidFireSafetyInspection(incoming()) &&
+        incoming().id == inspectionId &&
+        incoming().verifiedPassed == false;
+      allow update: if isValidId(inspectionId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().immutableSnapshot == false &&
+        isValidFireSafetyInspection(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().inspectionCode == existing().inspectionCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          isAdmin() ||
+          (
+            isDoctorRoleOnly() &&
+            existing().responsibleStaffUid == request.auth.uid &&
+            incoming().verifiedPassed == false &&
+            incoming().status in ['In Progress', 'Completed', 'Failed']
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /emergencyIncidents/{incidentId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(incidentId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEmergencyIncident(incoming()) &&
+        incoming().id == incidentId &&
+        incoming().status == 'Reported' &&
+        (isAdmin() || incoming().reportedByUid == request.auth.uid);
+      allow update: if isValidId(incidentId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Closed' &&
+        isValidEmergencyIncident(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().incidentCode == existing().incidentCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          isAdmin() ||
+          (
+            incoming().status in ['Under Review', 'Response Active'] &&
+            (
+              isDoctorRoleOnly() ||
+              ('assignedResponderUid' in existing() && existing().assignedResponderUid == request.auth.uid)
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /emergencyDrills/{drillId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(drillId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEmergencyDrill(incoming()) &&
+        incoming().id == drillId &&
+        incoming().status == 'Scheduled';
+      allow update: if isValidId(drillId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Completed' &&
+        existing().status != 'Cancelled' &&
+        isValidEmergencyDrill(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().drillCode == existing().drillCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().history.size() >= existing().history.size();
+      allow delete: if false;
+    }
+
+    match /staffSafetyTraining/{trainingId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(trainingId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidStaffSafetyTraining(incoming()) &&
+        incoming().id == trainingId;
+      allow update: if isValidId(trainingId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidStaffSafetyTraining(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().trainingCode == existing().trainingCode &&
+        incoming().branchId == existing().branchId &&
+        (
+          isAdmin() ||
+          (
+            existing().staffUid == request.auth.uid &&
+            incoming().acknowledgedByStaff == true &&
+            incoming().staffUid == existing().staffUid
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /safetyCorrectiveActions/{actionId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(actionId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidSafetyCorrectiveAction(incoming()) &&
+        incoming().id == actionId &&
+        incoming().status == 'Pending' &&
+        incoming().immutableClosed == false;
+      allow update: if isValidId(actionId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().immutableClosed == false &&
+        existing().status != 'Verified' &&
+        isValidSafetyCorrectiveAction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().actionCode == existing().actionCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().sourceId == existing().sourceId &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          isAdmin() ||
+          (
+            existing().assignedToUid == request.auth.uid &&
+            incoming().status in ['In Progress', 'Completed']
+          )
+        );
+      allow delete: if false;
+    }
+
+    // --- Phase 63: Clinic Infection Prevention & Control Management (LOCAL RULES ONLY) ---
+    function isValidIpcPolicy(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.policyCode is string && data.policyCode.size() > 0 && data.policyCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.category in [
+          'Hand Hygiene', 'Environmental Cleaning', 'Equipment Disinfection',
+          'Protective Equipment', 'General Infection Control'
+        ] &&
+        data.instructions is string && data.instructions.size() >= 10 && data.instructions.size() <= 3000 &&
+        data.effectiveDate is string && data.effectiveDate.size() == 10 &&
+        data.reviewDate is string && data.reviewDate.size() == 10 &&
+        data.status in ['Draft', 'Pending Approval', 'Published', 'Inactive'] &&
+        data.active is bool &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        data.versionHistory is list && data.versionHistory.size() >= 1 &&
+        data.regulatoryNonCertificationNotice == true &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidHandHygieneObservation(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.observationCode is string && data.observationCode.size() > 0 && data.observationCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.areaOrLocation is string && data.areaOrLocation.size() >= 2 && data.areaOrLocation.size() <= 120 &&
+        data.observationDate is string && data.observationDate.size() == 10 &&
+        data.observationTime is string && data.observationTime.size() == 5 &&
+        data.shift in ['Morning', 'Afternoon', 'Evening', 'Night'] &&
+        data.observationCategory in [
+          'Before Patient Contact', 'Before Clean / Aseptic Procedure',
+          'After Body Fluid Exposure Risk', 'After Patient Contact',
+          'After Touching Surroundings', 'PPE / Gloving Protocol', 'Other IPC Observation'
+        ] &&
+        data.outcome in ['Compliant', 'Non-Compliant', 'Not Observed'] &&
+        data.observedByUid is string && data.observedByUid.size() > 0 && data.observedByUid.size() <= 128 &&
+        data.zeroPatientPiiNotice == true &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCleaningSchedule(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.scheduleCode is string && data.scheduleCode.size() > 0 && data.scheduleCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.areaType in [
+          'Consultation Room', 'Procedure Area', 'Waiting Area', 'Pharmacy Area',
+          'Laboratory Area', 'Shared Equipment', 'Washroom / Utility', 'General Facility'
+        ] &&
+        data.areaOrEquipmentName is string && data.areaOrEquipmentName.size() >= 2 && data.areaOrEquipmentName.size() <= 140 &&
+        data.cleaningCategory in [
+          'Routine Surface Cleaning', 'Terminal Disinfection', 'Spill Containment',
+          'Pharmacy Counter & Cold-Chain Cleaning', 'Laboratory Bench Disinfection',
+          'High-Touch Point Sanitization'
+        ] &&
+        data.frequency in ['Daily', 'Weekly', 'Monthly', 'Custom'] &&
+        data.assignedStaffUid is string && data.assignedStaffUid.size() > 0 && data.assignedStaffUid.size() <= 128 &&
+        data.nextDueDate is string && data.nextDueDate.size() == 10 &&
+        data.instructions is string && data.instructions.size() >= 5 && data.instructions.size() <= 800 &&
+        data.active is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCleaningTask(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.taskCode is string && data.taskCode.size() > 0 && data.taskCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.areaType in [
+          'Consultation Room', 'Procedure Area', 'Waiting Area', 'Pharmacy Area',
+          'Laboratory Area', 'Shared Equipment', 'Washroom / Utility', 'General Facility'
+        ] &&
+        data.areaOrEquipmentName is string && data.areaOrEquipmentName.size() >= 2 && data.areaOrEquipmentName.size() <= 140 &&
+        data.dueDate is string && data.dueDate.size() == 10 &&
+        data.status in ['Due', 'Completed', 'Delayed', 'Missed', 'Incomplete'] &&
+        data.assignedStaffUid is string && data.assignedStaffUid.size() > 0 && data.assignedStaffUid.size() <= 128 &&
+        data.verified is bool &&
+        data.immutableVerifiedSnapshot is bool &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEquipmentDisinfection(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.disinfectionCode is string && data.disinfectionCode.size() > 0 && data.disinfectionCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.assetId is string && data.assetId.size() > 0 && data.assetId.size() <= 128 &&
+        data.assetCode is string && data.assetCode.size() > 0 && data.assetCode.size() <= 64 &&
+        data.assetName is string && data.assetName.size() >= 2 && data.assetName.size() <= 140 &&
+        data.disinfectionMethod in [
+          'Alcohol Wipe / Spray', 'Chemical Disinfectant Soak',
+          'Autoclave Cycle (Internal Log)', 'UV-C Surface Sanitization',
+          'Manufacturer-Recommended Wipe', 'Other Internal Method'
+        ] &&
+        data.activityDate is string && data.activityDate.size() == 10 &&
+        data.activityTime is string && data.activityTime.size() == 5 &&
+        data.performedByUid is string && data.performedByUid.size() > 0 && data.performedByUid.size() <= 128 &&
+        data.conditionObserved in ['Normal', 'Defect / Contamination Concern'] &&
+        data.verified is bool &&
+        data.automaticallyCertifiedSafe == false &&
+        (!('disinfectionSupplyCostPaise' in data) || (data.disinfectionSupplyCostPaise is int && data.disinfectionSupplyCostPaise >= 0)) &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidIpcIncident(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.incidentCode is string && data.incidentCode.size() > 0 && data.incidentCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.roomOrArea is string && data.roomOrArea.size() >= 2 && data.roomOrArea.size() <= 120 &&
+        data.category in [
+          'Needle-Stick / Sharps Exposure', 'Splash / Mucous Membrane Exposure',
+          'Contaminated Equipment Breach', 'Spill / Biohazard Exposure',
+          'Sterilization / Disinfection Breach', 'Environmental Hygiene Breach',
+          'Other Infection Control Incident'
+        ] &&
+        data.severity in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.incidentDate is string && data.incidentDate.size() == 10 &&
+        data.incidentTime is string && data.incidentTime.size() == 5 &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+        data.immediateAction is string && data.immediateAction.size() >= 4 && data.immediateAction.size() <= 600 &&
+        data.reportedByUid is string && data.reportedByUid.size() > 0 && data.reportedByUid.size() <= 128 &&
+        data.status in ['Reported', 'Under Review', 'Action Required', 'Resolved', 'Closed'] &&
+        (!('ipcExpensePaise' in data) || (data.ipcExpensePaise is int && data.ipcExpensePaise >= 0)) &&
+        data.noAiDiagnosisNotice == true &&
+        data.zeroPatientPiiNotice == true &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidIpcCorrectiveAction(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.actionCode is string && data.actionCode.size() > 0 && data.actionCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.sourceType in ['Audit', 'Hand Hygiene', 'Cleaning Task', 'Equipment Disinfection', 'Incident'] &&
+        data.sourceId is string && data.sourceId.size() > 0 && data.sourceId.size() <= 128 &&
+        data.sourceCode is string && data.sourceCode.size() > 0 && data.sourceCode.size() <= 64 &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+        data.priority in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.assignedToUid is string && data.assignedToUid.size() > 0 && data.assignedToUid.size() <= 128 &&
+        data.targetDate is string && data.targetDate.size() == 10 &&
+        data.status in ['Pending', 'In Progress', 'Completed', 'Verified'] &&
+        data.immutableClosed is bool &&
+        (!('actionExpensePaise' in data) || (data.actionExpensePaise is int && data.actionExpensePaise >= 0)) &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidStaffIpcTraining(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.trainingCode is string && data.trainingCode.size() > 0 && data.trainingCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.staffUid is string && data.staffUid.size() > 0 && data.staffUid.size() <= 128 &&
+        data.staffName is string && data.staffName.size() >= 2 && data.staffName.size() <= 128 &&
+        data.staffRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.topicTitle is string && data.topicTitle.size() >= 4 && data.topicTitle.size() <= 160 &&
+        data.trainingCategory in [
+          'Hand Hygiene & Five Moments', 'PPE Donning & Doffing',
+          'Environmental Cleaning & Disinfection', 'Spill & Exposure Response',
+          'Instrument & Equipment Reprocessing', 'General Infection Prevention'
+        ] &&
+        data.sessionDate is string && data.sessionDate.size() == 10 &&
+        data.refresherCycleDays is int && data.refresherCycleDays >= 7 && data.refresherCycleDays <= 1095 &&
+        data.nextRefresherDueDate is string && data.nextRefresherDueDate.size() == 10 &&
+        data.completed is bool &&
+        data.acknowledgedByStaff is bool &&
+        (!('trainingExpensePaise' in data) || (data.trainingExpensePaise is int && data.trainingExpensePaise >= 0)) &&
+        data.nonCertifyingInternalRecordNotice == true &&
+        data.recordedByUid is string && data.recordedByUid.size() > 0 && data.recordedByUid.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidIpcAudit(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.auditCode is string && data.auditCode.size() > 0 && data.auditCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.auditMode in ['Scheduled', 'Ad-Hoc'] &&
+        data.scheduledDate is string && data.scheduledDate.size() == 10 &&
+        data.status in ['Scheduled', 'In Progress', 'Completed', 'Verified', 'Cancelled'] &&
+        data.checklistItems is list && data.checklistItems.size() >= 1 && data.checklistItems.size() <= 60 &&
+        data.auditorUid is string && data.auditorUid.size() > 0 && data.auditorUid.size() <= 128 &&
+        data.verified is bool &&
+        data.immutableSnapshot is bool &&
+        data.nonCertifyingScoreNotice == true &&
+        (!('auditExpensePaise' in data) || (data.auditExpensePaise is int && data.auditExpensePaise >= 0)) &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /infectionControlPolicies/{policyId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId) &&
+        (isAdmin() || isDoctorRoleOnly() || existing().status == 'Published');
+      allow create: if isValidId(policyId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidIpcPolicy(incoming()) &&
+        incoming().id == policyId;
+      allow update: if isValidId(policyId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidIpcPolicy(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().policyCode == existing().policyCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().versionHistory.size() >= existing().versionHistory.size();
+      allow delete: if false;
+    }
+
+    match /handHygieneObservations/{obsId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(obsId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidHandHygieneObservation(incoming()) &&
+        incoming().id == obsId &&
+        (isAdmin() || incoming().observedByUid == request.auth.uid);
+      allow update: if isValidId(obsId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidHandHygieneObservation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().observationCode == existing().observationCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().observedByUid == existing().observedByUid;
+      allow delete: if false;
+    }
+
+    match /cleaningSchedules/{scheduleId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(scheduleId) &&
+        (isAdmin() || (hasRole('Pharmacist') && incoming().areaType == 'Pharmacy Area')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidCleaningSchedule(incoming()) &&
+        incoming().id == scheduleId;
+      allow update: if isValidId(scheduleId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidCleaningSchedule(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().scheduleCode == existing().scheduleCode &&
+        incoming().branchId == existing().branchId &&
+        (isAdmin() || (hasRole('Pharmacist') && existing().areaType == 'Pharmacy Area'));
+      allow delete: if false;
+    }
+
+    match /cleaningTasks/{taskId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(taskId) &&
+        (isAdmin() || isDoctorRoleOnly() || (hasRole('Pharmacist') && incoming().areaType == 'Pharmacy Area')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidCleaningTask(incoming()) &&
+        incoming().id == taskId &&
+        incoming().verified == false &&
+        incoming().immutableVerifiedSnapshot == false;
+      allow update: if isValidId(taskId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().immutableVerifiedSnapshot == false &&
+        isValidCleaningTask(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().taskCode == existing().taskCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          isAdmin() ||
+          (
+            incoming().verified == false &&
+            incoming().immutableVerifiedSnapshot == false &&
+            (
+              isDoctorRoleOnly() ||
+              existing().assignedStaffUid == request.auth.uid ||
+              (hasRole('Pharmacist') && existing().areaType == 'Pharmacy Area')
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /equipmentDisinfections/{disinfectionId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(disinfectionId) &&
+        (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentDisinfection(incoming()) &&
+        incoming().id == disinfectionId &&
+        incoming().verified == false &&
+        incoming().automaticallyCertifiedSafe == false;
+      allow update: if isValidId(disinfectionId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().verified == false &&
+        isValidEquipmentDisinfection(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().disinfectionCode == existing().disinfectionCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().history.size() >= existing().history.size();
+      allow delete: if false;
+    }
+
+    match /infectionControlIncidents/{incidentId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(incidentId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidIpcIncident(incoming()) &&
+        incoming().id == incidentId &&
+        incoming().status == 'Reported' &&
+        (isAdmin() || incoming().reportedByUid == request.auth.uid);
+      allow update: if isValidId(incidentId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Closed' &&
+        isValidIpcIncident(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().incidentCode == existing().incidentCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().history.size() >= existing().history.size() &&
+        (isAdmin() || incoming().status != 'Closed');
+      allow delete: if false;
+    }
+
+    match /ipcCorrectiveActions/{actionId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(actionId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidIpcCorrectiveAction(incoming()) &&
+        incoming().id == actionId &&
+        incoming().status == 'Pending' &&
+        incoming().immutableClosed == false;
+      allow update: if isValidId(actionId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().immutableClosed == false &&
+        existing().status != 'Verified' &&
+        isValidIpcCorrectiveAction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().actionCode == existing().actionCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().sourceId == existing().sourceId &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          isAdmin() ||
+          (
+            (isDoctorRoleOnly() || existing().assignedToUid == request.auth.uid) &&
+            incoming().status in ['In Progress', 'Completed'] &&
+            incoming().immutableClosed == false
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /staffIpcTraining/{trainingId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(trainingId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidStaffIpcTraining(incoming()) &&
+        incoming().id == trainingId;
+      allow update: if isValidId(trainingId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidStaffIpcTraining(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().trainingCode == existing().trainingCode &&
+        incoming().branchId == existing().branchId &&
+        (
+          isAdmin() ||
+          (
+            existing().staffUid == request.auth.uid &&
+            incoming().acknowledgedByStaff == true &&
+            incoming().staffUid == existing().staffUid
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /infectionControlAudits/{auditId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(auditId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidIpcAudit(incoming()) &&
+        incoming().id == auditId &&
+        incoming().verified == false &&
+        incoming().immutableSnapshot == false;
+      allow update: if isValidId(auditId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().immutableSnapshot == false &&
+        isValidIpcAudit(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().auditCode == existing().auditCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          isAdmin() ||
+          (
+            existing().auditorUid == request.auth.uid &&
+            incoming().verified == false &&
+            incoming().immutableSnapshot == false &&
+            incoming().status in ['In Progress', 'Completed']
+          )
+        );
+      allow delete: if false;
+    }
+
+    // --- Phase 64: Clinic Quality Management & Patient Safety Incident Investigation (LOCAL RULES ONLY) ---
+    function isValidQualityBranchOrAll(branchId) {
+      return branchId == 'ALL' || isValidBranchId(branchId);
+    }
+
+    function canAccessQualityBranchOrAll(branchId) {
+      return (branchId == 'ALL' && isAdmin()) || (branchId != 'ALL' && staffCanAccessRecordBranch(branchId));
+    }
+
+    function isValidQualityIndicatorConfig(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.indicatorCode is string && data.indicatorCode.size() > 0 && data.indicatorCode.size() <= 64 &&
+        isValidQualityBranchOrAll(data.branchId) &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 800 &&
+        data.category in [
+          'Operational Flow', 'Documentation Quality', 'Hygiene & Environmental',
+          'Facility & Equipment', 'Patient Experience', 'Safety Governance'
+        ] &&
+        data.measurementMethod in ['Computed', 'Manual'] &&
+        data.unit is string && data.unit.size() > 0 && data.unit.size() <= 32 &&
+        data.targetValue is number && data.targetValue >= 0 &&
+        data.targetDirection in ['at_most', 'at_least'] &&
+        data.reportingPeriodType in ['Monthly', 'Quarterly'] &&
+        data.active is bool &&
+        data.nonAccreditationDisclaimer == true &&
+        data.configuredByUid is string && data.configuredByUid.size() > 0 &&
+        data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidQualityIndicatorResultSnapshot(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.indicatorId is string && data.indicatorId.size() > 0 &&
+        data.indicatorCode is string && data.indicatorCode.size() > 0 &&
+        isValidQualityBranchOrAll(data.branchId) &&
+        data.reportingPeriod is string && data.reportingPeriod.size() >= 6 && data.reportingPeriod.size() <= 16 &&
+        data.valueSource in ['Measured', 'Manual'] &&
+        data.measuredValue is number && data.measuredValue >= 0 &&
+        data.targetValue is number && data.targetValue >= 0 &&
+        data.targetDirection in ['at_most', 'at_least'] &&
+        data.targetMet is bool &&
+        data.sampleSize is int && data.sampleSize >= 0 &&
+        data.recordedByUid is string && data.recordedByUid.size() > 0 &&
+        data.immutableSnapshot == true &&
+        data.createdAt is string;
+    }
+
+    function isValidSafetyInvestigationCase(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.investigationCode is string && data.investigationCode.size() > 0 && data.investigationCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.sourceModule in ['clinicalSafety', 'emergencySafety', 'infectionControl', 'biomedicalWaste', 'serviceQuality', 'standalone'] &&
+        data.severity in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 1500 &&
+        data.ownerUid is string && data.ownerUid.size() > 0 &&
+        data.status in ['Open', 'Under Investigation', 'RCA Completed', 'CAPA In Progress', 'Under Management Review', 'Closed'] &&
+        data.incidentDate is string && data.incidentDate.size() == 10 &&
+        data.dueDate is string && data.dueDate.size() == 10 &&
+        data.rcaVersions is list &&
+        data.currentRcaVersionNumber is int && data.currentRcaVersionNumber >= 0 &&
+        data.reviewerDecisions is list &&
+        data.linkedCapaIds is list &&
+        (!('qualityExpensePaise' in data) || (data.qualityExpensePaise is int && data.qualityExpensePaise >= 0)) &&
+        data.noAutoLiabilityNotice == true &&
+        data.zeroPatientPiiInSummaryNotice == true &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidQualityCapaRecord(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.capaCode is string && data.capaCode.size() > 0 && data.capaCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.linkedType in ['Investigation', 'ManagementReview', 'QualityProject'] &&
+        data.linkedId is string && data.linkedId.size() > 0 &&
+        data.linkedCode is string && data.linkedCode.size() > 0 &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+        data.completionCriteria is string && data.completionCriteria.size() >= 4 && data.completionCriteria.size() <= 600 &&
+        data.priority in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.assignedToUid is string && data.assignedToUid.size() > 0 &&
+        data.targetDate is string && data.targetDate.size() == 10 &&
+        data.status in ['Pending', 'In Progress', 'Completed', 'Verified', 'Rejected'] &&
+        data.escalated is bool &&
+        data.immutableClosed is bool &&
+        (!('capaExpensePaise' in data) || (data.capaExpensePaise is int && data.capaExpensePaise >= 0)) &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidQualityImprovementProject(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.projectCode is string && data.projectCode.size() > 0 && data.projectCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.objective is string && data.objective.size() >= 8 && data.objective.size() <= 1200 &&
+        data.baselineValue is number &&
+        data.targetValue is number &&
+        data.unit is string && data.unit.size() > 0 && data.unit.size() <= 32 &&
+        data.ownerUid is string && data.ownerUid.size() > 0 &&
+        data.startDate is string && data.startDate.size() == 10 &&
+        data.targetDate is string && data.targetDate.size() == 10 &&
+        data.nextReviewDate is string && data.nextReviewDate.size() == 10 &&
+        data.status in ['Planned', 'Active', 'Completed', 'On Hold', 'Closed'] &&
+        data.milestones is list &&
+        data.reviewHistory is list &&
+        data.projectVersions is list && data.projectVersions.size() >= 1 &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        (!('projectExpensePaise' in data) || (data.projectExpensePaise is int && data.projectExpensePaise >= 0)) &&
+        data.nonAccreditationNotice == true &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidQualityManagementReviewRecord(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.reviewCode is string && data.reviewCode.size() > 0 && data.reviewCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.reviewDate is string && data.reviewDate.size() == 10 &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.participantStaffUids is list && data.participantStaffUids.size() >= 1 &&
+        data.majorFindings is string && data.majorFindings.size() >= 8 && data.majorFindings.size() <= 2000 &&
+        data.decisions is string && data.decisions.size() >= 8 && data.decisions.size() <= 2000 &&
+        data.status in ['Draft', 'Finalized'] &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        data.versions is list && data.versions.size() >= 1 &&
+        data.confidentialDetailsOmittedNotice == true &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    match /qualityIndicators/{indicatorId} {
+      allow read: if isStaffUser() && (existing().branchId == 'ALL' || staffCanAccessRecordBranch(existing().branchId));
+      allow create: if isValidId(indicatorId) &&
+        isAdmin() &&
+        canAccessQualityBranchOrAll(incoming().branchId) &&
+        isValidQualityIndicatorConfig(incoming()) &&
+        incoming().id == indicatorId;
+      allow update: if isValidId(indicatorId) &&
+        isAdmin() &&
+        canAccessQualityBranchOrAll(existing().branchId) &&
+        canAccessQualityBranchOrAll(incoming().branchId) &&
+        isValidQualityIndicatorConfig(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().indicatorCode == existing().indicatorCode &&
+        incoming().branchId == existing().branchId;
+      allow delete: if false;
+    }
+
+    match /qualityIndicatorResults/{resultId} {
+      allow read: if isStaffUser() && (existing().branchId == 'ALL' || staffCanAccessRecordBranch(existing().branchId));
+      allow create: if isValidId(resultId) &&
+        isNonAccountantStaff() &&
+        canAccessQualityBranchOrAll(incoming().branchId) &&
+        isValidQualityIndicatorResultSnapshot(incoming()) &&
+        incoming().id == resultId &&
+        incoming().recordedByUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /safetyInvestigations/{investigationId} {
+      allow read: if (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist') || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(investigationId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidSafetyInvestigationCase(incoming()) &&
+        incoming().id == investigationId;
+      allow update: if isValidId(investigationId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Closed' &&
+        isValidSafetyInvestigationCase(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().investigationCode == existing().investigationCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().history.size() >= existing().history.size() &&
+        incoming().rcaVersions.size() >= existing().rcaVersions.size() &&
+        (
+          isAdmin() ||
+          (
+            isDoctorRoleOnly() &&
+            incoming().status != 'Closed'
+          ) ||
+          (
+            hasRole('Pharmacist') &&
+            (existing().ownerUid == request.auth.uid || existing().category == 'Medication & Dispensing Process') &&
+            incoming().status in ['Under Investigation', 'RCA Completed'] &&
+            incoming().reviewerDecisions == existing().reviewerDecisions
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /qualityCapaPlans/{capaId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(capaId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidQualityCapaRecord(incoming()) &&
+        incoming().id == capaId &&
+        incoming().status == 'Pending' &&
+        incoming().immutableClosed == false;
+      allow update: if isValidId(capaId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().immutableClosed == false &&
+        existing().status != 'Verified' &&
+        isValidQualityCapaRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().capaCode == existing().capaCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().linkedId == existing().linkedId &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          (
+            incoming().status == 'Verified' &&
+            (isAdmin() || isDoctorRoleOnly()) &&
+            existing().status == 'Completed' &&
+            incoming().immutableClosed == true &&
+            incoming().verifiedByUid == request.auth.uid &&
+            incoming().verifiedByUid != existing().assignedToUid &&
+            (!('completedByUid' in existing()) || incoming().verifiedByUid != existing().completedByUid)
+          ) ||
+          (
+            incoming().status == 'Rejected' &&
+            (isAdmin() || isDoctorRoleOnly()) &&
+            incoming().immutableClosed == true &&
+            incoming().verifiedByUid == request.auth.uid &&
+            incoming().verifiedByUid != existing().assignedToUid
+          ) ||
+          (
+            incoming().status in ['Pending', 'In Progress', 'Completed'] &&
+            incoming().immutableClosed == false &&
+            (
+              isAdmin() ||
+              isDoctorRoleOnly() ||
+              existing().assignedToUid == request.auth.uid
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /qualityImprovementProjects/{projectId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(projectId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidQualityImprovementProject(incoming()) &&
+        incoming().id == projectId;
+      allow update: if isValidId(projectId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Closed' &&
+        isValidQualityImprovementProject(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().projectCode == existing().projectCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().projectVersions.size() >= existing().projectVersions.size() &&
+        (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          existing().ownerUid == request.auth.uid
+        );
+      allow delete: if false;
+    }
+
+    match /qualityManagementReviews/{reviewId} {
+      allow read: if (isAdmin() || isDoctorRoleOnly() || hasRole('Accountant')) &&
+        staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(reviewId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidQualityManagementReviewRecord(incoming()) &&
+        incoming().id == reviewId &&
+        incoming().status == 'Draft';
+      allow update: if isValidId(reviewId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Finalized' &&
+        isValidQualityManagementReviewRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().reviewCode == existing().reviewCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().versions.size() >= existing().versions.size();
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // PHASE 65 – CLINIC LEGAL DOCUMENTS, LICENSES, PERMITS & RENEWAL TRACKING
+    // ========================================================================
+
+    function isValidLegalVisibilityScope(scope) {
+      return scope in [
+        'All Staff',
+        'Admin & Clinical',
+        'Pharmacy & Admin',
+        'Finance & Insurance',
+        'Administrative & Front Desk',
+        'Admin Only'
+      ];
+    }
+
+    function canReadLegalDocumentScope(data) {
+      return isAdmin() || (
+        staffCanAccessRecordBranch(data.branchId) && (
+          data.responsibleStaffUid == request.auth.uid ||
+          data.visibilityScope == 'All Staff' ||
+          (data.visibilityScope == 'Admin & Clinical' && userRole() == 'Doctor') ||
+          (data.visibilityScope == 'Pharmacy & Admin' && userRole() == 'Pharmacist') ||
+          (data.visibilityScope == 'Finance & Insurance' && userRole() == 'Accountant') ||
+          (data.visibilityScope == 'Administrative & Front Desk' && userRole() in ['Receptionist', 'Accountant'])
+        )
+      );
+    }
+
+    function isValidLegalCategoryConfig(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.categoryCode is string && data.categoryCode.size() > 0 && data.categoryCode.size() <= 64 &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 100 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 320 &&
+        isValidLegalVisibilityScope(data.defaultVisibilityScope) &&
+        data.requiresExpiryDefault is bool &&
+        data.defaultReminderIntervalsDays is list && data.defaultReminderIntervalsDays.size() >= 1 &&
+        data.clinicApplicable is bool &&
+        data.active is bool &&
+        data.nonComplianceClaimNotice == true &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidLegalDocumentRecord(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.documentCode is string && data.documentCode.size() > 0 && data.documentCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 80 &&
+        data.categoryId is string && data.categoryId.size() > 0 &&
+        data.categoryName is string && data.categoryName.size() > 0 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.issuingAuthority is string && data.issuingAuthority.size() >= 2 && data.issuingAuthority.size() <= 140 &&
+        data.referenceNumber is string && data.referenceNumber.size() >= 2 && data.referenceNumber.size() <= 80 &&
+        data.issueDate is string && data.issueDate.size() == 10 &&
+        data.hasExpiry is bool &&
+        (!data.hasExpiry || (data.expiryDate is string && data.expiryDate.size() == 10)) &&
+        data.responsibleStaffUid is string && data.responsibleStaffUid.size() > 0 &&
+        isValidLegalVisibilityScope(data.visibilityScope) &&
+        data.status in [
+          'Draft',
+          'Pending Verification',
+          'Active',
+          'Expiring Soon',
+          'Expired',
+          'Suspended',
+          'Revoked',
+          'Archived'
+        ] &&
+        data.uploadedFileAttached is bool &&
+        data.verified is bool &&
+        (!data.verified || data.status in ['Active', 'Expiring Soon', 'Expired', 'Archived']) &&
+        (!('storageObjectKey' in data) || (
+          data.storageObjectKey is string &&
+          data.storageObjectKey.matches('^clinics/[a-zA-Z0-9_-]+/legal-documents/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/[^/]+$')
+        )) &&
+        (!('sha256Checksum' in data) || (
+          data.sha256Checksum is string &&
+          data.sha256Checksum.matches('^[a-fA-F0-9]{64}$')
+        )) &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        data.versions is list && data.versions.size() >= 1 &&
+        data.verificationHistory is list &&
+        data.auditHistory is list && data.auditHistory.size() >= 1 &&
+        data.nonLegalComplianceNotice == true &&
+        data.noAutoGovernmentSubmission == true &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidLegalRenewalTask(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.renewalCode is string && data.renewalCode.size() > 0 && data.renewalCode.size() <= 64 &&
+        data.documentId is string && data.documentId.size() > 0 &&
+        data.documentCode is string && data.documentCode.size() > 0 &&
+        isValidBranchId(data.branchId) &&
+        data.reminderDaysBefore is int && data.reminderDaysBefore > 0 &&
+        data.triggerWindowDays is list && data.triggerWindowDays.size() >= 1 &&
+        data.dueDate is string && data.dueDate.size() == 10 &&
+        data.assignedToUid is string && data.assignedToUid.size() > 0 &&
+        data.status in ['Pending', 'In Progress', 'Submitted Externally', 'Completed', 'Overdue', 'Cancelled'] &&
+        (!('renewalExpensePaise' in data) || (data.renewalExpensePaise is int && data.renewalExpensePaise >= 0)) &&
+        data.noAutoGovSubmissionNotice == true &&
+        data.history is list && data.history.size() >= 1 &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidRegulatoryRequirement(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.requirementCode is string && data.requirementCode.size() > 0 && data.requirementCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.categoryId is string && data.categoryId.size() > 0 &&
+        data.requiredDocumentType is string && data.requiredDocumentType.size() >= 3 && data.requiredDocumentType.size() <= 160 &&
+        data.applicable is bool &&
+        data.reviewFrequency in ['Monthly', 'Quarterly', 'Semi-Annual', 'Annual', 'As Configured'] &&
+        data.ownerUid is string && data.ownerUid.size() > 0 &&
+        data.internalStatus in ['Not Started', 'Pending Document', 'Linked Document Active', 'Needs Review', 'Not Applicable'] &&
+        data.linkedDocumentIds is list &&
+        data.nonComplianceClaimDisclaimer == true &&
+        data.auditHistory is list && data.auditHistory.size() >= 1 &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    match /legalDocumentCategories/{categoryId} {
+      allow read: if isStaffUser();
+      allow create: if isValidId(categoryId) &&
+        isAdmin() &&
+        isValidLegalCategoryConfig(incoming()) &&
+        incoming().id == categoryId;
+      allow update: if isValidId(categoryId) &&
+        isAdmin() &&
+        isValidLegalCategoryConfig(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().categoryCode == existing().categoryCode;
+      allow delete: if false;
+    }
+
+    match /legalDocuments/{docId} {
+      allow read: if isStaffUser() && canReadLegalDocumentScope(existing());
+      allow create: if isValidId(docId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidLegalDocumentRecord(incoming()) &&
+        incoming().id == docId &&
+        incoming().verified == false &&
+        incoming().status in ['Draft', 'Pending Verification'] &&
+        incoming().verificationHistory.size() == 0 &&
+        !('verifiedByUid' in incoming());
+      allow update: if isValidId(docId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidLegalDocumentRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().documentCode == existing().documentCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().versions.size() >= existing().versions.size() &&
+        incoming().verificationHistory.size() >= existing().verificationHistory.size() &&
+        incoming().auditHistory.size() >= existing().auditHistory.size() &&
+        (
+          existing().status != 'Expired' ||
+          (
+            incoming().status == 'Expired' &&
+            incoming().issueDate == existing().issueDate &&
+            incoming().expiryDate == existing().expiryDate &&
+            incoming().referenceNumber == existing().referenceNumber &&
+            (!('sha256Checksum' in existing()) || incoming().sha256Checksum == existing().sha256Checksum)
+          )
+        ) &&
+        (
+          isAdmin() ||
+          (
+            canReadLegalDocumentScope(existing()) &&
+            incoming().verified == false &&
+            incoming().status == 'Pending Verification' &&
+            incoming().verificationHistory == existing().verificationHistory
+          ) ||
+          (
+            canReadLegalDocumentScope(existing()) &&
+            'renewedByDocumentId' in incoming() &&
+            incoming().status == existing().status &&
+            incoming().verified == existing().verified &&
+            incoming().issueDate == existing().issueDate &&
+            incoming().expiryDate == existing().expiryDate &&
+            incoming().referenceNumber == existing().referenceNumber &&
+            incoming().verificationHistory == existing().verificationHistory
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /legalRenewalTasks/{taskId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(taskId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidLegalRenewalTask(incoming()) &&
+        incoming().id == taskId &&
+        incoming().status == 'Pending';
+      allow update: if isValidId(taskId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Completed' &&
+        existing().status != 'Cancelled' &&
+        isValidLegalRenewalTask(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().renewalCode == existing().renewalCode &&
+        incoming().documentId == existing().documentId &&
+        incoming().branchId == existing().branchId &&
+        incoming().history.size() >= existing().history.size() &&
+        (
+          isAdmin() ||
+          (
+            existing().assignedToUid == request.auth.uid &&
+            incoming().status != 'Cancelled'
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /regulatoryRequirements/{reqId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(reqId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidRegulatoryRequirement(incoming()) &&
+        incoming().id == reqId;
+      allow update: if isValidId(reqId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidRegulatoryRequirement(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().requirementCode == existing().requirementCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().auditHistory.size() >= existing().auditHistory.size();
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Phase 66: Clinic Procurement, Purchase Planning & Vendor Performance
+    // ---------------------------------------------------------------------------
+
+    function isValidProcurementRequest(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.requestCode is string && data.requestCode.size() > 0 && data.requestCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
+        data.category in ['Medicines', 'Medical Supplies', 'Medical Equipment', 'General Clinic Consumables'] &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 200 &&
+        data.justification is string && data.justification.size() >= 5 && data.justification.size() <= 1500 &&
+        data.requiredByDate is string && data.requiredByDate.size() == 10 &&
+        data.priority in ['Low', 'Normal', 'High', 'Urgent'] &&
+        data.status in ['Draft', 'Submitted', 'Under Review', 'Approved', 'Rejected', 'Ordered', 'Partially Received', 'Completed', 'Cancelled'] &&
+        data.requesterUid is string && data.requesterUid.size() > 0 &&
+        data.requesterName is string && data.requesterName.size() > 0 &&
+        data.requesterRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        data.estimatedTotalPaise is int && data.estimatedTotalPaise >= 0 &&
+        data.approvalHistory is list && data.approvalHistory.size() >= 1 &&
+        data.auditHistory is list && data.auditHistory.size() >= 1 &&
+        data.noAutoOrderNotice == true &&
+        (!('approvedByUid' in data) || (data.approvedByUid is string && data.approvedByUid != data.requesterUid)) &&
+        data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidProcurementQuotation(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.quotationCode is string && data.quotationCode.size() > 0 && data.quotationCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.procurementRequestId is string && data.procurementRequestId.size() > 0 &&
+        data.procurementRequestCode is string && data.procurementRequestCode.size() > 0 &&
+        data.supplierId is string && data.supplierId.size() > 0 &&
+        data.supplierName is string && data.supplierName.size() > 0 &&
+        data.itemSummary is string && data.itemSummary.size() >= 2 && data.itemSummary.size() <= 240 &&
+        data.quantity is int && data.quantity > 0 &&
+        data.unit is string && data.unit.size() > 0 &&
+        data.unitPricePaise is int && data.unitPricePaise >= 0 &&
+        data.shippingPaise is int && data.shippingPaise >= 0 &&
+        data.totalPricePaise is int && data.totalPricePaise >= 0 &&
+        data.estimatedDeliveryDays is int && data.estimatedDeliveryDays >= 0 &&
+        data.validUntil is string && data.validUntil.size() == 10 &&
+        data.status in ['Active', 'Selected', 'Superseded', 'Expired', 'Withdrawn'] &&
+        (!('sourceDocumentStorageKey' in data) || (data.sourceDocumentStorageKey is string && !data.sourceDocumentStorageKey.matches('.*\\.\\..*'))) &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        data.versions is list && data.versions.size() >= data.versionNumber &&
+        data.noFabricatedTermsNotice == true &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidProcurementApprovalPolicy(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        (data.branchId == 'ALL' || isValidBranchId(data.branchId)) &&
+        data.requireSeparationOfDuties is bool &&
+        data.standardApprovalLimitPaise is int && data.standardApprovalLimitPaise >= 0 &&
+        data.allowAccountantApproval is bool &&
+        data.requireQuotationAbovePaise is int && data.requireQuotationAbovePaise >= 0 &&
+        data.active is bool &&
+        data.updatedByUid is string && data.updatedAt is string;
+    }
+
+    function isValidProcurementBudget(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.budgetCode is string && data.budgetCode.size() > 0 && data.budgetCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 128 &&
+        data.periodLabel is string && data.periodLabel.size() > 0 && data.periodLabel.size() <= 64 &&
+        data.periodStart is string && data.periodStart.size() == 10 &&
+        data.periodEnd is string && data.periodEnd.size() == 10 &&
+        data.allocatedPaise is int && data.allocatedPaise > 0 &&
+        data.warningThresholdPct is int && data.warningThresholdPct >= 10 && data.warningThresholdPct <= 100 &&
+        data.active is bool &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidVendorObservation(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.observationCode is string && data.observationCode.size() > 0 && data.observationCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.supplierId is string && data.supplierId.size() > 0 &&
+        data.supplierName is string && data.supplierName.size() > 0 &&
+        data.observationType in ['Delivery Timing', 'Quantity Accuracy', 'Quality / Packaging', 'Documentation', 'Pricing Adherence'] &&
+        data.outcome in ['Positive', 'Neutral', 'Issue Logged'] &&
+        data.factualNotes is string && data.factualNotes.size() >= 5 && data.factualNotes.size() <= 1500 &&
+        data.recordedByUid is string && data.recordedByName is string && data.recordedAt is string;
+    }
+
+    match /procurementRequests/{requestId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(requestId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidProcurementRequest(incoming()) &&
+        incoming().id == requestId &&
+        incoming().requesterUid == request.auth.uid &&
+        incoming().status in ['Draft', 'Submitted'] &&
+        !('approvedByUid' in incoming()) &&
+        !('linkedPurchaseOrderId' in incoming());
+      allow update: if isValidId(requestId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidProcurementRequest(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().requestCode == existing().requestCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().approvalHistory.size() >= existing().approvalHistory.size() &&
+        incoming().auditHistory.size() >= existing().auditHistory.size() &&
+        (
+          isAdmin() ||
+          (
+            isAccountantOrAdmin() &&
+            (!('approvedByUid' in incoming()) || incoming().approvedByUid != existing().requesterUid)
+          ) ||
+          (
+            existing().requesterUid == request.auth.uid &&
+            existing().status in ['Draft', 'Submitted'] &&
+            incoming().status in ['Draft', 'Submitted', 'Cancelled'] &&
+            !('approvedByUid' in incoming()) &&
+            !('linkedPurchaseOrderId' in incoming())
+          ) ||
+          (
+            hasRole('Pharmacist') &&
+            existing().status in ['Approved', 'Ordered', 'Partially Received'] &&
+            incoming().status in ['Ordered', 'Partially Received', 'Completed'] &&
+            incoming().approvedByUid == existing().approvedByUid
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /procurementQuotations/{quotationId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(quotationId) &&
+        isStaffUser() &&
+        (isAdmin() || isAccountantOrAdmin() || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidProcurementQuotation(incoming()) &&
+        incoming().id == quotationId &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(quotationId) &&
+        isStaffUser() &&
+        (isAdmin() || isAccountantOrAdmin() || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidProcurementQuotation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().quotationCode == existing().quotationCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().procurementRequestId == existing().procurementRequestId &&
+        incoming().versions.size() >= existing().versions.size();
+      allow delete: if false;
+    }
+
+    match /procurementApprovalPolicies/{policyId} {
+      allow read: if isStaffUser();
+      allow create, update: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidProcurementApprovalPolicy(incoming()) &&
+        incoming().id == policyId;
+      allow delete: if false;
+    }
+
+    match /procurementBudgets/{budgetId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create, update: if isValidId(budgetId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidProcurementBudget(incoming()) &&
+        incoming().id == budgetId;
+      allow delete: if false;
+    }
+
+    match /vendorPerformanceObservations/{observationId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(observationId) &&
+        isStaffUser() &&
+        (isAdmin() || isAccountantOrAdmin() || hasRole('Pharmacist') || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidVendorObservation(incoming()) &&
+        incoming().id == observationId &&
+        incoming().recordedByUid == request.auth.uid;
+      allow update, delete: if false;
     }
   }
 }
-
 

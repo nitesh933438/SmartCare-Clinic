@@ -2495,9 +2495,41 @@
         "updatedAt"
       ]
     },
+    "ClinicAssetRecord": {
+      "title": "ClinicAssetRecord",
+      "description": "Clinic medical equipment and facility assets with calibration, warranty, and operational safety lifecycle",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["Diagnostic Equipment", "Imaging Device", "Laboratory Analyzer", "IT & Computing", "Surgical & Procedural", "General Facility", "Emergency & Resuscitation"] },
+        "manufacturer": { "type": "string", "maxLength": 128 },
+        "model": { "type": "string", "maxLength": 128 },
+        "serialNumber": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 64 },
+        "purchaseDate": { "type": "string", "maxLength": 32 },
+        "purchaseCostPaise": { "type": "integer", "minimum": 0 },
+        "supplierName": { "type": "string", "maxLength": 128 },
+        "warrantyStartDate": { "type": "string", "maxLength": 32 },
+        "warrantyEndDate": { "type": "string", "maxLength": 32 },
+        "warrantyProvider": { "type": "string", "maxLength": 128 },
+        "operationalStatus": { "type": "string", "enum": ["Active", "Under Maintenance", "Under Repair", "Out of Service", "Retired", "Disposed"] },
+        "requiresCalibration": { "type": "boolean" },
+        "lastCalibrationDate": { "type": "string", "maxLength": 32 },
+        "nextCalibrationDueDate": { "type": "string", "maxLength": 32 },
+        "calibrationResult": { "type": "string", "enum": ["Passed", "Failed", "Pending"] },
+        "calibrationVerifierName": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "assetCode", "name", "category", "branchId", "department", "purchaseCostPaise", "operationalStatus", "requiresCalibration", "createdAt", "updatedAt"]
+    },
     "MaintenanceRequestRecord": {
       "title": "MaintenanceRequestRecord",
-      "description": "Clinic asset, room, equipment, and facility maintenance requests with branch isolation, duplicate prevention, and status trail",
+      "description": "Clinic asset, room, equipment, and facility maintenance requests with branch isolation, duplicate prevention, private storage attachments, and status trail",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
@@ -2515,10 +2547,13 @@
         "requesterRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
         "status": { "type": "string", "enum": ["Submitted", "Under Review", "Approved", "Rejected", "Assigned", "In Progress", "On Hold", "Completed", "Cancelled"] },
         "statusHistory": { "type": "array" },
+        "attachmentStorageKeys": { "type": "array" },
         "attachmentUrls": { "type": "array" },
         "attachmentNames": { "type": "array" },
         "rejectionReason": { "type": "string", "maxLength": 500 },
+        "cancellationReason": { "type": "string", "maxLength": 500 },
         "workOrderId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
@@ -2543,6 +2578,7 @@
         "description": { "type": "string", "maxLength": 1000 },
         "findings": { "type": "string", "maxLength": 1000 },
         "completionNotes": { "type": "string", "maxLength": 1000 },
+        "plannedStartDate": { "type": "string", "maxLength": 32 },
         "expectedCompletionDate": { "type": "string", "maxLength": 32 },
         "actualCompletionDate": { "type": "string", "maxLength": 32 },
         "partsUsed": { "type": "array" },
@@ -2557,6 +2593,8 @@
         "quotationNumber": { "type": "string", "maxLength": 64 },
         "invoiceNumber": { "type": "string", "maxLength": 64 },
         "serviceVisitDate": { "type": "string", "maxLength": 32 },
+        "authorizedDuplicateReason": { "type": "string", "maxLength": 500 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
@@ -2583,6 +2621,994 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "vendorCode", "name", "serviceCategory", "contactPerson", "phone", "email", "address", "branchId", "status", "createdAt", "updatedAt"]
+    },
+    "WasteCategoryConfig": {
+      "title": "WasteCategoryConfig",
+      "description": "Admin-editable clinic biomedical waste category configuration with segregation instructions and holding duration thresholds",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "categoryCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 120 },
+        "categoryType": {
+          "type": "string",
+          "enum": [
+            "General Non-Hazardous Waste",
+            "Biomedical Infectious Waste",
+            "Sharps Waste",
+            "Contaminated Recyclable Waste",
+            "Pharmaceutical Waste",
+            "Other Configured Clinic Waste"
+          ]
+        },
+        "description": { "type": "string", "maxLength": 500 },
+        "segregationInstructions": { "type": "string", "maxLength": 1000 },
+        "containerLabel": { "type": "string", "maxLength": 120 },
+        "defaultUnit": { "type": "string", "enum": ["kg", "g", "liters", "containers", "bags", "boxes"] },
+        "maxStorageHours": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "categoryCode", "name", "categoryType", "description", "segregationInstructions", "defaultUnit", "maxStorageHours", "active", "createdAt", "updatedAt"]
+    },
+    "WasteCollectionRecord": {
+      "title": "WasteCollectionRecord",
+      "description": "Branch-scoped waste collection record with append-only chain of custody and zero patient PII",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "collectionCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "room": { "type": "string", "maxLength": 80 },
+        "collectionDate": { "type": "string", "maxLength": 16 },
+        "collectionTime": { "type": "string", "maxLength": 16 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 120 },
+        "categoryType": { "type": "string", "maxLength": 64 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "enum": ["kg", "g", "liters", "containers", "bags", "boxes"] },
+        "responsibleStaffUid": { "type": "string", "maxLength": 128 },
+        "responsibleStaffName": { "type": "string", "maxLength": 128 },
+        "status": {
+          "type": "string",
+          "enum": ["Recorded", "Verified", "In Temporary Storage", "Pending Handover", "Handed Over", "Disposal Confirmed", "Exception"]
+        },
+        "verified": { "type": "boolean" },
+        "storageLocationId": { "type": "string", "maxLength": 128 },
+        "handoverId": { "type": "string", "maxLength": 128 },
+        "disposalId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "custodyHistory": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "collectionCode", "branchId", "department", "room", "collectionDate", "collectionTime", "categoryId", "categoryName", "categoryType", "quantity", "unit", "responsibleStaffUid", "responsibleStaffName", "status", "verified", "custodyHistory", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "WasteStorageLocation": {
+      "title": "WasteStorageLocation",
+      "description": "Configured temporary biomedical waste storage location tracking category-wise quantities and append-only movement history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "locationCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 120 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "roomOrArea": { "type": "string", "maxLength": 120 },
+        "maxHoldingHours": { "type": "number" },
+        "active": { "type": "boolean" },
+        "categoryStock": { "type": "object" },
+        "stockHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "locationCode", "name", "branchId", "department", "roomOrArea", "maxHoldingHours", "active", "categoryStock", "stockHistory", "createdAt", "updatedAt"]
+    },
+    "WasteAgencyVendor": {
+      "title": "WasteAgencyVendor",
+      "description": "Authorized biomedical waste collection agency/vendor directory with integer paise service fee and zero patient PII",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "agencyCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 128 },
+        "authorizationReference": { "type": "string", "maxLength": 100 },
+        "contactPerson": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 128 },
+        "address": { "type": "string", "maxLength": 256 },
+        "branchIds": { "type": "array" },
+        "acceptedCategoryIds": { "type": "array" },
+        "serviceFeePaisePerPickup": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "agencyCode", "name", "authorizationReference", "contactPerson", "phone", "email", "address", "branchIds", "acceptedCategoryIds", "serviceFeePaisePerPickup", "active", "createdAt", "updatedAt"]
+    },
+    "WasteHandoverRecord": {
+      "title": "WasteHandoverRecord",
+      "description": "Authorized waste handover with manifest reference, private document storage keys, integer paise charge, and chain-of-custody history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "handoverCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "agencyId": { "type": "string", "maxLength": 128 },
+        "agencyName": { "type": "string", "maxLength": 128 },
+        "collectionIds": { "type": "array" },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "enum": ["kg", "g", "liters", "containers", "bags", "boxes"] },
+        "handoverDate": { "type": "string", "maxLength": 16 },
+        "handoverTime": { "type": "string", "maxLength": 16 },
+        "receivingPersonName": { "type": "string", "maxLength": 120 },
+        "manifestReferenceNumber": { "type": "string", "maxLength": 80 },
+        "documentStorageKeys": { "type": "array" },
+        "serviceChargePaise": { "type": "integer" },
+        "status": { "type": "string", "enum": ["Pending Handover", "Handed Over", "Disposal Confirmed", "Exception"] },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "chainOfCustody": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "handoverCode", "branchId", "agencyId", "agencyName", "collectionIds", "categoryId", "categoryName", "quantity", "unit", "handoverDate", "handoverTime", "receivingPersonName", "manifestReferenceNumber", "documentStorageKeys", "serviceChargePaise", "status", "approvedByUid", "chainOfCustody", "createdAt", "updatedAt"]
+    },
+    "WasteDisposalRecord": {
+      "title": "WasteDisposalRecord",
+      "description": "Immutable verified disposal confirmation linked to original collections and handover with required private disposal documentation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "disposalCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "handoverId": { "type": "string", "maxLength": 128 },
+        "handoverCode": { "type": "string", "maxLength": 64 },
+        "collectionIds": { "type": "array" },
+        "agencyId": { "type": "string", "maxLength": 128 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "enum": ["kg", "g", "liters", "containers", "bags", "boxes"] },
+        "disposalDate": { "type": "string", "maxLength": 16 },
+        "disposalMethodReference": { "type": "string", "maxLength": 200 },
+        "certificateOrManifestRef": { "type": "string", "maxLength": 100 },
+        "documentStorageKeys": { "type": "array" },
+        "disposalFeePaise": { "type": "integer" },
+        "status": { "type": "string", "enum": ["Disposal Confirmed", "Exception"] },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "auditHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "disposalCode", "branchId", "handoverId", "handoverCode", "collectionIds", "agencyId", "quantity", "unit", "disposalDate", "disposalMethodReference", "certificateOrManifestRef", "documentStorageKeys", "disposalFeePaise", "status", "verifiedByUid", "auditHistory", "createdAt", "updatedAt"]
+    },
+    "WasteComplianceChecklistRecord": {
+      "title": "WasteComplianceChecklistRecord",
+      "description": "Internal operational biomedical waste inspection checklist snapshots (explicitly not claiming legal compliance or certification)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "checklistCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 140 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "inspectionDate": { "type": "string", "maxLength": 16 },
+        "items": { "type": "array" },
+        "status": { "type": "string", "enum": ["Active Template", "Completed Snapshot"] },
+        "immutableSnapshot": { "type": "boolean" },
+        "internalOperationalOnlyNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "checklistCode", "title", "branchId", "department", "inspectionDate", "items", "status", "immutableSnapshot", "internalOperationalOnlyNotice", "createdAt", "updatedAt"]
+    },
+    "WasteComplianceExceptionRecord": {
+      "title": "WasteComplianceExceptionRecord",
+      "description": "Biomedical waste exceptions, corrective action assignments, resolution evidence, and immutable closed history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "exceptionCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "exceptionType": {
+          "type": "string",
+          "enum": ["Missing Document", "Segregation Mistake", "Delayed Collection", "Overdue Temporary Storage", "Quantity Discrepancy", "Safety Hazard", "Other Exception"]
+        },
+        "severity": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "description": { "type": "string", "maxLength": 1000 },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Open", "Corrective Action Assigned", "In Progress", "Resolved", "Closed"] },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "exceptionCode", "branchId", "department", "exceptionType", "severity", "description", "reportedByUid", "status", "history", "createdAt", "updatedAt"]
+    },
+    "BranchEmergencyProfile": {
+      "title": "BranchEmergencyProfile",
+      "description": "Branch-wise clinic emergency preparedness contacts, escalation hierarchy, assembly points, evacuation routes, exits, and informational-only procedures (no auto-dispatch)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "profileCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "branchName": { "type": "string", "maxLength": 128 },
+        "emergencyContacts": { "type": "array" },
+        "procedures": { "type": "array" },
+        "assemblyPoints": { "type": "array" },
+        "evacuationRoutes": { "type": "array" },
+        "emergencyExits": { "type": "array" },
+        "informationalOnlyNotice": { "type": "boolean" },
+        "internalComplianceDisclaimer": { "type": "string", "maxLength": 600 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "profileCode", "branchId", "branchName", "emergencyContacts", "procedures", "assemblyPoints", "evacuationRoutes", "emergencyExits", "informationalOnlyNotice", "internalComplianceDisclaimer", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "EmergencyEquipmentRecord": {
+      "title": "EmergencyEquipmentRecord",
+      "description": "Fire safety and emergency equipment register linked to clinic assets and maintenance requests with explicit post-maintenance verification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "equipmentCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 140 },
+        "equipmentType": { "type": "string", "maxLength": 64 },
+        "linkedAssetId": { "type": "string", "maxLength": 128 },
+        "maintenanceStatus": { "type": "string", "enum": ["Normal", "Maintenance Required", "Under Maintenance", "Pending Verification", "Decommissioned"] },
+        "status": { "type": "string", "enum": ["Operational", "Inspection Due", "Overdue", "Deficiency Reported", "Maintenance Requested", "Out of Service"] },
+        "nextInspectionDate": { "type": "string", "maxLength": 16 },
+        "inspectionIntervalDays": { "type": "integer" },
+        "verifiedSafeAfterMaintenance": { "type": "boolean" },
+        "inspectionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "equipmentCode", "branchId", "department", "location", "name", "equipmentType", "maintenanceStatus", "status", "nextInspectionDate", "inspectionIntervalDays", "verifiedSafeAfterMaintenance", "inspectionHistory", "createdAt", "updatedAt"]
+    },
+    "FireSafetyInspectionRecord": {
+      "title": "FireSafetyInspectionRecord",
+      "description": "Scheduled and ad-hoc fire safety inspections with configurable checklists, authorized verification requirement, and immutable snapshots",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "inspectionCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 160 },
+        "inspectionMode": { "type": "string", "enum": ["Scheduled", "Ad-Hoc"] },
+        "scheduledDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Scheduled", "In Progress", "Completed", "Failed", "Cancelled"] },
+        "checklistItems": { "type": "array" },
+        "responsibleStaffUid": { "type": "string", "maxLength": 128 },
+        "verifiedPassed": { "type": "boolean" },
+        "immutableSnapshot": { "type": "boolean" },
+        "internalOperationalOnlyNotice": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "inspectionCode", "branchId", "department", "title", "inspectionMode", "scheduledDate", "status", "checklistItems", "responsibleStaffUid", "verifiedPassed", "immutableSnapshot", "internalOperationalOnlyNotice", "history", "createdAt", "updatedAt"]
+    },
+    "EmergencyIncidentRecord": {
+      "title": "EmergencyIncidentRecord",
+      "description": "Zero-patient-PII clinic emergency incident log, response timeline, escalation tracking, and immutable closed audit history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "incidentCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "roomOrLocation": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 64 },
+        "incidentDate": { "type": "string", "maxLength": 16 },
+        "incidentTime": { "type": "string", "maxLength": 16 },
+        "severity": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "immediateResponse": { "type": "string", "maxLength": 600 },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Reported", "Under Review", "Response Active", "Resolved", "Closed"] },
+        "escalationLevel": { "type": "integer" },
+        "responseActions": { "type": "array" },
+        "safetyCostPaise": { "type": "integer" },
+        "informationalNoAutoDispatchNotice": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "incidentCode", "branchId", "department", "roomOrLocation", "category", "incidentDate", "incidentTime", "severity", "title", "description", "immediateResponse", "reportedByUid", "status", "escalationLevel", "responseActions", "informationalNoAutoDispatchNotice", "history", "createdAt", "updatedAt"]
+    },
+    "EmergencyDrillRecord": {
+      "title": "EmergencyDrillRecord",
+      "description": "Clinic emergency drill scheduling, staff participation, findings, and prior-drill historical comparisons (non-certifying)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "drillCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "drillType": { "type": "string", "maxLength": 64 },
+        "scenarioTitle": { "type": "string", "maxLength": 160 },
+        "scenarioDescription": { "type": "string", "maxLength": 1000 },
+        "scheduledDate": { "type": "string", "maxLength": 16 },
+        "scheduledTime": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Scheduled", "In Progress", "Completed", "Cancelled"] },
+        "leadCoordinatorUid": { "type": "string", "maxLength": 128 },
+        "participatingStaffUids": { "type": "array" },
+        "internalTrainingOnlyNotice": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "drillCode", "branchId", "department", "drillType", "scenarioTitle", "scenarioDescription", "scheduledDate", "scheduledTime", "status", "leadCoordinatorUid", "participatingStaffUids", "internalTrainingOnlyNotice", "history", "createdAt", "updatedAt"]
+    },
+    "StaffSafetyTrainingRecord": {
+      "title": "StaffSafetyTrainingRecord",
+      "description": "Internal staff fire safety and emergency preparedness briefing/acknowledgement records (explicitly not official certification)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "trainingCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "staffRole": { "type": "string", "maxLength": 32 },
+        "department": { "type": "string", "maxLength": 80 },
+        "topicTitle": { "type": "string", "maxLength": 160 },
+        "trainingCategory": { "type": "string", "maxLength": 80 },
+        "sessionDate": { "type": "string", "maxLength": 16 },
+        "trainerName": { "type": "string", "maxLength": 128 },
+        "deliveryMode": { "type": "string", "enum": ["In-Person Briefing", "Practical Drill", "SOP Walkthrough"] },
+        "completed": { "type": "boolean" },
+        "acknowledgedByStaff": { "type": "boolean" },
+        "safetyExpensePaise": { "type": "integer" },
+        "internalTrainingOnlyNotice": { "type": "boolean" },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "trainingCode", "branchId", "staffUid", "staffName", "staffRole", "department", "topicTitle", "trainingCategory", "sessionDate", "trainerName", "deliveryMode", "completed", "acknowledgedByStaff", "internalTrainingOnlyNotice", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "SafetyCorrectiveActionRecord": {
+      "title": "SafetyCorrectiveActionRecord",
+      "description": "Safety corrective actions from inspections, incidents, or drills with target dates, authorized verification, and immutable verified audit history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "actionCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "sourceType": { "type": "string", "enum": ["Inspection", "Incident", "Drill", "Equipment"] },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "sourceCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "targetDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Completed", "Verified"] },
+        "immutableClosed": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "actionCode", "branchId", "department", "sourceType", "sourceId", "sourceCode", "title", "description", "priority", "assignedToUid", "targetDate", "status", "immutableClosed", "history", "createdAt", "updatedAt"]
+    },
+    "InfectionControlPolicyRecord": {
+      "title": "InfectionControlPolicyRecord",
+      "description": "Branch-wise configurable infection prevention policies with version history and Admin-only publication (non-certifying)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "policyCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 64 },
+        "instructions": { "type": "string", "maxLength": 3000 },
+        "effectiveDate": { "type": "string", "maxLength": 16 },
+        "reviewDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Draft", "Pending Approval", "Published", "Inactive"] },
+        "active": { "type": "boolean" },
+        "versionNumber": { "type": "integer" },
+        "versionHistory": { "type": "array" },
+        "regulatoryNonCertificationNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "policyCode", "branchId", "title", "category", "instructions", "effectiveDate", "reviewDate", "status", "active", "versionNumber", "versionHistory", "regulatoryNonCertificationNotice", "createdAt", "updatedAt"]
+    },
+    "HandHygieneObservationRecord": {
+      "title": "HandHygieneObservationRecord",
+      "description": "Zero-patient-PII hand hygiene observation records with shift, observation category, outcome, and corrective guidance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "observationCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "areaOrLocation": { "type": "string", "maxLength": 120 },
+        "observationDate": { "type": "string", "maxLength": 16 },
+        "observationTime": { "type": "string", "maxLength": 16 },
+        "shift": { "type": "string", "enum": ["Morning", "Afternoon", "Evening", "Night"] },
+        "observationCategory": { "type": "string", "maxLength": 80 },
+        "outcome": { "type": "string", "enum": ["Compliant", "Non-Compliant", "Not Observed"] },
+        "zeroPatientPiiNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "observationCode", "branchId", "department", "areaOrLocation", "observationDate", "observationTime", "shift", "observationCategory", "outcome", "zeroPatientPiiNotice", "createdAt", "updatedAt"]
+    },
+    "CleaningScheduleRecord": {
+      "title": "CleaningScheduleRecord",
+      "description": "Branch and area-type cleaning schedules with frequency, assigned staff, and next due dates",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "scheduleCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "areaType": { "type": "string", "maxLength": 64 },
+        "areaOrEquipmentName": { "type": "string", "maxLength": 140 },
+        "cleaningCategory": { "type": "string", "maxLength": 80 },
+        "frequency": { "type": "string", "enum": ["Daily", "Weekly", "Monthly", "Custom"] },
+        "assignedStaffUid": { "type": "string", "maxLength": 128 },
+        "nextDueDate": { "type": "string", "maxLength": 16 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "scheduleCode", "branchId", "department", "areaType", "areaOrEquipmentName", "cleaningCategory", "frequency", "assignedStaffUid", "nextDueDate", "active", "createdAt", "updatedAt"]
+    },
+    "CleaningTaskRecord": {
+      "title": "CleaningTaskRecord",
+      "description": "Cleaning task execution tracking (Due, Completed, Delayed, Missed, Incomplete) with Admin-only verification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "taskCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "areaType": { "type": "string", "maxLength": 64 },
+        "areaOrEquipmentName": { "type": "string", "maxLength": 140 },
+        "dueDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Due", "Completed", "Delayed", "Missed", "Incomplete"] },
+        "assignedStaffUid": { "type": "string", "maxLength": 128 },
+        "verified": { "type": "boolean" },
+        "immutableVerifiedSnapshot": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "taskCode", "branchId", "department", "areaType", "areaOrEquipmentName", "dueDate", "status", "assignedStaffUid", "verified", "immutableVerifiedSnapshot", "history", "createdAt", "updatedAt"]
+    },
+    "EquipmentDisinfectionRecord": {
+      "title": "EquipmentDisinfectionRecord",
+      "description": "Equipment disinfection tracking linked to Phase 59 ClinicAssetRecord and Phase 60 MaintenanceRequestRecord without auto-sterility claims",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "disinfectionCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "assetName": { "type": "string", "maxLength": 140 },
+        "disinfectionMethod": { "type": "string", "maxLength": 80 },
+        "activityDate": { "type": "string", "maxLength": 16 },
+        "performedByUid": { "type": "string", "maxLength": 128 },
+        "conditionObserved": { "type": "string", "enum": ["Normal", "Defect / Contamination Concern"] },
+        "verified": { "type": "boolean" },
+        "automaticallyCertifiedSafe": { "type": "boolean" },
+        "disinfectionSupplyCostPaise": { "type": "integer" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "disinfectionCode", "branchId", "assetId", "assetCode", "assetName", "disinfectionMethod", "activityDate", "performedByUid", "conditionObserved", "verified", "automaticallyCertifiedSafe", "history", "createdAt", "updatedAt"]
+    },
+    "InfectionControlIncidentRecord": {
+      "title": "InfectionControlIncidentRecord",
+      "description": "Zero-patient-PII clinic infection control incident reporting, review workflow, and Admin-only closure",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "incidentCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "roomOrArea": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "severity": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "incidentDate": { "type": "string", "maxLength": 16 },
+        "incidentTime": { "type": "string", "maxLength": 16 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "immediateAction": { "type": "string", "maxLength": 600 },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Reported", "Under Review", "Action Required", "Resolved", "Closed"] },
+        "ipcExpensePaise": { "type": "integer" },
+        "noAiDiagnosisNotice": { "type": "boolean" },
+        "zeroPatientPiiNotice": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "incidentCode", "branchId", "department", "roomOrArea", "category", "severity", "incidentDate", "incidentTime", "title", "description", "immediateAction", "reportedByUid", "status", "noAiDiagnosisNotice", "zeroPatientPiiNotice", "history", "createdAt", "updatedAt"]
+    },
+    "IpcCorrectiveActionRecord": {
+      "title": "IpcCorrectiveActionRecord",
+      "description": "IPC corrective actions traced to audits, hand hygiene, cleaning tasks, disinfection logs, or incidents",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "actionCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "sourceType": { "type": "string", "enum": ["Audit", "Hand Hygiene", "Cleaning Task", "Equipment Disinfection", "Incident"] },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "sourceCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "targetDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Completed", "Verified"] },
+        "immutableClosed": { "type": "boolean" },
+        "actionExpensePaise": { "type": "integer" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "actionCode", "branchId", "department", "sourceType", "sourceId", "sourceCode", "title", "assignedToUid", "targetDate", "status", "immutableClosed", "history", "createdAt", "updatedAt"]
+    },
+    "StaffIpcTrainingRecord": {
+      "title": "StaffIpcTrainingRecord",
+      "description": "Staff IPC training records, refresher schedules, and staff acknowledgements (non-certifying)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "trainingCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "topicTitle": { "type": "string", "maxLength": 160 },
+        "sessionDate": { "type": "string", "maxLength": 16 },
+        "nextRefresherDueDate": { "type": "string", "maxLength": 16 },
+        "completed": { "type": "boolean" },
+        "acknowledgedByStaff": { "type": "boolean" },
+        "trainingExpensePaise": { "type": "integer" },
+        "nonCertifyingInternalRecordNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "trainingCode", "branchId", "staffUid", "staffName", "topicTitle", "sessionDate", "nextRefresherDueDate", "completed", "acknowledgedByStaff", "nonCertifyingInternalRecordNotice", "createdAt", "updatedAt"]
+    },
+    "InfectionControlAuditRecord": {
+      "title": "InfectionControlAuditRecord",
+      "description": "Scheduled and ad-hoc IPC audit checklists with findings, private evidence keys, and immutable verified snapshots",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "auditCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 160 },
+        "auditMode": { "type": "string", "enum": ["Scheduled", "Ad-Hoc"] },
+        "scheduledDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Scheduled", "In Progress", "Completed", "Verified", "Cancelled"] },
+        "checklistItems": { "type": "array" },
+        "auditorUid": { "type": "string", "maxLength": 128 },
+        "verified": { "type": "boolean" },
+        "auditExpensePaise": { "type": "integer" },
+        "immutableSnapshot": { "type": "boolean" },
+        "nonCertifyingScoreNotice": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "auditCode", "branchId", "department", "title", "auditMode", "scheduledDate", "status", "checklistItems", "auditorUid", "verified", "immutableSnapshot", "nonCertifyingScoreNotice", "history", "createdAt", "updatedAt"]
+    },
+    "QualityIndicatorConfig": {
+      "title": "QualityIndicatorConfig",
+      "description": "Configurable clinic and branch operational quality indicators with target thresholds and non-accreditation disclaimer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "indicatorCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 800 },
+        "category": { "type": "string", "enum": ["Operational Flow", "Documentation Quality", "Hygiene & Environmental", "Facility & Equipment", "Patient Experience", "Safety Governance"] },
+        "measurementMethod": { "type": "string", "enum": ["Computed", "Manual"] },
+        "computedMetricKey": { "type": "string", "maxLength": 64 },
+        "unit": { "type": "string", "maxLength": 32 },
+        "targetValue": { "type": "number" },
+        "targetDirection": { "type": "string", "enum": ["at_most", "at_least"] },
+        "reportingPeriodType": { "type": "string", "enum": ["Monthly", "Quarterly"] },
+        "active": { "type": "boolean" },
+        "nonAccreditationDisclaimer": { "type": "boolean" },
+        "configuredByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "indicatorCode", "branchId", "name", "description", "category", "measurementMethod", "unit", "targetValue", "targetDirection", "reportingPeriodType", "active", "nonAccreditationDisclaimer", "configuredByUid", "createdAt", "updatedAt"]
+    },
+    "QualityIndicatorResultSnapshot": {
+      "title": "QualityIndicatorResultSnapshot",
+      "description": "Immutable historical period result snapshot clearly separating Measured vs Manual values",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "indicatorId": { "type": "string", "maxLength": 128 },
+        "indicatorCode": { "type": "string", "maxLength": 64 },
+        "indicatorName": { "type": "string", "maxLength": 160 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "reportingPeriod": { "type": "string", "maxLength": 16 },
+        "valueSource": { "type": "string", "enum": ["Measured", "Manual"] },
+        "measuredValue": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "targetValue": { "type": "number" },
+        "targetDirection": { "type": "string", "enum": ["at_most", "at_least"] },
+        "targetMet": { "type": "boolean" },
+        "sampleSize": { "type": "integer" },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "immutableSnapshot": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "indicatorId", "indicatorCode", "indicatorName", "branchId", "reportingPeriod", "valueSource", "measuredValue", "unit", "targetValue", "targetDirection", "targetMet", "sampleSize", "recordedByUid", "immutableSnapshot", "createdAt"]
+    },
+    "SafetyInvestigationCase": {
+      "title": "SafetyInvestigationCase",
+      "description": "Patient safety process investigation case linked to existing incidents with versioned human-authored RCA and non-liability disclaimer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "investigationCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "sourceModule": { "type": "string", "enum": ["clinicalSafety", "emergencySafety", "infectionControl", "biomedicalWaste", "serviceQuality", "standalone"] },
+        "sourceRecordId": { "type": "string", "maxLength": 128 },
+        "sourceReferenceCode": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 80 },
+        "severity": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "restrictedClinicalInvestigationNotes": { "type": "string", "maxLength": 3000 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Open", "Under Investigation", "RCA Completed", "CAPA In Progress", "Under Management Review", "Closed"] },
+        "incidentDate": { "type": "string", "maxLength": 16 },
+        "dueDate": { "type": "string", "maxLength": 16 },
+        "rcaVersions": { "type": "array" },
+        "currentRcaVersionNumber": { "type": "integer" },
+        "reviewerDecisions": { "type": "array" },
+        "linkedCapaIds": { "type": "array" },
+        "qualityExpensePaise": { "type": "integer" },
+        "noAutoLiabilityNotice": { "type": "boolean" },
+        "zeroPatientPiiInSummaryNotice": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "investigationCode", "branchId", "sourceModule", "category", "severity", "title", "summary", "ownerUid", "ownerName", "status", "incidentDate", "dueDate", "rcaVersions", "currentRcaVersionNumber", "reviewerDecisions", "linkedCapaIds", "noAutoLiabilityNotice", "zeroPatientPiiInSummaryNotice", "history", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "QualityCapaRecord": {
+      "title": "QualityCapaRecord",
+      "description": "Corrective & Preventive Action plan with overdue escalation and mandatory independent verification",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "capaCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "linkedType": { "type": "string", "enum": ["Investigation", "ManagementReview", "QualityProject"] },
+        "linkedId": { "type": "string", "maxLength": 128 },
+        "linkedCode": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "completionCriteria": { "type": "string", "maxLength": 600 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "targetDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Completed", "Verified", "Rejected"] },
+        "completedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "escalated": { "type": "boolean" },
+        "capaExpensePaise": { "type": "integer" },
+        "immutableClosed": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "capaCode", "branchId", "linkedType", "linkedId", "linkedCode", "department", "title", "description", "completionCriteria", "priority", "assignedToUid", "targetDate", "status", "escalated", "immutableClosed", "history", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "QualityImprovementProject": {
+      "title": "QualityImprovementProject",
+      "description": "Branch-level QIP with baseline, milestones, review history, and version snapshots",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "projectCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "objective": { "type": "string", "maxLength": 1200 },
+        "baselineValue": { "type": "number" },
+        "targetValue": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "startDate": { "type": "string", "maxLength": 16 },
+        "targetDate": { "type": "string", "maxLength": 16 },
+        "nextReviewDate": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Planned", "Active", "Completed", "On Hold", "Closed"] },
+        "milestones": { "type": "array" },
+        "reviewHistory": { "type": "array" },
+        "projectVersions": { "type": "array" },
+        "versionNumber": { "type": "integer" },
+        "projectExpensePaise": { "type": "integer" },
+        "nonAccreditationNotice": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "projectCode", "branchId", "title", "objective", "baselineValue", "targetValue", "unit", "ownerUid", "startDate", "targetDate", "nextReviewDate", "status", "milestones", "reviewHistory", "projectVersions", "versionNumber", "nonAccreditationNotice", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "QualityManagementReviewRecord": {
+      "title": "QualityManagementReviewRecord",
+      "description": "Periodic management review minutes, decisions, assigned CAPAs, and version history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "reviewCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "reviewDate": { "type": "string", "maxLength": 16 },
+        "title": { "type": "string", "maxLength": 160 },
+        "participantStaffUids": { "type": "array" },
+        "majorFindings": { "type": "string", "maxLength": 2000 },
+        "decisions": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Draft", "Finalized"] },
+        "versionNumber": { "type": "integer" },
+        "versions": { "type": "array" },
+        "confidentialDetailsOmittedNotice": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "reviewCode", "branchId", "reviewDate", "title", "participantStaffUids", "majorFindings", "decisions", "status", "versionNumber", "versions", "confidentialDetailsOmittedNotice", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "LegalDocumentCategoryConfig": {
+      "title": "LegalDocumentCategoryConfig",
+      "description": "Admin-configurable clinic legal, license, and operational document category settings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "categoryCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 320 },
+        "defaultVisibilityScope": { "type": "string", "enum": ["All Staff", "Admin & Clinical", "Pharmacy & Admin", "Finance & Insurance", "Administrative & Front Desk", "Admin Only"] },
+        "requiresExpiryDefault": { "type": "boolean" },
+        "defaultReminderIntervalsDays": { "type": "array" },
+        "clinicApplicable": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "nonComplianceClaimNotice": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "categoryCode", "name", "description", "defaultVisibilityScope", "requiresExpiryDefault", "defaultReminderIntervalsDays", "clinicApplicable", "active", "nonComplianceClaimNotice", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "LegalDocumentRecord": {
+      "title": "LegalDocumentRecord",
+      "description": "Clinic legal document, license, and permit register record with private storage key, SHA-256 checksum, Admin verification state, version chain, and audit trail",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "documentCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "maxLength": 160 },
+        "issuingAuthority": { "type": "string", "maxLength": 140 },
+        "referenceNumber": { "type": "string", "maxLength": 80 },
+        "issueDate": { "type": "string", "maxLength": 16 },
+        "hasExpiry": { "type": "boolean" },
+        "expiryDate": { "type": "string", "maxLength": 16 },
+        "responsibleStaffUid": { "type": "string", "maxLength": 128 },
+        "visibilityScope": { "type": "string", "enum": ["All Staff", "Admin & Clinical", "Pharmacy & Admin", "Finance & Insurance", "Administrative & Front Desk", "Admin Only"] },
+        "status": { "type": "string", "enum": ["Draft", "Pending Verification", "Active", "Expiring Soon", "Expired", "Suspended", "Revoked", "Archived"] },
+        "uploadedFileAttached": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "storageObjectKey": { "type": "string", "maxLength": 512 },
+        "sha256Checksum": { "type": "string", "maxLength": 64 },
+        "versionNumber": { "type": "integer" },
+        "versions": { "type": "array" },
+        "verificationHistory": { "type": "array" },
+        "auditHistory": { "type": "array" },
+        "nonLegalComplianceNotice": { "type": "boolean" },
+        "noAutoGovernmentSubmission": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "documentCode", "branchId", "department", "categoryId", "categoryName", "title", "issuingAuthority", "referenceNumber", "issueDate", "hasExpiry", "responsibleStaffUid", "visibilityScope", "status", "uploadedFileAttached", "verified", "versionNumber", "versions", "verificationHistory", "auditHistory", "nonLegalComplianceNotice", "noAutoGovernmentSubmission", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "LegalRenewalTaskRecord": {
+      "title": "LegalRenewalTaskRecord",
+      "description": "Manual external renewal tracking workflow task linked to a legal document record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "renewalCode": { "type": "string", "maxLength": 64 },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "documentCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "reminderDaysBefore": { "type": "integer" },
+        "triggerWindowDays": { "type": "array" },
+        "dueDate": { "type": "string", "maxLength": 16 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Submitted Externally", "Completed", "Overdue", "Cancelled"] },
+        "renewalExpensePaise": { "type": "integer" },
+        "noAutoGovSubmissionNotice": { "type": "boolean" },
+        "history": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "renewalCode", "documentId", "documentCode", "branchId", "reminderDaysBefore", "triggerWindowDays", "dueDate", "assignedToUid", "status", "noAutoGovSubmissionNotice", "history", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "RegulatoryRequirementChecklistRecord": {
+      "title": "RegulatoryRequirementChecklistRecord",
+      "description": "Configurable branch-wise requirement tracking checklist with non-compliance-claim disclaimer",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "requirementCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "requiredDocumentType": { "type": "string", "maxLength": 160 },
+        "applicable": { "type": "boolean" },
+        "reviewFrequency": { "type": "string", "enum": ["Monthly", "Quarterly", "Semi-Annual", "Annual", "As Configured"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "internalStatus": { "type": "string", "enum": ["Not Started", "Pending Document", "Linked Document Active", "Needs Review", "Not Applicable"] },
+        "linkedDocumentIds": { "type": "array" },
+        "nonComplianceClaimDisclaimer": { "type": "boolean" },
+        "auditHistory": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "requirementCode", "branchId", "categoryId", "requiredDocumentType", "applicable", "reviewFrequency", "ownerUid", "internalStatus", "linkedDocumentIds", "nonComplianceClaimDisclaimer", "auditHistory", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ProcurementRequestRecord": {
+      "title": "ProcurementRequestRecord",
+      "description": "Branch-wise clinic procurement requests with separation-of-duties approval trail and PO linkage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "requestCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["Medicines", "Medical Supplies", "Medical Equipment", "General Clinic Consumables"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "justification": { "type": "string", "maxLength": 1500 },
+        "requiredByDate": { "type": "string", "maxLength": 32 },
+        "priority": { "type": "string", "enum": ["Low", "Normal", "High", "Urgent"] },
+        "status": { "type": "string", "enum": ["Draft", "Submitted", "Under Review", "Approved", "Rejected", "Ordered", "Partially Received", "Completed", "Cancelled"] },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 128 },
+        "requesterRole": { "type": "string", "maxLength": 32 },
+        "items": { "type": "array" },
+        "estimatedTotalPaise": { "type": "integer", "minimum": 0 },
+        "selectedQuotationId": { "type": "string", "maxLength": 128 },
+        "selectedSupplierId": { "type": "string", "maxLength": 128 },
+        "selectedSupplierName": { "type": "string", "maxLength": 128 },
+        "linkedPurchaseOrderId": { "type": "string", "maxLength": 128 },
+        "linkedPurchaseOrderNumber": { "type": "string", "maxLength": 64 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 128 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "approvalHistory": { "type": "array" },
+        "auditHistory": { "type": "array" },
+        "noAutoOrderNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "requestCode", "branchId", "department", "category", "title", "justification", "requiredByDate", "priority", "status", "requesterUid", "requesterName", "requesterRole", "items", "estimatedTotalPaise", "approvalHistory", "auditHistory", "noAutoOrderNotice", "createdAt", "updatedAt"]
+    },
+    "ProcurementQuotationRecord": {
+      "title": "ProcurementQuotationRecord",
+      "description": "Supplier quotations linked to existing Suppliers and private quotation attachment keys with version history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "quotationCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "procurementRequestId": { "type": "string", "maxLength": 128 },
+        "procurementRequestCode": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 128 },
+        "itemSummary": { "type": "string", "maxLength": 240 },
+        "quantity": { "type": "integer", "minimum": 1 },
+        "unit": { "type": "string", "maxLength": 64 },
+        "unitPricePaise": { "type": "integer", "minimum": 0 },
+        "shippingPaise": { "type": "integer", "minimum": 0 },
+        "totalPricePaise": { "type": "integer", "minimum": 0 },
+        "estimatedDeliveryDays": { "type": "integer", "minimum": 0 },
+        "validUntil": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Active", "Selected", "Superseded", "Expired", "Withdrawn"] },
+        "sourceDocumentStorageKey": { "type": "string", "maxLength": 512 },
+        "sourceDocumentSha256": { "type": "string", "maxLength": 128 },
+        "versionNumber": { "type": "integer", "minimum": 1 },
+        "versions": { "type": "array" },
+        "noFabricatedTermsNotice": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "quotationCode", "branchId", "procurementRequestId", "procurementRequestCode", "supplierId", "supplierName", "itemSummary", "quantity", "unit", "unitPricePaise", "shippingPaise", "totalPricePaise", "estimatedDeliveryDays", "validUntil", "status", "versionNumber", "versions", "noFabricatedTermsNotice", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ProcurementApprovalPolicyConfig": {
+      "title": "ProcurementApprovalPolicyConfig",
+      "description": "Branch and clinic-level procurement approval thresholds and separation-of-duties settings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "requireSeparationOfDuties": { "type": "boolean" },
+        "standardApprovalLimitPaise": { "type": "integer", "minimum": 0 },
+        "allowAccountantApproval": { "type": "boolean" },
+        "requireQuotationAbovePaise": { "type": "integer", "minimum": 0 },
+        "active": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "branchId", "requireSeparationOfDuties", "standardApprovalLimitPaise", "allowAccountantApproval", "requireQuotationAbovePaise", "active", "updatedByUid", "updatedAt"]
+    },
+    "ProcurementBudgetConfig": {
+      "title": "ProcurementBudgetConfig",
+      "description": "Optional department and branch procurement budget caps in integer paise",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "budgetCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 128 },
+        "periodLabel": { "type": "string", "maxLength": 64 },
+        "periodStart": { "type": "string", "maxLength": 32 },
+        "periodEnd": { "type": "string", "maxLength": 32 },
+        "allocatedPaise": { "type": "integer", "minimum": 1 },
+        "warningThresholdPct": { "type": "integer", "minimum": 10, "maximum": 100 },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "budgetCode", "branchId", "department", "periodLabel", "periodStart", "periodEnd", "allocatedPaise", "warningThresholdPct", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "VendorPerformanceObservationRecord": {
+      "title": "VendorPerformanceObservationRecord",
+      "description": "Factual delivery timing, quantity accuracy, quality, and documentation observations per supplier",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "observationCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 128 },
+        "observationType": { "type": "string", "enum": ["Delivery Timing", "Quantity Accuracy", "Quality / Packaging", "Documentation", "Pricing Adherence"] },
+        "outcome": { "type": "string", "enum": ["Positive", "Neutral", "Issue Logged"] },
+        "factualNotes": { "type": "string", "maxLength": 1500 },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 128 },
+        "recordedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "observationCode", "branchId", "supplierId", "supplierName", "observationType", "outcome", "factualNotes", "recordedByUid", "recordedByName", "recordedAt"]
     }
   },
   "firestore": {
@@ -2963,6 +3989,10 @@
       "schema": { "$ref": "#/entities/DischargeSummaryRecord" },
       "description": "Doctor-authored and signed discharge summaries with versioned amendment history and Patient Portal approval gate"
     },
+    "/clinicAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/ClinicAssetRecord" },
+      "description": "Branch-scoped clinic assets and medical equipment with calibration, warranty, and operational safety lifecycle"
+    },
     "/maintenanceRequests/{reqId}": {
       "schema": { "$ref": "#/entities/MaintenanceRequestRecord" },
       "description": "Clinic asset and facility maintenance requests with branch isolation, duplicate prevention, and status tracking"
@@ -2974,6 +4004,162 @@
     "/serviceVendors/{vendorId}": {
       "schema": { "$ref": "#/entities/ServiceVendorRecord" },
       "description": "Service vendor profiles for clinic equipment and facility maintenance with zero patient exposure"
+    },
+    "/wasteCategories/{categoryId}": {
+      "schema": { "$ref": "#/entities/WasteCategoryConfig" },
+      "description": "Admin-editable clinic biomedical waste categories and segregation instructions"
+    },
+    "/wasteCollections/{collectionId}": {
+      "schema": { "$ref": "#/entities/WasteCollectionRecord" },
+      "description": "Branch-scoped biomedical waste collection logs with append-only chain of custody"
+    },
+    "/wasteStorageLocations/{locationId}": {
+      "schema": { "$ref": "#/entities/WasteStorageLocation" },
+      "description": "Configured temporary biomedical waste storage rooms tracking category stock and holding durations"
+    },
+    "/wasteAgencies/{agencyId}": {
+      "schema": { "$ref": "#/entities/WasteAgencyVendor" },
+      "description": "Authorized biomedical waste collection agency directory with zero patient PII"
+    },
+    "/wasteHandovers/{handoverId}": {
+      "schema": { "$ref": "#/entities/WasteHandoverRecord" },
+      "description": "Authorized waste handovers with manifest references, private document keys, and chain of custody"
+    },
+    "/wasteDisposals/{disposalId}": {
+      "schema": { "$ref": "#/entities/WasteDisposalRecord" },
+      "description": "Immutable verified disposal confirmation records linked to handovers and collections"
+    },
+    "/wasteComplianceChecklists/{checklistId}": {
+      "schema": { "$ref": "#/entities/WasteComplianceChecklistRecord" },
+      "description": "Internal operational biomedical waste inspection checklists and immutable completed snapshots"
+    },
+    "/wasteExceptions/{exceptionId}": {
+      "schema": { "$ref": "#/entities/WasteComplianceExceptionRecord" },
+      "description": "Biomedical waste compliance exceptions, corrective actions, and immutable closed audit records"
+    },
+    "/emergencyPreparednessProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/BranchEmergencyProfile" },
+      "description": "Branch-wise clinic emergency preparedness contacts, procedures, assembly points, routes, and exits"
+    },
+    "/emergencyEquipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/EmergencyEquipmentRecord" },
+      "description": "Fire safety and emergency equipment register with Phase 59 asset and Phase 60 maintenance links"
+    },
+    "/fireSafetyInspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/FireSafetyInspectionRecord" },
+      "description": "Fire safety inspections with configurable checklists, verification gates, and immutable snapshots"
+    },
+    "/emergencyIncidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/EmergencyIncidentRecord" },
+      "description": "Zero-patient-PII clinic emergency incidents, escalation logs, response actions, and immutable closures"
+    },
+    "/emergencyDrills/{drillId}": {
+      "schema": { "$ref": "#/entities/EmergencyDrillRecord" },
+      "description": "Clinic emergency drill schedule, participation, findings, and historical comparisons"
+    },
+    "/staffSafetyTraining/{trainingId}": {
+      "schema": { "$ref": "#/entities/StaffSafetyTrainingRecord" },
+      "description": "Internal staff emergency preparedness training and acknowledgement records"
+    },
+    "/safetyCorrectiveActions/{actionId}": {
+      "schema": { "$ref": "#/entities/SafetyCorrectiveActionRecord" },
+      "description": "Corrective actions originating from inspections, incidents, equipment, or drills with authorized verification"
+    },
+    "/infectionControlPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/InfectionControlPolicyRecord" },
+      "description": "Branch-wise IPC policies with version history and Admin-only approval & publication"
+    },
+    "/handHygieneObservations/{obsId}": {
+      "schema": { "$ref": "#/entities/HandHygieneObservationRecord" },
+      "description": "Zero-patient-PII hand hygiene observation records and corrective guidance"
+    },
+    "/cleaningSchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/CleaningScheduleRecord" },
+      "description": "Configured room, area, and shared equipment cleaning & disinfection schedules"
+    },
+    "/cleaningTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/CleaningTaskRecord" },
+      "description": "Cleaning task execution records, missed/delayed tracking, and Admin verification"
+    },
+    "/equipmentDisinfections/{disinfectionId}": {
+      "schema": { "$ref": "#/entities/EquipmentDisinfectionRecord" },
+      "description": "Equipment disinfection tracking linked to clinic assets and maintenance requests"
+    },
+    "/infectionControlIncidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/InfectionControlIncidentRecord" },
+      "description": "Zero-patient-PII infection control incident reporting, review history, and Admin closure"
+    },
+    "/ipcCorrectiveActions/{actionId}": {
+      "schema": { "$ref": "#/entities/IpcCorrectiveActionRecord" },
+      "description": "IPC corrective actions with target dates, evidence storage keys, and Admin verification"
+    },
+    "/staffIpcTraining/{trainingId}": {
+      "schema": { "$ref": "#/entities/StaffIpcTrainingRecord" },
+      "description": "Staff IPC training records, refresher schedules, and staff acknowledgements"
+    },
+    "/infectionControlAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/InfectionControlAuditRecord" },
+      "description": "Scheduled and ad-hoc IPC audit checklists with findings and immutable verified snapshots"
+    },
+    "/qualityIndicators/{indicatorId}": {
+      "schema": { "$ref": "#/entities/QualityIndicatorConfig" },
+      "description": "Branch and clinic-wide quality indicator targets and measurement configurations"
+    },
+    "/qualityIndicatorResults/{resultId}": {
+      "schema": { "$ref": "#/entities/QualityIndicatorResultSnapshot" },
+      "description": "Immutable period result snapshots preserving Measured vs Manual quality metrics"
+    },
+    "/safetyInvestigations/{investigationId}": {
+      "schema": { "$ref": "#/entities/SafetyInvestigationCase" },
+      "description": "Linked patient safety process investigation cases and versioned Root Cause Analyses"
+    },
+    "/qualityCapaPlans/{capaId}": {
+      "schema": { "$ref": "#/entities/QualityCapaRecord" },
+      "description": "Quality CAPA action plans with overdue escalation and independent verification enforcement"
+    },
+    "/qualityImprovementProjects/{projectId}": {
+      "schema": { "$ref": "#/entities/QualityImprovementProject" },
+      "description": "Branch-scoped quality improvement projects, milestones, and periodic review versions"
+    },
+    "/qualityManagementReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/QualityManagementReviewRecord" },
+      "description": "Periodic quality management review records restricted to Admin, Doctor, and read-only Accountant"
+    },
+    "/legalDocumentCategories/{categoryId}": {
+      "schema": { "$ref": "#/entities/LegalDocumentCategoryConfig" },
+      "description": "Configurable clinic legal, license, and permit document categories managed by Admin"
+    },
+    "/legalDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/LegalDocumentRecord" },
+      "description": "Role-scoped and branch-isolated legal documents with Admin verification, SHA-256 integrity, and versioned renewals"
+    },
+    "/legalRenewalTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/LegalRenewalTaskRecord" },
+      "description": "Manual external renewal workflows and overdue reminder tracking"
+    },
+    "/regulatoryRequirements/{reqId}": {
+      "schema": { "$ref": "#/entities/RegulatoryRequirementChecklistRecord" },
+      "description": "Configurable branch-wise requirement tracking checklists (operational tracking only)"
+    },
+    "/procurementRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ProcurementRequestRecord" },
+      "description": "Branch-scoped procurement requests with immutable approval and audit trails"
+    },
+    "/procurementQuotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/ProcurementQuotationRecord" },
+      "description": "Supplier quotations linked to Suppliers and private quotation document keys with revision history"
+    },
+    "/procurementApprovalPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/ProcurementApprovalPolicyConfig" },
+      "description": "Procurement approval threshold and separation-of-duties policies"
+    },
+    "/procurementBudgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/ProcurementBudgetConfig" },
+      "description": "Optional Admin/Accountant-configured procurement budget limits in integer paise"
+    },
+    "/vendorPerformanceObservations/{observationId}": {
+      "schema": { "$ref": "#/entities/VendorPerformanceObservationRecord" },
+      "description": "Factual vendor delivery and quality performance observations linked to existing Suppliers"
     }
   }
 }

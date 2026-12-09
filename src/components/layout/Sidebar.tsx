@@ -35,6 +35,13 @@ import {
   AlertOctagon,
   ClipboardCheck,
   ListTodo,
+  Wrench,
+  Recycle,
+  Flame,
+  ShieldPlus,
+  ShieldCheck,
+  Scale,
+  ShoppingCart,
 } from 'lucide-react';
 
 export type NavModule =
@@ -65,6 +72,13 @@ export type NavModule =
   | 'clinicalSafety'
   | 'clinicalQa'
   | 'tasks'
+  | 'maintenance'
+  | 'biomedicalWaste'
+  | 'emergencySafety'
+  | 'infectionControl'
+  | 'qualityManagement'
+  | 'legalDocuments'
+  | 'procurement'
   | 'staffRoles'
   | 'auditLogs'
   | 'settings';
@@ -120,6 +134,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'clinicalSafety', label: t.nav.clinicalSafety, icon: AlertOctagon },
     { id: 'clinicalQa', label: t.nav.clinicalQa, icon: ClipboardCheck },
     { id: 'tasks', label: t.nav.tasks, icon: ListTodo },
+    { id: 'maintenance', label: t.nav.maintenance, icon: Wrench },
+    { id: 'biomedicalWaste', label: t.nav.biomedicalWaste, icon: Recycle },
+    { id: 'emergencySafety', label: t.nav.emergencySafety, icon: Flame },
+    { id: 'infectionControl', label: t.nav.infectionControl, icon: ShieldPlus },
+    { id: 'qualityManagement', label: t.nav.qualityManagement, icon: ShieldCheck },
+    { id: 'legalDocuments', label: t.nav.legalDocuments, icon: Scale },
+    { id: 'procurement', label: t.nav.procurement, icon: ShoppingCart },
     { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },

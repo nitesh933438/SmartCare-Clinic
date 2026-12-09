@@ -127,9 +127,49 @@ import {
   ClinicWorkflowTask,
   VisitClosureRecord,
   DischargeSummaryRecord,
+  ClinicAssetRecord,
   MaintenanceRequestRecord,
   WorkOrderRecord,
   ServiceVendorRecord,
+  WasteCategoryConfig,
+  WasteCollectionRecord,
+  WasteStorageLocation,
+  WasteAgencyVendor,
+  WasteHandoverRecord,
+  WasteDisposalRecord,
+  WasteComplianceChecklistRecord,
+  WasteComplianceExceptionRecord,
+  BranchEmergencyProfile,
+  EmergencyEquipmentRecord,
+  FireSafetyInspectionRecord,
+  EmergencyIncidentRecord,
+  EmergencyDrillRecord,
+  StaffSafetyTrainingRecord,
+  SafetyCorrectiveActionRecord,
+  InfectionControlPolicyRecord,
+  HandHygieneObservationRecord,
+  CleaningScheduleRecord,
+  CleaningTaskRecord,
+  EquipmentDisinfectionRecord,
+  InfectionControlIncidentRecord,
+  IpcCorrectiveActionRecord,
+  StaffIpcTrainingRecord,
+  InfectionControlAuditRecord,
+  QualityIndicatorConfig,
+  QualityIndicatorResultSnapshot,
+  SafetyInvestigationCase,
+  QualityCapaRecord,
+  QualityImprovementProject,
+  QualityManagementReviewRecord,
+  LegalDocumentCategoryConfig,
+  LegalDocumentRecord,
+  LegalRenewalTaskRecord,
+  RegulatoryRequirementChecklistRecord,
+  ProcurementRequestRecord,
+  ProcurementQuotationRecord,
+  ProcurementApprovalPolicyConfig,
+  ProcurementBudgetConfig,
+  VendorPerformanceObservationRecord,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -4110,6 +4150,43 @@ export async function saveDischargeSummaryInFirestore(
   }
 }
 
+export async function listClinicAssetsFromFirestore(
+  maxRecords = 250
+): Promise<ClinicAssetRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'clinicAssets'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as ClinicAssetRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicAssets');
+    return [];
+  }
+}
+
+export async function saveClinicAssetInFirestore(asset: ClinicAssetRecord): Promise<boolean> {
+  if (!db || !asset.id) return false;
+  try {
+    await setDoc(doc(db, 'clinicAssets', asset.id), stripUndefinedFields(asset));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `clinicAssets/${asset.id}`);
+    return false;
+  }
+}
+
+export async function listMaintenanceRequestsFromFirestore(
+  maxRecords = 250
+): Promise<MaintenanceRequestRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'maintenanceRequests'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as MaintenanceRequestRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'maintenanceRequests');
+    return [];
+  }
+}
+
 export async function saveMaintenanceRequestInFirestore(
   request: MaintenanceRequestRecord
 ): Promise<boolean> {
@@ -4120,6 +4197,19 @@ export async function saveMaintenanceRequestInFirestore(
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `maintenanceRequests/${request.id}`);
     return false;
+  }
+}
+
+export async function listWorkOrdersFromFirestore(
+  maxRecords = 250
+): Promise<WorkOrderRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'workOrders'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WorkOrderRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workOrders');
+    return [];
   }
 }
 
@@ -4136,6 +4226,19 @@ export async function saveWorkOrderInFirestore(
   }
 }
 
+export async function listServiceVendorsFromFirestore(
+  maxRecords = 200
+): Promise<ServiceVendorRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'serviceVendors'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as ServiceVendorRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'serviceVendors');
+    return [];
+  }
+}
+
 export async function saveServiceVendorInFirestore(
   vendor: ServiceVendorRecord
 ): Promise<boolean> {
@@ -4149,6 +4252,1712 @@ export async function saveServiceVendorInFirestore(
   }
 }
 
+/**
+ * Atomically creates a work order, transitions its linked maintenance request to Assigned,
+ * and updates the linked clinic asset status (e.g. Under Maintenance / Under Repair) inside a single transaction.
+ * Prevents duplicate work order creation unless explicitly authorized and audited.
+ */
+export async function createWorkOrderAtomicInFirestore(params: {
+  workOrder: WorkOrderRecord;
+  updatedRequest: MaintenanceRequestRecord;
+  updatedAsset?: ClinicAssetRecord;
+  allowAuthorizedDuplicate?: boolean;
+}): Promise<boolean> {
+  if (!db || !params.workOrder.id || !params.updatedRequest.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const reqRef = doc(db, 'maintenanceRequests', params.updatedRequest.id);
+      const woRef = doc(db, 'workOrders', params.workOrder.id);
+
+      const reqSnap = await tx.get(reqRef);
+      if (reqSnap.exists()) {
+        const currentReq = reqSnap.data() as MaintenanceRequestRecord;
+        if (currentReq.workOrderId && !params.allowAuthorizedDuplicate && currentReq.workOrderId !== params.workOrder.id) {
+          throw new Error(
+            `Maintenance request ${currentReq.requestCode} already has work order ${currentReq.workOrderId}.`
+          );
+        }
+      }
+
+      const woSnap = await tx.get(woRef);
+      if (woSnap.exists()) {
+        // Idempotent retry: already persisted
+        return;
+      }
+
+      tx.set(woRef, stripUndefinedFields(params.workOrder));
+      tx.set(reqRef, stripUndefinedFields(params.updatedRequest));
+
+      if (params.updatedAsset?.id) {
+        const assetRef = doc(db, 'clinicAssets', params.updatedAsset.id);
+        tx.set(assetRef, stripUndefinedFields(params.updatedAsset));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workOrders/${params.workOrder.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically completes a work order and marks its linked maintenance request Completed.
+ * Does NOT automatically restore or clinically certify any linked asset.
+ */
+export async function completeWorkOrderAtomicInFirestore(params: {
+  completedWorkOrder: WorkOrderRecord;
+  completedRequest?: MaintenanceRequestRecord;
+}): Promise<boolean> {
+  if (!db || !params.completedWorkOrder.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const woRef = doc(db, 'workOrders', params.completedWorkOrder.id);
+      const woSnap = await tx.get(woRef);
+      if (woSnap.exists()) {
+        const existingWo = woSnap.data() as WorkOrderRecord;
+        if (existingWo.status === 'Completed') {
+          return;
+        }
+      }
+      tx.set(woRef, stripUndefinedFields(params.completedWorkOrder));
+      if (params.completedRequest?.id) {
+        const reqRef = doc(db, 'maintenanceRequests', params.completedRequest.id);
+        tx.set(reqRef, stripUndefinedFields(params.completedRequest));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workOrders/${params.completedWorkOrder.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 61 — BIOMEDICAL WASTE MANAGEMENT & DISPOSAL TRACKING
+// ============================================================================
+
+export async function listWasteCategoriesFromFirestore(
+  maxRecords = 100
+): Promise<WasteCategoryConfig[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'wasteCategories'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WasteCategoryConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'wasteCategories');
+    return [];
+  }
+}
+
+export async function saveWasteCategoryInFirestore(
+  category: WasteCategoryConfig
+): Promise<boolean> {
+  if (!db || !category.id) return false;
+  try {
+    await setDoc(doc(db, 'wasteCategories', category.id), stripUndefinedFields(category));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteCategories/${category.id}`);
+    return false;
+  }
+}
+
+export async function listWasteCollectionsFromFirestore(
+  maxRecords = 250
+): Promise<WasteCollectionRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'wasteCollections'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WasteCollectionRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'wasteCollections');
+    return [];
+  }
+}
+
+export async function saveWasteCollectionInFirestore(
+  record: WasteCollectionRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(doc(db, 'wasteCollections', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteCollections/${record.id}`);
+    return false;
+  }
+}
+
+export async function listWasteStorageLocationsFromFirestore(
+  maxRecords = 100
+): Promise<WasteStorageLocation[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'wasteStorageLocations'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WasteStorageLocation);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'wasteStorageLocations');
+    return [];
+  }
+}
+
+export async function saveWasteStorageLocationInFirestore(
+  location: WasteStorageLocation
+): Promise<boolean> {
+  if (!db || !location.id) return false;
+  try {
+    await setDoc(doc(db, 'wasteStorageLocations', location.id), stripUndefinedFields(location));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteStorageLocations/${location.id}`);
+    return false;
+  }
+}
+
+export async function listWasteAgenciesFromFirestore(
+  maxRecords = 100
+): Promise<WasteAgencyVendor[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'wasteAgencies'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WasteAgencyVendor);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'wasteAgencies');
+    return [];
+  }
+}
+
+export async function saveWasteAgencyInFirestore(
+  agency: WasteAgencyVendor
+): Promise<boolean> {
+  if (!db || !agency.id) return false;
+  try {
+    await setDoc(doc(db, 'wasteAgencies', agency.id), stripUndefinedFields(agency));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteAgencies/${agency.id}`);
+    return false;
+  }
+}
+
+export async function listWasteHandoversFromFirestore(
+  maxRecords = 250
+): Promise<WasteHandoverRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'wasteHandovers'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WasteHandoverRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'wasteHandovers');
+    return [];
+  }
+}
+
+export async function listWasteDisposalsFromFirestore(
+  maxRecords = 250
+): Promise<WasteDisposalRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'wasteDisposals'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WasteDisposalRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'wasteDisposals');
+    return [];
+  }
+}
+
+export async function listWasteChecklistsFromFirestore(
+  maxRecords = 150
+): Promise<WasteComplianceChecklistRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'wasteComplianceChecklists'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WasteComplianceChecklistRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'wasteComplianceChecklists');
+    return [];
+  }
+}
+
+export async function saveWasteChecklistInFirestore(
+  checklist: WasteComplianceChecklistRecord
+): Promise<boolean> {
+  if (!db || !checklist.id) return false;
+  try {
+    await setDoc(doc(db, 'wasteComplianceChecklists', checklist.id), stripUndefinedFields(checklist));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteComplianceChecklists/${checklist.id}`);
+    return false;
+  }
+}
+
+export async function listWasteExceptionsFromFirestore(
+  maxRecords = 250
+): Promise<WasteComplianceExceptionRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'wasteExceptions'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as WasteComplianceExceptionRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'wasteExceptions');
+    return [];
+  }
+}
+
+export async function saveWasteExceptionInFirestore(
+  exceptionRecord: WasteComplianceExceptionRecord
+): Promise<boolean> {
+  if (!db || !exceptionRecord.id) return false;
+  try {
+    await setDoc(doc(db, 'wasteExceptions', exceptionRecord.id), stripUndefinedFields(exceptionRecord));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteExceptions/${exceptionRecord.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically transfers a waste collection record into a configured temporary storage location
+ * and increments category-wise storage stock without marking the waste as disposed.
+ */
+export async function transferWasteCollectionToStorageAtomicInFirestore(params: {
+  updatedCollection: WasteCollectionRecord;
+  updatedStorageLocation: WasteStorageLocation;
+}): Promise<boolean> {
+  if (!db || !params.updatedCollection.id || !params.updatedStorageLocation.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const colRef = doc(db, 'wasteCollections', params.updatedCollection.id);
+      const locRef = doc(db, 'wasteStorageLocations', params.updatedStorageLocation.id);
+      const colSnap = await tx.get(colRef);
+      if (colSnap.exists()) {
+        const current = colSnap.data() as WasteCollectionRecord;
+        if (current.status === 'In Temporary Storage' && current.storageLocationId === params.updatedStorageLocation.id) {
+          return; // Safe idempotent retry
+        }
+        if (current.status === 'Handed Over' || current.status === 'Disposal Confirmed') {
+          throw new Error(`Collection ${current.collectionCode} is already ${current.status}.`);
+        }
+      }
+      tx.set(colRef, stripUndefinedFields(params.updatedCollection));
+      tx.set(locRef, stripUndefinedFields(params.updatedStorageLocation));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteCollections/${params.updatedCollection.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically creates an authorized waste handover, links all included collections
+ * (preventing duplicate handovers), and deducts stock from affected temporary storage locations.
+ */
+export async function createWasteHandoverAtomicInFirestore(params: {
+  handover: WasteHandoverRecord;
+  updatedCollections: WasteCollectionRecord[];
+  updatedStorageLocations: WasteStorageLocation[];
+}): Promise<boolean> {
+  if (!db || !params.handover.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const handoverRef = doc(db, 'wasteHandovers', params.handover.id);
+      const existingHandoverSnap = await tx.get(handoverRef);
+      if (existingHandoverSnap.exists()) {
+        return; // Idempotent retry
+      }
+
+      for (const col of params.updatedCollections) {
+        const colRef = doc(db, 'wasteCollections', col.id);
+        const colSnap = await tx.get(colRef);
+        if (colSnap.exists()) {
+          const current = colSnap.data() as WasteCollectionRecord;
+          if (current.handoverId && current.handoverId !== params.handover.id) {
+            throw new Error(
+              `Collection ${current.collectionCode} is already assigned to handover ${current.handoverCode || current.handoverId}.`
+            );
+          }
+        }
+      }
+
+      tx.set(handoverRef, stripUndefinedFields(params.handover));
+      for (const col of params.updatedCollections) {
+        tx.set(doc(db, 'wasteCollections', col.id), stripUndefinedFields(col));
+      }
+      for (const loc of params.updatedStorageLocations) {
+        tx.set(doc(db, 'wasteStorageLocations', loc.id), stripUndefinedFields(loc));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteHandovers/${params.handover.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically records verified disposal confirmation, links the handover record,
+ * and updates all originating waste collection records to Disposal Confirmed.
+ */
+export async function confirmWasteDisposalAtomicInFirestore(params: {
+  disposal: WasteDisposalRecord;
+  updatedHandover: WasteHandoverRecord;
+  updatedCollections: WasteCollectionRecord[];
+}): Promise<boolean> {
+  if (!db || !params.disposal.id || !params.updatedHandover.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const dispRef = doc(db, 'wasteDisposals', params.disposal.id);
+      const hoRef = doc(db, 'wasteHandovers', params.updatedHandover.id);
+
+      const [dispSnap, hoSnap] = await Promise.all([tx.get(dispRef), tx.get(hoRef)]);
+      if (dispSnap.exists()) {
+        return; // Safe idempotent retry
+      }
+      if (hoSnap.exists()) {
+        const currentHo = hoSnap.data() as WasteHandoverRecord;
+        if (currentHo.disposalRecordId && currentHo.disposalRecordId !== params.disposal.id) {
+          throw new Error(
+            `Handover ${currentHo.handoverCode} already has confirmed disposal ${currentHo.disposalCode || currentHo.disposalRecordId}.`
+          );
+        }
+      }
+
+      tx.set(dispRef, stripUndefinedFields(params.disposal));
+      tx.set(hoRef, stripUndefinedFields(params.updatedHandover));
+      for (const col of params.updatedCollections) {
+        tx.set(doc(db, 'wasteCollections', col.id), stripUndefinedFields(col));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `wasteDisposals/${params.disposal.id}`);
+    return false;
+  }
+}
+
+export async function updateWasteHandoverExceptionAtomicInFirestore(params: {
+  updatedHandover: WasteHandoverRecord;
+  updatedCollections: WasteCollectionRecord[];
+}): Promise<boolean> {
+  if (!db || !params.updatedHandover.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      tx.set(doc(db, 'wasteHandovers', params.updatedHandover.id), stripUndefinedFields(params.updatedHandover));
+      for (const col of params.updatedCollections) {
+        tx.set(doc(db, 'wasteCollections', col.id), stripUndefinedFields(col));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `wasteHandovers/${params.updatedHandover.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 62 — FIRE SAFETY, EMERGENCY PREPAREDNESS & INCIDENT MANAGEMENT
+// ============================================================================
+
+export async function listBranchEmergencyProfilesFromFirestore(
+  maxRecords = 50
+): Promise<BranchEmergencyProfile[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'emergencyPreparednessProfiles'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as BranchEmergencyProfile);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'emergencyPreparednessProfiles');
+    return [];
+  }
+}
+
+export async function saveBranchEmergencyProfileInFirestore(
+  profile: BranchEmergencyProfile
+): Promise<boolean> {
+  if (!db || !profile.id) return false;
+  try {
+    await setDoc(doc(db, 'emergencyPreparednessProfiles', profile.id), stripUndefinedFields(profile));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `emergencyPreparednessProfiles/${profile.id}`);
+    return false;
+  }
+}
+
+export async function listEmergencyEquipmentFromFirestore(
+  maxRecords = 250
+): Promise<EmergencyEquipmentRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'emergencyEquipment'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as EmergencyEquipmentRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'emergencyEquipment');
+    return [];
+  }
+}
+
+export async function saveEmergencyEquipmentInFirestore(
+  equipment: EmergencyEquipmentRecord
+): Promise<boolean> {
+  if (!db || !equipment.id) return false;
+  try {
+    await setDoc(doc(db, 'emergencyEquipment', equipment.id), stripUndefinedFields(equipment));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `emergencyEquipment/${equipment.id}`);
+    return false;
+  }
+}
+
+export async function listFireSafetyInspectionsFromFirestore(
+  maxRecords = 250
+): Promise<FireSafetyInspectionRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'fireSafetyInspections'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as FireSafetyInspectionRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'fireSafetyInspections');
+    return [];
+  }
+}
+
+export async function saveFireSafetyInspectionInFirestore(
+  inspection: FireSafetyInspectionRecord
+): Promise<boolean> {
+  if (!db || !inspection.id) return false;
+  try {
+    await setDoc(doc(db, 'fireSafetyInspections', inspection.id), stripUndefinedFields(inspection));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `fireSafetyInspections/${inspection.id}`);
+    return false;
+  }
+}
+
+export async function listEmergencyIncidentsFromFirestore(
+  maxRecords = 250
+): Promise<EmergencyIncidentRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'emergencyIncidents'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as EmergencyIncidentRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'emergencyIncidents');
+    return [];
+  }
+}
+
+export async function saveEmergencyIncidentInFirestore(
+  incident: EmergencyIncidentRecord
+): Promise<boolean> {
+  if (!db || !incident.id) return false;
+  try {
+    await setDoc(doc(db, 'emergencyIncidents', incident.id), stripUndefinedFields(incident));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `emergencyIncidents/${incident.id}`);
+    return false;
+  }
+}
+
+export async function listEmergencyDrillsFromFirestore(
+  maxRecords = 200
+): Promise<EmergencyDrillRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'emergencyDrills'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as EmergencyDrillRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'emergencyDrills');
+    return [];
+  }
+}
+
+export async function saveEmergencyDrillInFirestore(
+  drill: EmergencyDrillRecord
+): Promise<boolean> {
+  if (!db || !drill.id) return false;
+  try {
+    await setDoc(doc(db, 'emergencyDrills', drill.id), stripUndefinedFields(drill));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `emergencyDrills/${drill.id}`);
+    return false;
+  }
+}
+
+export async function listStaffSafetyTrainingFromFirestore(
+  maxRecords = 250
+): Promise<StaffSafetyTrainingRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'staffSafetyTraining'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as StaffSafetyTrainingRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffSafetyTraining');
+    return [];
+  }
+}
+
+export async function saveStaffSafetyTrainingInFirestore(
+  record: StaffSafetyTrainingRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(doc(db, 'staffSafetyTraining', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffSafetyTraining/${record.id}`);
+    return false;
+  }
+}
+
+export async function listSafetyCorrectiveActionsFromFirestore(
+  maxRecords = 250
+): Promise<SafetyCorrectiveActionRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'safetyCorrectiveActions'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as SafetyCorrectiveActionRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'safetyCorrectiveActions');
+    return [];
+  }
+}
+
+export async function saveSafetyCorrectiveActionInFirestore(
+  action: SafetyCorrectiveActionRecord
+): Promise<boolean> {
+  if (!db || !action.id) return false;
+  try {
+    await setDoc(doc(db, 'safetyCorrectiveActions', action.id), stripUndefinedFields(action));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `safetyCorrectiveActions/${action.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically flags a fire safety equipment deficiency, creates the linked Phase 60 Maintenance Request,
+ * and ensures equipment verifiedSafeAfterMaintenance becomes false.
+ */
+export async function flagEmergencyEquipmentDeficiencyAtomicInFirestore(params: {
+  updatedEquipment: EmergencyEquipmentRecord;
+  maintenanceRequest: MaintenanceRequestRecord;
+}): Promise<boolean> {
+  if (!db || !params.updatedEquipment.id || !params.maintenanceRequest.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const eqRef = doc(db, 'emergencyEquipment', params.updatedEquipment.id);
+      const mrRef = doc(db, 'maintenanceRequests', params.maintenanceRequest.id);
+      const mrSnap = await tx.get(mrRef);
+      if (mrSnap.exists()) {
+        return; // Safe idempotent retry
+      }
+      tx.set(eqRef, stripUndefinedFields(params.updatedEquipment));
+      tx.set(mrRef, stripUndefinedFields(params.maintenanceRequest));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `emergencyEquipment/${params.updatedEquipment.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically verifies a completed fire safety inspection as passed and updates any
+ * eligible inspected equipment records without auto-certifying equipment under maintenance.
+ */
+export async function verifyFireSafetyInspectionAtomicInFirestore(params: {
+  verifiedInspection: FireSafetyInspectionRecord;
+  updatedEquipmentList: EmergencyEquipmentRecord[];
+}): Promise<boolean> {
+  if (!db || !params.verifiedInspection.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const inspRef = doc(db, 'fireSafetyInspections', params.verifiedInspection.id);
+      const inspSnap = await tx.get(inspRef);
+      if (inspSnap.exists()) {
+        const current = inspSnap.data() as FireSafetyInspectionRecord;
+        if (current.verifiedPassed) {
+          return; // Safe idempotent retry
+        }
+      }
+      tx.set(inspRef, stripUndefinedFields(params.verifiedInspection));
+      for (const eq of params.updatedEquipmentList) {
+        tx.set(doc(db, 'emergencyEquipment', eq.id), stripUndefinedFields(eq));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `fireSafetyInspections/${params.verifiedInspection.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically records a corrective action and links its ID to the originating
+ * fire safety inspection, emergency incident, or drill record when applicable.
+ */
+export async function createSafetyCorrectiveActionAtomicInFirestore(params: {
+  action: SafetyCorrectiveActionRecord;
+  updatedInspection?: FireSafetyInspectionRecord;
+  updatedIncident?: EmergencyIncidentRecord;
+  updatedDrill?: EmergencyDrillRecord;
+}): Promise<boolean> {
+  if (!db || !params.action.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const actionRef = doc(db, 'safetyCorrectiveActions', params.action.id);
+      const actionSnap = await tx.get(actionRef);
+      if (actionSnap.exists()) {
+        return; // Safe idempotent retry
+      }
+      tx.set(actionRef, stripUndefinedFields(params.action));
+      if (params.updatedInspection) {
+        tx.set(
+          doc(db, 'fireSafetyInspections', params.updatedInspection.id),
+          stripUndefinedFields(params.updatedInspection)
+        );
+      }
+      if (params.updatedIncident) {
+        tx.set(
+          doc(db, 'emergencyIncidents', params.updatedIncident.id),
+          stripUndefinedFields(params.updatedIncident)
+        );
+      }
+      if (params.updatedDrill) {
+        tx.set(
+          doc(db, 'emergencyDrills', params.updatedDrill.id),
+          stripUndefinedFields(params.updatedDrill)
+        );
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `safetyCorrectiveActions/${params.action.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 63 — INFECTION PREVENTION & CONTROL MANAGEMENT
+// ============================================================================
+
+export async function listIpcPoliciesFromFirestore(
+  maxRecords = 150
+): Promise<InfectionControlPolicyRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'infectionControlPolicies'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as InfectionControlPolicyRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'infectionControlPolicies');
+    return [];
+  }
+}
+
+export async function saveIpcPolicyInFirestore(
+  policy: InfectionControlPolicyRecord
+): Promise<boolean> {
+  if (!db || !policy.id) return false;
+  try {
+    await setDoc(doc(db, 'infectionControlPolicies', policy.id), stripUndefinedFields(policy));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `infectionControlPolicies/${policy.id}`);
+    return false;
+  }
+}
+
+export async function listHandHygieneObservationsFromFirestore(
+  maxRecords = 300
+): Promise<HandHygieneObservationRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'handHygieneObservations'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as HandHygieneObservationRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'handHygieneObservations');
+    return [];
+  }
+}
+
+export async function saveHandHygieneObservationInFirestore(
+  obs: HandHygieneObservationRecord
+): Promise<boolean> {
+  if (!db || !obs.id) return false;
+  try {
+    await setDoc(doc(db, 'handHygieneObservations', obs.id), stripUndefinedFields(obs));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `handHygieneObservations/${obs.id}`);
+    return false;
+  }
+}
+
+export async function listCleaningSchedulesFromFirestore(
+  maxRecords = 200
+): Promise<CleaningScheduleRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'cleaningSchedules'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as CleaningScheduleRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'cleaningSchedules');
+    return [];
+  }
+}
+
+export async function saveCleaningScheduleInFirestore(
+  schedule: CleaningScheduleRecord
+): Promise<boolean> {
+  if (!db || !schedule.id) return false;
+  try {
+    await setDoc(doc(db, 'cleaningSchedules', schedule.id), stripUndefinedFields(schedule));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `cleaningSchedules/${schedule.id}`);
+    return false;
+  }
+}
+
+export async function listCleaningTasksFromFirestore(
+  maxRecords = 350
+): Promise<CleaningTaskRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'cleaningTasks'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as CleaningTaskRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'cleaningTasks');
+    return [];
+  }
+}
+
+export async function saveCleaningTaskInFirestore(
+  task: CleaningTaskRecord
+): Promise<boolean> {
+  if (!db || !task.id) return false;
+  try {
+    await setDoc(doc(db, 'cleaningTasks', task.id), stripUndefinedFields(task));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `cleaningTasks/${task.id}`);
+    return false;
+  }
+}
+
+export async function completeCleaningTaskAtomicInFirestore(params: {
+  completedTask: CleaningTaskRecord;
+  updatedSchedule?: CleaningScheduleRecord;
+}): Promise<boolean> {
+  if (!db || !params.completedTask.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const taskRef = doc(db, 'cleaningTasks', params.completedTask.id);
+      tx.set(taskRef, stripUndefinedFields(params.completedTask));
+      if (params.updatedSchedule) {
+        tx.set(
+          doc(db, 'cleaningSchedules', params.updatedSchedule.id),
+          stripUndefinedFields(params.updatedSchedule)
+        );
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `cleaningTasks/${params.completedTask.id}`);
+    return false;
+  }
+}
+
+export async function listEquipmentDisinfectionsFromFirestore(
+  maxRecords = 250
+): Promise<EquipmentDisinfectionRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'equipmentDisinfections'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as EquipmentDisinfectionRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'equipmentDisinfections');
+    return [];
+  }
+}
+
+export async function saveEquipmentDisinfectionInFirestore(
+  record: EquipmentDisinfectionRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(doc(db, 'equipmentDisinfections', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `equipmentDisinfections/${record.id}`);
+    return false;
+  }
+}
+
+export async function recordEquipmentDisinfectionWithMaintenanceAtomicInFirestore(params: {
+  disinfectionRecord: EquipmentDisinfectionRecord;
+  maintenanceRequest?: MaintenanceRequestRecord;
+}): Promise<boolean> {
+  if (!db || !params.disinfectionRecord.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const eqRef = doc(db, 'equipmentDisinfections', params.disinfectionRecord.id);
+      const eqSnap = await tx.get(eqRef);
+      if (eqSnap.exists()) {
+        return; // Idempotent retry guard
+      }
+      tx.set(eqRef, stripUndefinedFields(params.disinfectionRecord));
+      if (params.maintenanceRequest) {
+        const mrRef = doc(db, 'maintenanceRequests', params.maintenanceRequest.id);
+        const mrSnap = await tx.get(mrRef);
+        if (!mrSnap.exists()) {
+          tx.set(mrRef, stripUndefinedFields(params.maintenanceRequest));
+        }
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `equipmentDisinfections/${params.disinfectionRecord.id}`);
+    return false;
+  }
+}
+
+export async function listIpcIncidentsFromFirestore(
+  maxRecords = 250
+): Promise<InfectionControlIncidentRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'infectionControlIncidents'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as InfectionControlIncidentRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'infectionControlIncidents');
+    return [];
+  }
+}
+
+export async function saveIpcIncidentInFirestore(
+  incident: InfectionControlIncidentRecord
+): Promise<boolean> {
+  if (!db || !incident.id) return false;
+  try {
+    await setDoc(doc(db, 'infectionControlIncidents', incident.id), stripUndefinedFields(incident));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `infectionControlIncidents/${incident.id}`);
+    return false;
+  }
+}
+
+export async function listIpcCorrectiveActionsFromFirestore(
+  maxRecords = 250
+): Promise<IpcCorrectiveActionRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'ipcCorrectiveActions'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as IpcCorrectiveActionRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'ipcCorrectiveActions');
+    return [];
+  }
+}
+
+export async function saveIpcCorrectiveActionInFirestore(
+  action: IpcCorrectiveActionRecord
+): Promise<boolean> {
+  if (!db || !action.id) return false;
+  try {
+    await setDoc(doc(db, 'ipcCorrectiveActions', action.id), stripUndefinedFields(action));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `ipcCorrectiveActions/${action.id}`);
+    return false;
+  }
+}
+
+export async function createIpcCorrectiveActionAtomicInFirestore(params: {
+  action: IpcCorrectiveActionRecord;
+  updatedIncident?: InfectionControlIncidentRecord;
+  updatedAudit?: InfectionControlAuditRecord;
+}): Promise<boolean> {
+  if (!db || !params.action.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const actionRef = doc(db, 'ipcCorrectiveActions', params.action.id);
+      const snap = await tx.get(actionRef);
+      if (snap.exists()) {
+        return; // Idempotent retry guard
+      }
+      tx.set(actionRef, stripUndefinedFields(params.action));
+      if (params.updatedIncident) {
+        tx.set(
+          doc(db, 'infectionControlIncidents', params.updatedIncident.id),
+          stripUndefinedFields(params.updatedIncident)
+        );
+      }
+      if (params.updatedAudit) {
+        tx.set(
+          doc(db, 'infectionControlAudits', params.updatedAudit.id),
+          stripUndefinedFields(params.updatedAudit)
+        );
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `ipcCorrectiveActions/${params.action.id}`);
+    return false;
+  }
+}
+
+export async function listStaffIpcTrainingFromFirestore(
+  maxRecords = 250
+): Promise<StaffIpcTrainingRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'staffIpcTraining'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as StaffIpcTrainingRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffIpcTraining');
+    return [];
+  }
+}
+
+export async function saveStaffIpcTrainingInFirestore(
+  record: StaffIpcTrainingRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(doc(db, 'staffIpcTraining', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffIpcTraining/${record.id}`);
+    return false;
+  }
+}
+
+export async function listIpcAuditsFromFirestore(
+  maxRecords = 250
+): Promise<InfectionControlAuditRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'infectionControlAudits'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as InfectionControlAuditRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'infectionControlAudits');
+    return [];
+  }
+}
+
+export async function saveIpcAuditInFirestore(
+  audit: InfectionControlAuditRecord
+): Promise<boolean> {
+  if (!db || !audit.id) return false;
+  try {
+    await setDoc(doc(db, 'infectionControlAudits', audit.id), stripUndefinedFields(audit));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `infectionControlAudits/${audit.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 64 – CLINIC QUALITY MANAGEMENT & INCIDENT INVESTIGATION
+// ============================================================================
+
+export async function listQualityIndicatorsFromFirestore(
+  maxRecords = 200
+): Promise<QualityIndicatorConfig[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'qualityIndicators'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as QualityIndicatorConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'qualityIndicators');
+    return [];
+  }
+}
+
+export async function saveQualityIndicatorInFirestore(
+  indicator: QualityIndicatorConfig
+): Promise<boolean> {
+  if (!db || !indicator.id) return false;
+  try {
+    await setDoc(doc(db, 'qualityIndicators', indicator.id), stripUndefinedFields(indicator));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `qualityIndicators/${indicator.id}`);
+    return false;
+  }
+}
+
+export async function listQualityIndicatorResultsFromFirestore(
+  maxRecords = 500
+): Promise<QualityIndicatorResultSnapshot[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'qualityIndicatorResults'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as QualityIndicatorResultSnapshot);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'qualityIndicatorResults');
+    return [];
+  }
+}
+
+export async function saveQualityIndicatorResultInFirestore(
+  snapshot: QualityIndicatorResultSnapshot
+): Promise<boolean> {
+  if (!db || !snapshot.id) return false;
+  try {
+    await setDoc(doc(db, 'qualityIndicatorResults', snapshot.id), stripUndefinedFields(snapshot));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `qualityIndicatorResults/${snapshot.id}`);
+    return false;
+  }
+}
+
+export async function listSafetyInvestigationsFromFirestore(
+  role?: StaffRole,
+  maxRecords = 250
+): Promise<SafetyInvestigationCase[]> {
+  if (!db || role === 'Accountant') return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'safetyInvestigations'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as SafetyInvestigationCase);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'safetyInvestigations');
+    return [];
+  }
+}
+
+export async function saveSafetyInvestigationInFirestore(
+  record: SafetyInvestigationCase
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(doc(db, 'safetyInvestigations', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `safetyInvestigations/${record.id}`);
+    return false;
+  }
+}
+
+export async function createSafetyInvestigationAtomicInFirestore(
+  record: SafetyInvestigationCase
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'safetyInvestigations', record.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) return;
+      tx.set(ref, stripUndefinedFields(record));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `safetyInvestigations/${record.id}`);
+    return false;
+  }
+}
+
+export async function listQualityCapasFromFirestore(
+  maxRecords = 300
+): Promise<QualityCapaRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'qualityCapaPlans'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as QualityCapaRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'qualityCapaPlans');
+    return [];
+  }
+}
+
+export async function saveQualityCapaInFirestore(
+  capa: QualityCapaRecord
+): Promise<boolean> {
+  if (!db || !capa.id) return false;
+  try {
+    await setDoc(doc(db, 'qualityCapaPlans', capa.id), stripUndefinedFields(capa));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `qualityCapaPlans/${capa.id}`);
+    return false;
+  }
+}
+
+export async function createQualityCapaAtomicInFirestore(params: {
+  capa: QualityCapaRecord;
+  updatedInvestigation?: SafetyInvestigationCase;
+  updatedReview?: QualityManagementReviewRecord;
+}): Promise<boolean> {
+  if (!db || !params.capa.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const capaRef = doc(db, 'qualityCapaPlans', params.capa.id);
+      const snap = await tx.get(capaRef);
+      if (snap.exists()) return;
+      tx.set(capaRef, stripUndefinedFields(params.capa));
+      if (params.updatedInvestigation) {
+        tx.set(
+          doc(db, 'safetyInvestigations', params.updatedInvestigation.id),
+          stripUndefinedFields(params.updatedInvestigation)
+        );
+      }
+      if (params.updatedReview) {
+        tx.set(
+          doc(db, 'qualityManagementReviews', params.updatedReview.id),
+          stripUndefinedFields(params.updatedReview)
+        );
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `qualityCapaPlans/${params.capa.id}`);
+    return false;
+  }
+}
+
+export async function verifyQualityCapaAtomicInFirestore(
+  verifiedCapa: QualityCapaRecord
+): Promise<boolean> {
+  if (!db || !verifiedCapa.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const capaRef = doc(db, 'qualityCapaPlans', verifiedCapa.id);
+      const snap = await tx.get(capaRef);
+      if (snap.exists()) {
+        const current = snap.data() as QualityCapaRecord;
+        if (current.immutableClosed) {
+          throw new Error('CAPA is already immutably closed.');
+        }
+        if (
+          verifiedCapa.verifiedByUid === current.assignedToUid ||
+          (current.completedByUid && verifiedCapa.verifiedByUid === current.completedByUid)
+        ) {
+          throw new Error('Independent verifier cannot be the CAPA assignee or executor.');
+        }
+      }
+      tx.set(capaRef, stripUndefinedFields(verifiedCapa));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `qualityCapaPlans/${verifiedCapa.id}`);
+    return false;
+  }
+}
+
+export async function listQualityProjectsFromFirestore(
+  maxRecords = 200
+): Promise<QualityImprovementProject[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'qualityImprovementProjects'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as QualityImprovementProject);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'qualityImprovementProjects');
+    return [];
+  }
+}
+
+export async function saveQualityProjectInFirestore(
+  project: QualityImprovementProject
+): Promise<boolean> {
+  if (!db || !project.id) return false;
+  try {
+    await setDoc(doc(db, 'qualityImprovementProjects', project.id), stripUndefinedFields(project));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `qualityImprovementProjects/${project.id}`);
+    return false;
+  }
+}
+
+export async function listQualityManagementReviewsFromFirestore(
+  role?: StaffRole,
+  maxRecords = 150
+): Promise<QualityManagementReviewRecord[]> {
+  if (!db || (role && role !== 'Admin' && role !== 'Doctor' && role !== 'Accountant')) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'qualityManagementReviews'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as QualityManagementReviewRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'qualityManagementReviews');
+    return [];
+  }
+}
+
+export async function saveQualityManagementReviewInFirestore(
+  review: QualityManagementReviewRecord
+): Promise<boolean> {
+  if (!db || !review.id) return false;
+  try {
+    await setDoc(doc(db, 'qualityManagementReviews', review.id), stripUndefinedFields(review));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `qualityManagementReviews/${review.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 65 – CLINIC LEGAL DOCUMENTS, LICENSES, PERMITS & RENEWALS
+// ============================================================================
+
+export async function listLegalDocumentCategoriesFromFirestore(
+  maxRecords = 150
+): Promise<LegalDocumentCategoryConfig[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'legalDocumentCategories'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as LegalDocumentCategoryConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'legalDocumentCategories');
+    return [];
+  }
+}
+
+export async function saveLegalDocumentCategoryInFirestore(
+  category: LegalDocumentCategoryConfig
+): Promise<boolean> {
+  if (!db || !category.id) return false;
+  try {
+    await setDoc(doc(db, 'legalDocumentCategories', category.id), stripUndefinedFields(category));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `legalDocumentCategories/${category.id}`);
+    return false;
+  }
+}
+
+export async function listLegalDocumentsFromFirestore(
+  maxRecords = 400
+): Promise<LegalDocumentRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'legalDocuments'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as LegalDocumentRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'legalDocuments');
+    return [];
+  }
+}
+
+export async function saveLegalDocumentInFirestore(docRecord: LegalDocumentRecord): Promise<boolean> {
+  if (!db || !docRecord.id) return false;
+  try {
+    await setDoc(doc(db, 'legalDocuments', docRecord.id), stripUndefinedFields(docRecord));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `legalDocuments/${docRecord.id}`);
+    return false;
+  }
+}
+
+export async function createLegalDocumentAtomicInFirestore(
+  docRecord: LegalDocumentRecord
+): Promise<boolean> {
+  if (!db || !docRecord.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'legalDocuments', docRecord.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        return; // Safe idempotent create
+      }
+      tx.set(ref, stripUndefinedFields(docRecord));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `legalDocuments/${docRecord.id}`);
+    return false;
+  }
+}
+
+export async function verifyLegalDocumentAtomicInFirestore(
+  verifiedDoc: LegalDocumentRecord
+): Promise<boolean> {
+  if (!db || !verifiedDoc.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'legalDocuments', verifiedDoc.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const current = snap.data() as LegalDocumentRecord;
+        if (current.status === 'Archived' || current.status === 'Revoked') {
+          throw new Error(`Document ${current.documentCode} is ${current.status}.`);
+        }
+        if (!current.uploadedFileAttached) {
+          throw new Error(`Document ${current.documentCode} lacks an attached file.`);
+        }
+      }
+      tx.set(ref, stripUndefinedFields(verifiedDoc));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `legalDocuments/${verifiedDoc.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically issues a renewed LegalDocumentRecord version while keeping the
+ * previous/expired document intact (linked via previousDocumentId/renewedByDocumentId)
+ * and optionally marks the linked renewal task Completed.
+ */
+export async function issueRenewedLegalDocumentAtomicInFirestore(params: {
+  preservedPreviousDocument: LegalDocumentRecord;
+  renewedNewDocument: LegalDocumentRecord;
+  completedRenewalTask?: LegalRenewalTaskRecord;
+}): Promise<boolean> {
+  if (!db || !params.preservedPreviousDocument.id || !params.renewedNewDocument.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const prevRef = doc(db, 'legalDocuments', params.preservedPreviousDocument.id);
+      const newRef = doc(db, 'legalDocuments', params.renewedNewDocument.id);
+      const prevSnap = await tx.get(prevRef);
+      const newSnap = await tx.get(newRef);
+      if (prevSnap.exists()) {
+        const currentPrev = prevSnap.data() as LegalDocumentRecord;
+        if (
+          currentPrev.renewedByDocumentId &&
+          currentPrev.renewedByDocumentId !== params.renewedNewDocument.id
+        ) {
+          throw new Error(
+            `Document ${currentPrev.documentCode} already has successor ${currentPrev.renewedByDocumentCode}.`
+          );
+        }
+      }
+      if (!newSnap.exists()) {
+        tx.set(newRef, stripUndefinedFields(params.renewedNewDocument));
+      }
+      tx.set(prevRef, stripUndefinedFields(params.preservedPreviousDocument));
+      if (params.completedRenewalTask) {
+        tx.set(
+          doc(db, 'legalRenewalTasks', params.completedRenewalTask.id),
+          stripUndefinedFields(params.completedRenewalTask)
+        );
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `legalDocuments/${params.renewedNewDocument.id}`);
+    return false;
+  }
+}
+
+export async function listLegalRenewalTasksFromFirestore(
+  maxRecords = 300
+): Promise<LegalRenewalTaskRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'legalRenewalTasks'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as LegalRenewalTaskRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'legalRenewalTasks');
+    return [];
+  }
+}
+
+export async function saveLegalRenewalTaskInFirestore(
+  task: LegalRenewalTaskRecord
+): Promise<boolean> {
+  if (!db || !task.id) return false;
+  try {
+    await setDoc(doc(db, 'legalRenewalTasks', task.id), stripUndefinedFields(task));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `legalRenewalTasks/${task.id}`);
+    return false;
+  }
+}
+
+export async function createLegalRenewalAtomicInFirestore(
+  task: LegalRenewalTaskRecord
+): Promise<boolean> {
+  if (!db || !task.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'legalRenewalTasks', task.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) return;
+      tx.set(ref, stripUndefinedFields(task));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `legalRenewalTasks/${task.id}`);
+    return false;
+  }
+}
+
+export async function listRegulatoryRequirementsFromFirestore(
+  maxRecords = 300
+): Promise<RegulatoryRequirementChecklistRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'regulatoryRequirements'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as RegulatoryRequirementChecklistRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'regulatoryRequirements');
+    return [];
+  }
+}
+
+export async function saveRegulatoryRequirementInFirestore(
+  req: RegulatoryRequirementChecklistRecord
+): Promise<boolean> {
+  if (!db || !req.id) return false;
+  try {
+    await setDoc(doc(db, 'regulatoryRequirements', req.id), stripUndefinedFields(req));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `regulatoryRequirements/${req.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 66: CLINIC PROCUREMENT, PURCHASE PLANNING & VENDOR PERFORMANCE
+// ============================================================================
+
+export async function listProcurementRequestsFromFirestore(
+  maxRecords = 300
+): Promise<ProcurementRequestRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'procurementRequests'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as ProcurementRequestRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'procurementRequests');
+    return [];
+  }
+}
+
+export async function createProcurementRequestAtomicInFirestore(
+  req: ProcurementRequestRecord
+): Promise<boolean> {
+  if (!db || !req.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'procurementRequests', req.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) return;
+      tx.set(ref, stripUndefinedFields(req));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `procurementRequests/${req.id}`);
+    return false;
+  }
+}
+
+export async function saveProcurementRequestInFirestore(
+  req: ProcurementRequestRecord
+): Promise<boolean> {
+  if (!db || !req.id) return false;
+  try {
+    await setDoc(doc(db, 'procurementRequests', req.id), stripUndefinedFields(req));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `procurementRequests/${req.id}`);
+    return false;
+  }
+}
+
+export async function approveProcurementRequestAtomicInFirestore(
+  updatedRequest: ProcurementRequestRecord
+): Promise<boolean> {
+  if (!db || !updatedRequest.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'procurementRequests', updatedRequest.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const current = snap.data() as ProcurementRequestRecord;
+        if (current.status !== 'Submitted' && current.status !== 'Under Review') {
+          throw new Error(`Request ${current.requestCode} is already ${current.status}.`);
+        }
+        if (updatedRequest.approvedByUid && updatedRequest.approvedByUid === current.requesterUid) {
+          throw new Error('Separation of duties violation: requester cannot approve own request.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(updatedRequest));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `procurementRequests/${updatedRequest.id}`);
+    return false;
+  }
+}
+
+export async function convertProcurementRequestToPoAtomicInFirestore(params: {
+  updatedRequest: ProcurementRequestRecord;
+  purchaseOrder: PurchaseOrder;
+}): Promise<boolean> {
+  if (!db || !params.updatedRequest.id || !params.purchaseOrder.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const reqRef = doc(db, 'procurementRequests', params.updatedRequest.id);
+      const poRef = doc(db, 'purchases', params.purchaseOrder.id);
+      const reqSnap = await tx.get(reqRef);
+      if (reqSnap.exists()) {
+        const current = reqSnap.data() as ProcurementRequestRecord;
+        if (current.linkedPurchaseOrderId) {
+          throw new Error(
+            `Duplicate PO prevention: ${current.requestCode} is already linked to PO ${current.linkedPurchaseOrderNumber || current.linkedPurchaseOrderId}.`
+          );
+        }
+        if (current.status !== 'Approved') {
+          throw new Error(`Request ${current.requestCode} must remain Approved before PO conversion.`);
+        }
+      }
+      tx.set(poRef, stripUndefinedFields(params.purchaseOrder));
+      tx.set(reqRef, stripUndefinedFields(params.updatedRequest));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `procurementRequests/${params.updatedRequest.id}`
+    );
+    return false;
+  }
+}
+
+export async function listProcurementQuotationsFromFirestore(
+  maxRecords = 300
+): Promise<ProcurementQuotationRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'procurementQuotations'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as ProcurementQuotationRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'procurementQuotations');
+    return [];
+  }
+}
+
+export async function saveProcurementQuotationInFirestore(
+  quotation: ProcurementQuotationRecord
+): Promise<boolean> {
+  if (!db || !quotation.id) return false;
+  try {
+    await setDoc(doc(db, 'procurementQuotations', quotation.id), stripUndefinedFields(quotation));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `procurementQuotations/${quotation.id}`);
+    return false;
+  }
+}
+
+export async function listProcurementApprovalPoliciesFromFirestore(
+  maxRecords = 50
+): Promise<ProcurementApprovalPolicyConfig[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'procurementApprovalPolicies'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as ProcurementApprovalPolicyConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'procurementApprovalPolicies');
+    return [];
+  }
+}
+
+export async function saveProcurementApprovalPolicyInFirestore(
+  policy: ProcurementApprovalPolicyConfig
+): Promise<boolean> {
+  if (!db || !policy.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'procurementApprovalPolicies', policy.id),
+      stripUndefinedFields(policy)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `procurementApprovalPolicies/${policy.id}`);
+    return false;
+  }
+}
+
+export async function listProcurementBudgetsFromFirestore(
+  maxRecords = 100
+): Promise<ProcurementBudgetConfig[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'procurementBudgets'), limit(maxRecords)));
+    return snap.docs.map((d) => d.data() as ProcurementBudgetConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'procurementBudgets');
+    return [];
+  }
+}
+
+export async function saveProcurementBudgetInFirestore(
+  budget: ProcurementBudgetConfig
+): Promise<boolean> {
+  if (!db || !budget.id) return false;
+  try {
+    await setDoc(doc(db, 'procurementBudgets', budget.id), stripUndefinedFields(budget));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `procurementBudgets/${budget.id}`);
+    return false;
+  }
+}
+
+export async function listVendorPerformanceObservationsFromFirestore(
+  maxRecords = 300
+): Promise<VendorPerformanceObservationRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'vendorPerformanceObservations'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as VendorPerformanceObservationRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'vendorPerformanceObservations');
+    return [];
+  }
+}
+
+export async function saveVendorPerformanceObservationInFirestore(
+  obs: VendorPerformanceObservationRecord
+): Promise<boolean> {
+  if (!db || !obs.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'vendorPerformanceObservations', obs.id),
+      stripUndefinedFields(obs)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `vendorPerformanceObservations/${obs.id}`);
+    return false;
+  }
+}
 
 
 

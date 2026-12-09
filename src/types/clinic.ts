@@ -605,9 +605,12 @@ export interface MaintenanceRequestRecord {
   status: MaintenanceRequestStatus;
   statusHistory: MaintenanceStatusHistoryItem[];
   attachmentUrls?: string[];
+  attachmentStorageKeys?: string[];
   attachmentNames?: string[];
   rejectionReason?: string;
+  cancellationReason?: string;
   workOrderId?: string;
+  idempotencyKey?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -650,6 +653,7 @@ export interface WorkOrderRecord {
   description: string;
   findings?: string;
   completionNotes?: string;
+  plannedStartDate?: string; // YYYY-MM-DD
   expectedCompletionDate: string; // YYYY-MM-DD
   actualCompletionDate?: string; // YYYY-MM-DD
   partsUsed: WorkOrderPartItem[];
@@ -664,6 +668,8 @@ export interface WorkOrderRecord {
   quotationNumber?: string;
   invoiceNumber?: string;
   serviceVisitDate?: string;
+  authorizedDuplicateReason?: string;
+  idempotencyKey?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -746,6 +752,18 @@ export interface PurchaseOrder {
   status: POStatus;
   createdBy: string;
   receiptRef?: string;
+  branchId?: string;
+  department?: string;
+  procurementRequestId?: string;
+  procurementRequestCode?: string;
+  quotationId?: string;
+  quotationCode?: string;
+  notes?: string;
+  subtotalPaise?: number;
+  taxPaise?: number;
+  discountPaise?: number;
+  totalPaise?: number;
+  idempotencyKey?: string;
 }
 
 export interface ReceiptItem {
@@ -1035,7 +1053,13 @@ export type ClinicModuleId =
   | 'clinicalSafety'
   | 'clinicalQa'
   | 'tasks'
-  | 'maintenance';
+  | 'maintenance'
+  | 'biomedicalWaste'
+  | 'emergencySafety'
+  | 'infectionControl'
+  | 'qualityManagement'
+  | 'legalDocuments'
+  | 'procurement';
 
 export type PermissionAction =
   | 'view'
@@ -1287,7 +1311,68 @@ export type NotificationType =
   | 'maintenance_request_rejected'
   | 'work_order_assigned'
   | 'work_order_completed'
-  | 'asset_safety_restored';
+  | 'asset_safety_restored'
+  | 'waste_collection_recorded'
+  | 'waste_storage_overdue'
+  | 'waste_handover_created'
+  | 'waste_disposal_confirmed'
+  | 'waste_exception_reported'
+  | 'waste_corrective_action_assigned'
+  | 'emergency_inspection_scheduled'
+  | 'emergency_inspection_overdue'
+  | 'emergency_inspection_failed'
+  | 'emergency_inspection_verified'
+  | 'emergency_incident_reported'
+  | 'emergency_incident_escalated'
+  | 'emergency_incident_resolved'
+  | 'emergency_drill_scheduled'
+  | 'emergency_drill_completed'
+  | 'safety_corrective_action_assigned'
+  | 'safety_corrective_action_verified'
+  | 'ipc_policy_published'
+  | 'ipc_hand_hygiene_noncompliant'
+  | 'ipc_cleaning_task_overdue'
+  | 'ipc_cleaning_task_missed'
+  | 'ipc_equipment_disinfection_defect'
+  | 'ipc_incident_reported'
+  | 'ipc_incident_escalated'
+  | 'ipc_incident_resolved'
+  | 'ipc_audit_scheduled'
+  | 'ipc_audit_findings'
+  | 'ipc_corrective_action_assigned'
+  | 'ipc_corrective_action_verified'
+  | 'ipc_training_refresher_due'
+  | 'quality_indicator_threshold_missed'
+  | 'quality_investigation_assigned'
+  | 'quality_investigation_rca_reviewed'
+  | 'quality_investigation_closed'
+  | 'quality_capa_assigned'
+  | 'quality_capa_completed'
+  | 'quality_capa_verified'
+  | 'quality_capa_overdue'
+  | 'quality_capa_escalated'
+  | 'quality_project_milestone_due'
+  | 'quality_review_finalized'
+  | 'legal_doc_verification_pending'
+  | 'legal_doc_verified'
+  | 'legal_doc_rejected'
+  | 'legal_doc_needs_correction'
+  | 'legal_doc_expiring_soon'
+  | 'legal_doc_expired'
+  | 'legal_renewal_task_assigned'
+  | 'legal_renewal_overdue'
+  | 'legal_renewal_completed'
+  | 'legal_requirement_review_due'
+  | 'procurement_request_submitted'
+  | 'procurement_request_approved'
+  | 'procurement_request_rejected'
+  | 'procurement_amendment_requested'
+  | 'procurement_po_created'
+  | 'procurement_partial_delivery'
+  | 'procurement_completed'
+  | 'procurement_quotation_added'
+  | 'procurement_budget_threshold'
+  | 'procurement_vendor_issue_logged';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1310,7 +1395,13 @@ export type NotificationCategory =
   | 'chronic_care'
   | 'clinical_qa'
   | 'tasks'
-  | 'maintenance';
+  | 'maintenance'
+  | 'biomedical_waste'
+  | 'emergency_safety'
+  | 'infection_control'
+  | 'quality_management'
+  | 'legal_documents'
+  | 'procurement';
 
 export interface AppNotification {
   id: string;
@@ -5397,3 +5488,2267 @@ export interface ClinicAssetRepairRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+// ============================================================================
+// PHASE 61 — BIOMEDICAL WASTE MANAGEMENT & DISPOSAL TRACKING
+// ============================================================================
+
+export type WasteCategoryType =
+  | 'General Non-Hazardous Waste'
+  | 'Biomedical Infectious Waste'
+  | 'Sharps Waste'
+  | 'Contaminated Recyclable Waste'
+  | 'Pharmaceutical Waste'
+  | 'Other Configured Clinic Waste';
+
+export type WasteQuantityUnit = 'kg' | 'g' | 'liters' | 'containers' | 'bags' | 'boxes';
+
+export type WasteCollectionStatus =
+  | 'Recorded'
+  | 'Verified'
+  | 'In Temporary Storage'
+  | 'Pending Handover'
+  | 'Handed Over'
+  | 'Disposal Confirmed'
+  | 'Exception';
+
+export type WasteHandoverStatus =
+  | 'Pending Handover'
+  | 'Handed Over'
+  | 'Disposal Confirmed'
+  | 'Exception';
+
+export type WasteDisposalStatus = 'Disposal Confirmed' | 'Exception';
+
+export type WasteExceptionType =
+  | 'Missing Document'
+  | 'Segregation Mistake'
+  | 'Delayed Collection'
+  | 'Overdue Temporary Storage'
+  | 'Quantity Discrepancy'
+  | 'Safety Hazard'
+  | 'Other Exception';
+
+export type WasteExceptionSeverity = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export type WasteExceptionStatus =
+  | 'Open'
+  | 'Corrective Action Assigned'
+  | 'In Progress'
+  | 'Resolved'
+  | 'Closed';
+
+export interface WasteCategoryConfig {
+  id: string;
+  categoryCode: string; // e.g. WCAT-001
+  name: string;
+  categoryType: WasteCategoryType;
+  description: string;
+  segregationInstructions: string;
+  containerLabel?: string; // Editable clinic-defined label; never hardcoded regulatory claims
+  defaultUnit: WasteQuantityUnit;
+  maxStorageHours: number; // Configurable internal alert threshold in hours
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface WasteCustodyHistoryEntry {
+  id: string;
+  stage: string;
+  status: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  note?: string;
+  referenceId?: string;
+}
+
+export interface WasteCollectionRecord {
+  id: string;
+  collectionCode: string; // WCOL-YYYY-NNNN
+  branchId: string;
+  department: string;
+  room: string;
+  collectionDate: string; // YYYY-MM-DD
+  collectionTime: string; // HH:mm
+  categoryId: string;
+  categoryName: string;
+  categoryType: WasteCategoryType;
+  quantity: number;
+  unit: WasteQuantityUnit;
+  responsibleStaffUid: string;
+  responsibleStaffName: string;
+  responsibleStaffRole: StaffRole;
+  remarks?: string;
+  status: WasteCollectionStatus;
+  verified: boolean;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  storageLocationId?: string;
+  storageLocationName?: string;
+  storageEnteredAt?: string;
+  storageEnteredByUid?: string;
+  storageEnteredByName?: string;
+  handoverId?: string;
+  handoverCode?: string;
+  disposalId?: string;
+  disposalCode?: string;
+  idempotencyKey?: string;
+  custodyHistory: WasteCustodyHistoryEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WasteStorageCategoryStock {
+  categoryId: string;
+  categoryName: string;
+  quantity: number;
+  unit: WasteQuantityUnit;
+  oldestEntryAt?: string;
+  lastUpdatedAt: string;
+}
+
+export interface WasteStorageMovementEntry {
+  id: string;
+  movementType: 'Entry' | 'Handover Dispatch' | 'Authorized Adjustment';
+  collectionId?: string;
+  handoverId?: string;
+  categoryId: string;
+  categoryName: string;
+  deltaQuantity: number;
+  resultingQuantity: number;
+  unit: WasteQuantityUnit;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  note: string;
+}
+
+export interface WasteStorageLocation {
+  id: string;
+  locationCode: string; // WLOC-001
+  name: string;
+  branchId: string;
+  department: string;
+  roomOrArea: string;
+  maxHoldingHours: number;
+  capacityDescription?: string;
+  active: boolean;
+  categoryStock: Record<string, WasteStorageCategoryStock>;
+  stockHistory: WasteStorageMovementEntry[];
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface WasteAgencyVendor {
+  id: string;
+  agencyCode: string; // WAG-001
+  name: string;
+  authorizationReference: string; // Clinic-recorded external reference number
+  contactPerson: string;
+  phone: string;
+  email: string;
+  address: string;
+  branchIds: string[];
+  acceptedCategoryIds: string[];
+  serviceFeePaisePerPickup: number; // Integer paise, zero patient PII
+  active: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface WasteHandoverRecord {
+  id: string;
+  handoverCode: string; // WHO-YYYY-NNNN
+  branchId: string;
+  agencyId: string;
+  agencyName: string;
+  storageLocationId?: string;
+  storageLocationName?: string;
+  collectionIds: string[];
+  categoryId: string;
+  categoryName: string;
+  quantity: number;
+  unit: WasteQuantityUnit;
+  handoverDate: string; // YYYY-MM-DD
+  handoverTime: string; // HH:mm
+  receivingPersonName: string;
+  manifestReferenceNumber: string;
+  documentStorageKeys: string[]; // Private document storage keys only
+  serviceChargePaise: number; // Integer paise
+  status: WasteHandoverStatus;
+  approvedByUid: string;
+  approvedByName: string;
+  approvedByRole: StaffRole;
+  approvedAt: string;
+  disposalRecordId?: string;
+  disposalCode?: string;
+  remarks?: string;
+  idempotencyKey?: string;
+  chainOfCustody: WasteCustodyHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WasteDisposalRecord {
+  id: string;
+  disposalCode: string; // WDSP-YYYY-NNNN
+  branchId: string;
+  handoverId: string;
+  handoverCode: string;
+  collectionIds: string[];
+  agencyId: string;
+  agencyName: string;
+  categoryId: string;
+  categoryName: string;
+  quantity: number;
+  unit: WasteQuantityUnit;
+  disposalDate: string; // YYYY-MM-DD
+  disposalMethodReference: string;
+  certificateOrManifestRef: string;
+  documentStorageKeys: string[]; // Required reliable documentation via private storage keys
+  disposalFeePaise: number; // Integer paise
+  status: WasteDisposalStatus;
+  verifiedByUid: string;
+  verifiedByName: string;
+  verifiedByRole: StaffRole;
+  verifiedAt: string;
+  remarks?: string;
+  idempotencyKey?: string;
+  auditHistory: WasteCustodyHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WasteChecklistItemConfig {
+  id: string;
+  label: string;
+  required: boolean;
+  checked: boolean;
+  notes?: string;
+}
+
+export interface WasteComplianceChecklistRecord {
+  id: string;
+  checklistCode: string; // WCHK-YYYY-NNNN
+  title: string;
+  branchId: string;
+  department: string;
+  inspectionDate: string; // YYYY-MM-DD
+  items: WasteChecklistItemConfig[];
+  status: 'Active Template' | 'Completed Snapshot';
+  immutableSnapshot: boolean;
+  internalOperationalOnlyNotice: true; // Does NOT claim legal compliance or certification
+  completedByUid?: string;
+  completedByName?: string;
+  completedByRole?: StaffRole;
+  completedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WasteComplianceExceptionRecord {
+  id: string;
+  exceptionCode: string; // WEX-YYYY-NNNN
+  branchId: string;
+  department: string;
+  exceptionType: WasteExceptionType;
+  severity: WasteExceptionSeverity;
+  description: string;
+  linkedCollectionId?: string;
+  linkedHandoverId?: string;
+  linkedStorageLocationId?: string;
+  reportedByUid: string;
+  reportedByName: string;
+  reportedByRole: StaffRole;
+  reportedAt: string;
+  status: WasteExceptionStatus;
+  assignedToUid?: string;
+  assignedToName?: string;
+  assignedToRole?: StaffRole;
+  correctiveActionPlan?: string;
+  targetResolutionDate?: string; // YYYY-MM-DD
+  resolutionNotes?: string;
+  resolutionEvidenceKeys?: string[];
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  resolvedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closedAt?: string;
+  history: WasteCustodyHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WasteDashboardMetrics {
+  branchScope: string;
+  totalCollectionsCount: number;
+  wasteByCategory: Array<{
+    categoryId: string;
+    categoryName: string;
+    categoryType: WasteCategoryType;
+    totalQuantity: number;
+    unit: WasteQuantityUnit;
+    collectionsCount: number;
+  }>;
+  departmentSummary: Array<{
+    department: string;
+    totalQuantity: number;
+    collectionsCount: number;
+    pendingHandoverCount: number;
+  }>;
+  pendingHandoversCount: number;
+  handedOverAwaitingDisposalCount: number;
+  temporaryStorageSummary: Array<{
+    locationId: string;
+    locationName: string;
+    branchId: string;
+    totalStoredQuantity: number;
+    categoryBreakdownCount: number;
+    overdueCollectionsCount: number;
+    maxHoldingHours: number;
+  }>;
+  overdueStorageAlertsCount: number;
+  disposalConfirmationsCount: number;
+  openExceptionsCount: number;
+  openCorrectiveActionsCount: number;
+  totalWasteServiceCostPaise: number;
+  monthlyTrends: Array<{
+    month: string; // YYYY-MM
+    totalQuantity: number;
+    collectionsCount: number;
+    confirmedDisposalsCount: number;
+  }>;
+}
+
+// ============================================================================
+// PHASE 62 — CLINIC FIRE SAFETY, EMERGENCY PREPAREDNESS & INCIDENT MANAGEMENT
+// ============================================================================
+
+export type EmergencyEquipmentType =
+  | 'Fire Extinguisher'
+  | 'Fire Alarm Panel'
+  | 'Smoke / Heat Detector'
+  | 'Emergency Lighting'
+  | 'First-Aid Kit'
+  | 'Fire Blanket / Hydrant'
+  | 'Exit Signage'
+  | 'Other Safety Equipment';
+
+export type EmergencyEquipmentStatus =
+  | 'Operational'
+  | 'Inspection Due'
+  | 'Overdue'
+  | 'Deficiency Reported'
+  | 'Maintenance Requested'
+  | 'Out of Service';
+
+export type EmergencyEquipmentMaintenanceStatus =
+  | 'Normal'
+  | 'Maintenance Required'
+  | 'Under Maintenance'
+  | 'Pending Verification'
+  | 'Decommissioned';
+
+export type FireSafetyInspectionStatus =
+  | 'Scheduled'
+  | 'In Progress'
+  | 'Completed'
+  | 'Failed'
+  | 'Cancelled';
+
+export type FireSafetyInspectionMode = 'Scheduled' | 'Ad-Hoc';
+
+export type EmergencyIncidentCategory =
+  | 'Fire / Smoke'
+  | 'Evacuation'
+  | 'Critical Equipment Failure'
+  | 'Power / Utility Failure'
+  | 'Medical Gas / Oxygen Alert'
+  | 'Facility Hazard'
+  | 'Other Clinic Emergency';
+
+export type EmergencyIncidentSeverity = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export type EmergencyIncidentStatus =
+  | 'Reported'
+  | 'Under Review'
+  | 'Response Active'
+  | 'Resolved'
+  | 'Closed';
+
+export type EmergencyDrillType =
+  | 'Fire Evacuation'
+  | 'Smoke & Extinguisher Response'
+  | 'Power Failure Contingency'
+  | 'Emergency Triage & Exit'
+  | 'Other Safety Drill';
+
+export type EmergencyDrillStatus = 'Scheduled' | 'In Progress' | 'Completed' | 'Cancelled';
+
+export type StaffSafetyTrainingCategory =
+  | 'Fire Safety & Extinguisher Use'
+  | 'Evacuation & Assembly Procedures'
+  | 'Emergency Equipment Familiarization'
+  | 'Power / Oxygen Contingency'
+  | 'General Emergency Preparedness';
+
+export type SafetyCorrectiveActionSourceType = 'Inspection' | 'Incident' | 'Drill' | 'Equipment';
+
+export type SafetyCorrectiveActionStatus = 'Pending' | 'In Progress' | 'Completed' | 'Verified';
+
+export interface EmergencyAuditHistoryEntry {
+  id: string;
+  stage: string;
+  status: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  referenceId?: string;
+  note?: string;
+}
+
+export interface EmergencyPreparednessContact {
+  id: string;
+  roleTitle: string;
+  name: string;
+  phone: string;
+  alternatePhone?: string;
+  escalationLevel: 1 | 2 | 3;
+  availabilityNote?: string;
+  isPrimary: boolean;
+}
+
+export interface EmergencyResponseProcedure {
+  id: string;
+  title: string;
+  category: EmergencyIncidentCategory | 'General Evacuation';
+  steps: string[];
+  active: boolean;
+  lastUpdatedAt: string;
+}
+
+export interface EmergencyAssemblyPoint {
+  id: string;
+  name: string;
+  locationDescription: string;
+  capacityEstimate?: number;
+  signageVerified: boolean;
+}
+
+export interface EmergencyEvacuationRoute {
+  id: string;
+  zoneOrDepartment: string;
+  exitName: string;
+  routeDescription: string;
+  assemblyPointId?: string;
+  unobstructed: boolean;
+}
+
+export interface EmergencyExitPoint {
+  id: string;
+  label: string;
+  floorOrWing: string;
+  locationDescription: string;
+  emergencyLightingPresent: boolean;
+  accessibleRoute: boolean;
+}
+
+export interface BranchEmergencyProfile {
+  id: string;
+  profileCode: string; // EPP-YYYY-NNNN
+  branchId: string;
+  branchName: string;
+  emergencyContacts: EmergencyPreparednessContact[];
+  escalationNotes?: string;
+  procedures: EmergencyResponseProcedure[];
+  assemblyPoints: EmergencyAssemblyPoint[];
+  evacuationRoutes: EmergencyEvacuationRoute[];
+  emergencyExits: EmergencyExitPoint[];
+  informationalOnlyNotice: true; // Informational guidance only; does NOT auto-call emergency services or trigger alarms
+  internalComplianceDisclaimer: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmergencyEquipmentInspectionLogEntry {
+  id: string;
+  inspectionId?: string;
+  inspectionCode?: string;
+  inspectionDate: string; // YYYY-MM-DD
+  result: 'Passed' | 'Failed' | 'Observation';
+  inspectorUid: string;
+  inspectorName: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  notes?: string;
+}
+
+export interface EmergencyEquipmentRecord {
+  id: string;
+  equipmentCode: string; // FSEQ-YYYY-NNNN
+  branchId: string;
+  department: string;
+  location: string;
+  name: string;
+  equipmentType: EmergencyEquipmentType;
+  serialNumber?: string;
+  capacityOrSpec?: string;
+  linkedAssetId?: string;
+  linkedAssetCode?: string;
+  maintenanceStatus: EmergencyEquipmentMaintenanceStatus;
+  status: EmergencyEquipmentStatus;
+  lastInspectionDate?: string; // YYYY-MM-DD
+  nextInspectionDate: string; // YYYY-MM-DD
+  inspectionIntervalDays: number;
+  activeMaintenanceRequestId?: string;
+  activeMaintenanceRequestCode?: string;
+  verifiedSafeAfterMaintenance: boolean;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  inspectionHistory: EmergencyEquipmentInspectionLogEntry[];
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FireSafetyChecklistItem {
+  id: string;
+  label: string;
+  required: boolean;
+  result: 'Pending' | 'Pass' | 'Fail' | 'N/A';
+  observation?: string;
+}
+
+export interface FireSafetyInspectionRecord {
+  id: string;
+  inspectionCode: string; // FSIN-YYYY-NNNN
+  branchId: string;
+  department: string;
+  title: string;
+  inspectionMode: FireSafetyInspectionMode;
+  scheduledDate: string; // YYYY-MM-DD
+  completedDate?: string; // YYYY-MM-DD
+  status: FireSafetyInspectionStatus;
+  checklistItems: FireSafetyChecklistItem[];
+  observations?: string;
+  deficienciesSummary?: string;
+  equipmentIdsInspected: string[];
+  responsibleStaffUid: string;
+  responsibleStaffName: string;
+  responsibleStaffRole: StaffRole;
+  conductedByUid?: string;
+  conductedByName?: string;
+  conductedAt?: string;
+  verifiedPassed: boolean;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedByRole?: StaffRole;
+  verifiedAt?: string;
+  linkedMaintenanceRequestIds: string[];
+  linkedCorrectiveActionIds: string[];
+  cancellationReason?: string;
+  immutableSnapshot: boolean;
+  internalOperationalOnlyNotice: true; // Does NOT claim official fire-safety certification or legal compliance
+  history: EmergencyAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmergencyIncidentResponseAction {
+  id: string;
+  actionTaken: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  notes?: string;
+}
+
+export interface EmergencyIncidentRecord {
+  id: string;
+  incidentCode: string; // EINC-YYYY-NNNN
+  branchId: string;
+  department: string;
+  roomOrLocation: string;
+  category: EmergencyIncidentCategory;
+  incidentDate: string; // YYYY-MM-DD
+  incidentTime: string; // HH:mm
+  occurredAtIso: string;
+  severity: EmergencyIncidentSeverity;
+  title: string;
+  description: string;
+  immediateResponse: string;
+  peopleInvolvedOperationalSummary?: string;
+  reportedByUid: string;
+  reportedByName: string;
+  reportedByRole: StaffRole;
+  reportedAt: string;
+  status: EmergencyIncidentStatus;
+  assignedResponderUid?: string;
+  assignedResponderName?: string;
+  assignedResponderRole?: StaffRole;
+  assignedAt?: string;
+  escalationLevel: 1 | 2 | 3;
+  escalationContactNotifiedName?: string;
+  escalatedAt?: string;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  acknowledgedAt?: string;
+  responseActions: EmergencyIncidentResponseAction[];
+  resolutionNotes?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  resolvedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closedByRole?: StaffRole;
+  closedAt?: string;
+  linkedEquipmentId?: string;
+  linkedMaintenanceRequestId?: string;
+  linkedCorrectiveActionIds: string[];
+  attachmentStorageKeys?: string[];
+  safetyCostPaise?: number;
+  informationalNoAutoDispatchNotice: true; // Manual escalation log only; does NOT auto-dial emergency services
+  history: EmergencyAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmergencyDrillRecord {
+  id: string;
+  drillCode: string; // EDRL-YYYY-NNNN
+  branchId: string;
+  department: string;
+  drillType: EmergencyDrillType;
+  scenarioTitle: string;
+  scenarioDescription: string;
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime: string; // HH:mm
+  completedAt?: string;
+  status: EmergencyDrillStatus;
+  leadCoordinatorUid: string;
+  leadCoordinatorName: string;
+  participatingStaffUids: string[];
+  participatingStaffNames: string[];
+  assemblyPointUsed?: string;
+  evacuationDurationMinutes?: number;
+  observations?: string;
+  findingsSummary?: string;
+  improvementNotes?: string;
+  previousDrillId?: string;
+  previousDrillCode?: string;
+  comparisonNotes?: string;
+  linkedCorrectiveActionIds: string[];
+  internalTrainingOnlyNotice: true; // Internal operational drill only; does NOT claim official certification
+  history: EmergencyAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffSafetyTrainingRecord {
+  id: string;
+  trainingCode: string; // ESTRN-YYYY-NNNN
+  branchId: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  topicTitle: string;
+  trainingCategory: StaffSafetyTrainingCategory;
+  sessionDate: string; // YYYY-MM-DD
+  trainerName: string;
+  deliveryMode: 'In-Person Briefing' | 'Practical Drill' | 'SOP Walkthrough';
+  completed: boolean;
+  acknowledgedByStaff: boolean;
+  acknowledgedAt?: string;
+  notes?: string;
+  linkedDrillId?: string;
+  safetyExpensePaise?: number;
+  internalTrainingOnlyNotice: true; // Does NOT claim official certification
+  recordedByUid: string;
+  recordedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SafetyCorrectiveActionRecord {
+  id: string;
+  actionCode: string; // SCAP-YYYY-NNNN
+  branchId: string;
+  department: string;
+  sourceType: SafetyCorrectiveActionSourceType;
+  sourceId: string;
+  sourceCode: string;
+  title: string;
+  description: string;
+  priority: EmergencyIncidentSeverity;
+  assignedToUid: string;
+  assignedToName: string;
+  assignedToRole: StaffRole;
+  targetDate: string; // YYYY-MM-DD
+  status: SafetyCorrectiveActionStatus;
+  progressNotes?: string;
+  completionSummary?: string;
+  evidenceStorageKeys?: string[];
+  completedByUid?: string;
+  completedByName?: string;
+  completedAt?: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedByRole?: StaffRole;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  immutableClosed: boolean;
+  history: EmergencyAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmergencySafetyDashboardMetrics {
+  branchScope: string;
+  upcomingInspectionsCount: number;
+  overdueInspectionsCount: number;
+  completedInspectionsCount: number;
+  failedInspectionsCount: number;
+  equipmentTotalCount: number;
+  equipmentAttentionCount: number;
+  equipmentOverdueCount: number;
+  openIncidentsCount: number;
+  criticalOrHighOpenIncidentsCount: number;
+  totalIncidentsCount: number;
+  pendingCorrectiveActionsCount: number;
+  overdueCorrectiveActionsCount: number;
+  verifiedCorrectiveActionsCount: number;
+  scheduledDrillsCount: number;
+  completedDrillsCount: number;
+  drillParticipationCount: number;
+  totalTrainingRecordsCount: number;
+  acknowledgedTrainingCount: number;
+  trainingAcknowledgementRatePct: number;
+  averageIncidentAckMinutes: number | null;
+  averageIncidentResolutionMinutes: number | null;
+  incidentsByCategory: Array<{ category: EmergencyIncidentCategory; count: number }>;
+  incidentsBySeverity: Array<{ severity: EmergencyIncidentSeverity; count: number }>;
+  totalSafetyExpensePaise: number;
+}
+
+// ============================================================================
+// PHASE 63 — CLINIC INFECTION PREVENTION & CONTROL MANAGEMENT
+// ============================================================================
+
+export type IpcPolicyCategory =
+  | 'Hand Hygiene'
+  | 'Environmental Cleaning'
+  | 'Equipment Disinfection'
+  | 'Protective Equipment'
+  | 'General Infection Control';
+
+export type IpcPolicyStatus = 'Draft' | 'Pending Approval' | 'Published' | 'Inactive';
+
+export type HandHygieneOutcome = 'Compliant' | 'Non-Compliant' | 'Not Observed';
+
+export type HandHygieneObservationCategory =
+  | 'Before Patient Contact'
+  | 'Before Clean / Aseptic Procedure'
+  | 'After Body Fluid Exposure Risk'
+  | 'After Patient Contact'
+  | 'After Touching Surroundings'
+  | 'PPE / Gloving Protocol'
+  | 'Other IPC Observation';
+
+export type HandHygieneShift = 'Morning' | 'Afternoon' | 'Evening' | 'Night';
+
+export type CleaningAreaType =
+  | 'Consultation Room'
+  | 'Procedure Area'
+  | 'Waiting Area'
+  | 'Pharmacy Area'
+  | 'Laboratory Area'
+  | 'Shared Equipment'
+  | 'Washroom / Utility'
+  | 'General Facility';
+
+export type CleaningFrequency = 'Daily' | 'Weekly' | 'Monthly' | 'Custom';
+
+export type CleaningCategory =
+  | 'Routine Surface Cleaning'
+  | 'Terminal Disinfection'
+  | 'Spill Containment'
+  | 'Pharmacy Counter & Cold-Chain Cleaning'
+  | 'Laboratory Bench Disinfection'
+  | 'High-Touch Point Sanitization';
+
+export type CleaningTaskStatus = 'Due' | 'Completed' | 'Delayed' | 'Missed' | 'Incomplete';
+
+export type EquipmentDisinfectionMethod =
+  | 'Alcohol Wipe / Spray'
+  | 'Chemical Disinfectant Soak'
+  | 'Autoclave Cycle (Internal Log)'
+  | 'UV-C Surface Sanitization'
+  | 'Manufacturer-Recommended Wipe'
+  | 'Other Internal Method';
+
+export type IpcIncidentCategory =
+  | 'Needle-Stick / Sharps Exposure'
+  | 'Splash / Mucous Membrane Exposure'
+  | 'Contaminated Equipment Breach'
+  | 'Spill / Biohazard Exposure'
+  | 'Sterilization / Disinfection Breach'
+  | 'Environmental Hygiene Breach'
+  | 'Other Infection Control Incident';
+
+export type IpcIncidentSeverity = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export type IpcIncidentStatus =
+  | 'Reported'
+  | 'Under Review'
+  | 'Action Required'
+  | 'Resolved'
+  | 'Closed';
+
+export type IpcCorrectiveActionSourceType =
+  | 'Audit'
+  | 'Hand Hygiene'
+  | 'Cleaning Task'
+  | 'Equipment Disinfection'
+  | 'Incident';
+
+export type IpcCorrectiveActionStatus = 'Pending' | 'In Progress' | 'Completed' | 'Verified';
+
+export type IpcTrainingCategory =
+  | 'Hand Hygiene & Five Moments'
+  | 'PPE Donning & Doffing'
+  | 'Environmental Cleaning & Disinfection'
+  | 'Spill & Exposure Response'
+  | 'Instrument & Equipment Reprocessing'
+  | 'General Infection Prevention';
+
+export type IpcAuditChecklistCategory =
+  | 'Hand Hygiene'
+  | 'Environmental Cleaning'
+  | 'Equipment Disinfection'
+  | 'Waste Segregation'
+  | 'PPE & Supply Readiness';
+
+export type IpcAuditMode = 'Scheduled' | 'Ad-Hoc';
+export type IpcAuditStatus = 'Scheduled' | 'In Progress' | 'Completed' | 'Verified' | 'Cancelled';
+
+export interface IpcAuditHistoryEntry {
+  id: string;
+  stage: string;
+  status: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  referenceId?: string;
+  note?: string;
+}
+
+export interface IpcPolicyVersionSnapshot {
+  versionNumber: number;
+  title: string;
+  category: IpcPolicyCategory;
+  instructions: string;
+  effectiveDate: string; // YYYY-MM-DD
+  reviewDate: string; // YYYY-MM-DD
+  status: IpcPolicyStatus;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  changeSummary: string;
+}
+
+export interface InfectionControlPolicyRecord {
+  id: string;
+  policyCode: string; // ICP-YYYY-NNNN
+  branchId: string;
+  title: string;
+  category: IpcPolicyCategory;
+  instructions: string;
+  effectiveDate: string; // YYYY-MM-DD
+  reviewDate: string; // YYYY-MM-DD
+  status: IpcPolicyStatus;
+  active: boolean;
+  versionNumber: number;
+  versionHistory: IpcPolicyVersionSnapshot[];
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  publishedAt?: string;
+  regulatoryNonCertificationNotice: true; // Policy configuration alone does NOT claim regulatory certification
+  internalComplianceDisclaimer: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HandHygieneObservationRecord {
+  id: string;
+  observationCode: string; // HHOBS-YYYY-NNNN
+  branchId: string;
+  department: string;
+  areaOrLocation: string;
+  observationDate: string; // YYYY-MM-DD
+  observationTime: string; // HH:mm
+  shift: HandHygieneShift;
+  observationCategory: HandHygieneObservationCategory;
+  responsibleStaffUid?: string;
+  responsibleStaffName?: string;
+  responsibleStaffRole?: StaffRole;
+  outcome: HandHygieneOutcome;
+  observationNotes?: string;
+  correctiveGuidance?: string;
+  guidanceRecordedByUid?: string;
+  guidanceRecordedByName?: string;
+  guidanceRecordedAt?: string;
+  observedByUid: string;
+  observedByName: string;
+  observedByRole: StaffRole;
+  zeroPatientPiiNotice: true;
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CleaningScheduleRecord {
+  id: string;
+  scheduleCode: string; // CLSCH-YYYY-NNNN
+  branchId: string;
+  department: string;
+  areaType: CleaningAreaType;
+  areaOrEquipmentName: string;
+  cleaningCategory: CleaningCategory;
+  frequency: CleaningFrequency;
+  customIntervalDays?: number;
+  assignedStaffUid: string;
+  assignedStaffName: string;
+  assignedStaffRole: StaffRole;
+  lastCompletedDate?: string; // YYYY-MM-DD
+  nextDueDate: string; // YYYY-MM-DD
+  instructions: string;
+  active: boolean;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CleaningTaskRecord {
+  id: string;
+  taskCode: string; // CLTSK-YYYY-NNNN
+  scheduleId?: string;
+  scheduleCode?: string;
+  branchId: string;
+  department: string;
+  areaType: CleaningAreaType;
+  areaOrEquipmentName: string;
+  cleaningCategory: CleaningCategory;
+  dueDate: string; // YYYY-MM-DD
+  status: CleaningTaskStatus;
+  assignedStaffUid: string;
+  assignedStaffName: string;
+  assignedStaffRole: StaffRole;
+  completedByUid?: string;
+  completedByName?: string;
+  completedAt?: string;
+  completionNotes?: string;
+  delayOrMissReason?: string;
+  verified: boolean;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedByRole?: StaffRole;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  immutableVerifiedSnapshot: boolean;
+  history: IpcAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EquipmentDisinfectionRecord {
+  id: string;
+  disinfectionCode: string; // EQDIS-YYYY-NNNN
+  branchId: string;
+  department: string;
+  assetId: string;
+  assetCode: string;
+  assetName: string;
+  assetCategory: ClinicAssetCategory;
+  disinfectionMethod: EquipmentDisinfectionMethod;
+  activityDate: string; // YYYY-MM-DD
+  activityTime: string; // HH:mm
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole;
+  conditionObserved: 'Normal' | 'Defect / Contamination Concern';
+  defectNotes?: string;
+  linkedMaintenanceRequestId?: string;
+  linkedMaintenanceRequestCode?: string;
+  verified: boolean;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  automaticallyCertifiedSafe: false; // System does NOT automatically certify equipment sterile or clinically safe
+  sterilityClaimDisclaimer: string;
+  disinfectionSupplyCostPaise?: number;
+  history: IpcAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InfectionControlIncidentRecord {
+  id: string;
+  incidentCode: string; // ICINC-YYYY-NNNN
+  branchId: string;
+  department: string;
+  roomOrArea: string;
+  category: IpcIncidentCategory;
+  severity: IpcIncidentSeverity;
+  incidentDate: string; // YYYY-MM-DD
+  incidentTime: string; // HH:mm
+  occurredAtIso: string;
+  title: string;
+  description: string;
+  immediateAction: string;
+  restrictedSensitiveSummary?: string; // Role-restricted (Admin / Doctor only)
+  reportedByUid: string;
+  reportedByName: string;
+  reportedByRole: StaffRole;
+  reportedAt: string;
+  status: IpcIncidentStatus;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  assignedReviewerRole?: StaffRole;
+  followUpNotes?: string;
+  resolutionNotes?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  resolvedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closedByRole?: StaffRole;
+  closedAt?: string;
+  linkedEquipmentAssetId?: string;
+  linkedMaintenanceRequestId?: string;
+  linkedCorrectiveActionIds: string[];
+  ipcExpensePaise?: number;
+  noAiDiagnosisNotice: true; // Manual operational record only; does NOT provide AI clinical diagnosis or infection risk scoring
+  zeroPatientPiiNotice: true;
+  history: IpcAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IpcCorrectiveActionRecord {
+  id: string;
+  actionCode: string; // ICAP-YYYY-NNNN
+  branchId: string;
+  department: string;
+  sourceType: IpcCorrectiveActionSourceType;
+  sourceId: string;
+  sourceCode: string;
+  title: string;
+  description: string;
+  priority: IpcIncidentSeverity;
+  assignedToUid: string;
+  assignedToName: string;
+  assignedToRole: StaffRole;
+  targetDate: string; // YYYY-MM-DD
+  status: IpcCorrectiveActionStatus;
+  progressNotes?: string;
+  completionSummary?: string;
+  evidenceStorageKeys?: string[];
+  completedByUid?: string;
+  completedByName?: string;
+  completedAt?: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedByRole?: StaffRole;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  immutableClosed: boolean;
+  actionExpensePaise?: number;
+  history: IpcAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffIpcTrainingRecord {
+  id: string;
+  trainingCode: string; // ICTRN-YYYY-NNNN
+  branchId: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  topicTitle: string;
+  trainingCategory: IpcTrainingCategory;
+  sessionDate: string; // YYYY-MM-DD
+  refresherCycleDays: number;
+  nextRefresherDueDate: string; // YYYY-MM-DD
+  trainerName: string;
+  deliveryMode: 'In-Person Session' | 'Practical Competency Check' | 'Policy Walkthrough';
+  completed: boolean;
+  acknowledgedByStaff: boolean;
+  acknowledgedAt?: string;
+  notes?: string;
+  trainingExpensePaise?: number;
+  nonCertifyingInternalRecordNotice: true; // Internal staff training tracking only; does NOT claim external regulatory accreditation
+  recordedByUid: string;
+  recordedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IpcAuditChecklistItem {
+  id: string;
+  category: IpcAuditChecklistCategory;
+  label: string;
+  required: boolean;
+  result: 'Pending' | 'Pass' | 'Fail' | 'N/A';
+  observation?: string;
+}
+
+export interface InfectionControlAuditRecord {
+  id: string;
+  auditCode: string; // ICAUD-YYYY-NNNN
+  branchId: string;
+  department: string;
+  title: string;
+  auditMode: IpcAuditMode;
+  scheduledDate: string; // YYYY-MM-DD
+  completedDate?: string; // YYYY-MM-DD
+  status: IpcAuditStatus;
+  checklistItems: IpcAuditChecklistItem[];
+  observations?: string;
+  findingsSummary?: string;
+  evidenceStorageKeys?: string[];
+  auditorUid: string;
+  auditorName: string;
+  auditorRole: StaffRole;
+  verified: boolean;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  linkedCorrectiveActionIds: string[];
+  auditExpensePaise?: number;
+  immutableSnapshot: boolean;
+  nonCertifyingScoreNotice: true; // Internal operational audit score only; does NOT label clinic legally compliant or certified
+  internalComplianceDisclaimer: string;
+  history: IpcAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InfectionControlDashboardMetrics {
+  branchScope: string;
+  cleaningDueCount: number;
+  cleaningCompletedCount: number;
+  cleaningMissedOrDelayedCount: number;
+  cleaningOverdueCount: number;
+  cleaningVerifiedCount: number;
+  handHygieneTotalCount: number;
+  handHygieneCompliantCount: number;
+  handHygieneNonCompliantCount: number;
+  handHygieneNotObservedCount: number;
+  handHygieneComplianceRatePct: number;
+  equipmentDisinfectionTotalCount: number;
+  equipmentDisinfectionVerifiedCount: number;
+  equipmentDisinfectionDefectCount: number;
+  openIncidentsCount: number;
+  criticalOrHighOpenIncidentsCount: number;
+  totalIncidentsCount: number;
+  pendingCorrectiveActionsCount: number;
+  overdueCorrectiveActionsCount: number;
+  verifiedCorrectiveActionsCount: number;
+  totalTrainingRecordsCount: number;
+  completedTrainingCount: number;
+  acknowledgedTrainingCount: number;
+  overdueRefresherTrainingCount: number;
+  auditsScheduledCount: number;
+  auditsCompletedOrVerifiedCount: number;
+  auditsFailedItemsCount: number;
+  branchTrends: Array<{
+    branchId: string;
+    branchName: string;
+    handHygieneRatePct: number;
+    cleaningCompletionRatePct: number;
+    auditPassRatePct: number;
+    openIncidentsCount: number;
+  }>;
+  totalIpcExpensePaise: number;
+}
+
+// ===========================================================================
+// Phase 64 – Clinic Quality Management & Patient Safety Incident Investigation
+// ===========================================================================
+
+export type QualityIndicatorCategory =
+  | 'Operational Flow'
+  | 'Documentation Quality'
+  | 'Hygiene & Environmental'
+  | 'Facility & Equipment'
+  | 'Patient Experience'
+  | 'Safety Governance';
+
+export type QualityIndicatorMeasurementMethod = 'Computed' | 'Manual';
+
+export type QualityIndicatorComputedMetricKey =
+  | 'appointment_wait_minutes'
+  | 'consultation_completion_pct'
+  | 'qa_documentation_completeness_pct'
+  | 'cleaning_completion_pct'
+  | 'maintenance_completion_pct'
+  | 'complaint_resolution_hours';
+
+export type QualityIndicatorValueSource = 'Measured' | 'Manual';
+export type QualityReportingPeriodType = 'Monthly' | 'Quarterly';
+export type QualityTargetDirection = 'at_most' | 'at_least';
+
+export interface QualityAuditHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  details: string;
+}
+
+export interface QualityIndicatorConfig {
+  id: string;
+  indicatorCode: string; // QIND-YYYY-NNNN
+  branchId: string; // 'ALL' or specific clinic branchId
+  name: string;
+  description: string;
+  category: QualityIndicatorCategory;
+  measurementMethod: QualityIndicatorMeasurementMethod;
+  computedMetricKey?: QualityIndicatorComputedMetricKey;
+  unit: string; // e.g. 'min', '%', 'hrs', 'score'
+  targetValue: number;
+  targetDirection: QualityTargetDirection;
+  reportingPeriodType: QualityReportingPeriodType;
+  active: boolean;
+  nonAccreditationDisclaimer: true; // Internal operational target only; does NOT claim regulatory accreditation
+  configuredByUid: string;
+  configuredByName: string;
+  configuredByRole: StaffRole;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QualityIndicatorResultSnapshot {
+  id: string;
+  indicatorId: string;
+  indicatorCode: string;
+  indicatorName: string;
+  branchId: string;
+  reportingPeriod: string; // YYYY-MM or YYYY-Q1..Q4
+  valueSource: QualityIndicatorValueSource; // Clearly distinguishes 'Measured' vs 'Manual'
+  measuredValue: number;
+  unit: string;
+  targetValue: number;
+  targetDirection: QualityTargetDirection;
+  targetMet: boolean;
+  sampleSize: number;
+  notes?: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedByRole: StaffRole;
+  immutableSnapshot: true;
+  createdAt: string;
+}
+
+export type SafetyInvestigationSourceModule =
+  | 'clinicalSafety'
+  | 'emergencySafety'
+  | 'infectionControl'
+  | 'biomedicalWaste'
+  | 'serviceQuality'
+  | 'standalone';
+
+export type SafetyInvestigationSeverity = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export type SafetyInvestigationStatus =
+  | 'Open'
+  | 'Under Investigation'
+  | 'RCA Completed'
+  | 'CAPA In Progress'
+  | 'Under Management Review'
+  | 'Closed';
+
+export type SafetyInvestigationCategory =
+  | 'Medication & Dispensing Process'
+  | 'Documentation & Handoff Process'
+  | 'Infection Prevention & Cleaning Breach'
+  | 'Equipment & Facility Safety'
+  | 'Emergency & Fire Response'
+  | 'Patient Access & Waiting Flow'
+  | 'Other Safety Process Review';
+
+export interface RcaFiveWhysEntry {
+  level: 1 | 2 | 3 | 4 | 5;
+  question: string;
+  answer: string;
+}
+
+export interface RcaFishboneCategories {
+  people: string[];
+  process: string[];
+  equipment: string[];
+  environment: string[];
+  materials: string[];
+  management: string[];
+}
+
+export interface RcaAnalysisVersion {
+  versionNumber: number;
+  methodology: 'Five Whys' | 'Fishbone' | 'Combined';
+  fiveWhys: RcaFiveWhysEntry[];
+  fishbone: RcaFishboneCategories;
+  contributingFactors: string[];
+  findingsSummary: string;
+  conclusions: string;
+  evidenceStorageKeys?: string[];
+  authoredByUid: string;
+  authoredByName: string;
+  authoredByRole: StaffRole;
+  authoredAt: string;
+  noAutoLiabilityDetermination: true; // Human-authored analysis; never determines clinical fault or legal liability
+}
+
+export interface InvestigationReviewerDecision {
+  id: string;
+  rcaVersionNumber: number;
+  decision: 'Approved' | 'Revision Requested';
+  comments: string;
+  reviewedByUid: string;
+  reviewedByName: string;
+  reviewedByRole: StaffRole;
+  reviewedAt: string;
+}
+
+export interface SafetyInvestigationCase {
+  id: string;
+  investigationCode: string; // QINV-YYYY-NNNN
+  branchId: string;
+  sourceModule: SafetyInvestigationSourceModule;
+  sourceRecordId?: string;
+  sourceReferenceCode?: string;
+  category: SafetyInvestigationCategory;
+  severity: SafetyInvestigationSeverity;
+  title: string;
+  summary: string; // Operational non-PII summary visible to authorized investigation staff
+  restrictedClinicalInvestigationNotes?: string; // Restricted strictly to Admin and Doctor reviewers
+  ownerUid: string;
+  ownerName: string;
+  ownerRole: StaffRole;
+  status: SafetyInvestigationStatus;
+  incidentDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  closedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closureSummary?: string;
+  rcaVersions: RcaAnalysisVersion[];
+  currentRcaVersionNumber: number;
+  reviewerDecisions: InvestigationReviewerDecision[];
+  linkedCapaIds: string[];
+  linkedProjectIds?: string[];
+  qualityExpensePaise?: number;
+  noAutoLiabilityNotice: true;
+  zeroPatientPiiInSummaryNotice: true;
+  history: QualityAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type QualityCapaLinkedType = 'Investigation' | 'ManagementReview' | 'QualityProject';
+export type QualityCapaStatus = 'Pending' | 'In Progress' | 'Completed' | 'Verified' | 'Rejected';
+
+export interface QualityCapaRecord {
+  id: string;
+  capaCode: string; // QCAP-YYYY-NNNN
+  branchId: string;
+  linkedType: QualityCapaLinkedType;
+  linkedId: string;
+  linkedCode: string;
+  department: string;
+  title: string;
+  description: string;
+  completionCriteria: string;
+  priority: SafetyInvestigationSeverity;
+  assignedToUid: string;
+  assignedToName: string;
+  assignedToRole: StaffRole;
+  targetDate: string; // YYYY-MM-DD
+  status: QualityCapaStatus;
+  progressNotes?: string;
+  completionSummary?: string;
+  completedByUid?: string;
+  completedByName?: string;
+  completedAt?: string;
+  verifiedByUid?: string; // Independent verification: MUST NOT equal assignedToUid or completedByUid
+  verifiedByName?: string;
+  verifiedByRole?: StaffRole;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  rejectionReason?: string;
+  escalated: boolean;
+  escalatedAt?: string;
+  escalatedReason?: string;
+  evidenceStorageKeys?: string[];
+  capaExpensePaise?: number;
+  immutableClosed: boolean;
+  history: QualityAuditHistoryEntry[];
+  idempotencyKey?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type QualityImprovementProjectStatus =
+  | 'Planned'
+  | 'Active'
+  | 'Completed'
+  | 'On Hold'
+  | 'Closed';
+
+export interface QipMilestone {
+  id: string;
+  title: string;
+  dueDate: string; // YYYY-MM-DD
+  status: 'Pending' | 'In Progress' | 'Completed';
+  completedAt?: string;
+  notes?: string;
+}
+
+export interface QipReviewEntry {
+  id: string;
+  reviewDate: string; // YYYY-MM-DD
+  progressPct: number;
+  measuredOutcomeValue?: number;
+  outcomeSummary: string;
+  evidenceStorageKeys?: string[];
+  reviewedByUid: string;
+  reviewedByName: string;
+  reviewedByRole: StaffRole;
+  recordedAt: string;
+}
+
+export interface QipVersionSnapshot {
+  versionNumber: number;
+  title: string;
+  objective: string;
+  baselineValue: number;
+  targetValue: number;
+  targetDate: string;
+  status: QualityImprovementProjectStatus;
+  savedAt: string;
+  savedByUid: string;
+  savedByName: string;
+  changeNote: string;
+}
+
+export interface QualityImprovementProject {
+  id: string;
+  projectCode: string; // QPRJ-YYYY-NNNN
+  branchId: string;
+  title: string;
+  objective: string;
+  linkedIndicatorId?: string;
+  linkedIndicatorCode?: string;
+  linkedComplaintIds?: string[]; // Links to Phase 42 complaint IDs without duplicating complaint data
+  linkedFeedbackCount?: number;
+  baselineValue: number;
+  currentValue?: number;
+  targetValue: number;
+  unit: string;
+  ownerUid: string;
+  ownerName: string;
+  ownerRole: StaffRole;
+  startDate: string; // YYYY-MM-DD
+  targetDate: string; // YYYY-MM-DD
+  nextReviewDate: string; // YYYY-MM-DD
+  status: QualityImprovementProjectStatus;
+  milestones: QipMilestone[];
+  evidenceStorageKeys?: string[];
+  projectExpensePaise?: number;
+  reviewHistory: QipReviewEntry[];
+  projectVersions: QipVersionSnapshot[];
+  versionNumber: number;
+  nonAccreditationNotice: true;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type QualityManagementReviewStatus = 'Draft' | 'Finalized';
+
+export interface QualityManagementReviewVersionSnapshot {
+  versionNumber: number;
+  reviewDate: string;
+  majorFindings: string;
+  decisions: string;
+  indicatorsReviewedCodes: string[];
+  linkedInvestigationCodes: string[];
+  assignedCapaIds: string[];
+  savedAt: string;
+  savedByUid: string;
+  savedByName: string;
+  changeNote: string;
+}
+
+export interface QualityManagementReviewRecord {
+  id: string;
+  reviewCode: string; // QMREV-YYYY-NNNN
+  branchId: string;
+  reviewDate: string; // YYYY-MM-DD
+  title: string;
+  participantStaffUids: string[];
+  participantNames: string[];
+  indicatorsReviewedCodes: string[];
+  linkedInvestigationCodes: string[];
+  majorFindings: string; // Must contain zero patient PII and zero confidential clinical notes
+  decisions: string;
+  assignedCapaIds: string[];
+  status: QualityManagementReviewStatus;
+  versionNumber: number;
+  versions: QualityManagementReviewVersionSnapshot[];
+  confidentialDetailsOmittedNotice: true;
+  createdByUid: string;
+  createdByName: string;
+  finalizedByUid?: string;
+  finalizedByName?: string;
+  finalizedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ComplaintTrendAggregate {
+  branchScope: string;
+  totalComplaintsCount: number;
+  openComplaintsCount: number;
+  resolvedComplaintsCount: number;
+  slaBreachedCount: number;
+  avgResolutionHours: number;
+  totalFeedbackCount: number;
+  averageFeedbackRating: number;
+  categoryBreakdown: Array<{
+    categoryName: string;
+    totalCount: number;
+    openCount: number;
+    resolvedCount: number;
+  }>;
+  zeroPatientPiiNotice: true;
+}
+
+export interface QualityDashboardMetrics {
+  branchScope: string;
+  totalActiveIndicatorsCount: number;
+  latestIndicatorsMeetingTargetCount: number;
+  latestIndicatorsMissingTargetCount: number;
+  openInvestigationsCount: number;
+  overdueInvestigationsCount: number;
+  criticalOrHighOpenInvestigationsCount: number;
+  pendingCapasCount: number;
+  inProgressCapasCount: number;
+  overdueCapasCount: number;
+  completedAwaitingVerificationCapasCount: number;
+  verifiedCapasCount: number;
+  activeProjectsCount: number;
+  completedProjectsCount: number;
+  finalizedManagementReviewsCount: number;
+  complaintTrends: ComplaintTrendAggregate;
+  totalQualityExpensePaise: number;
+  branchTrends: Array<{
+    branchId: string;
+    branchName: string;
+    indicatorsMeetingTargetPct: number;
+    openInvestigationsCount: number;
+    overdueCapasCount: number;
+    verifiedCapasCount: number;
+    activeQipsCount: number;
+    openComplaintsCount: number;
+  }>;
+}
+
+// ==========================================
+// Phase 65: Clinic Legal Documents, Licenses, Permits & Regulatory Renewal Tracking
+// ==========================================
+
+export type LegalDocumentVisibilityScope =
+  | 'All Staff'
+  | 'Admin & Clinical'
+  | 'Pharmacy & Admin'
+  | 'Finance & Insurance'
+  | 'Administrative & Front Desk'
+  | 'Admin Only';
+
+export type LegalDocumentStatus =
+  | 'Draft'
+  | 'Pending Verification'
+  | 'Active'
+  | 'Expiring Soon'
+  | 'Expired'
+  | 'Suspended'
+  | 'Revoked'
+  | 'Archived';
+
+export type LegalVerificationOutcome =
+  | 'Verified'
+  | 'Rejected'
+  | 'Needs Correction';
+
+export type LegalStorageModeUsed =
+  | 'r2_presigned_private'
+  | 'demo_memory_only';
+
+export type LegalRenewalStatus =
+  | 'Pending'
+  | 'In Progress'
+  | 'Submitted Externally'
+  | 'Completed'
+  | 'Overdue'
+  | 'Cancelled';
+
+export type LegalRequirementReviewFrequency =
+  | 'Monthly'
+  | 'Quarterly'
+  | 'Semi-Annual'
+  | 'Annual'
+  | 'As Configured';
+
+export type LegalRequirementTrackingStatus =
+  | 'Not Started'
+  | 'Pending Document'
+  | 'Linked Document Active'
+  | 'Needs Review'
+  | 'Not Applicable';
+
+export interface LegalDocumentCategoryConfig {
+  id: string;
+  categoryCode: string; // e.g. LGCAT-0001
+  name: string;
+  description: string;
+  defaultVisibilityScope: LegalDocumentVisibilityScope;
+  requiresExpiryDefault: boolean;
+  defaultReminderIntervalsDays: number[]; // e.g. [90, 60, 30, 7]
+  clinicApplicable: boolean;
+  applicableBranches: 'ALL' | string[];
+  active: boolean;
+  configurationNote?: string;
+  nonComplianceClaimNotice: true;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LegalDocumentVerificationEntry {
+  id: string;
+  outcome: LegalVerificationOutcome;
+  verifiedByUid: string;
+  verifiedByName: string;
+  verifiedByRole: StaffRole;
+  verifiedAt: string;
+  remarks: string;
+  documentVersionNumber: number;
+}
+
+export interface LegalDocumentVersionSnapshot {
+  versionNumber: number;
+  title: string;
+  referenceNumber: string;
+  issuingAuthority: string;
+  issueDate: string;
+  hasExpiry: boolean;
+  expiryDate?: string;
+  status: LegalDocumentStatus;
+  verified: boolean;
+  storageObjectKey?: string;
+  sanitizedFilename?: string;
+  sha256Checksum?: string;
+  savedAt: string;
+  savedByUid: string;
+  savedByName: string;
+  changeNote: string;
+}
+
+export interface LegalDocumentAccessAuditEntry {
+  id: string;
+  action:
+    | 'Created'
+    | 'FileUploaded'
+    | 'FileDownloaded'
+    | 'FileVerifiedIntegrity'
+    | 'VerificationRecorded'
+    | 'StatusUpdated'
+    | 'MetadataUpdated'
+    | 'RenewedVersionIssued'
+    | 'AccessDenied';
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  remarks: string;
+}
+
+export interface LegalDocumentRecord {
+  id: string;
+  documentCode: string; // LDOC-YYYY-NNNN
+  branchId: string;
+  department: string;
+  categoryId: string;
+  categoryName: string;
+  title: string;
+  issuingAuthority: string;
+  referenceNumber: string;
+  issueDate: string; // YYYY-MM-DD
+  hasExpiry: boolean;
+  expiryDate?: string; // YYYY-MM-DD
+  reminderIntervalsDays: number[]; // e.g. [90, 60, 30, 7]
+  responsibleStaffUid: string;
+  responsibleStaffName: string;
+  responsibleStaffRole: StaffRole;
+  visibilityScope: LegalDocumentVisibilityScope;
+  status: LegalDocumentStatus;
+  uploadedFileAttached: boolean;
+  verified: boolean;
+  latestVerificationOutcome?: LegalVerificationOutcome;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedByRole?: StaffRole;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  storageObjectKey?: string;
+  sanitizedFilename?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  sha256Checksum?: string;
+  storageModeUsed?: LegalStorageModeUsed;
+  versionNumber: number;
+  previousDocumentId?: string;
+  previousDocumentCode?: string;
+  renewedByDocumentId?: string;
+  renewedByDocumentCode?: string;
+  linkedAssetId?: string;
+  linkedAssetCode?: string;
+  linkedVendorId?: string;
+  linkedVendorCode?: string;
+  linkedWasteAgreementRef?: string;
+  linkedFireSafetyInspectionId?: string;
+  linkedExpenseId?: string;
+  remindersSentDays?: number[];
+  notes?: string;
+  versions: LegalDocumentVersionSnapshot[];
+  verificationHistory: LegalDocumentVerificationEntry[];
+  auditHistory: LegalDocumentAccessAuditEntry[];
+  idempotencyKey?: string;
+  nonLegalComplianceNotice: true;
+  noAutoGovernmentSubmission: true;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LegalRenewalHistoryEntry {
+  id: string;
+  status: LegalRenewalStatus;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedByRole: StaffRole;
+  timestamp: string;
+  remarks: string;
+}
+
+export interface LegalRenewalTaskRecord {
+  id: string;
+  renewalCode: string; // LREN-YYYY-NNNN
+  documentId: string;
+  documentCode: string;
+  documentTitle: string;
+  branchId: string;
+  categoryId: string;
+  categoryName: string;
+  currentExpiryDate?: string;
+  reminderDaysBefore: number;
+  triggerWindowDays: number[];
+  dueDate: string; // YYYY-MM-DD
+  assignedToUid: string;
+  assignedToName: string;
+  assignedToRole: StaffRole;
+  status: LegalRenewalStatus;
+  submissionDate?: string;
+  externalSubmissionRef?: string;
+  renewalExpensePaise?: number;
+  linkedExpenseId?: string;
+  outcomeSummary?: string;
+  renewedDocumentId?: string;
+  renewedDocumentCode?: string;
+  noAutoGovSubmissionNotice: true;
+  history: LegalRenewalHistoryEntry[];
+  idempotencyKey?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RegulatoryRequirementChecklistRecord {
+  id: string;
+  requirementCode: string; // LREQ-YYYY-NNNN
+  branchId: string;
+  categoryId: string;
+  categoryName: string;
+  requiredDocumentType: string;
+  applicable: boolean;
+  reviewFrequency: LegalRequirementReviewFrequency;
+  ownerUid: string;
+  ownerName: string;
+  ownerRole: StaffRole;
+  internalStatus: LegalRequirementTrackingStatus;
+  linkedDocumentIds: string[];
+  externalReviewReference?: string;
+  externalReviewNotes?: string;
+  lastReviewedAt?: string;
+  lastReviewedByUid?: string;
+  lastReviewedByName?: string;
+  nonComplianceClaimDisclaimer: true;
+  auditHistory: Array<{
+    id: string;
+    actorUid: string;
+    actorName: string;
+    actorRole: StaffRole;
+    timestamp: string;
+    summary: string;
+  }>;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LegalDocumentDashboardMetrics {
+  branchScope: string;
+  totalDocumentsCount: number;
+  activeVerifiedCount: number;
+  pendingVerificationCount: number;
+  uploadedUnverifiedCount: number;
+  expiringSoonCount: number;
+  expiredCount: number;
+  rejectedOrNeedsCorrectionCount: number;
+  suspendedOrRevokedCount: number;
+  overdueRenewalsCount: number;
+  openRenewalsCount: number;
+  completedRenewalsCount: number;
+  totalRequirementsCount: number;
+  applicableRequirementsCount: number;
+  requirementsLinkedActiveCount: number;
+  requirementsPendingCount: number;
+  totalRenewalExpensePaise: number;
+  categoryBreakdown: Array<{
+    categoryId: string;
+    categoryName: string;
+    total: number;
+    activeVerified: number;
+    expiringSoon: number;
+    expired: number;
+    pendingVerification: number;
+  }>;
+  branchSummary: Array<{
+    branchId: string;
+    branchName: string;
+    activeVerified: number;
+    expiringSoon: number;
+    expired: number;
+    pendingVerification: number;
+    overdueRenewals: number;
+    requirementsProgressPct: number;
+  }>;
+  renewalTrends: Array<{
+    month: string; // YYYY-MM
+    completedCount: number;
+    overdueCount: number;
+    expensePaise: number;
+  }>;
+}
+
+// ==========================================
+// Phase 66: Clinic Procurement, Purchase Planning & Vendor Performance Management
+// ==========================================
+
+export type ProcurementCategory =
+  | 'Medicines'
+  | 'Medical Supplies'
+  | 'Medical Equipment'
+  | 'General Clinic Consumables';
+
+export type ProcurementPriority = 'Low' | 'Normal' | 'High' | 'Urgent';
+
+export type ProcurementRequestStatus =
+  | 'Draft'
+  | 'Submitted'
+  | 'Under Review'
+  | 'Approved'
+  | 'Rejected'
+  | 'Ordered'
+  | 'Partially Received'
+  | 'Completed'
+  | 'Cancelled';
+
+export type ProcurementApprovalActionType =
+  | 'Created'
+  | 'Updated'
+  | 'Submitted'
+  | 'Moved to Review'
+  | 'Approved'
+  | 'Rejected'
+  | 'Amendment Requested'
+  | 'PO Converted'
+  | 'Partially Received'
+  | 'Completed'
+  | 'Cancelled';
+
+export interface ProcurementApprovalHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: ProcurementApprovalActionType;
+  previousStatus?: ProcurementRequestStatus;
+  newStatus: ProcurementRequestStatus;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  reason?: string;
+  remarks?: string;
+  quotationId?: string;
+  poId?: string;
+  poNumber?: string;
+}
+
+export interface ProcurementAuditHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  summary: string;
+}
+
+export interface ProcurementRequestItem {
+  id: string;
+  medicineId?: string;
+  assetId?: string;
+  itemName: string;
+  category: ProcurementCategory;
+  unit: string;
+  requestedQuantity: number;
+  orderedQuantity?: number;
+  receivedQuantity?: number;
+  unitEstimatePaise: number;
+  lineEstimatePaise: number;
+  specifications?: string;
+  notes?: string;
+}
+
+export interface ProcurementRequestRecord {
+  id: string;
+  requestCode: string; // PRQ-YYYY-NNNN
+  branchId: string;
+  department: string;
+  category: ProcurementCategory;
+  title: string;
+  justification: string;
+  requiredByDate: string; // YYYY-MM-DD
+  priority: ProcurementPriority;
+  status: ProcurementRequestStatus;
+  requesterUid: string;
+  requesterName: string;
+  requesterRole: StaffRole;
+  items: ProcurementRequestItem[];
+  estimatedTotalPaise: number;
+  selectedQuotationId?: string;
+  selectedSupplierId?: string;
+  selectedSupplierName?: string;
+  linkedPurchaseOrderId?: string;
+  linkedPurchaseOrderNumber?: string;
+  linkedAssetId?: string;
+  linkedAssetCode?: string;
+  linkedMaintenanceRequestId?: string;
+  linkedWorkOrderId?: string;
+  budgetId?: string;
+  rejectionReason?: string;
+  amendmentRequestedNotes?: string;
+  cancellationReason?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedByRole?: StaffRole;
+  approvedAt?: string;
+  approvalHistory: ProcurementApprovalHistoryEntry[];
+  auditHistory: ProcurementAuditHistoryEntry[];
+  noAutoOrderNotice: true;
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProcurementQuotationVersion {
+  versionNumber: number;
+  unitPricePaise: number;
+  shippingPaise: number;
+  totalPricePaise: number;
+  estimatedDeliveryDays: number;
+  warrantyTerms?: string;
+  paymentTerms?: string;
+  otherTerms?: string;
+  validUntil: string;
+  notes?: string;
+  savedAt: string;
+  savedByUid: string;
+  savedByName: string;
+  changeNote: string;
+}
+
+export interface ProcurementQuotationRecord {
+  id: string;
+  quotationCode: string; // PQT-YYYY-NNNN
+  branchId: string;
+  procurementRequestId: string;
+  procurementRequestCode: string;
+  supplierId: string;
+  supplierName: string;
+  itemSummary: string;
+  quantity: number;
+  unit: string;
+  unitPricePaise: number;
+  shippingPaise: number;
+  totalPricePaise: number;
+  estimatedDeliveryDays: number;
+  quotedDeliveryDate?: string;
+  validUntil: string; // YYYY-MM-DD
+  warrantyTerms?: string;
+  paymentTerms?: string;
+  otherTerms?: string;
+  notes?: string;
+  status: 'Active' | 'Selected' | 'Superseded' | 'Expired' | 'Withdrawn';
+  sourceDocumentStorageKey?: string;
+  sourceDocumentFilename?: string;
+  sourceDocumentMimeType?: string;
+  sourceDocumentSizeBytes?: number;
+  sourceDocumentSha256?: string;
+  versionNumber: number;
+  versions: ProcurementQuotationVersion[];
+  noFabricatedTermsNotice: true;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProcurementApprovalPolicyConfig {
+  id: string;
+  branchId: string | 'ALL';
+  requireSeparationOfDuties: boolean;
+  standardApprovalLimitPaise: number;
+  allowAccountantApproval: boolean;
+  requireQuotationAbovePaise: number;
+  active: boolean;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export interface ProcurementBudgetConfig {
+  id: string;
+  budgetCode: string; // PBUD-YYYY-NNNN
+  branchId: string;
+  department: string;
+  periodLabel: string; // e.g. 2026-Q4 or 2026-12
+  periodStart: string; // YYYY-MM-DD
+  periodEnd: string; // YYYY-MM-DD
+  allocatedPaise: number;
+  warningThresholdPct: number;
+  active: boolean;
+  notes?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VendorObservationType =
+  | 'Delivery Timing'
+  | 'Quantity Accuracy'
+  | 'Quality / Packaging'
+  | 'Documentation'
+  | 'Pricing Adherence';
+
+export type VendorObservationOutcome = 'Positive' | 'Neutral' | 'Issue Logged';
+
+export interface VendorPerformanceObservationRecord {
+  id: string;
+  observationCode: string; // VPO-YYYY-NNNN
+  branchId: string;
+  supplierId: string;
+  supplierName: string;
+  relatedPurchaseOrderId?: string;
+  relatedPurchaseOrderNumber?: string;
+  relatedReceiptId?: string;
+  relatedReceiptNumber?: string;
+  relatedReturnId?: string;
+  observationType: VendorObservationType;
+  outcome: VendorObservationOutcome;
+  deliveredOnTime?: boolean;
+  delayDays?: number;
+  acceptedQty?: number;
+  rejectedOrDamagedQty?: number;
+  factualNotes: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedByRole: StaffRole;
+  recordedAt: string;
+}
+
+export interface ReorderSuggestionItem {
+  medicineId: string;
+  medicineName: string;
+  genericName: string;
+  category: MedicineCategory;
+  branchId: string;
+  unit: string;
+  currentUsableStock: number;
+  excludedExpiredStock: number;
+  excludedRecalledStock: number;
+  excludedQuarantinedStock: number;
+  expiringSoonUsableStock: number;
+  soonestUsableExpiryDate?: string;
+  soonestUsableBatchNumber?: string;
+  reorderLevel: number;
+  pendingOpenPoQty: number;
+  pendingProcurementRequestQty: number;
+  effectiveProjectedStock: number;
+  suggestedReorderQty: number;
+  lastPurchasePricePaise: number;
+  estimatedReorderCostPaise: number;
+  isInformationalOnly: true;
+}
+
+export interface SupplierPerformanceSummary {
+  supplierId: string;
+  supplierName: string;
+  status: 'Active' | 'Inactive';
+  totalPurchaseOrders: number;
+  openPurchaseOrders: number;
+  completedPurchaseOrders: number;
+  partialDeliveryOrders: number;
+  totalReceipts: number;
+  onTimeDeliveries: number;
+  lateDeliveries: number;
+  onTimeRatePct: number | null;
+  totalOrderedQty: number;
+  totalReceivedQty: number;
+  totalReturnedQty: number;
+  returnRatePct: number | null;
+  totalPoSpendPaise: number;
+  totalInvoicedPaise: number;
+  totalPaidPaise: number;
+  outstandingBalancePaise: number;
+  activeQuotationsCount: number;
+  documentedIssuesCount: number;
+  factualObservationsCount: number;
+}
+
+export interface BudgetUtilizationSummary {
+  budgetConfigured: boolean;
+  budgetId?: string;
+  budgetCode?: string;
+  branchId: string;
+  department: string;
+  periodLabel?: string;
+  allocatedPaise: number;
+  committedRequestPaise: number;
+  orderedPoPaise: number;
+  actualExpensePaise: number;
+  remainingPaise: number;
+  utilizationPct: number | null;
+  thresholdExceeded: boolean;
+}
+
+export interface ProcurementDashboardMetrics {
+  branchScope: string;
+  totalRequestsCount: number;
+  draftRequestsCount: number;
+  pendingApprovalCount: number;
+  approvedAwaitingOrderCount: number;
+  orderedOrPartialCount: number;
+  completedRequestsCount: number;
+  rejectedOrCancelledCount: number;
+  totalRequestedEstimatedPaise: number;
+  openPoCommittedPaise: number;
+  receivedGrnValuePaise: number;
+  procurementLinkedExpensePaise: number;
+  reorderAlertCount: number;
+  lowStockWithZeroPendingPoCount: number;
+  activeQuotationsCount: number;
+  budgetConfigured: boolean;
+  budgetsCount: number;
+  budgetSummaries: BudgetUtilizationSummary[];
+  vendorIssueCount: number;
+  partialDeliveryPoCount: number;
+  branchSummary: Array<{
+    branchId: string;
+    branchName: string;
+    pendingRequests: number;
+    approvedAwaitingPo: number;
+    openPoCount: number;
+    estimatedSpendPaise: number;
+  }>;
+}
+
+
+
+
+

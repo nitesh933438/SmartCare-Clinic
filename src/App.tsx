@@ -114,6 +114,27 @@ const ClinicalQaPage = lazy(() =>
 const TasksPage = lazy(() =>
   import('./pages/TasksPage').then((m) => ({ default: m.TasksPage }))
 );
+const MaintenancePage = lazy(() =>
+  import('./pages/MaintenancePage').then((m) => ({ default: m.MaintenancePage }))
+);
+const BiomedicalWastePage = lazy(() =>
+  import('./pages/BiomedicalWastePage').then((m) => ({ default: m.BiomedicalWastePage }))
+);
+const EmergencySafetyPage = lazy(() =>
+  import('./pages/EmergencySafetyPage').then((m) => ({ default: m.EmergencySafetyPage }))
+);
+const InfectionControlPage = lazy(() =>
+  import('./pages/InfectionControlPage').then((m) => ({ default: m.InfectionControlPage }))
+);
+const QualityManagementPage = lazy(() =>
+  import('./pages/QualityManagementPage').then((m) => ({ default: m.QualityManagementPage }))
+);
+const LegalDocumentsPage = lazy(() =>
+  import('./pages/LegalDocumentsPage').then((m) => ({ default: m.LegalDocumentsPage }))
+);
+const ProcurementPage = lazy(() =>
+  import('./pages/ProcurementPage').then((m) => ({ default: m.ProcurementPage }))
+);
 const StaffPage = lazy(() =>
   import('./pages/StaffPage').then((m) => ({ default: m.StaffPage }))
 );
@@ -410,6 +431,20 @@ const ClinicPortal: React.FC = () => {
         return <ClinicalQaPage />;
       case 'tasks':
         return <TasksPage />;
+      case 'maintenance':
+        return <MaintenancePage />;
+      case 'biomedicalWaste':
+        return <BiomedicalWastePage />;
+      case 'emergencySafety':
+        return <EmergencySafetyPage />;
+      case 'infectionControl':
+        return <InfectionControlPage />;
+      case 'qualityManagement':
+        return <QualityManagementPage />;
+      case 'legalDocuments':
+        return <LegalDocumentsPage />;
+      case 'procurement':
+        return <ProcurementPage />;
       case 'staffRoles':
         return <StaffPage />;
       case 'auditLogs':

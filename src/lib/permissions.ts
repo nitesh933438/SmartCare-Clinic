@@ -61,6 +61,12 @@ export const CLINIC_MODULES: Array<{
   { id: 'clinicalQa', label: 'Clinical Quality Assurance & Record Audits', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'tasks', label: 'Workflow Automation & Task Management', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'maintenance', label: 'Maintenance & Work Orders', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'biomedicalWaste', label: 'Biomedical Waste Management', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'emergencySafety', label: 'Fire Safety & Emergency Preparedness', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'infectionControl', label: 'Infection Prevention & Control', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'qualityManagement', label: 'Quality Management & Incident Investigation', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'legalDocuments', label: 'Legal Documents, Licenses & Permits', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'procurement', label: 'Procurement & Purchase Planning', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -121,6 +127,12 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQa: perms({ view: true, create: true, edit: true, export: true, manage: true }),
     tasks: allPerms(),
     maintenance: allPerms(),
+    biomedicalWaste: allPerms(),
+    emergencySafety: allPerms(),
+    infectionControl: allPerms(),
+    qualityManagement: allPerms(),
+    legalDocuments: allPerms(),
+    procurement: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -154,6 +166,12 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQa: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
     tasks: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
     maintenance: perms({ view: true, create: true, edit: true, approve: true }),
+    biomedicalWaste: perms({ view: true, create: true, edit: true, approve: true }),
+    emergencySafety: perms({ view: true, create: true, edit: true }),
+    infectionControl: perms({ view: true, create: true, edit: true }),
+    qualityManagement: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    legalDocuments: perms({ view: true, create: true, edit: true }),
+    procurement: perms({ view: true, create: true, edit: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -187,6 +205,12 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQa: perms({ view: true, edit: true }),
     tasks: perms({ view: true, create: true, edit: true }),
     maintenance: perms({ view: true, create: true }),
+    biomedicalWaste: perms({ view: true, create: true }),
+    emergencySafety: perms({ view: true, create: true }),
+    infectionControl: perms({ view: true, create: true }),
+    qualityManagement: perms({ view: true, create: true, edit: true }),
+    legalDocuments: perms({ view: true, create: true, edit: true }),
+    procurement: perms({ view: true, create: true, edit: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -220,6 +244,12 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQa: perms({ view: true, edit: true }),
     tasks: perms({ view: true, create: true, edit: true }),
     maintenance: perms({ view: true, create: true }),
+    biomedicalWaste: perms({ view: true, create: true }),
+    emergencySafety: perms({ view: true, create: true }),
+    infectionControl: perms({ view: true, create: true, edit: true }),
+    qualityManagement: perms({ view: true, create: true, edit: true }),
+    legalDocuments: perms({ view: true, create: true, edit: true }),
+    procurement: perms({ view: true, create: true, edit: true, export: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -253,6 +283,12 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQa: emptySet(),
     tasks: perms({ view: true, edit: true }),
     maintenance: perms({ view: true, export: true }),
+    biomedicalWaste: perms({ view: true, export: true }),
+    emergencySafety: perms({ view: true, export: true }),
+    infectionControl: perms({ view: true, export: true }),
+    qualityManagement: perms({ view: true, export: true }),
+    legalDocuments: perms({ view: true, create: true, edit: true, export: true }),
+    procurement: perms({ view: true, approve: true, export: true, manage: true }),
   },
 };
 

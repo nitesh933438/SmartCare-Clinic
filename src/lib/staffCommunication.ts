@@ -62,7 +62,7 @@ export function createStaffMessage(params: {
 
   const nowIso = params.nowIso || new Date().toISOString();
   const branchId = scope === 'Branch' || scope === 'Department' ? resolveRecordBranchId(params.branchId || actor.branchId) : undefined;
-  if (scope === 'Branch' && !canStaffAccessBranch(actor, branchId)) {
+  if (scope === 'Branch' && branchId && !canStaffAccessBranch(actor, branchId)) {
     throw new Error(`Branch isolation denied: staff member ${actor.name} cannot post to branch ${branchId}.`);
   }
 

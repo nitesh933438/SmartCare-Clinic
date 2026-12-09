@@ -224,6 +224,123 @@ import {
   DischargeSummaryRecord,
   VisitClosureDashboardMetrics,
   PatientPortalVisitSummaryView,
+  ClinicAssetRecord,
+  MaintenanceRequestRecord,
+  MaintenanceRequestCategory,
+  MaintenanceRequestPriority,
+  MaintenanceRequestStatus,
+  WorkOrderRecord,
+  WorkOrderStatus,
+  WorkOrderPartItem,
+  ServiceVendorRecord,
+  ServiceVendorCategory,
+  MaintenanceDashboardMetrics,
+  WasteCategoryType,
+  WasteQuantityUnit,
+  WasteCategoryConfig,
+  WasteCollectionRecord,
+  WasteStorageLocation,
+  WasteAgencyVendor,
+  WasteHandoverRecord,
+  WasteDisposalRecord,
+  WasteChecklistItemConfig,
+  WasteComplianceChecklistRecord,
+  WasteComplianceExceptionRecord,
+  WasteExceptionType,
+  WasteExceptionSeverity,
+  WasteDashboardMetrics,
+  BranchEmergencyProfile,
+  EmergencyPreparednessContact,
+  EmergencyResponseProcedure,
+  EmergencyAssemblyPoint,
+  EmergencyEvacuationRoute,
+  EmergencyExitPoint,
+  EmergencyEquipmentRecord,
+  EmergencyEquipmentType,
+  FireSafetyInspectionRecord,
+  FireSafetyInspectionMode,
+  FireSafetyChecklistItem,
+  EmergencyIncidentRecord,
+  EmergencyIncidentCategory,
+  EmergencyIncidentSeverity,
+  EmergencyIncidentStatus,
+  EmergencyDrillRecord,
+  EmergencyDrillType,
+  StaffSafetyTrainingRecord,
+  StaffSafetyTrainingCategory,
+  SafetyCorrectiveActionRecord,
+  SafetyCorrectiveActionSourceType,
+  SafetyCorrectiveActionStatus,
+  EmergencySafetyDashboardMetrics,
+  InfectionControlPolicyRecord,
+  IpcPolicyCategory,
+  HandHygieneObservationRecord,
+  HandHygieneObservationCategory,
+  HandHygieneOutcome,
+  HandHygieneShift,
+  CleaningScheduleRecord,
+  CleaningAreaType,
+  CleaningCategory,
+  CleaningFrequency,
+  CleaningTaskRecord,
+  EquipmentDisinfectionRecord,
+  EquipmentDisinfectionMethod,
+  InfectionControlIncidentRecord,
+  IpcIncidentCategory,
+  IpcIncidentSeverity,
+  IpcIncidentStatus,
+  IpcCorrectiveActionRecord,
+  IpcCorrectiveActionSourceType,
+  IpcCorrectiveActionStatus,
+  StaffIpcTrainingRecord,
+  IpcTrainingCategory,
+  InfectionControlAuditRecord,
+  IpcAuditChecklistCategory,
+  IpcAuditChecklistItem,
+  IpcAuditMode,
+  InfectionControlDashboardMetrics,
+  QualityIndicatorCategory,
+  QualityIndicatorMeasurementMethod,
+  QualityIndicatorComputedMetricKey,
+  QualityReportingPeriodType,
+  QualityTargetDirection,
+  QualityIndicatorConfig,
+  QualityIndicatorResultSnapshot,
+  SafetyInvestigationSourceModule,
+  SafetyInvestigationSeverity,
+  SafetyInvestigationCategory,
+  RcaFiveWhysEntry,
+  RcaFishboneCategories,
+  SafetyInvestigationCase,
+  QualityCapaLinkedType,
+  QualityCapaRecord,
+  QualityImprovementProject,
+  QualityImprovementProjectStatus,
+  QualityManagementReviewRecord,
+  QualityDashboardMetrics,
+  LegalDocumentVisibilityScope,
+  LegalDocumentStatus,
+  LegalVerificationOutcome,
+  LegalRenewalStatus,
+  LegalRequirementReviewFrequency,
+  LegalRequirementTrackingStatus,
+  LegalDocumentCategoryConfig,
+  LegalDocumentRecord,
+  LegalRenewalTaskRecord,
+  RegulatoryRequirementChecklistRecord,
+  LegalDocumentDashboardMetrics,
+  ProcurementCategory,
+  ProcurementPriority,
+  ProcurementRequestRecord,
+  ProcurementQuotationRecord,
+  ProcurementApprovalPolicyConfig,
+  ProcurementBudgetConfig,
+  VendorPerformanceObservationRecord,
+  VendorObservationType,
+  VendorObservationOutcome,
+  ReorderSuggestionItem,
+  SupplierPerformanceSummary,
+  ProcurementDashboardMetrics,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -296,6 +413,49 @@ import {
   INITIAL_WORKFLOW_TASKS,
   INITIAL_VISIT_CLOSURES,
   INITIAL_DISCHARGE_SUMMARIES,
+  INITIAL_CLINIC_ASSETS,
+  INITIAL_SERVICE_VENDORS,
+  INITIAL_MAINTENANCE_REQUESTS,
+  INITIAL_WORK_ORDERS,
+  INITIAL_WASTE_CATEGORIES,
+  INITIAL_WASTE_STORAGE_LOCATIONS,
+  INITIAL_WASTE_AGENCIES,
+  INITIAL_WASTE_COLLECTIONS,
+  INITIAL_WASTE_HANDOVERS,
+  INITIAL_WASTE_DISPOSALS,
+  INITIAL_WASTE_CHECKLISTS,
+  INITIAL_WASTE_EXCEPTIONS,
+  INITIAL_EMERGENCY_PROFILES,
+  INITIAL_EMERGENCY_EQUIPMENT,
+  INITIAL_FIRE_SAFETY_INSPECTIONS,
+  INITIAL_EMERGENCY_INCIDENTS,
+  INITIAL_EMERGENCY_DRILLS,
+  INITIAL_STAFF_SAFETY_TRAINING,
+  INITIAL_SAFETY_CORRECTIVE_ACTIONS,
+  INITIAL_IPC_POLICIES,
+  INITIAL_IPC_HAND_HYGIENE,
+  INITIAL_IPC_CLEANING_SCHEDULES,
+  INITIAL_IPC_CLEANING_TASKS,
+  INITIAL_IPC_EQUIPMENT_DISINFECTIONS,
+  INITIAL_IPC_INCIDENTS,
+  INITIAL_IPC_CORRECTIVE_ACTIONS,
+  INITIAL_IPC_STAFF_TRAINING,
+  INITIAL_IPC_AUDITS,
+  INITIAL_QUALITY_INDICATORS,
+  INITIAL_QUALITY_INDICATOR_RESULTS,
+  INITIAL_SAFETY_INVESTIGATIONS,
+  INITIAL_QUALITY_CAPAS,
+  INITIAL_QUALITY_PROJECTS,
+  INITIAL_QUALITY_MANAGEMENT_REVIEWS,
+  INITIAL_LEGAL_DOCUMENT_CATEGORIES,
+  INITIAL_LEGAL_DOCUMENTS,
+  INITIAL_LEGAL_RENEWAL_TASKS,
+  INITIAL_REGULATORY_REQUIREMENTS,
+  INITIAL_PROCUREMENT_APPROVAL_POLICIES,
+  INITIAL_PROCUREMENT_BUDGETS,
+  INITIAL_PROCUREMENT_REQUESTS,
+  INITIAL_PROCUREMENT_QUOTATIONS,
+  INITIAL_VENDOR_OBSERVATIONS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -488,8 +648,273 @@ import {
   saveVisitClosureTransactionInFirestore,
   saveBillingDiscrepancyResolutionInFirestore,
   saveDischargeSummaryInFirestore,
+  listClinicAssetsFromFirestore,
+  saveClinicAssetInFirestore,
+  listMaintenanceRequestsFromFirestore,
+  saveMaintenanceRequestInFirestore,
+  listWorkOrdersFromFirestore,
+  saveWorkOrderInFirestore,
+  listServiceVendorsFromFirestore,
+  saveServiceVendorInFirestore,
+  createWorkOrderAtomicInFirestore,
+  completeWorkOrderAtomicInFirestore,
+  listWasteCategoriesFromFirestore,
+  saveWasteCategoryInFirestore,
+  listWasteCollectionsFromFirestore,
+  saveWasteCollectionInFirestore,
+  listWasteStorageLocationsFromFirestore,
+  saveWasteStorageLocationInFirestore,
+  listWasteAgenciesFromFirestore,
+  saveWasteAgencyInFirestore,
+  listWasteHandoversFromFirestore,
+  listWasteDisposalsFromFirestore,
+  listWasteChecklistsFromFirestore,
+  saveWasteChecklistInFirestore,
+  listWasteExceptionsFromFirestore,
+  saveWasteExceptionInFirestore,
+  transferWasteCollectionToStorageAtomicInFirestore,
+  createWasteHandoverAtomicInFirestore,
+  confirmWasteDisposalAtomicInFirestore,
+  updateWasteHandoverExceptionAtomicInFirestore,
+  listBranchEmergencyProfilesFromFirestore,
+  saveBranchEmergencyProfileInFirestore,
+  listEmergencyEquipmentFromFirestore,
+  saveEmergencyEquipmentInFirestore,
+  listFireSafetyInspectionsFromFirestore,
+  saveFireSafetyInspectionInFirestore,
+  listEmergencyIncidentsFromFirestore,
+  saveEmergencyIncidentInFirestore,
+  listEmergencyDrillsFromFirestore,
+  saveEmergencyDrillInFirestore,
+  listStaffSafetyTrainingFromFirestore,
+  saveStaffSafetyTrainingInFirestore,
+  listSafetyCorrectiveActionsFromFirestore,
+  saveSafetyCorrectiveActionInFirestore,
+  flagEmergencyEquipmentDeficiencyAtomicInFirestore,
+  verifyFireSafetyInspectionAtomicInFirestore,
+  createSafetyCorrectiveActionAtomicInFirestore,
+  listIpcPoliciesFromFirestore,
+  saveIpcPolicyInFirestore,
+  listHandHygieneObservationsFromFirestore,
+  saveHandHygieneObservationInFirestore,
+  listCleaningSchedulesFromFirestore,
+  saveCleaningScheduleInFirestore,
+  listCleaningTasksFromFirestore,
+  saveCleaningTaskInFirestore,
+  completeCleaningTaskAtomicInFirestore,
+  listEquipmentDisinfectionsFromFirestore,
+  saveEquipmentDisinfectionInFirestore,
+  recordEquipmentDisinfectionWithMaintenanceAtomicInFirestore,
+  listIpcIncidentsFromFirestore,
+  saveIpcIncidentInFirestore,
+  listIpcCorrectiveActionsFromFirestore,
+  saveIpcCorrectiveActionInFirestore,
+  createIpcCorrectiveActionAtomicInFirestore,
+  listStaffIpcTrainingFromFirestore,
+  saveStaffIpcTrainingInFirestore,
+  listIpcAuditsFromFirestore,
+  saveIpcAuditInFirestore,
+  listQualityIndicatorsFromFirestore,
+  saveQualityIndicatorInFirestore,
+  listQualityIndicatorResultsFromFirestore,
+  saveQualityIndicatorResultInFirestore,
+  listSafetyInvestigationsFromFirestore,
+  saveSafetyInvestigationInFirestore,
+  createSafetyInvestigationAtomicInFirestore,
+  listQualityCapasFromFirestore,
+  saveQualityCapaInFirestore,
+  createQualityCapaAtomicInFirestore,
+  verifyQualityCapaAtomicInFirestore,
+  listQualityProjectsFromFirestore,
+  saveQualityProjectInFirestore,
+  listQualityManagementReviewsFromFirestore,
+  saveQualityManagementReviewInFirestore,
+  listLegalDocumentCategoriesFromFirestore,
+  saveLegalDocumentCategoryInFirestore,
+  listLegalDocumentsFromFirestore,
+  saveLegalDocumentInFirestore,
+  createLegalDocumentAtomicInFirestore,
+  verifyLegalDocumentAtomicInFirestore,
+  issueRenewedLegalDocumentAtomicInFirestore,
+  listLegalRenewalTasksFromFirestore,
+  saveLegalRenewalTaskInFirestore,
+  createLegalRenewalAtomicInFirestore,
+  listRegulatoryRequirementsFromFirestore,
+  saveRegulatoryRequirementInFirestore,
+  listProcurementRequestsFromFirestore,
+  createProcurementRequestAtomicInFirestore,
+  saveProcurementRequestInFirestore,
+  approveProcurementRequestAtomicInFirestore,
+  convertProcurementRequestToPoAtomicInFirestore,
+  listProcurementQuotationsFromFirestore,
+  saveProcurementQuotationInFirestore,
+  listProcurementApprovalPoliciesFromFirestore,
+  saveProcurementApprovalPolicyInFirestore,
+  listProcurementBudgetsFromFirestore,
+  saveProcurementBudgetInFirestore,
+  listVendorPerformanceObservationsFromFirestore,
+  saveVendorPerformanceObservationInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
+import {
+  MaintenanceActorContext,
+  createMaintenanceRequest as buildMaintenanceRequestDomain,
+  transitionMaintenanceRequestStatus as transitionMaintenanceRequestDomain,
+  approveMaintenanceRequest as approveMaintenanceRequestDomain,
+  rejectMaintenanceRequest as rejectMaintenanceRequestDomain,
+  createWorkOrder as createWorkOrderDomain,
+  updateWorkOrderStatus as updateWorkOrderStatusDomain,
+  updateWorkOrderServiceDetails as updateWorkOrderServiceDetailsDomain,
+  recordWorkOrderCosts as recordWorkOrderCostsDomain,
+  completeWorkOrder as completeWorkOrderDomain,
+  restoreAssetToClinicalUse as restoreAssetToClinicalUseDomain,
+  createServiceVendor as createServiceVendorDomain,
+  updateServiceVendor as updateServiceVendorDomain,
+  calculateMaintenanceDashboardMetrics,
+} from '../lib/maintenanceWorkOrders';
+import {
+  WasteActorContext,
+  createWasteCategoryConfig as createWasteCategoryConfigDomain,
+  updateWasteCategoryConfig as updateWasteCategoryConfigDomain,
+  createWasteCollectionRecord as createWasteCollectionRecordDomain,
+  verifyWasteCollectionRecord as verifyWasteCollectionRecordDomain,
+  createWasteStorageLocation as createWasteStorageLocationDomain,
+  transferCollectionToTemporaryStorage as transferCollectionToTemporaryStorageDomain,
+  adjustTemporaryStorageQuantity as adjustTemporaryStorageQuantityDomain,
+  createWasteAgencyVendor as createWasteAgencyVendorDomain,
+  updateWasteAgencyVendor as updateWasteAgencyVendorDomain,
+  createWasteHandoverRecord as createWasteHandoverRecordDomain,
+  confirmWasteDisposal as confirmWasteDisposalDomain,
+  flagHandoverException as flagHandoverExceptionDomain,
+  createWasteComplianceChecklist as createWasteComplianceChecklistDomain,
+  reportWasteComplianceException as reportWasteComplianceExceptionDomain,
+  assignWasteCorrectiveAction as assignWasteCorrectiveActionDomain,
+  resolveWasteComplianceException as resolveWasteComplianceExceptionDomain,
+  closeWasteComplianceException as closeWasteComplianceExceptionDomain,
+  computeWasteDashboardMetrics,
+} from '../lib/biomedicalWaste';
+import {
+  EmergencyActorContext,
+  upsertBranchEmergencyProfile as upsertBranchEmergencyProfileDomain,
+  registerEmergencyEquipment as registerEmergencyEquipmentDomain,
+  flagEquipmentDeficiencyWithMaintenance as flagEquipmentDeficiencyWithMaintenanceDomain,
+  markEquipmentMaintenanceCompletedPendingVerification,
+  verifyEmergencyEquipmentSafe as verifyEmergencyEquipmentSafeDomain,
+  createFireSafetyInspection as createFireSafetyInspectionDomain,
+  startFireSafetyInspection as startFireSafetyInspectionDomain,
+  submitFireSafetyInspectionFindings as submitFireSafetyInspectionFindingsDomain,
+  verifyAndPassFireSafetyInspection as verifyAndPassFireSafetyInspectionDomain,
+  cancelFireSafetyInspection as cancelFireSafetyInspectionDomain,
+  reportEmergencyIncident as reportEmergencyIncidentDomain,
+  transitionEmergencyIncident as transitionEmergencyIncidentDomain,
+  scheduleEmergencyDrill as scheduleEmergencyDrillDomain,
+  completeEmergencyDrill as completeEmergencyDrillDomain,
+  recordStaffSafetyTraining as recordStaffSafetyTrainingDomain,
+  acknowledgeStaffSafetyTraining as acknowledgeStaffSafetyTrainingDomain,
+  createCorrectiveAction as createCorrectiveActionDomain,
+  updateCorrectiveActionStatus as updateCorrectiveActionStatusDomain,
+  computeEmergencySafetyDashboardMetrics,
+} from '../lib/emergencySafety';
+import {
+  IpcActorContext,
+  createIpcPolicy as createIpcPolicyDomain,
+  updateIpcPolicyVersion as updateIpcPolicyVersionDomain,
+  approveAndPublishIpcPolicy as approveAndPublishIpcPolicyDomain,
+  setIpcPolicyActiveStatus as setIpcPolicyActiveStatusDomain,
+  recordHandHygieneObservation as recordHandHygieneObservationDomain,
+  addHandHygieneCorrectiveGuidance as addHandHygieneGuidanceDomain,
+  createCleaningSchedule as createCleaningScheduleDomain,
+  computeNextCleaningDueDate,
+  generateCleaningTaskFromSchedule as generateCleaningTaskDomain,
+  completeCleaningTask as completeCleaningTaskDomain,
+  flagCleaningTaskMissedOrIncomplete as flagCleaningTaskMissedDomain,
+  verifyCleaningTask as verifyCleaningTaskDomain,
+  recordEquipmentDisinfection as recordEquipmentDisinfectionDomain,
+  verifyEquipmentDisinfection as verifyEquipmentDisinfectionDomain,
+  reportIpcIncident as reportIpcIncidentDomain,
+  transitionIpcIncidentStatus as transitionIpcIncidentStatusDomain,
+  sanitizeIpcIncidentForViewer,
+  createIpcCorrectiveAction as createIpcCorrectiveActionDomain,
+  updateIpcCorrectiveActionStatus as updateIpcCorrectiveActionStatusDomain,
+  recordStaffIpcTraining as recordStaffIpcTrainingDomain,
+  acknowledgeStaffIpcTraining as acknowledgeStaffIpcTrainingDomain,
+  createIpcAudit as createIpcAuditDomain,
+  submitIpcAuditFindings as submitIpcAuditFindingsDomain,
+  verifyIpcAuditSnapshot as verifyIpcAuditSnapshotDomain,
+  cancelIpcAudit as cancelIpcAuditDomain,
+  computeAuditChecklistScore,
+  computeInfectionControlDashboardMetrics,
+  canRoleViewUnpublishedPolicies,
+} from '../lib/infectionControl';
+import {
+  QualityActorContext,
+  LinkableSourceIncidentSummary,
+  createQualityIndicatorConfig as createQualityIndicatorDomain,
+  updateQualityIndicatorConfig as updateQualityIndicatorDomain,
+  computeQualityIndicatorMetricValue,
+  createQualityIndicatorResultSnapshot as createQualityIndicatorResultDomain,
+  listLinkableIncidentsForQualityInvestigation,
+  createSafetyInvestigationCase as createSafetyInvestigationDomain,
+  addRcaVersionToInvestigation as addRcaVersionDomain,
+  recordInvestigationRcaDecision as recordInvestigationRcaDecisionDomain,
+  closeSafetyInvestigationCase as closeSafetyInvestigationDomain,
+  createQualityCapaPlan as createQualityCapaDomain,
+  updateQualityCapaProgress as updateQualityCapaProgressDomain,
+  verifyOrRejectQualityCapa as verifyOrRejectQualityCapaDomain,
+  escalateOverdueQualityCapa as escalateOverdueQualityCapaDomain,
+  createQualityImprovementProject as createQualityProjectDomain,
+  addQipReviewAndVersion as addQipReviewAndVersionDomain,
+  createQualityManagementReview as createQualityManagementReviewDomain,
+  updateOrFinalizeManagementReview as updateOrFinalizeManagementReviewDomain,
+  computeQualityDashboardMetrics as computeQualityDashboardMetricsDomain,
+  sanitizeInvestigationForViewer,
+  canRoleViewManagementReviews,
+} from '../lib/qualityManagement';
+import {
+  buildQualityManagementNotification,
+  buildLegalDocumentNotification,
+  buildProcurementNotification,
+} from '../lib/notifications';
+import {
+  buildSafeLegalDocumentStorageKey,
+  validateLegalDocumentUploadFile,
+  computeLegalDocumentSha256,
+  verifyLegalDocumentDownloadedBytes,
+  getLegalStorageSecurityStatement,
+  canStaffViewLegalDocument,
+  createOrUpdateLegalCategoryConfig as createOrUpdateLegalCategoryDomain,
+  createLegalDocumentRecord as createLegalDocumentDomain,
+  attachOrUpdateDocumentFile as attachOrUpdateLegalDocFileDomain,
+  verifyOrRejectLegalDocument as verifyOrRejectLegalDocDomain,
+  transitionLegalDocumentLifecycleStatus as transitionLegalDocStatusDomain,
+  appendLegalDocumentAccessAudit as appendLegalDocAuditDomain,
+  createLegalRenewalTask as createLegalRenewalTaskDomain,
+  updateLegalRenewalTaskProgress as updateLegalRenewalProgressDomain,
+  issueRenewedLegalDocumentVersion as issueRenewedLegalDocDomain,
+  createOrUpdateRegulatoryRequirement as createOrUpdateRequirementDomain,
+  scanLegalDocumentAlertCandidates,
+  buildLegalDocumentDashboardMetrics as buildLegalDocMetricsDomain,
+} from '../lib/legalDocuments';
+import {
+  ProcurementActorContext,
+  buildSafeProcurementQuotationStorageKey,
+  createProcurementRequestDomain,
+  submitProcurementRequestDomain,
+  amendProcurementRequestDomain,
+  resolveApprovalPolicyForBranch,
+  reviewOrApproveProcurementRequestDomain,
+  computeReorderAndStockSuggestions,
+  createOrReviseQuotationDomain,
+  selectQuotationForRequestDomain,
+  convertApprovedRequestToPurchaseOrderDomain,
+  applyReceiptQuantitiesToPurchaseOrder,
+  syncProcurementRequestFromPurchaseReceiptDomain,
+  saveProcurementBudgetConfigDomain,
+  summarizeProcurementBudgetsAndCosts,
+  recordVendorPerformanceObservationDomain,
+  computeVendorPerformanceSummaries,
+  buildProcurementDashboardMetrics as buildProcurementMetricsDomain,
+} from '../lib/procurement';
 import {
   ReferralActor,
   validateSpecialistDirectoryInput,
@@ -2730,6 +3155,1076 @@ interface DataContextType {
     branchId?: string;
     date?: string;
   }) => VisitClosureDashboardMetrics;
+  // Phase 60: Clinic Maintenance Requests, Work Orders & Service Vendor Management
+  clinicAssets: ClinicAssetRecord[];
+  maintenanceRequests: MaintenanceRequestRecord[];
+  workOrders: WorkOrderRecord[];
+  serviceVendors: ServiceVendorRecord[];
+  submitMaintenanceRequest: (params: {
+    category: MaintenanceRequestCategory;
+    description: string;
+    priority: MaintenanceRequestPriority;
+    branchId: string;
+    department: string;
+    location: string;
+    assetId?: string;
+    attachmentStorageKeys?: string[];
+    attachmentNames?: string[];
+    idempotencyKey?: string;
+  }) => Promise<MaintenanceRequestRecord>;
+  transitionMaintenanceRequest: (params: {
+    requestId: string;
+    nextStatus: MaintenanceRequestStatus;
+    note?: string;
+    cancellationReason?: string;
+  }) => Promise<MaintenanceRequestRecord>;
+  approveClinicMaintenanceRequest: (params: {
+    requestId: string;
+    note?: string;
+  }) => Promise<MaintenanceRequestRecord>;
+  rejectClinicMaintenanceRequest: (params: {
+    requestId: string;
+    reason: string;
+  }) => Promise<MaintenanceRequestRecord>;
+  createClinicWorkOrder: (params: {
+    requestId: string;
+    description: string;
+    plannedStartDate?: string;
+    expectedCompletionDate: string;
+    assignedTechnicianUid?: string;
+    assignedTechnicianName?: string;
+    vendorId?: string;
+    estimatedCostPaise?: number;
+    targetAssetStatus?: 'Under Maintenance' | 'Under Repair';
+    underWarranty?: boolean;
+    warrantyCoverageNotes?: string;
+    quotationNumber?: string;
+    allowDuplicateOverride?: boolean;
+    duplicateAuthorizationReason?: string;
+    idempotencyKey?: string;
+  }) => Promise<WorkOrderRecord>;
+  updateClinicWorkOrderStatus: (params: {
+    workOrderId: string;
+    nextStatus: WorkOrderStatus;
+    note?: string;
+    findings?: string;
+  }) => Promise<WorkOrderRecord>;
+  updateClinicWorkOrderServiceDetails: (params: {
+    workOrderId: string;
+    vendorId?: string;
+    serviceVisitDate?: string;
+    quotationNumber?: string;
+    invoiceNumber?: string;
+    underWarranty?: boolean;
+    warrantyCoverageNotes?: string;
+  }) => Promise<WorkOrderRecord>;
+  recordClinicWorkOrderCosts: (params: {
+    workOrderId: string;
+    partsUsed?: WorkOrderPartItem[];
+    serviceCostPaise?: number;
+    estimatedCostPaise?: number;
+  }) => Promise<WorkOrderRecord>;
+  completeClinicWorkOrder: (params: {
+    workOrderId: string;
+    findings?: string;
+    completionNotes: string;
+    actualCompletionDate?: string;
+    invoiceNumber?: string;
+  }) => Promise<WorkOrderRecord>;
+  verifyAndRestoreClinicAsset: (params: {
+    assetId: string;
+    calibrationPassed?: boolean;
+    calibrationDate?: string;
+    nextCalibrationDueDate?: string;
+    verificationNotes: string;
+  }) => Promise<ClinicAssetRecord>;
+  registerServiceVendor: (params: {
+    name: string;
+    serviceCategory: ServiceVendorCategory;
+    contactPerson: string;
+    phone: string;
+    email: string;
+    address: string;
+    branchId: string;
+    branchIds?: string[];
+    notes?: string;
+  }) => Promise<ServiceVendorRecord>;
+  updateClinicServiceVendor: (params: {
+    vendorId: string;
+    name?: string;
+    serviceCategory?: ServiceVendorCategory;
+    contactPerson?: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    branchIds?: string[];
+    status?: 'Active' | 'Inactive';
+    notes?: string;
+  }) => Promise<ServiceVendorRecord>;
+  getMaintenanceDashboardMetrics: (params?: {
+    branchId?: string;
+    nowIso?: string;
+  }) => MaintenanceDashboardMetrics;
+  // Phase 61: Biomedical Waste Management & Disposal Tracking
+  wasteCategories: WasteCategoryConfig[];
+  wasteCollections: WasteCollectionRecord[];
+  wasteStorageLocations: WasteStorageLocation[];
+  wasteAgencies: WasteAgencyVendor[];
+  wasteHandovers: WasteHandoverRecord[];
+  wasteDisposals: WasteDisposalRecord[];
+  wasteChecklists: WasteComplianceChecklistRecord[];
+  wasteExceptions: WasteComplianceExceptionRecord[];
+  addWasteCategory: (params: {
+    name: string;
+    categoryType: WasteCategoryType;
+    description: string;
+    segregationInstructions: string;
+    containerLabel?: string;
+    defaultUnit: WasteQuantityUnit;
+    maxStorageHours: number;
+    active?: boolean;
+  }) => Promise<WasteCategoryConfig>;
+  editWasteCategory: (params: {
+    categoryId: string;
+    name?: string;
+    categoryType?: WasteCategoryType;
+    description?: string;
+    segregationInstructions?: string;
+    containerLabel?: string;
+    defaultUnit?: WasteQuantityUnit;
+    maxStorageHours?: number;
+    active?: boolean;
+  }) => Promise<WasteCategoryConfig>;
+  recordWasteCollection: (params: {
+    branchId: string;
+    department: string;
+    room: string;
+    collectionDate: string;
+    collectionTime: string;
+    categoryId: string;
+    quantity: number;
+    unit: WasteQuantityUnit;
+    responsibleStaffUid?: string;
+    responsibleStaffName?: string;
+    responsibleStaffRole?: StaffRole;
+    remarks?: string;
+    idempotencyKey?: string;
+  }) => Promise<WasteCollectionRecord>;
+  verifyWasteCollection: (params: {
+    collectionId: string;
+    verificationNote?: string;
+  }) => Promise<WasteCollectionRecord>;
+  addWasteStorageLocation: (params: {
+    name: string;
+    branchId: string;
+    department: string;
+    roomOrArea: string;
+    maxHoldingHours: number;
+    capacityDescription?: string;
+  }) => Promise<WasteStorageLocation>;
+  moveCollectionToTemporaryStorage: (params: {
+    collectionId: string;
+    storageLocationId: string;
+    note?: string;
+  }) => Promise<{
+    updatedCollection: WasteCollectionRecord;
+    updatedStorageLocation: WasteStorageLocation;
+  }>;
+  adjustWasteStorageStock: (params: {
+    storageLocationId: string;
+    categoryId: string;
+    deltaQuantity: number;
+    unit: WasteQuantityUnit;
+    reason: string;
+  }) => Promise<WasteStorageLocation>;
+  registerWasteAgency: (params: {
+    name: string;
+    authorizationReference: string;
+    contactPerson: string;
+    phone: string;
+    email: string;
+    address: string;
+    branchIds: string[];
+    acceptedCategoryIds: string[];
+    serviceFeePaisePerPickup: number;
+    notes?: string;
+  }) => Promise<WasteAgencyVendor>;
+  editWasteAgency: (params: {
+    agencyId: string;
+    name?: string;
+    authorizationReference?: string;
+    contactPerson?: string;
+    phone?: string;
+    email?: string;
+    address?: string;
+    branchIds?: string[];
+    acceptedCategoryIds?: string[];
+    serviceFeePaisePerPickup?: number;
+    active?: boolean;
+    notes?: string;
+  }) => Promise<WasteAgencyVendor>;
+  createWasteHandover: (params: {
+    branchId: string;
+    agencyId: string;
+    collectionIds: string[];
+    handoverDate: string;
+    handoverTime: string;
+    receivingPersonName: string;
+    manifestReferenceNumber: string;
+    documentStorageKeys: string[];
+    serviceChargePaise?: number;
+    remarks?: string;
+    idempotencyKey?: string;
+  }) => Promise<WasteHandoverRecord>;
+  confirmClinicWasteDisposal: (params: {
+    handoverId: string;
+    disposalDate: string;
+    disposalMethodReference: string;
+    certificateOrManifestRef: string;
+    documentStorageKeys: string[];
+    disposalFeePaise?: number;
+    remarks?: string;
+    idempotencyKey?: string;
+  }) => Promise<WasteDisposalRecord>;
+  flagClinicHandoverException: (params: {
+    handoverId: string;
+    reason: string;
+  }) => Promise<WasteHandoverRecord>;
+  saveWasteChecklist: (params: {
+    title: string;
+    branchId: string;
+    department: string;
+    inspectionDate: string;
+    items: WasteChecklistItemConfig[];
+    completeNow?: boolean;
+  }) => Promise<WasteComplianceChecklistRecord>;
+  reportWasteException: (params: {
+    branchId: string;
+    department: string;
+    exceptionType: WasteExceptionType;
+    severity: WasteExceptionSeverity;
+    description: string;
+    linkedCollectionId?: string;
+    linkedHandoverId?: string;
+    linkedStorageLocationId?: string;
+    idempotencyKey?: string;
+  }) => Promise<WasteComplianceExceptionRecord>;
+  assignWasteExceptionAction: (params: {
+    exceptionId: string;
+    assigneeUid: string;
+    assigneeName: string;
+    assigneeRole: StaffRole;
+    correctiveActionPlan: string;
+    targetResolutionDate: string;
+  }) => Promise<WasteComplianceExceptionRecord>;
+  resolveWasteException: (params: {
+    exceptionId: string;
+    resolutionNotes: string;
+    resolutionEvidenceKeys?: string[];
+  }) => Promise<WasteComplianceExceptionRecord>;
+  closeWasteException: (params: {
+    exceptionId: string;
+    closureNote?: string;
+  }) => Promise<WasteComplianceExceptionRecord>;
+  getWasteDashboardMetrics: (params?: {
+    branchId?: string;
+    nowIso?: string;
+  }) => WasteDashboardMetrics;
+
+  // Phase 62: Clinic Fire Safety, Emergency Preparedness & Incident Management
+  emergencyProfiles: BranchEmergencyProfile[];
+  emergencyEquipment: EmergencyEquipmentRecord[];
+  fireSafetyInspections: FireSafetyInspectionRecord[];
+  emergencyIncidents: EmergencyIncidentRecord[];
+  emergencyDrills: EmergencyDrillRecord[];
+  staffSafetyTraining: StaffSafetyTrainingRecord[];
+  safetyCorrectiveActions: SafetyCorrectiveActionRecord[];
+  saveBranchEmergencyProfile: (params: {
+    branchId: string;
+    emergencyContacts: EmergencyPreparednessContact[];
+    escalationNotes?: string;
+    procedures: EmergencyResponseProcedure[];
+    assemblyPoints: EmergencyAssemblyPoint[];
+    evacuationRoutes: EmergencyEvacuationRoute[];
+    emergencyExits: EmergencyExitPoint[];
+    internalComplianceDisclaimer?: string;
+  }) => Promise<BranchEmergencyProfile>;
+  addEmergencyEquipment: (params: {
+    branchId: string;
+    department: string;
+    location: string;
+    name: string;
+    equipmentType: EmergencyEquipmentType;
+    serialNumber?: string;
+    capacityOrSpec?: string;
+    linkedAssetId?: string;
+    lastInspectionDate?: string;
+    nextInspectionDate: string;
+    inspectionIntervalDays: number;
+    notes?: string;
+  }) => Promise<EmergencyEquipmentRecord>;
+  flagEmergencyEquipmentDeficiency: (params: {
+    equipmentId: string;
+    deficiencyDescription: string;
+    priority?: MaintenanceRequestPriority;
+    idempotencyKey?: string;
+  }) => Promise<{
+    updatedEquipment: EmergencyEquipmentRecord;
+    maintenanceRequest: MaintenanceRequestRecord;
+  }>;
+  verifyEmergencyEquipmentAfterMaintenance: (params: {
+    equipmentId: string;
+    nextInspectionDate?: string;
+    verificationNotes?: string;
+  }) => Promise<EmergencyEquipmentRecord>;
+  scheduleFireSafetyInspection: (params: {
+    branchId: string;
+    department: string;
+    title: string;
+    inspectionMode: FireSafetyInspectionMode;
+    scheduledDate: string;
+    checklistItems: Array<{ label: string; required?: boolean }>;
+    responsibleStaffUid: string;
+    responsibleStaffName: string;
+    responsibleStaffRole: StaffRole;
+    equipmentIdsInspected?: string[];
+    idempotencyKey?: string;
+  }) => Promise<FireSafetyInspectionRecord>;
+  startFireSafetyInspectionRun: (params: {
+    inspectionId: string;
+  }) => Promise<FireSafetyInspectionRecord>;
+  submitFireSafetyInspectionFindings: (params: {
+    inspectionId: string;
+    checklistItems: FireSafetyChecklistItem[];
+    observations?: string;
+    deficienciesSummary?: string;
+    outcome: 'Awaiting Verification' | 'Failed';
+  }) => Promise<FireSafetyInspectionRecord>;
+  verifyAndPassFireSafetyInspection: (params: {
+    inspectionId: string;
+    verificationNotes?: string;
+  }) => Promise<FireSafetyInspectionRecord>;
+  cancelFireSafetyInspection: (params: {
+    inspectionId: string;
+    reason: string;
+  }) => Promise<FireSafetyInspectionRecord>;
+  reportEmergencyIncident: (params: {
+    branchId: string;
+    department: string;
+    roomOrLocation: string;
+    category: EmergencyIncidentCategory;
+    incidentDate: string;
+    incidentTime: string;
+    severity: EmergencyIncidentSeverity;
+    title: string;
+    description: string;
+    immediateResponse: string;
+    peopleInvolvedOperationalSummary?: string;
+    linkedEquipmentId?: string;
+    attachmentStorageKeys?: string[];
+    safetyCostPaise?: number;
+    allowMultipleInSameRoom?: boolean;
+    idempotencyKey?: string;
+  }) => Promise<EmergencyIncidentRecord>;
+  transitionEmergencyIncidentStatus: (params: {
+    incidentId: string;
+    nextStatus: EmergencyIncidentStatus;
+    assignedResponderUid?: string;
+    assignedResponderName?: string;
+    assignedResponderRole?: StaffRole;
+    escalationLevel?: 1 | 2 | 3;
+    escalationContactNotifiedName?: string;
+    responseActionTaken?: string;
+    resolutionNotes?: string;
+    safetyCostPaise?: number;
+  }) => Promise<EmergencyIncidentRecord>;
+  scheduleEmergencyDrill: (params: {
+    branchId: string;
+    department: string;
+    drillType: EmergencyDrillType;
+    scenarioTitle: string;
+    scenarioDescription: string;
+    scheduledDate: string;
+    scheduledTime: string;
+    leadCoordinatorUid: string;
+    leadCoordinatorName: string;
+    participatingStaffUids: string[];
+    participatingStaffNames: string[];
+    assemblyPointUsed?: string;
+    previousDrillId?: string;
+    idempotencyKey?: string;
+  }) => Promise<EmergencyDrillRecord>;
+  completeEmergencyDrill: (params: {
+    drillId: string;
+    evacuationDurationMinutes?: number;
+    observations: string;
+    findingsSummary: string;
+    improvementNotes?: string;
+    participatingStaffUids?: string[];
+    participatingStaffNames?: string[];
+    previousDrillId?: string;
+  }) => Promise<EmergencyDrillRecord>;
+  recordStaffSafetyTraining: (params: {
+    branchId: string;
+    staffUid: string;
+    staffName: string;
+    staffRole: StaffRole;
+    department: string;
+    topicTitle: string;
+    trainingCategory: StaffSafetyTrainingCategory;
+    sessionDate: string;
+    trainerName: string;
+    deliveryMode: StaffSafetyTrainingRecord['deliveryMode'];
+    completed?: boolean;
+    notes?: string;
+    linkedDrillId?: string;
+    safetyExpensePaise?: number;
+  }) => Promise<StaffSafetyTrainingRecord>;
+  acknowledgeStaffSafetyTraining: (params: {
+    trainingId: string;
+  }) => Promise<StaffSafetyTrainingRecord>;
+  createSafetyCorrectiveAction: (params: {
+    branchId: string;
+    department: string;
+    sourceType: SafetyCorrectiveActionSourceType;
+    sourceId: string;
+    sourceCode: string;
+    title: string;
+    description: string;
+    priority: EmergencyIncidentSeverity;
+    assignedToUid: string;
+    assignedToName: string;
+    assignedToRole: StaffRole;
+    targetDate: string;
+    idempotencyKey?: string;
+  }) => Promise<SafetyCorrectiveActionRecord>;
+  updateSafetyCorrectiveActionStatus: (params: {
+    actionId: string;
+    nextStatus: SafetyCorrectiveActionStatus;
+    progressNotes?: string;
+    completionSummary?: string;
+    evidenceStorageKeys?: string[];
+    verificationNotes?: string;
+  }) => Promise<SafetyCorrectiveActionRecord>;
+  getEmergencySafetyDashboardMetrics: (params?: {
+    branchId?: string;
+    todayDate?: string;
+  }) => EmergencySafetyDashboardMetrics;
+
+  // Phase 63: Clinic Infection Prevention & Control Management
+  ipcPolicies: InfectionControlPolicyRecord[];
+  ipcHandHygieneObservations: HandHygieneObservationRecord[];
+  ipcCleaningSchedules: CleaningScheduleRecord[];
+  ipcCleaningTasks: CleaningTaskRecord[];
+  ipcEquipmentDisinfections: EquipmentDisinfectionRecord[];
+  ipcIncidents: InfectionControlIncidentRecord[];
+  ipcCorrectiveActions: IpcCorrectiveActionRecord[];
+  ipcStaffTraining: StaffIpcTrainingRecord[];
+  ipcAudits: InfectionControlAuditRecord[];
+  createIpcPolicy: (params: {
+    branchId: string;
+    title: string;
+    category: IpcPolicyCategory;
+    instructions: string;
+    effectiveDate: string;
+    reviewDate: string;
+    disclaimer?: string;
+  }) => Promise<InfectionControlPolicyRecord>;
+  reviseIpcPolicy: (params: {
+    policyId: string;
+    title?: string;
+    category?: IpcPolicyCategory;
+    instructions?: string;
+    effectiveDate?: string;
+    reviewDate?: string;
+    changeSummary: string;
+  }) => Promise<InfectionControlPolicyRecord>;
+  publishIpcPolicy: (params: { policyId: string }) => Promise<InfectionControlPolicyRecord>;
+  toggleIpcPolicyActive: (params: {
+    policyId: string;
+    active: boolean;
+  }) => Promise<InfectionControlPolicyRecord>;
+  recordHandHygieneObservation: (params: {
+    branchId: string;
+    department: string;
+    areaOrLocation: string;
+    observationDate: string;
+    observationTime: string;
+    shift: HandHygieneShift;
+    observationCategory: HandHygieneObservationCategory;
+    outcome: HandHygieneOutcome;
+    responsibleStaffUid?: string;
+    observationNotes?: string;
+    correctiveGuidance?: string;
+    idempotencyKey?: string;
+  }) => Promise<HandHygieneObservationRecord>;
+  addHandHygieneGuidance: (params: {
+    observationId: string;
+    correctiveGuidance: string;
+  }) => Promise<HandHygieneObservationRecord>;
+  createCleaningSchedule: (params: {
+    branchId: string;
+    department: string;
+    areaType: CleaningAreaType;
+    areaOrEquipmentName: string;
+    cleaningCategory: CleaningCategory;
+    frequency: CleaningFrequency;
+    customIntervalDays?: number;
+    assignedStaffUid: string;
+    nextDueDate: string;
+    instructions: string;
+  }) => Promise<CleaningScheduleRecord>;
+  generateCleaningTask: (params: {
+    scheduleId: string;
+    dueDate?: string;
+    idempotencyKey?: string;
+  }) => Promise<CleaningTaskRecord>;
+  completeCleaningTask: (params: {
+    taskId: string;
+    completionNotes?: string;
+    completionDate?: string;
+  }) => Promise<CleaningTaskRecord>;
+  flagCleaningTaskMissed: (params: {
+    taskId: string;
+    status: 'Missed' | 'Incomplete' | 'Delayed';
+    reason: string;
+  }) => Promise<CleaningTaskRecord>;
+  verifyCleaningTask: (params: {
+    taskId: string;
+    verificationNotes?: string;
+  }) => Promise<CleaningTaskRecord>;
+  recordEquipmentDisinfection: (params: {
+    assetId: string;
+    disinfectionMethod: EquipmentDisinfectionMethod;
+    activityDate: string;
+    activityTime: string;
+    conditionObserved: 'Normal' | 'Defect / Contamination Concern';
+    defectNotes?: string;
+    disinfectionSupplyCostPaise?: number;
+    idempotencyKey?: string;
+  }) => Promise<{
+    disinfectionRecord: EquipmentDisinfectionRecord;
+    maintenanceRequest?: MaintenanceRequestRecord;
+  }>;
+  verifyEquipmentDisinfection: (params: {
+    disinfectionId: string;
+    verificationNotes?: string;
+  }) => Promise<EquipmentDisinfectionRecord>;
+  reportIpcIncident: (params: {
+    branchId: string;
+    department: string;
+    roomOrArea: string;
+    category: IpcIncidentCategory;
+    severity: IpcIncidentSeverity;
+    incidentDate: string;
+    incidentTime: string;
+    title: string;
+    description: string;
+    immediateAction: string;
+    restrictedSensitiveSummary?: string;
+    linkedEquipmentAssetId?: string;
+    ipcExpensePaise?: number;
+    idempotencyKey?: string;
+  }) => Promise<InfectionControlIncidentRecord>;
+  transitionIpcIncidentStatus: (params: {
+    incidentId: string;
+    nextStatus: IpcIncidentStatus;
+    reviewerUid?: string;
+    followUpNotes?: string;
+    resolutionNotes?: string;
+    ipcExpensePaise?: number;
+  }) => Promise<InfectionControlIncidentRecord>;
+  createIpcCorrectiveAction: (params: {
+    branchId: string;
+    department: string;
+    sourceType: IpcCorrectiveActionSourceType;
+    sourceId: string;
+    sourceCode: string;
+    title: string;
+    description: string;
+    priority: IpcIncidentSeverity;
+    assignedToUid: string;
+    targetDate: string;
+    actionExpensePaise?: number;
+    idempotencyKey?: string;
+  }) => Promise<IpcCorrectiveActionRecord>;
+  updateIpcCorrectiveActionStatus: (params: {
+    actionId: string;
+    nextStatus: IpcCorrectiveActionStatus;
+    notes?: string;
+    evidenceStorageKeys?: string[];
+    actionExpensePaise?: number;
+  }) => Promise<IpcCorrectiveActionRecord>;
+  recordStaffIpcTraining: (params: {
+    branchId: string;
+    staffUid: string;
+    topicTitle: string;
+    trainingCategory: IpcTrainingCategory;
+    sessionDate: string;
+    refresherCycleDays: number;
+    trainerName: string;
+    deliveryMode: StaffIpcTrainingRecord['deliveryMode'];
+    completed: boolean;
+    notes?: string;
+    trainingExpensePaise?: number;
+  }) => Promise<StaffIpcTrainingRecord>;
+  acknowledgeStaffIpcTraining: (params: {
+    trainingId: string;
+  }) => Promise<StaffIpcTrainingRecord>;
+  createIpcAudit: (params: {
+    branchId: string;
+    department: string;
+    title: string;
+    auditMode: IpcAuditMode;
+    scheduledDate: string;
+    auditorUid: string;
+    checklistItems: Array<{
+      id?: string;
+      category: IpcAuditChecklistCategory;
+      label: string;
+      required: boolean;
+    }>;
+    disclaimer?: string;
+    idempotencyKey?: string;
+  }) => Promise<InfectionControlAuditRecord>;
+  submitIpcAuditFindings: (params: {
+    auditId: string;
+    checklistItems: IpcAuditChecklistItem[];
+    observations: string;
+    findingsSummary: string;
+    evidenceStorageKeys?: string[];
+    auditExpensePaise?: number;
+  }) => Promise<InfectionControlAuditRecord>;
+  verifyIpcAuditSnapshot: (params: {
+    auditId: string;
+    verificationNotes?: string;
+  }) => Promise<InfectionControlAuditRecord>;
+  cancelIpcAudit: (params: {
+    auditId: string;
+    reason: string;
+  }) => Promise<InfectionControlAuditRecord>;
+  getInfectionControlDashboardMetrics: (params?: {
+    branchScope?: string;
+    referenceDate?: string;
+  }) => InfectionControlDashboardMetrics;
+  // Phase 64: Clinic Quality Management & Patient Safety Incident Investigation
+  qualityIndicators: QualityIndicatorConfig[];
+  qualityIndicatorResults: QualityIndicatorResultSnapshot[];
+  safetyInvestigations: SafetyInvestigationCase[];
+  qualityCapaPlans: QualityCapaRecord[];
+  qualityProjects: QualityImprovementProject[];
+  qualityManagementReviews: QualityManagementReviewRecord[];
+  createQualityIndicator: (params: {
+    branchId: string;
+    name: string;
+    description: string;
+    category: QualityIndicatorCategory;
+    measurementMethod: QualityIndicatorMeasurementMethod;
+    computedMetricKey?: QualityIndicatorComputedMetricKey;
+    unit: string;
+    targetValue: number;
+    targetDirection: QualityTargetDirection;
+    reportingPeriodType: QualityReportingPeriodType;
+  }) => Promise<QualityIndicatorConfig>;
+  updateQualityIndicator: (params: {
+    indicatorId: string;
+    updates: Partial<
+      Pick<
+        QualityIndicatorConfig,
+        'name' | 'description' | 'targetValue' | 'targetDirection' | 'reportingPeriodType' | 'active'
+      >
+    >;
+  }) => Promise<QualityIndicatorConfig>;
+  computeAndSnapshotQualityIndicator: (params: {
+    indicatorId: string;
+    branchId: string;
+    reportingPeriod: string;
+    notes?: string;
+  }) => Promise<QualityIndicatorResultSnapshot>;
+  recordManualQualityIndicatorResult: (params: {
+    indicatorId: string;
+    branchId: string;
+    reportingPeriod: string;
+    measuredValue: number;
+    sampleSize?: number;
+    notes?: string;
+  }) => Promise<QualityIndicatorResultSnapshot>;
+  getLinkableIncidentsForQuality: (branchId?: string) => LinkableSourceIncidentSummary[];
+  openSafetyInvestigation: (params: {
+    branchId: string;
+    sourceModule: SafetyInvestigationSourceModule;
+    sourceRecordId?: string;
+    sourceReferenceCode?: string;
+    category: SafetyInvestigationCategory;
+    severity: SafetyInvestigationSeverity;
+    title: string;
+    summary: string;
+    restrictedClinicalInvestigationNotes?: string;
+    ownerStaffId: string;
+    incidentDate: string;
+    dueDate: string;
+    qualityExpensePaise?: number;
+    idempotencyKey?: string;
+  }) => Promise<SafetyInvestigationCase>;
+  submitRcaVersion: (params: {
+    investigationId: string;
+    methodology: 'Five Whys' | 'Fishbone' | 'Combined';
+    fiveWhys: RcaFiveWhysEntry[];
+    fishbone: RcaFishboneCategories;
+    contributingFactors: string[];
+    findingsSummary: string;
+    conclusions: string;
+    evidenceStorageKeys?: string[];
+  }) => Promise<SafetyInvestigationCase>;
+  reviewInvestigationRca: (params: {
+    investigationId: string;
+    decision: 'Approved' | 'Revision Requested';
+    comments: string;
+  }) => Promise<SafetyInvestigationCase>;
+  closeSafetyInvestigation: (params: {
+    investigationId: string;
+    closureSummary: string;
+  }) => Promise<SafetyInvestigationCase>;
+  createQualityCapa: (params: {
+    branchId: string;
+    linkedType: QualityCapaLinkedType;
+    linkedId: string;
+    linkedCode: string;
+    department: string;
+    title: string;
+    description: string;
+    completionCriteria: string;
+    priority: SafetyInvestigationSeverity;
+    assignedStaffId: string;
+    targetDate: string;
+    capaExpensePaise?: number;
+    idempotencyKey?: string;
+  }) => Promise<QualityCapaRecord>;
+  updateQualityCapaProgress: (params: {
+    capaId: string;
+    nextStatus: 'In Progress' | 'Completed';
+    notes: string;
+    evidenceStorageKeys?: string[];
+  }) => Promise<QualityCapaRecord>;
+  verifyOrRejectQualityCapa: (params: {
+    capaId: string;
+    decision: 'Verified' | 'Rejected';
+    verificationNotes: string;
+  }) => Promise<QualityCapaRecord>;
+  escalateQualityCapa: (params: {
+    capaId: string;
+    reason: string;
+  }) => Promise<QualityCapaRecord>;
+  createQualityImprovementProject: (params: {
+    branchId: string;
+    title: string;
+    objective: string;
+    linkedIndicatorId?: string;
+    linkedComplaintIds?: string[];
+    baselineValue: number;
+    targetValue: number;
+    unit: string;
+    ownerStaffId: string;
+    startDate: string;
+    targetDate: string;
+    nextReviewDate: string;
+    milestones: Array<{ title: string; dueDate: string }>;
+    evidenceStorageKeys?: string[];
+    projectExpensePaise?: number;
+  }) => Promise<QualityImprovementProject>;
+  recordQipReview: (params: {
+    projectId: string;
+    reviewDate: string;
+    progressPct: number;
+    measuredOutcomeValue?: number;
+    outcomeSummary: string;
+    nextStatus?: QualityImprovementProjectStatus;
+    milestoneIdToComplete?: string;
+    nextReviewDate?: string;
+    evidenceStorageKeys?: string[];
+  }) => Promise<QualityImprovementProject>;
+  createQualityManagementReview: (params: {
+    branchId: string;
+    reviewDate: string;
+    title: string;
+    participantStaffIds: string[];
+    indicatorsReviewedCodes: string[];
+    linkedInvestigationCodes: string[];
+    majorFindings: string;
+    decisions: string;
+    assignedCapaIds?: string[];
+  }) => Promise<QualityManagementReviewRecord>;
+  updateOrFinalizeManagementReview: (params: {
+    reviewId: string;
+    majorFindings?: string;
+    decisions?: string;
+    indicatorsReviewedCodes?: string[];
+    linkedInvestigationCodes?: string[];
+    assignedCapaIds?: string[];
+    changeNote: string;
+    finalize?: boolean;
+  }) => Promise<QualityManagementReviewRecord>;
+  getQualityDashboardMetrics: (params?: {
+    branchScope?: string;
+    referenceDate?: string;
+  }) => QualityDashboardMetrics;
+  // Phase 65: Clinic Legal Documents, Licenses, Permits & Regulatory Renewal Tracking
+  legalDocumentCategories: LegalDocumentCategoryConfig[];
+  legalDocuments: LegalDocumentRecord[];
+  legalRenewalTasks: LegalRenewalTaskRecord[];
+  regulatoryRequirements: RegulatoryRequirementChecklistRecord[];
+  saveLegalDocumentCategory: (params: {
+    editingCategoryId?: string;
+    name: string;
+    description: string;
+    defaultVisibilityScope: LegalDocumentVisibilityScope;
+    requiresExpiryDefault: boolean;
+    defaultReminderIntervalsDays?: number[];
+    clinicApplicable: boolean;
+    applicableBranches: 'ALL' | string[];
+    active: boolean;
+    configurationNote?: string;
+  }) => Promise<LegalDocumentCategoryConfig>;
+  createLegalDocumentWithUpload: (params: {
+    branchId: string;
+    department: string;
+    categoryId: string;
+    title: string;
+    issuingAuthority: string;
+    referenceNumber: string;
+    issueDate: string;
+    hasExpiry: boolean;
+    expiryDate?: string;
+    reminderIntervalsDays?: number[];
+    responsibleStaffId: string;
+    visibilityScope?: LegalDocumentVisibilityScope;
+    saveAsDraft?: boolean;
+    file?: File;
+    filename?: string;
+    mimeType?: string;
+    bytes?: Uint8Array;
+    linkedAssetId?: string;
+    linkedVendorId?: string;
+    linkedWasteAgreementRef?: string;
+    linkedFireSafetyInspectionId?: string;
+    linkedExpenseId?: string;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<LegalDocumentRecord>;
+  uploadOrReplaceLegalDocumentFile: (params: {
+    documentId: string;
+    file?: File;
+    filename?: string;
+    mimeType?: string;
+    bytes?: Uint8Array;
+    submitForVerification?: boolean;
+    changeNote?: string;
+  }) => Promise<LegalDocumentRecord>;
+  downloadLegalDocumentFile: (
+    documentId: string
+  ) => Promise<{ bytes: Uint8Array; sanitizedFilename: string; mimeType: string; sha256Verified: boolean }>;
+  verifyOrRejectLegalDocument: (params: {
+    documentId: string;
+    outcome: LegalVerificationOutcome;
+    remarks: string;
+  }) => Promise<LegalDocumentRecord>;
+  transitionLegalDocumentStatus: (params: {
+    documentId: string;
+    targetStatus: Extract<LegalDocumentStatus, 'Pending Verification' | 'Suspended' | 'Revoked' | 'Archived'>;
+    reason: string;
+  }) => Promise<LegalDocumentRecord>;
+  createLegalRenewalTask: (params: {
+    documentId: string;
+    assignedStaffId: string;
+    reminderDaysBefore?: number;
+    dueDate?: string;
+    renewalExpensePaise?: number;
+    linkedExpenseId?: string;
+    remarks?: string;
+    idempotencyKey?: string;
+  }) => Promise<LegalRenewalTaskRecord>;
+  updateLegalRenewalProgress: (params: {
+    renewalTaskId: string;
+    nextStatus: Exclude<LegalRenewalStatus, 'Completed'>;
+    submissionDate?: string;
+    externalSubmissionRef?: string;
+    renewalExpensePaise?: number;
+    linkedExpenseId?: string;
+    outcomeSummary?: string;
+    remarks: string;
+  }) => Promise<LegalRenewalTaskRecord>;
+  issueRenewedLegalDocumentVersion: (params: {
+    previousDocumentId: string;
+    linkedRenewalTaskId?: string;
+    newReferenceNumber: string;
+    newIssueDate: string;
+    hasExpiry: boolean;
+    newExpiryDate?: string;
+    issuingAuthority?: string;
+    responsibleStaffId: string;
+    file?: File;
+    filename?: string;
+    mimeType?: string;
+    bytes?: Uint8Array;
+    renewalExpensePaise?: number;
+    linkedExpenseId?: string;
+    notes?: string;
+  }) => Promise<{ preservedPrevious: LegalDocumentRecord; renewedNew: LegalDocumentRecord }>;
+  saveRegulatoryRequirement: (params: {
+    editingRequirementId?: string;
+    branchId: string;
+    categoryId: string;
+    requiredDocumentType: string;
+    applicable: boolean;
+    reviewFrequency: LegalRequirementReviewFrequency;
+    ownerStaffId: string;
+    internalStatus: LegalRequirementTrackingStatus;
+    linkedDocumentIds?: string[];
+    externalReviewReference?: string;
+    externalReviewNotes?: string;
+  }) => Promise<RegulatoryRequirementChecklistRecord>;
+  runLegalDocumentAlertScan: (referenceDateYmd?: string) => Promise<number>;
+  getLegalDocumentDashboardMetrics: (params?: {
+    branchScope?: string;
+    referenceDate?: string;
+  }) => LegalDocumentDashboardMetrics;
+
+  // Phase 66: Clinic Procurement, Purchase Planning & Vendor Performance Management
+  procurementRequests: ProcurementRequestRecord[];
+  procurementQuotations: ProcurementQuotationRecord[];
+  procurementApprovalPolicies: ProcurementApprovalPolicyConfig[];
+  procurementBudgets: ProcurementBudgetConfig[];
+  vendorPerformanceObservations: VendorPerformanceObservationRecord[];
+  getProcurementReorderSuggestions: (params?: {
+    branchId?: string;
+    referenceDate?: string;
+  }) => ReorderSuggestionItem[];
+  createProcurementRequest: (params: {
+    branchId: string;
+    department: string;
+    category: ProcurementCategory;
+    title: string;
+    justification: string;
+    requiredByDate: string;
+    priority: ProcurementPriority;
+    items: Array<{
+      medicineId?: string;
+      assetId?: string;
+      itemName: string;
+      unit: string;
+      requestedQuantity: number;
+      unitEstimatePaise: number;
+      specifications?: string;
+      notes?: string;
+    }>;
+    linkedAssetId?: string;
+    linkedMaintenanceRequestId?: string;
+    linkedWorkOrderId?: string;
+    saveAsDraft?: boolean;
+    idempotencyKey?: string;
+  }) => Promise<ProcurementRequestRecord>;
+  submitProcurementDraft: (requestId: string, remarks?: string) => Promise<ProcurementRequestRecord>;
+  amendProcurementRequest: (params: {
+    requestId: string;
+    title?: string;
+    justification?: string;
+    requiredByDate?: string;
+    priority?: ProcurementPriority;
+    items?: Array<{
+      medicineId?: string;
+      assetId?: string;
+      itemName: string;
+      unit: string;
+      requestedQuantity: number;
+      unitEstimatePaise: number;
+      specifications?: string;
+      notes?: string;
+    }>;
+    changeNote: string;
+  }) => Promise<ProcurementRequestRecord>;
+  reviewOrApproveProcurementRequest: (params: {
+    requestId: string;
+    decision: 'Moved to Review' | 'Approved' | 'Rejected' | 'Amendment Requested' | 'Cancelled';
+    reasonOrRemarks: string;
+  }) => Promise<ProcurementRequestRecord>;
+  recordOrReviseProcurementQuotation: (params: {
+    requestId: string;
+    supplierId: string;
+    editingQuotationId?: string;
+    itemSummary: string;
+    quantity: number;
+    unit: string;
+    unitPricePaise: number;
+    shippingPaise: number;
+    estimatedDeliveryDays: number;
+    quotedDeliveryDate?: string;
+    validUntil: string;
+    warrantyTerms?: string;
+    paymentTerms?: string;
+    otherTerms?: string;
+    notes?: string;
+    file?: File;
+    filename?: string;
+    mimeType?: string;
+    bytes?: Uint8Array;
+    changeNote?: string;
+  }) => Promise<ProcurementQuotationRecord>;
+  downloadProcurementQuotationDocument: (
+    quotationId: string
+  ) => Promise<{ bytes: Uint8Array; sanitizedFilename: string; mimeType: string; sha256Verified: boolean }>;
+  selectProcurementQuotation: (params: {
+    requestId: string;
+    quotationId: string;
+  }) => Promise<ProcurementRequestRecord>;
+  convertApprovedRequestToPurchaseOrder: (params: {
+    requestId: string;
+    supplierId: string;
+    quotationId?: string;
+    expectedDeliveryDate: string;
+    paymentStatus?: PurchaseOrder['paymentStatus'];
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<{ purchaseOrder: PurchaseOrder; updatedRequest: ProcurementRequestRecord }>;
+  saveProcurementApprovalPolicy: (params: {
+    editingPolicyId?: string;
+    branchId: string | 'ALL';
+    requireSeparationOfDuties: boolean;
+    standardApprovalLimitPaise: number;
+    allowAccountantApproval: boolean;
+    requireQuotationAbovePaise: number;
+    active: boolean;
+  }) => Promise<ProcurementApprovalPolicyConfig>;
+  saveProcurementBudgetConfig: (params: {
+    editingBudgetId?: string;
+    branchId: string;
+    department: string;
+    periodLabel: string;
+    periodStart: string;
+    periodEnd: string;
+    allocatedPaise: number;
+    warningThresholdPct?: number;
+    active: boolean;
+    notes?: string;
+  }) => Promise<ProcurementBudgetConfig>;
+  recordVendorPerformanceObservation: (params: {
+    branchId: string;
+    supplierId: string;
+    relatedPurchaseOrderId?: string;
+    relatedReceiptId?: string;
+    relatedReturnId?: string;
+    observationType: VendorObservationType;
+    outcome: VendorObservationOutcome;
+    deliveredOnTime?: boolean;
+    delayDays?: number;
+    acceptedQty?: number;
+    rejectedOrDamagedQty?: number;
+    factualNotes: string;
+  }) => Promise<VendorPerformanceObservationRecord>;
+  getVendorPerformanceSummaries: () => SupplierPerformanceSummary[];
+  getProcurementDashboardMetrics: (params?: {
+    branchScope?: string;
+    referenceDate?: string;
+  }) => ProcurementDashboardMetrics;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -3308,6 +4803,255 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [patientScopedDischargeSummariesRaw, setPatientScopedDischargeSummariesRaw] = useState<
     DischargeSummaryRecord[]
   >([]);
+  const [clinicAssets, setClinicAssets] = useState<ClinicAssetRecord[]>(INITIAL_CLINIC_ASSETS);
+  const [maintenanceRequests, setMaintenanceRequests] = useState<MaintenanceRequestRecord[]>(
+    INITIAL_MAINTENANCE_REQUESTS
+  );
+  const [workOrders, setWorkOrders] = useState<WorkOrderRecord[]>(INITIAL_WORK_ORDERS);
+  const [serviceVendors, setServiceVendors] = useState<ServiceVendorRecord[]>(
+    INITIAL_SERVICE_VENDORS
+  );
+  // Phase 61: Biomedical Waste Management & Disposal Tracking
+  const [wasteCategories, setWasteCategories] = useState<WasteCategoryConfig[]>(
+    INITIAL_WASTE_CATEGORIES
+  );
+  const [wasteCollections, setWasteCollections] = useState<WasteCollectionRecord[]>(
+    INITIAL_WASTE_COLLECTIONS
+  );
+  const [wasteStorageLocations, setWasteStorageLocations] = useState<WasteStorageLocation[]>(
+    INITIAL_WASTE_STORAGE_LOCATIONS
+  );
+  const [wasteAgencies, setWasteAgencies] = useState<WasteAgencyVendor[]>(
+    INITIAL_WASTE_AGENCIES
+  );
+  const [wasteHandovers, setWasteHandovers] = useState<WasteHandoverRecord[]>(
+    INITIAL_WASTE_HANDOVERS
+  );
+  const [wasteDisposals, setWasteDisposals] = useState<WasteDisposalRecord[]>(
+    INITIAL_WASTE_DISPOSALS
+  );
+  const [wasteChecklists, setWasteChecklists] = useState<WasteComplianceChecklistRecord[]>(
+    INITIAL_WASTE_CHECKLISTS
+  );
+  const [wasteExceptions, setWasteExceptions] = useState<WasteComplianceExceptionRecord[]>(
+    INITIAL_WASTE_EXCEPTIONS
+  );
+  // Phase 62: Clinic Fire Safety, Emergency Preparedness & Incident Management
+  const [emergencyProfiles, setEmergencyProfiles] = useState<BranchEmergencyProfile[]>(
+    INITIAL_EMERGENCY_PROFILES
+  );
+  const [emergencyEquipment, setEmergencyEquipment] = useState<EmergencyEquipmentRecord[]>(
+    INITIAL_EMERGENCY_EQUIPMENT
+  );
+  const [fireSafetyInspections, setFireSafetyInspections] = useState<FireSafetyInspectionRecord[]>(
+    INITIAL_FIRE_SAFETY_INSPECTIONS
+  );
+  const [emergencyIncidents, setEmergencyIncidents] = useState<EmergencyIncidentRecord[]>(
+    INITIAL_EMERGENCY_INCIDENTS
+  );
+  const [emergencyDrills, setEmergencyDrills] = useState<EmergencyDrillRecord[]>(
+    INITIAL_EMERGENCY_DRILLS
+  );
+  const [staffSafetyTraining, setStaffSafetyTraining] = useState<StaffSafetyTrainingRecord[]>(
+    INITIAL_STAFF_SAFETY_TRAINING
+  );
+  const [safetyCorrectiveActions, setSafetyCorrectiveActions] = useState<
+    SafetyCorrectiveActionRecord[]
+  >(INITIAL_SAFETY_CORRECTIVE_ACTIONS);
+
+  // Phase 63: Clinic Infection Prevention & Control Management
+  const [ipcPoliciesRaw, setIpcPoliciesRaw] = useState<InfectionControlPolicyRecord[]>(
+    INITIAL_IPC_POLICIES
+  );
+  const [ipcHandHygieneObservations, setIpcHandHygieneObservations] = useState<
+    HandHygieneObservationRecord[]
+  >(INITIAL_IPC_HAND_HYGIENE);
+  const [ipcCleaningSchedules, setIpcCleaningSchedules] = useState<CleaningScheduleRecord[]>(
+    INITIAL_IPC_CLEANING_SCHEDULES
+  );
+  const [ipcCleaningTasks, setIpcCleaningTasks] = useState<CleaningTaskRecord[]>(
+    INITIAL_IPC_CLEANING_TASKS
+  );
+  const [ipcEquipmentDisinfections, setIpcEquipmentDisinfections] = useState<
+    EquipmentDisinfectionRecord[]
+  >(INITIAL_IPC_EQUIPMENT_DISINFECTIONS);
+  const [ipcIncidentsRaw, setIpcIncidentsRaw] = useState<InfectionControlIncidentRecord[]>(
+    INITIAL_IPC_INCIDENTS
+  );
+  const [ipcCorrectiveActions, setIpcCorrectiveActions] = useState<IpcCorrectiveActionRecord[]>(
+    INITIAL_IPC_CORRECTIVE_ACTIONS
+  );
+  const [ipcStaffTraining, setIpcStaffTraining] = useState<StaffIpcTrainingRecord[]>(
+    INITIAL_IPC_STAFF_TRAINING
+  );
+  const [ipcAudits, setIpcAudits] = useState<InfectionControlAuditRecord[]>(INITIAL_IPC_AUDITS);
+
+  const ipcPolicies = useMemo(() => {
+    if (canRoleViewUnpublishedPolicies(currentUser?.role)) return ipcPoliciesRaw;
+    return ipcPoliciesRaw.filter((p) => p.status === 'Published');
+  }, [ipcPoliciesRaw, currentUser?.role]);
+
+  const ipcIncidents = useMemo(
+    () => ipcIncidentsRaw.map((inc) => sanitizeIpcIncidentForViewer(inc, currentUser?.role)),
+    [ipcIncidentsRaw, currentUser?.role]
+  );
+
+  // Phase 64: Clinic Quality Management & Patient Safety Incident Investigation
+  const [qualityIndicators, setQualityIndicators] = useState<QualityIndicatorConfig[]>(
+    INITIAL_QUALITY_INDICATORS
+  );
+  const [qualityIndicatorResults, setQualityIndicatorResults] = useState<
+    QualityIndicatorResultSnapshot[]
+  >(INITIAL_QUALITY_INDICATOR_RESULTS);
+  const [safetyInvestigationsRaw, setSafetyInvestigationsRaw] = useState<SafetyInvestigationCase[]>(
+    INITIAL_SAFETY_INVESTIGATIONS
+  );
+  const [qualityCapaPlans, setQualityCapaPlans] = useState<QualityCapaRecord[]>(
+    INITIAL_QUALITY_CAPAS
+  );
+  const [qualityProjects, setQualityProjects] = useState<QualityImprovementProject[]>(
+    INITIAL_QUALITY_PROJECTS
+  );
+  const [qualityManagementReviewsRaw, setQualityManagementReviewsRaw] = useState<
+    QualityManagementReviewRecord[]
+  >(INITIAL_QUALITY_MANAGEMENT_REVIEWS);
+
+  const safetyInvestigations = useMemo(() => {
+    return safetyInvestigationsRaw
+      .map((inv) => sanitizeInvestigationForViewer(inv, currentUser?.role))
+      .filter((inv): inv is SafetyInvestigationCase => Boolean(inv));
+  }, [safetyInvestigationsRaw, currentUser?.role]);
+
+  const qualityManagementReviews = useMemo(() => {
+    if (!canRoleViewManagementReviews(currentUser?.role)) return [];
+    return qualityManagementReviewsRaw;
+  }, [qualityManagementReviewsRaw, currentUser?.role]);
+
+  // Phase 65: Legal Documents, Licenses, Permits & Regulatory Renewal Tracking
+  const [legalDocumentCategories, setLegalDocumentCategories] = useState<
+    LegalDocumentCategoryConfig[]
+  >(INITIAL_LEGAL_DOCUMENT_CATEGORIES);
+  const [legalDocumentsRaw, setLegalDocumentsRaw] = useState<LegalDocumentRecord[]>(
+    INITIAL_LEGAL_DOCUMENTS
+  );
+  const [legalRenewalTasksRaw, setLegalRenewalTasksRaw] = useState<LegalRenewalTaskRecord[]>(
+    INITIAL_LEGAL_RENEWAL_TASKS
+  );
+  const [regulatoryRequirementsRaw, setRegulatoryRequirementsRaw] = useState<
+    RegulatoryRequirementChecklistRecord[]
+  >(INITIAL_REGULATORY_REQUIREMENTS);
+
+  const legalDocuments = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    const actor = {
+      uid: currentUser.uid || currentUser.id,
+      role: currentUser.role,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+    };
+    return legalDocumentsRaw.filter((doc) => canStaffViewLegalDocument(actor, doc));
+  }, [legalDocumentsRaw, currentUser, isPatientSession]);
+
+  const legalRenewalTasks = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return legalRenewalTasksRaw.filter((r) =>
+      canStaffAccessBranch(
+        {
+          role: currentUser.role,
+          branchId: currentUser.branchId,
+          branchIds: currentUser.branchIds,
+        },
+        r.branchId
+      )
+    );
+  }, [legalRenewalTasksRaw, currentUser, isPatientSession]);
+
+  const regulatoryRequirements = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return regulatoryRequirementsRaw.filter((q) =>
+      canStaffAccessBranch(
+        {
+          role: currentUser.role,
+          branchId: currentUser.branchId,
+          branchIds: currentUser.branchIds,
+        },
+        q.branchId
+      )
+    );
+  }, [regulatoryRequirementsRaw, currentUser, isPatientSession]);
+
+  // Phase 66 States
+  const [procurementRequestsRaw, setProcurementRequestsRaw] = useState<ProcurementRequestRecord[]>(
+    INITIAL_PROCUREMENT_REQUESTS
+  );
+  const [procurementQuotationsRaw, setProcurementQuotationsRaw] = useState<
+    ProcurementQuotationRecord[]
+  >(INITIAL_PROCUREMENT_QUOTATIONS);
+  const [procurementApprovalPolicies, setProcurementApprovalPolicies] = useState<
+    ProcurementApprovalPolicyConfig[]
+  >(INITIAL_PROCUREMENT_APPROVAL_POLICIES);
+  const [procurementBudgetsRaw, setProcurementBudgetsRaw] = useState<ProcurementBudgetConfig[]>(
+    INITIAL_PROCUREMENT_BUDGETS
+  );
+  const [vendorObservationsRaw, setVendorObservationsRaw] = useState<
+    VendorPerformanceObservationRecord[]
+  >(INITIAL_VENDOR_OBSERVATIONS);
+
+  const procurementRequests = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return procurementRequestsRaw.filter((r) =>
+      canStaffAccessBranch(
+        {
+          role: currentUser.role,
+          branchId: currentUser.branchId,
+          branchIds: currentUser.branchIds,
+        },
+        r.branchId
+      )
+    );
+  }, [procurementRequestsRaw, currentUser, isPatientSession]);
+
+  const procurementQuotations = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return procurementQuotationsRaw.filter((q) =>
+      canStaffAccessBranch(
+        {
+          role: currentUser.role,
+          branchId: currentUser.branchId,
+          branchIds: currentUser.branchIds,
+        },
+        q.branchId
+      )
+    );
+  }, [procurementQuotationsRaw, currentUser, isPatientSession]);
+
+  const procurementBudgets = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return procurementBudgetsRaw.filter((b) =>
+      canStaffAccessBranch(
+        {
+          role: currentUser.role,
+          branchId: currentUser.branchId,
+          branchIds: currentUser.branchIds,
+        },
+        b.branchId
+      )
+    );
+  }, [procurementBudgetsRaw, currentUser, isPatientSession]);
+
+  const vendorPerformanceObservations = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return vendorObservationsRaw.filter((o) =>
+      canStaffAccessBranch(
+        {
+          role: currentUser.role,
+          branchId: currentUser.branchId,
+          branchIds: currentUser.branchIds,
+        },
+        o.branchId
+      )
+    );
+  }, [vendorObservationsRaw, currentUser, isPatientSession]);
 
   const patientScopedDischargeSummaries = useMemo(() => {
     if (!isPatientSession) return [];
@@ -3492,6 +5236,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         buildDemoSamplePdfBytes(`Sample External Record: ${extRec.fileName}`)
       );
     }
+    for (const legalDoc of INITIAL_LEGAL_DOCUMENTS) {
+      if (legalDoc.storageObjectKey) {
+        adapter.seedObject(
+          legalDoc.storageObjectKey,
+          buildDemoSamplePdfBytes(legalDoc.documentCode)
+        );
+      }
+    }
     demoDocumentStorageRef.current = adapter;
   }
 
@@ -3618,6 +5370,49 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setVisitClosures([]);
       setDischargeSummaries([]);
       setPatientScopedDischargeSummariesRaw([]);
+      setClinicAssets([]);
+      setMaintenanceRequests([]);
+      setWorkOrders([]);
+      setServiceVendors([]);
+      setWasteCategories([]);
+      setWasteCollections([]);
+      setWasteStorageLocations([]);
+      setWasteAgencies([]);
+      setWasteHandovers([]);
+      setWasteDisposals([]);
+      setWasteChecklists([]);
+      setWasteExceptions([]);
+      setEmergencyProfiles([]);
+      setEmergencyEquipment([]);
+      setFireSafetyInspections([]);
+      setEmergencyIncidents([]);
+      setEmergencyDrills([]);
+      setStaffSafetyTraining([]);
+      setSafetyCorrectiveActions([]);
+      setIpcPoliciesRaw([]);
+      setIpcHandHygieneObservations([]);
+      setIpcCleaningSchedules([]);
+      setIpcCleaningTasks([]);
+      setIpcEquipmentDisinfections([]);
+      setIpcIncidentsRaw([]);
+      setIpcCorrectiveActions([]);
+      setIpcStaffTraining([]);
+      setIpcAudits([]);
+      setQualityIndicators([]);
+      setQualityIndicatorResults([]);
+      setSafetyInvestigationsRaw([]);
+      setQualityCapaPlans([]);
+      setQualityProjects([]);
+      setQualityManagementReviewsRaw([]);
+      setLegalDocumentCategories([]);
+      setLegalDocumentsRaw([]);
+      setLegalRenewalTasksRaw([]);
+      setRegulatoryRequirementsRaw([]);
+      setProcurementRequestsRaw([]);
+      setProcurementQuotationsRaw([]);
+      setProcurementApprovalPolicies([]);
+      setProcurementBudgetsRaw([]);
+      setVendorObservationsRaw([]);
       return;
     }
 
@@ -4151,6 +5946,49 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         currentUser?.role === 'Accountant' ? [] : INITIAL_DISCHARGE_SUMMARIES
       );
       setPatientScopedDischargeSummariesRaw([]);
+      setClinicAssets(INITIAL_CLINIC_ASSETS);
+      setMaintenanceRequests(INITIAL_MAINTENANCE_REQUESTS);
+      setWorkOrders(INITIAL_WORK_ORDERS);
+      setServiceVendors(INITIAL_SERVICE_VENDORS);
+      setWasteCategories(INITIAL_WASTE_CATEGORIES);
+      setWasteCollections(INITIAL_WASTE_COLLECTIONS);
+      setWasteStorageLocations(INITIAL_WASTE_STORAGE_LOCATIONS);
+      setWasteAgencies(INITIAL_WASTE_AGENCIES);
+      setWasteHandovers(INITIAL_WASTE_HANDOVERS);
+      setWasteDisposals(INITIAL_WASTE_DISPOSALS);
+      setWasteChecklists(INITIAL_WASTE_CHECKLISTS);
+      setWasteExceptions(INITIAL_WASTE_EXCEPTIONS);
+      setEmergencyProfiles(INITIAL_EMERGENCY_PROFILES);
+      setEmergencyEquipment(INITIAL_EMERGENCY_EQUIPMENT);
+      setFireSafetyInspections(INITIAL_FIRE_SAFETY_INSPECTIONS);
+      setEmergencyIncidents(INITIAL_EMERGENCY_INCIDENTS);
+      setEmergencyDrills(INITIAL_EMERGENCY_DRILLS);
+      setStaffSafetyTraining(INITIAL_STAFF_SAFETY_TRAINING);
+      setSafetyCorrectiveActions(INITIAL_SAFETY_CORRECTIVE_ACTIONS);
+      setIpcPoliciesRaw(INITIAL_IPC_POLICIES);
+      setIpcHandHygieneObservations(INITIAL_IPC_HAND_HYGIENE);
+      setIpcCleaningSchedules(INITIAL_IPC_CLEANING_SCHEDULES);
+      setIpcCleaningTasks(INITIAL_IPC_CLEANING_TASKS);
+      setIpcEquipmentDisinfections(INITIAL_IPC_EQUIPMENT_DISINFECTIONS);
+      setIpcIncidentsRaw(INITIAL_IPC_INCIDENTS);
+      setIpcCorrectiveActions(INITIAL_IPC_CORRECTIVE_ACTIONS);
+      setIpcStaffTraining(INITIAL_IPC_STAFF_TRAINING);
+      setIpcAudits(INITIAL_IPC_AUDITS);
+      setQualityIndicators(INITIAL_QUALITY_INDICATORS);
+      setQualityIndicatorResults(INITIAL_QUALITY_INDICATOR_RESULTS);
+      setSafetyInvestigationsRaw(INITIAL_SAFETY_INVESTIGATIONS);
+      setQualityCapaPlans(INITIAL_QUALITY_CAPAS);
+      setQualityProjects(INITIAL_QUALITY_PROJECTS);
+      setQualityManagementReviewsRaw(INITIAL_QUALITY_MANAGEMENT_REVIEWS);
+      setLegalDocumentCategories(INITIAL_LEGAL_DOCUMENT_CATEGORIES);
+      setLegalDocumentsRaw(INITIAL_LEGAL_DOCUMENTS);
+      setLegalRenewalTasksRaw(INITIAL_LEGAL_RENEWAL_TASKS);
+      setRegulatoryRequirementsRaw(INITIAL_REGULATORY_REQUIREMENTS);
+      setProcurementRequestsRaw(INITIAL_PROCUREMENT_REQUESTS);
+      setProcurementQuotationsRaw(INITIAL_PROCUREMENT_QUOTATIONS);
+      setProcurementApprovalPolicies(INITIAL_PROCUREMENT_APPROVAL_POLICIES);
+      setProcurementBudgetsRaw(INITIAL_PROCUREMENT_BUDGETS);
+      setVendorObservationsRaw(INITIAL_VENDOR_OBSERVATIONS);
       return;
     }
 
@@ -4228,6 +6066,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientScopedAllergiesRaw([]);
       setPatientScopedAdrsRaw([]);
       setClinicalQaCases([]);
+      setQualityIndicators([]);
+      setQualityIndicatorResults([]);
+      setSafetyInvestigationsRaw([]);
+      setQualityCapaPlans([]);
+      setQualityProjects([]);
+      setQualityManagementReviewsRaw([]);
+      setLegalDocumentCategories([]);
+      setLegalDocumentsRaw([]);
+      setLegalRenewalTasksRaw([]);
+      setRegulatoryRequirementsRaw([]);
+      setProcurementRequestsRaw([]);
+      setProcurementQuotationsRaw([]);
+      setProcurementApprovalPolicies([]);
+      setProcurementBudgetsRaw([]);
+      setVendorObservationsRaw([]);
 
       try {
         await testConnection();
@@ -4443,6 +6296,49 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteWorkflowTasks,
           remoteVisitClosures,
           remoteDischargeSummaries,
+          remoteClinicAssets,
+          remoteMaintenanceRequests,
+          remoteWorkOrders,
+          remoteServiceVendors,
+          remoteWasteCategories,
+          remoteWasteCollections,
+          remoteWasteStorageLocations,
+          remoteWasteAgencies,
+          remoteWasteHandovers,
+          remoteWasteDisposals,
+          remoteWasteChecklists,
+          remoteWasteExceptions,
+          remoteEmergencyProfiles,
+          remoteEmergencyEquipment,
+          remoteFireSafetyInspections,
+          remoteEmergencyIncidents,
+          remoteEmergencyDrills,
+          remoteStaffSafetyTraining,
+          remoteSafetyCorrectiveActions,
+          remoteIpcPolicies,
+          remoteIpcHandHygiene,
+          remoteIpcCleaningSchedules,
+          remoteIpcCleaningTasks,
+          remoteIpcEquipmentDisinfections,
+          remoteIpcIncidents,
+          remoteIpcCorrectiveActions,
+          remoteIpcStaffTraining,
+          remoteIpcAudits,
+          remoteQualityIndicators,
+          remoteQualityIndicatorResults,
+          remoteSafetyInvestigations,
+          remoteQualityCapas,
+          remoteQualityProjects,
+          remoteQualityManagementReviews,
+          remoteLegalDocCategories,
+          remoteLegalDocs,
+          remoteLegalRenewalTasks,
+          remoteRegulatoryRequirements,
+          remoteProcurementRequests,
+          remoteProcurementQuotations,
+          remoteProcurementApprovalPolicies,
+          remoteProcurementBudgets,
+          remoteVendorObservations,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -4529,6 +6425,49 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             branchIds: currentUser?.branchIds,
             maxResults: 300,
           }).catch(() => []),
+          listClinicAssetsFromFirestore(250).catch(() => []),
+          listMaintenanceRequestsFromFirestore(250).catch(() => []),
+          listWorkOrdersFromFirestore(250).catch(() => []),
+          listServiceVendorsFromFirestore(200).catch(() => []),
+          listWasteCategoriesFromFirestore(100).catch(() => []),
+          listWasteCollectionsFromFirestore(250).catch(() => []),
+          listWasteStorageLocationsFromFirestore(100).catch(() => []),
+          listWasteAgenciesFromFirestore(100).catch(() => []),
+          listWasteHandoversFromFirestore(250).catch(() => []),
+          listWasteDisposalsFromFirestore(250).catch(() => []),
+          listWasteChecklistsFromFirestore(150).catch(() => []),
+          listWasteExceptionsFromFirestore(250).catch(() => []),
+          listBranchEmergencyProfilesFromFirestore(50).catch(() => []),
+          listEmergencyEquipmentFromFirestore(250).catch(() => []),
+          listFireSafetyInspectionsFromFirestore(250).catch(() => []),
+          listEmergencyIncidentsFromFirestore(250).catch(() => []),
+          listEmergencyDrillsFromFirestore(200).catch(() => []),
+          listStaffSafetyTrainingFromFirestore(250).catch(() => []),
+          listSafetyCorrectiveActionsFromFirestore(250).catch(() => []),
+          listIpcPoliciesFromFirestore(150).catch(() => []),
+          listHandHygieneObservationsFromFirestore(300).catch(() => []),
+          listCleaningSchedulesFromFirestore(200).catch(() => []),
+          listCleaningTasksFromFirestore(350).catch(() => []),
+          listEquipmentDisinfectionsFromFirestore(250).catch(() => []),
+          listIpcIncidentsFromFirestore(250).catch(() => []),
+          listIpcCorrectiveActionsFromFirestore(250).catch(() => []),
+          listStaffIpcTrainingFromFirestore(250).catch(() => []),
+          listIpcAuditsFromFirestore(250).catch(() => []),
+          listQualityIndicatorsFromFirestore(200).catch(() => []),
+          listQualityIndicatorResultsFromFirestore(500).catch(() => []),
+          listSafetyInvestigationsFromFirestore(role, 250).catch(() => []),
+          listQualityCapasFromFirestore(300).catch(() => []),
+          listQualityProjectsFromFirestore(200).catch(() => []),
+          listQualityManagementReviewsFromFirestore(role, 150).catch(() => []),
+          listLegalDocumentCategoriesFromFirestore(150).catch(() => []),
+          listLegalDocumentsFromFirestore(400).catch(() => []),
+          listLegalRenewalTasksFromFirestore(300).catch(() => []),
+          listRegulatoryRequirementsFromFirestore(300).catch(() => []),
+          listProcurementRequestsFromFirestore(300).catch(() => []),
+          listProcurementQuotationsFromFirestore(300).catch(() => []),
+          listProcurementApprovalPoliciesFromFirestore(50).catch(() => []),
+          listProcurementBudgetsFromFirestore(100).catch(() => []),
+          listVendorPerformanceObservationsFromFirestore(300).catch(() => []),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -4672,6 +6611,51 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setWorkflowTasks(remoteWorkflowTasks);
           setVisitClosures(remoteVisitClosures);
           setDischargeSummaries(remoteDischargeSummaries);
+          setClinicAssets(remoteClinicAssets);
+          setMaintenanceRequests(remoteMaintenanceRequests);
+          setWorkOrders(remoteWorkOrders);
+          setServiceVendors(remoteServiceVendors);
+          setWasteCategories(remoteWasteCategories);
+          setWasteCollections(remoteWasteCollections);
+          setWasteStorageLocations(remoteWasteStorageLocations);
+          setWasteAgencies(remoteWasteAgencies);
+          setWasteHandovers(remoteWasteHandovers);
+          setWasteDisposals(remoteWasteDisposals);
+          setWasteChecklists(remoteWasteChecklists);
+          setWasteExceptions(remoteWasteExceptions);
+          setEmergencyProfiles(remoteEmergencyProfiles);
+          setEmergencyEquipment(remoteEmergencyEquipment);
+          setFireSafetyInspections(remoteFireSafetyInspections);
+          setEmergencyIncidents(remoteEmergencyIncidents);
+          setEmergencyDrills(remoteEmergencyDrills);
+          setStaffSafetyTraining(remoteStaffSafetyTraining);
+          setSafetyCorrectiveActions(remoteSafetyCorrectiveActions);
+          setIpcPoliciesRaw(remoteIpcPolicies);
+          setIpcHandHygieneObservations(remoteIpcHandHygiene);
+          setIpcCleaningSchedules(remoteIpcCleaningSchedules);
+          setIpcCleaningTasks(remoteIpcCleaningTasks);
+          setIpcEquipmentDisinfections(remoteIpcEquipmentDisinfections);
+          setIpcIncidentsRaw(remoteIpcIncidents);
+          setIpcCorrectiveActions(remoteIpcCorrectiveActions);
+          setIpcStaffTraining(remoteIpcStaffTraining);
+          setIpcAudits(remoteIpcAudits);
+          setQualityIndicators(remoteQualityIndicators);
+          setQualityIndicatorResults(remoteQualityIndicatorResults);
+          setSafetyInvestigationsRaw(remoteSafetyInvestigations);
+          setQualityCapaPlans(remoteQualityCapas);
+          setQualityProjects(remoteQualityProjects);
+          setQualityManagementReviewsRaw(remoteQualityManagementReviews);
+          setLegalDocumentCategories(remoteLegalDocCategories);
+          setLegalDocumentsRaw(remoteLegalDocs);
+          setLegalRenewalTasksRaw(remoteLegalRenewalTasks);
+          setRegulatoryRequirementsRaw(remoteRegulatoryRequirements);
+          setProcurementRequestsRaw(remoteProcurementRequests);
+          setProcurementQuotationsRaw(remoteProcurementQuotations);
+          if (remoteProcurementApprovalPolicies.length > 0) {
+            setProcurementApprovalPolicies(remoteProcurementApprovalPolicies);
+          }
+          setProcurementBudgetsRaw(remoteProcurementBudgets);
+          setVendorObservationsRaw(remoteVendorObservations);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -15886,6 +17870,6434 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ]
     );
 
+  // --- Phase 60: Maintenance Requests, Work Orders & Service Vendors ---
+  const buildMaintenanceActor = useCallback((): MaintenanceActorContext => {
+    return {
+      uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'demo-staff',
+      name: currentUser?.name || 'Clinic Staff',
+      role: currentUser?.role || 'Receptionist',
+      status: currentUser?.status || 'active',
+      branchId: currentUser?.branchId || activeBranchId,
+      branchIds: currentUser?.branchIds,
+    };
+  }, [firebaseUser?.uid, currentUser, activeBranchId]);
+
+  const submitMaintenanceRequest: DataContextType['submitMaintenanceRequest'] = async (params) => {
+    assertOnlineForLiveWrite('submit maintenance request');
+    const actor = buildMaintenanceActor();
+    const linkedAsset = params.assetId
+      ? clinicAssets.find((a) => a.id === params.assetId)
+      : undefined;
+
+    let created: MaintenanceRequestRecord;
+    try {
+      created = buildMaintenanceRequestDomain({
+        actor,
+        category: params.category,
+        description: params.description,
+        priority: params.priority,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        location: params.location,
+        asset: linkedAsset,
+        attachmentStorageKeys: params.attachmentStorageKeys,
+        attachmentNames: params.attachmentNames,
+        existingRequests: maintenanceRequests,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /access denied/i.test(err.message)) {
+        await logAccessDenied('maintenance', 'create', params.assetId || params.location, err.message);
+      }
+      throw err;
+    }
+
+    const isRetryExisting = maintenanceRequests.some((r) => r.id === created.id);
+    if (isRetryExisting) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveMaintenanceRequestInFirestore(created);
+    }
+
+    setMaintenanceRequests((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
+
+    await logAction(
+      'MAINTENANCE_REQUEST_CREATED',
+      'Maintenance',
+      `Created maintenance request ${created.requestCode} (${created.category} · ${created.priority}) at ${created.location}`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: {
+          requestCode: created.requestCode,
+          branchId: created.branchId,
+          assetId: created.assetId,
+          priority: created.priority,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `New Maintenance Request: ${created.requestCode}`,
+      message: `${created.priority} priority ${created.category} request reported at ${created.location} (${created.department}).`,
+      type: 'maintenance_request_created',
+      category: 'maintenance',
+      relatedRecordId: created.id,
+      actionModule: 'maintenance',
+      priority: created.priority === 'Emergency' || created.priority === 'High' ? 'high' : 'normal',
+      dedupKey: `mr_created_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const transitionMaintenanceRequest: DataContextType['transitionMaintenanceRequest'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update maintenance request status');
+    const actor = buildMaintenanceActor();
+    const existing = maintenanceRequests.find((r) => r.id === params.requestId);
+    if (!existing) {
+      throw new Error('Maintenance request not found.');
+    }
+
+    let updated: MaintenanceRequestRecord;
+    try {
+      updated = transitionMaintenanceRequestDomain({
+        actor,
+        request: existing,
+        newStatus: params.nextStatus,
+        note: params.cancellationReason || params.note,
+      });
+    } catch (err) {
+      if (err instanceof Error && /access denied/i.test(err.message)) {
+        await logAccessDenied('maintenance', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveMaintenanceRequestInFirestore(updated);
+    }
+
+    setMaintenanceRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'MAINTENANCE_REQUEST_STATUS_UPDATED',
+      'Maintenance',
+      `Updated maintenance request ${updated.requestCode} from ${existing.status} to ${updated.status}`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: {
+          previousStatus: existing.status,
+          nextStatus: updated.status,
+          branchId: updated.branchId,
+        },
+      }
+    );
+
+    return updated;
+  };
+
+  const approveClinicMaintenanceRequest: DataContextType['approveClinicMaintenanceRequest'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('approve maintenance request');
+    const actor = buildMaintenanceActor();
+    const existing = maintenanceRequests.find((r) => r.id === params.requestId);
+    if (!existing) {
+      throw new Error('Maintenance request not found.');
+    }
+
+    let updated: MaintenanceRequestRecord;
+    try {
+      updated = approveMaintenanceRequestDomain({
+        actor,
+        request: existing,
+        note: params.note,
+      });
+    } catch (err) {
+      if (err instanceof Error && /access denied/i.test(err.message)) {
+        await logAccessDenied('maintenance', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveMaintenanceRequestInFirestore(updated);
+    }
+
+    setMaintenanceRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'MAINTENANCE_REQUEST_APPROVED',
+      'Maintenance',
+      `Approved maintenance request ${updated.requestCode} (${updated.location})`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { requestCode: updated.requestCode, branchId: updated.branchId },
+      }
+    );
+
+    await createNotification({
+      recipientUid: updated.requesterUid,
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Maintenance Request Approved: ${updated.requestCode}`,
+      message: `Request ${updated.requestCode} at ${updated.location} was approved for work order scheduling.`,
+      type: 'maintenance_request_approved',
+      category: 'maintenance',
+      relatedRecordId: updated.id,
+      actionModule: 'maintenance',
+      dedupKey: `mr_approved_${updated.id}`,
+    });
+
+    return updated;
+  };
+
+  const rejectClinicMaintenanceRequest: DataContextType['rejectClinicMaintenanceRequest'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('reject maintenance request');
+    const actor = buildMaintenanceActor();
+    const existing = maintenanceRequests.find((r) => r.id === params.requestId);
+    if (!existing) {
+      throw new Error('Maintenance request not found.');
+    }
+
+    let updated: MaintenanceRequestRecord;
+    try {
+      updated = rejectMaintenanceRequestDomain({
+        actor,
+        request: existing,
+        reason: params.reason,
+      });
+    } catch (err) {
+      if (err instanceof Error && /access denied/i.test(err.message)) {
+        await logAccessDenied('maintenance', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveMaintenanceRequestInFirestore(updated);
+    }
+
+    setMaintenanceRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'MAINTENANCE_REQUEST_REJECTED',
+      'Maintenance',
+      `Rejected maintenance request ${updated.requestCode}: ${params.reason}`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { requestCode: updated.requestCode, branchId: updated.branchId },
+      }
+    );
+
+    await createNotification({
+      recipientUid: updated.requesterUid,
+      title: `Maintenance Request Rejected: ${updated.requestCode}`,
+      message: `Request ${updated.requestCode} was rejected. Reason: ${params.reason}`,
+      type: 'maintenance_request_rejected',
+      category: 'maintenance',
+      relatedRecordId: updated.id,
+      actionModule: 'maintenance',
+      dedupKey: `mr_rejected_${updated.id}`,
+    });
+
+    return updated;
+  };
+
+  const createClinicWorkOrder: DataContextType['createClinicWorkOrder'] = async (params) => {
+    assertOnlineForLiveWrite('create maintenance work order');
+    const actor = buildMaintenanceActor();
+    const existingReq = maintenanceRequests.find((r) => r.id === params.requestId);
+    if (!existingReq) {
+      throw new Error('Linked maintenance request not found.');
+    }
+    const linkedVendor = params.vendorId
+      ? serviceVendors.find((v) => v.id === params.vendorId)
+      : undefined;
+    const linkedAsset = existingReq.assetId
+      ? clinicAssets.find((a) => a.id === existingReq.assetId)
+      : undefined;
+
+    let result: ReturnType<typeof createWorkOrderDomain>;
+    try {
+      result = createWorkOrderDomain({
+        actor,
+        request: existingReq,
+        description: params.description,
+        plannedStartDate: params.plannedStartDate,
+        expectedCompletionDate: params.expectedCompletionDate,
+        assignedTechnicianUid: params.assignedTechnicianUid,
+        assignedTechnicianName: params.assignedTechnicianName,
+        vendor: linkedVendor,
+        linkedAsset,
+        assetMaintenanceMode: params.targetAssetStatus,
+        estimatedCostPaise: params.estimatedCostPaise,
+        underWarranty: params.underWarranty,
+        warrantyCoverageNotes: params.warrantyCoverageNotes,
+        quotationNumber: params.quotationNumber,
+        allowAuthorizedDuplicate: params.allowDuplicateOverride,
+        duplicateAuthorizationReason: params.duplicateAuthorizationReason,
+        idempotencyKey: params.idempotencyKey,
+        existingWorkOrders: workOrders,
+      });
+    } catch (err) {
+      if (err instanceof Error && /access denied/i.test(err.message)) {
+        await logAccessDenied('maintenance', 'create', existingReq.id, err.message);
+      }
+      throw err;
+    }
+
+    const isRetryExisting = workOrders.some((w) => w.id === result.workOrder.id);
+    if (isRetryExisting) {
+      return result.workOrder;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await createWorkOrderAtomicInFirestore({
+        workOrder: result.workOrder,
+        updatedRequest: result.updatedRequest,
+        updatedAsset: result.updatedAsset,
+        allowAuthorizedDuplicate: Boolean(params.allowDuplicateOverride),
+      });
+    }
+
+    setWorkOrders((prev) => [result.workOrder, ...prev.filter((w) => w.id !== result.workOrder.id)]);
+    setMaintenanceRequests((prev) =>
+      prev.map((r) => (r.id === result.updatedRequest.id ? result.updatedRequest : r))
+    );
+    if (result.updatedAsset) {
+      const updatedAsset = result.updatedAsset;
+      setClinicAssets((prev) => prev.map((a) => (a.id === updatedAsset.id ? updatedAsset : a)));
+    }
+
+    await logAction(
+      params.allowDuplicateOverride ? 'WORK_ORDER_DUPLICATE_AUTHORIZED' : 'WORK_ORDER_CREATED',
+      'Maintenance',
+      `Created work order ${result.workOrder.workOrderCode} for request ${existingReq.requestCode}${
+        linkedVendor ? ` (Vendor: ${linkedVendor.name})` : ''
+      }`,
+      actor.name,
+      {
+        targetId: result.workOrder.id,
+        metadata: {
+          workOrderCode: result.workOrder.workOrderCode,
+          requestId: existingReq.id,
+          assetId: result.workOrder.assetId,
+          vendorId: result.workOrder.vendorId,
+          branchId: result.workOrder.branchId,
+          estimatedCostPaise: result.workOrder.estimatedCostPaise,
+          authorizedDuplicateReason: result.workOrder.authorizedDuplicateReason,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientUid: result.workOrder.assignedTechnicianUid,
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Work Order Assigned: ${result.workOrder.workOrderCode}`,
+      message: `Work order ${result.workOrder.workOrderCode} created for ${existingReq.requestCode}. Expected completion: ${result.workOrder.expectedCompletionDate}.`,
+      type: 'work_order_assigned',
+      category: 'maintenance',
+      relatedRecordId: result.workOrder.id,
+      actionModule: 'maintenance',
+      dedupKey: `wo_assigned_${result.workOrder.id}`,
+    });
+
+    return result.workOrder;
+  };
+
+  const updateClinicWorkOrderStatus: DataContextType['updateClinicWorkOrderStatus'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update work order status');
+    const actor = buildMaintenanceActor();
+    const existing = workOrders.find((w) => w.id === params.workOrderId);
+    if (!existing) {
+      throw new Error('Work order not found.');
+    }
+
+    const updated = updateWorkOrderStatusDomain({
+      actor,
+      workOrder: existing,
+      newStatus: params.nextStatus,
+      note: params.note,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWorkOrderInFirestore(updated);
+    }
+
+    setWorkOrders((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+
+    await logAction(
+      'WORK_ORDER_STATUS_UPDATED',
+      'Maintenance',
+      `Updated work order ${updated.workOrderCode} status from ${existing.status} to ${updated.status}`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: {
+          previousStatus: existing.status,
+          nextStatus: updated.status,
+          branchId: updated.branchId,
+        },
+      }
+    );
+
+    return updated;
+  };
+
+  const updateClinicWorkOrderServiceDetails: DataContextType['updateClinicWorkOrderServiceDetails'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update work order service details');
+      const actor = buildMaintenanceActor();
+      const existing = workOrders.find((w) => w.id === params.workOrderId);
+      if (!existing) {
+        throw new Error('Work order not found.');
+      }
+      const vendor = params.vendorId
+        ? serviceVendors.find((v) => v.id === params.vendorId)
+        : undefined;
+
+      const updated = updateWorkOrderServiceDetailsDomain({
+        actor,
+        workOrder: existing,
+        vendor,
+        serviceVisitDate: params.serviceVisitDate,
+        quotationNumber: params.quotationNumber,
+        invoiceNumber: params.invoiceNumber,
+        underWarranty: params.underWarranty,
+        warrantyCoverageNotes: params.warrantyCoverageNotes,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveWorkOrderInFirestore(updated);
+      }
+
+      setWorkOrders((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+
+      await logAction(
+        'WORK_ORDER_SERVICE_DETAILS_UPDATED',
+        'Maintenance',
+        `Updated vendor/service details for work order ${updated.workOrderCode}`,
+        actor.name,
+        {
+          targetId: updated.id,
+          metadata: {
+            vendorId: updated.vendorId,
+            serviceVisitDate: updated.serviceVisitDate,
+            quotationNumber: updated.quotationNumber,
+            invoiceNumber: updated.invoiceNumber,
+          },
+        }
+      );
+
+      return updated;
+    };
+
+  const recordClinicWorkOrderCosts: DataContextType['recordClinicWorkOrderCosts'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record work order costs');
+    const actor = buildMaintenanceActor();
+    const existing = workOrders.find((w) => w.id === params.workOrderId);
+    if (!existing) {
+      throw new Error('Work order not found.');
+    }
+
+    const updated = recordWorkOrderCostsDomain({
+      actor,
+      workOrder: existing,
+      partsUsed: (params.partsUsed || existing.partsUsed || []).map((p) => ({
+        partName: p.partName,
+        quantity: p.quantity,
+        unitCostPaise: p.unitCostPaise,
+      })),
+      serviceCostPaise: params.serviceCostPaise ?? existing.serviceCostPaise,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWorkOrderInFirestore(updated);
+    }
+
+    setWorkOrders((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+
+    await logAction(
+      'WORK_ORDER_COSTS_RECORDED',
+      'Maintenance',
+      `Updated costs on work order ${updated.workOrderCode} (Actual: ${updated.actualCostPaise} paise)`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: {
+          partsCostPaise: updated.partsCostPaise,
+          serviceCostPaise: updated.serviceCostPaise,
+          actualCostPaise: updated.actualCostPaise,
+          branchId: updated.branchId,
+        },
+      }
+    );
+
+    return updated;
+  };
+
+  const completeClinicWorkOrder: DataContextType['completeClinicWorkOrder'] = async (params) => {
+    assertOnlineForLiveWrite('complete work order');
+    const actor = buildMaintenanceActor();
+    const existing = workOrders.find((w) => w.id === params.workOrderId);
+    if (!existing) {
+      throw new Error('Work order not found.');
+    }
+    const linkedRequest = maintenanceRequests.find((r) => r.id === existing.requestId);
+    if (!linkedRequest) {
+      throw new Error('Linked maintenance request not found for work order.');
+    }
+
+    const { completedWorkOrder, completedRequest } = completeWorkOrderDomain({
+      actor,
+      workOrder: existing,
+      request: linkedRequest,
+      findings: params.findings || existing.findings || 'Inspection completed.',
+      completionNotes: params.completionNotes,
+      actualCompletionDate: params.actualCompletionDate || new Date().toISOString().slice(0, 10),
+      invoiceNumber: params.invoiceNumber,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await completeWorkOrderAtomicInFirestore({
+        completedWorkOrder,
+        completedRequest,
+      });
+    }
+
+    setWorkOrders((prev) =>
+      prev.map((w) => (w.id === completedWorkOrder.id ? completedWorkOrder : w))
+    );
+    if (completedRequest) {
+      setMaintenanceRequests((prev) =>
+        prev.map((r) => (r.id === completedRequest.id ? completedRequest : r))
+      );
+    }
+
+    // Phase 62 Safety Integration: sync linked fire safety equipment to Pending Verification (never auto-certified safe)
+    const linkedSafetyEquipment = emergencyEquipment.filter(
+      (eq) => eq.activeMaintenanceRequestId === existing.requestId
+    );
+    if (linkedSafetyEquipment.length > 0) {
+      const emergencyActor: EmergencyActorContext = {
+        uid: actor.uid,
+        name: actor.name,
+        role: actor.role,
+        status: actor.status,
+        branchId: actor.branchId,
+        branchIds: actor.branchIds,
+      };
+      const updatedSafetyEqList = linkedSafetyEquipment.map((eq) =>
+        markEquipmentMaintenanceCompletedPendingVerification({
+          actor: emergencyActor,
+          equipment: eq,
+          maintenanceNote: `Work order ${completedWorkOrder.workOrderCode} completed; authorized fire safety verification required before marking Operational.`,
+        })
+      );
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await Promise.all(updatedSafetyEqList.map((eq) => saveEmergencyEquipmentInFirestore(eq)));
+      }
+      setEmergencyEquipment((prev) =>
+        prev.map((eq) => updatedSafetyEqList.find((u) => u.id === eq.id) || eq)
+      );
+    }
+
+    await logAction(
+      'WORK_ORDER_COMPLETED',
+      'Maintenance',
+      `Completed work order ${completedWorkOrder.workOrderCode}. Linked asset remains pending explicit clinical safety verification.`,
+      actor.name,
+      {
+        targetId: completedWorkOrder.id,
+        metadata: {
+          workOrderCode: completedWorkOrder.workOrderCode,
+          assetId: completedWorkOrder.assetId,
+          actualCostPaise: completedWorkOrder.actualCostPaise,
+          branchId: completedWorkOrder.branchId,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Work Order Completed: ${completedWorkOrder.workOrderCode}`,
+      message: completedWorkOrder.assetName
+        ? `Work order ${completedWorkOrder.workOrderCode} completed for ${completedWorkOrder.assetName}. Explicit Doctor/Admin clinical safety verification is required before returning equipment to clinical use.`
+        : `Work order ${completedWorkOrder.workOrderCode} has been completed.`,
+      type: 'work_order_completed',
+      category: 'maintenance',
+      relatedRecordId: completedWorkOrder.id,
+      actionModule: 'maintenance',
+      dedupKey: `wo_completed_${completedWorkOrder.id}`,
+    });
+
+    return completedWorkOrder;
+  };
+
+  const verifyAndRestoreClinicAsset: DataContextType['verifyAndRestoreClinicAsset'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('verify and restore clinic asset');
+    const actor = buildMaintenanceActor();
+    const existingAsset = clinicAssets.find((a) => a.id === params.assetId);
+    if (!existingAsset) {
+      throw new Error('Clinic asset not found.');
+    }
+
+    let restored: ClinicAssetRecord;
+    try {
+      restored = restoreAssetToClinicalUseDomain({
+        actor,
+        asset: existingAsset,
+        calibrationVerified: params.calibrationPassed,
+        calibrationDate: params.calibrationDate,
+        nextCalibrationDueDate: params.nextCalibrationDueDate,
+        verificationNotes: params.verificationNotes,
+      });
+    } catch (err) {
+      if (err instanceof Error && /access denied/i.test(err.message)) {
+        await logAccessDenied('maintenance', 'approve', existingAsset.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveClinicAssetInFirestore(restored);
+    }
+
+    setClinicAssets((prev) => prev.map((a) => (a.id === restored.id ? restored : a)));
+
+    await logAction(
+      'ASSET_CLINICAL_SAFETY_VERIFIED',
+      'Maintenance',
+      `Verified clinical safety and restored asset ${restored.assetCode} (${restored.name}) to Active status`,
+      actor.name,
+      {
+        targetId: restored.id,
+        metadata: {
+          assetCode: restored.assetCode,
+          branchId: restored.branchId,
+          calibrationResult: restored.calibrationResult,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Asset Restored to Clinical Use: ${restored.assetCode}`,
+      message: `${restored.name} (${restored.assetCode}) was verified safe by ${actor.name} and returned to Active status.`,
+      type: 'asset_safety_restored',
+      category: 'maintenance',
+      relatedRecordId: restored.id,
+      actionModule: 'maintenance',
+      dedupKey: `asset_restored_${restored.id}_${restored.updatedAt}`,
+    });
+
+    return restored;
+  };
+
+  const registerServiceVendor: DataContextType['registerServiceVendor'] = async (params) => {
+    assertOnlineForLiveWrite('register service vendor');
+    const actor = buildMaintenanceActor();
+
+    let vendor: ServiceVendorRecord;
+    try {
+      vendor = createServiceVendorDomain({
+        actor,
+        name: params.name,
+        serviceCategory: params.serviceCategory,
+        contactPerson: params.contactPerson,
+        phone: params.phone,
+        email: params.email,
+        address: params.address,
+        branchId: params.branchId || activeBranchId,
+        branchIds: params.branchIds,
+        notes: params.notes,
+        existingVendors: serviceVendors,
+      });
+    } catch (err) {
+      if (err instanceof Error && /access denied/i.test(err.message)) {
+        await logAccessDenied('maintenance', 'create', 'serviceVendors', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveServiceVendorInFirestore(vendor);
+    }
+
+    setServiceVendors((prev) => [vendor, ...prev]);
+
+    await logAction(
+      'SERVICE_VENDOR_CREATED',
+      'Maintenance',
+      `Registered service vendor ${vendor.vendorCode} (${vendor.name} · ${vendor.serviceCategory})`,
+      actor.name,
+      {
+        targetId: vendor.id,
+        metadata: { vendorCode: vendor.vendorCode, branchId: vendor.branchId },
+      }
+    );
+
+    return vendor;
+  };
+
+  const updateClinicServiceVendor: DataContextType['updateClinicServiceVendor'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update service vendor');
+    const actor = buildMaintenanceActor();
+    const existing = serviceVendors.find((v) => v.id === params.vendorId);
+    if (!existing) {
+      throw new Error('Service vendor not found.');
+    }
+
+    let updated: ServiceVendorRecord;
+    try {
+      updated = updateServiceVendorDomain({
+        actor,
+        vendor: existing,
+        updates: {
+          ...(params.name !== undefined ? { name: params.name } : {}),
+          ...(params.serviceCategory !== undefined ? { serviceCategory: params.serviceCategory } : {}),
+          ...(params.contactPerson !== undefined ? { contactPerson: params.contactPerson } : {}),
+          ...(params.phone !== undefined ? { phone: params.phone } : {}),
+          ...(params.email !== undefined ? { email: params.email } : {}),
+          ...(params.address !== undefined ? { address: params.address } : {}),
+          ...(params.branchIds !== undefined ? { branchIds: params.branchIds } : {}),
+          ...(params.status !== undefined ? { status: params.status } : {}),
+          ...(params.notes !== undefined ? { notes: params.notes } : {}),
+        },
+      });
+    } catch (err) {
+      if (err instanceof Error && /access denied/i.test(err.message)) {
+        await logAccessDenied('maintenance', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveServiceVendorInFirestore(updated);
+    }
+
+    setServiceVendors((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
+
+    await logAction(
+      'SERVICE_VENDOR_UPDATED',
+      'Maintenance',
+      `Updated service vendor ${updated.vendorCode} (${updated.name}, Status: ${updated.status})`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { vendorCode: updated.vendorCode, status: updated.status },
+      }
+    );
+
+    return updated;
+  };
+
+  const getMaintenanceDashboardMetrics: DataContextType['getMaintenanceDashboardMetrics'] =
+    useCallback(
+      (params) => {
+        return calculateMaintenanceDashboardMetrics({
+          requests: maintenanceRequests,
+          workOrders,
+          vendors: serviceVendors,
+          branchId: params?.branchId,
+          nowIso: params?.nowIso || new Date().toISOString(),
+        });
+      },
+      [maintenanceRequests, workOrders, serviceVendors]
+    );
+
+  // ============================================================================
+  // PHASE 61: BIOMEDICAL WASTE MANAGEMENT & DISPOSAL TRACKING
+  // ============================================================================
+
+  const buildWasteActor = useCallback((): WasteActorContext => {
+    const uid = firebaseUser?.uid || currentUser?.uid || currentUser?.id || '';
+    return {
+      uid,
+      name: currentUser?.name || 'Clinic Staff',
+      role: currentUser?.role || 'Receptionist',
+      status: currentUser?.status || 'active',
+      branchId: currentUser?.branchId || activeBranchId,
+      branchIds: currentUser?.branchIds,
+    };
+  }, [firebaseUser?.uid, currentUser, activeBranchId]);
+
+  const addWasteCategory: DataContextType['addWasteCategory'] = async (params) => {
+    assertOnlineForLiveWrite('create biomedical waste category');
+    const actor = buildWasteActor();
+
+    let created: WasteCategoryConfig;
+    try {
+      created = createWasteCategoryConfigDomain({
+        actor,
+        name: params.name,
+        categoryType: params.categoryType,
+        description: params.description,
+        segregationInstructions: params.segregationInstructions,
+        containerLabel: params.containerLabel,
+        defaultUnit: params.defaultUnit,
+        maxStorageHours: params.maxStorageHours,
+        active: params.active,
+        existingCategories: wasteCategories,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'create', 'wasteCategories', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteCategoryInFirestore(created);
+    }
+
+    setWasteCategories((prev) => [...prev, created]);
+
+    await logAction(
+      'WASTE_CATEGORY_CREATED',
+      'Biomedical Waste',
+      `Created waste category ${created.categoryCode} (${created.name} · ${created.categoryType})`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: { categoryCode: created.categoryCode, categoryType: created.categoryType },
+      }
+    );
+
+    return created;
+  };
+
+  const editWasteCategory: DataContextType['editWasteCategory'] = async (params) => {
+    assertOnlineForLiveWrite('update biomedical waste category');
+    const actor = buildWasteActor();
+    const existing = wasteCategories.find((c) => c.id === params.categoryId);
+    if (!existing) throw new Error('Waste category not found.');
+
+    let updated: WasteCategoryConfig;
+    try {
+      updated = updateWasteCategoryConfigDomain({
+        actor,
+        existing,
+        updates: {
+          ...(params.name !== undefined ? { name: params.name } : {}),
+          ...(params.categoryType !== undefined ? { categoryType: params.categoryType } : {}),
+          ...(params.description !== undefined ? { description: params.description } : {}),
+          ...(params.segregationInstructions !== undefined
+            ? { segregationInstructions: params.segregationInstructions }
+            : {}),
+          ...(params.containerLabel !== undefined ? { containerLabel: params.containerLabel } : {}),
+          ...(params.defaultUnit !== undefined ? { defaultUnit: params.defaultUnit } : {}),
+          ...(params.maxStorageHours !== undefined ? { maxStorageHours: params.maxStorageHours } : {}),
+          ...(params.active !== undefined ? { active: params.active } : {}),
+        },
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteCategoryInFirestore(updated);
+    }
+
+    setWasteCategories((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    await logAction(
+      'WASTE_CATEGORY_UPDATED',
+      'Biomedical Waste',
+      `Updated waste category ${updated.categoryCode} (${updated.name}, Active: ${updated.active})`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { categoryCode: updated.categoryCode, active: updated.active },
+      }
+    );
+
+    return updated;
+  };
+
+  const recordWasteCollection: DataContextType['recordWasteCollection'] = async (params) => {
+    assertOnlineForLiveWrite('record waste collection');
+    const actor = buildWasteActor();
+    const category = wasteCategories.find((c) => c.id === params.categoryId);
+    if (!category) throw new Error('Selected waste category not found.');
+
+    let created: WasteCollectionRecord;
+    try {
+      created = createWasteCollectionRecordDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        room: params.room,
+        collectionDate: params.collectionDate,
+        collectionTime: params.collectionTime,
+        category,
+        quantity: params.quantity,
+        unit: params.unit,
+        responsibleStaffUid: params.responsibleStaffUid,
+        responsibleStaffName: params.responsibleStaffName,
+        responsibleStaffRole: params.responsibleStaffRole,
+        remarks: params.remarks,
+        idempotencyKey: params.idempotencyKey,
+        existingCollections: wasteCollections,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'create', category.id, err.message);
+      }
+      throw err;
+    }
+
+    if (wasteCollections.some((c) => c.id === created.id)) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteCollectionInFirestore(created);
+    }
+
+    setWasteCollections((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+
+    await logAction(
+      'WASTE_COLLECTION_RECORDED',
+      'Biomedical Waste',
+      `Recorded collection ${created.collectionCode} (${created.quantity} ${created.unit} ${created.categoryName} from ${created.department} / ${created.room})`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: {
+          collectionCode: created.collectionCode,
+          branchId: created.branchId,
+          categoryId: created.categoryId,
+          quantity: created.quantity,
+          unit: created.unit,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Waste Collection Recorded: ${created.collectionCode}`,
+      message: `${created.quantity} ${created.unit} of ${created.categoryName} collected from ${created.department} (${created.room}).`,
+      type: 'waste_collection_recorded',
+      category: 'biomedical_waste',
+      relatedRecordId: created.id,
+      actionModule: 'biomedicalWaste',
+      priority: 'normal',
+      dedupKey: `waste_col_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const verifyWasteCollection: DataContextType['verifyWasteCollection'] = async (params) => {
+    assertOnlineForLiveWrite('verify waste collection');
+    const actor = buildWasteActor();
+    const existing = wasteCollections.find((c) => c.id === params.collectionId);
+    if (!existing) throw new Error('Waste collection record not found.');
+
+    let updated: WasteCollectionRecord;
+    try {
+      updated = verifyWasteCollectionRecordDomain({
+        actor,
+        existing,
+        verificationNote: params.verificationNote,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteCollectionInFirestore(updated);
+    }
+
+    setWasteCollections((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    await logAction(
+      'WASTE_COLLECTION_VERIFIED',
+      'Biomedical Waste',
+      `Verified waste collection ${updated.collectionCode} (${updated.quantity} ${updated.unit} ${updated.categoryName})`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { collectionCode: updated.collectionCode, branchId: updated.branchId },
+      }
+    );
+
+    return updated;
+  };
+
+  const addWasteStorageLocation: DataContextType['addWasteStorageLocation'] = async (params) => {
+    assertOnlineForLiveWrite('create temporary waste storage location');
+    const actor = buildWasteActor();
+
+    let created: WasteStorageLocation;
+    try {
+      created = createWasteStorageLocationDomain({
+        actor,
+        name: params.name,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        roomOrArea: params.roomOrArea,
+        maxHoldingHours: params.maxHoldingHours,
+        capacityDescription: params.capacityDescription,
+        existingLocations: wasteStorageLocations,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'create', 'wasteStorageLocations', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteStorageLocationInFirestore(created);
+    }
+
+    setWasteStorageLocations((prev) => [...prev, created]);
+
+    await logAction(
+      'WASTE_STORAGE_LOCATION_CREATED',
+      'Biomedical Waste',
+      `Configured temporary storage ${created.locationCode} (${created.name} · ${created.roomOrArea})`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: { locationCode: created.locationCode, branchId: created.branchId },
+      }
+    );
+
+    return created;
+  };
+
+  const moveCollectionToTemporaryStorage: DataContextType['moveCollectionToTemporaryStorage'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('transfer waste collection to temporary storage');
+    const actor = buildWasteActor();
+    const collection = wasteCollections.find((c) => c.id === params.collectionId);
+    const storageLocation = wasteStorageLocations.find((l) => l.id === params.storageLocationId);
+    if (!collection) throw new Error('Waste collection record not found.');
+    if (!storageLocation) throw new Error('Temporary storage location not found.');
+
+    let result: {
+      updatedCollection: WasteCollectionRecord;
+      updatedStorageLocation: WasteStorageLocation;
+    };
+    try {
+      result = transferCollectionToTemporaryStorageDomain({
+        actor,
+        collection,
+        storageLocation,
+        note: params.note,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'edit', collection.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await transferWasteCollectionToStorageAtomicInFirestore(result);
+    }
+
+    setWasteCollections((prev) =>
+      prev.map((c) => (c.id === result.updatedCollection.id ? result.updatedCollection : c))
+    );
+    setWasteStorageLocations((prev) =>
+      prev.map((l) => (l.id === result.updatedStorageLocation.id ? result.updatedStorageLocation : l))
+    );
+
+    await logAction(
+      'WASTE_MOVED_TO_TEMP_STORAGE',
+      'Biomedical Waste',
+      `Transferred ${result.updatedCollection.collectionCode} to temporary storage ${storageLocation.locationCode} (${storageLocation.name}) — NOT disposed`,
+      actor.name,
+      {
+        targetId: result.updatedCollection.id,
+        metadata: {
+          collectionCode: result.updatedCollection.collectionCode,
+          storageLocationId: storageLocation.id,
+          branchId: collection.branchId,
+        },
+      }
+    );
+
+    return result;
+  };
+
+  const adjustWasteStorageStock: DataContextType['adjustWasteStorageStock'] = async (params) => {
+    assertOnlineForLiveWrite('adjust temporary waste storage stock');
+    const actor = buildWasteActor();
+    const storageLocation = wasteStorageLocations.find((l) => l.id === params.storageLocationId);
+    const category = wasteCategories.find((c) => c.id === params.categoryId);
+    if (!storageLocation) throw new Error('Temporary storage location not found.');
+    if (!category) throw new Error('Waste category not found.');
+
+    let updated: WasteStorageLocation;
+    try {
+      updated = adjustTemporaryStorageQuantityDomain({
+        actor,
+        storageLocation,
+        category,
+        deltaQuantity: params.deltaQuantity,
+        unit: params.unit,
+        reason: params.reason,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'edit', storageLocation.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteStorageLocationInFirestore(updated);
+    }
+
+    setWasteStorageLocations((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+
+    await logAction(
+      'WASTE_STORAGE_STOCK_ADJUSTED',
+      'Biomedical Waste',
+      `Audited storage adjustment at ${updated.locationCode} for ${category.name} (${params.deltaQuantity > 0 ? '+' : ''}${params.deltaQuantity} ${params.unit}): ${params.reason}`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: {
+          locationCode: updated.locationCode,
+          categoryId: category.id,
+          deltaQuantity: params.deltaQuantity,
+        },
+      }
+    );
+
+    return updated;
+  };
+
+  const registerWasteAgency: DataContextType['registerWasteAgency'] = async (params) => {
+    assertOnlineForLiveWrite('register waste collection agency');
+    const actor = buildWasteActor();
+
+    let created: WasteAgencyVendor;
+    try {
+      created = createWasteAgencyVendorDomain({
+        actor,
+        name: params.name,
+        authorizationReference: params.authorizationReference,
+        contactPerson: params.contactPerson,
+        phone: params.phone,
+        email: params.email,
+        address: params.address,
+        branchIds: params.branchIds,
+        acceptedCategoryIds: params.acceptedCategoryIds,
+        serviceFeePaisePerPickup: params.serviceFeePaisePerPickup,
+        notes: params.notes,
+        existingAgencies: wasteAgencies,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'create', 'wasteAgencies', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteAgencyInFirestore(created);
+    }
+
+    setWasteAgencies((prev) => [created, ...prev]);
+
+    await logAction(
+      'WASTE_AGENCY_REGISTERED',
+      'Biomedical Waste',
+      `Registered authorized waste agency ${created.agencyCode} (${created.name} · Ref: ${created.authorizationReference})`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: { agencyCode: created.agencyCode, branchIds: created.branchIds },
+      }
+    );
+
+    return created;
+  };
+
+  const editWasteAgency: DataContextType['editWasteAgency'] = async (params) => {
+    assertOnlineForLiveWrite('update waste collection agency');
+    const actor = buildWasteActor();
+    const existing = wasteAgencies.find((a) => a.id === params.agencyId);
+    if (!existing) throw new Error('Waste agency not found.');
+
+    let updated: WasteAgencyVendor;
+    try {
+      updated = updateWasteAgencyVendorDomain({
+        actor,
+        existing,
+        updates: {
+          ...(params.name !== undefined ? { name: params.name } : {}),
+          ...(params.authorizationReference !== undefined
+            ? { authorizationReference: params.authorizationReference }
+            : {}),
+          ...(params.contactPerson !== undefined ? { contactPerson: params.contactPerson } : {}),
+          ...(params.phone !== undefined ? { phone: params.phone } : {}),
+          ...(params.email !== undefined ? { email: params.email } : {}),
+          ...(params.address !== undefined ? { address: params.address } : {}),
+          ...(params.branchIds !== undefined ? { branchIds: params.branchIds } : {}),
+          ...(params.acceptedCategoryIds !== undefined
+            ? { acceptedCategoryIds: params.acceptedCategoryIds }
+            : {}),
+          ...(params.serviceFeePaisePerPickup !== undefined
+            ? { serviceFeePaisePerPickup: params.serviceFeePaisePerPickup }
+            : {}),
+          ...(params.active !== undefined ? { active: params.active } : {}),
+          ...(params.notes !== undefined ? { notes: params.notes } : {}),
+        },
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteAgencyInFirestore(updated);
+    }
+
+    setWasteAgencies((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await logAction(
+      'WASTE_AGENCY_UPDATED',
+      'Biomedical Waste',
+      `Updated waste agency ${updated.agencyCode} (${updated.name}, Active: ${updated.active})`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { agencyCode: updated.agencyCode, active: updated.active },
+      }
+    );
+
+    return updated;
+  };
+
+  const createWasteHandover: DataContextType['createWasteHandover'] = async (params) => {
+    assertOnlineForLiveWrite('create authorized waste handover');
+    const actor = buildWasteActor();
+    const agency = wasteAgencies.find((a) => a.id === params.agencyId);
+    if (!agency) throw new Error('Selected waste collection agency not found.');
+    const selectedCols = wasteCollections.filter((c) => params.collectionIds.includes(c.id));
+    if (selectedCols.length !== params.collectionIds.length || selectedCols.length === 0) {
+      throw new Error('One or more selected waste collection records were not found.');
+    }
+
+    let result: {
+      handover: WasteHandoverRecord;
+      updatedCollections: WasteCollectionRecord[];
+      updatedStorageLocations: WasteStorageLocation[];
+    };
+    try {
+      result = createWasteHandoverRecordDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        agency,
+        collections: selectedCols,
+        storageLocations: wasteStorageLocations,
+        handoverDate: params.handoverDate,
+        handoverTime: params.handoverTime,
+        receivingPersonName: params.receivingPersonName,
+        manifestReferenceNumber: params.manifestReferenceNumber,
+        documentStorageKeys: params.documentStorageKeys,
+        serviceChargePaise: params.serviceChargePaise,
+        remarks: params.remarks,
+        idempotencyKey: params.idempotencyKey,
+        existingHandovers: wasteHandovers,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'approve', agency.id, err.message);
+      }
+      throw err;
+    }
+
+    if (wasteHandovers.some((h) => h.id === result.handover.id)) {
+      return result.handover;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await createWasteHandoverAtomicInFirestore(result);
+    }
+
+    const updatedColMap = new Map(result.updatedCollections.map((c) => [c.id, c]));
+    const updatedLocMap = new Map(result.updatedStorageLocations.map((l) => [l.id, l]));
+
+    setWasteHandovers((prev) => [result.handover, ...prev.filter((h) => h.id !== result.handover.id)]);
+    setWasteCollections((prev) => prev.map((c) => updatedColMap.get(c.id) || c));
+    if (updatedLocMap.size > 0) {
+      setWasteStorageLocations((prev) => prev.map((l) => updatedLocMap.get(l.id) || l));
+    }
+
+    await logAction(
+      'WASTE_HANDOVER_CREATED',
+      'Biomedical Waste',
+      `Approved handover ${result.handover.handoverCode} (${result.handover.quantity} ${result.handover.unit} ${result.handover.categoryName} to ${agency.name}, Manifest: ${result.handover.manifestReferenceNumber})`,
+      actor.name,
+      {
+        targetId: result.handover.id,
+        metadata: {
+          handoverCode: result.handover.handoverCode,
+          branchId: result.handover.branchId,
+          agencyId: agency.id,
+          serviceChargePaise: result.handover.serviceChargePaise,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Accountant'],
+      title: `Waste Handover Dispatched: ${result.handover.handoverCode}`,
+      message: `${result.handover.quantity} ${result.handover.unit} of ${result.handover.categoryName} handed over to ${agency.name} (Manifest ${result.handover.manifestReferenceNumber}). Disposal confirmation pending.`,
+      type: 'waste_handover_created',
+      category: 'biomedical_waste',
+      relatedRecordId: result.handover.id,
+      actionModule: 'biomedicalWaste',
+      priority: 'normal',
+      dedupKey: `waste_ho_${result.handover.id}`,
+    });
+
+    return result.handover;
+  };
+
+  const confirmClinicWasteDisposal: DataContextType['confirmClinicWasteDisposal'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('confirm biomedical waste disposal');
+    const actor = buildWasteActor();
+    const handover = wasteHandovers.find((h) => h.id === params.handoverId);
+    if (!handover) throw new Error('Waste handover record not found.');
+
+    let result: {
+      disposal: WasteDisposalRecord;
+      updatedHandover: WasteHandoverRecord;
+      updatedCollections: WasteCollectionRecord[];
+    };
+    try {
+      result = confirmWasteDisposalDomain({
+        actor,
+        handover,
+        linkedCollections: wasteCollections,
+        disposalDate: params.disposalDate,
+        disposalMethodReference: params.disposalMethodReference,
+        certificateOrManifestRef: params.certificateOrManifestRef,
+        documentStorageKeys: params.documentStorageKeys,
+        disposalFeePaise: params.disposalFeePaise,
+        remarks: params.remarks,
+        idempotencyKey: params.idempotencyKey,
+        existingDisposals: wasteDisposals,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'approve', handover.id, err.message);
+      }
+      throw err;
+    }
+
+    if (wasteDisposals.some((d) => d.id === result.disposal.id)) {
+      return result.disposal;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await confirmWasteDisposalAtomicInFirestore(result);
+    }
+
+    const updatedColMap = new Map(result.updatedCollections.map((c) => [c.id, c]));
+    setWasteDisposals((prev) => [result.disposal, ...prev.filter((d) => d.id !== result.disposal.id)]);
+    setWasteHandovers((prev) =>
+      prev.map((h) => (h.id === result.updatedHandover.id ? result.updatedHandover : h))
+    );
+    setWasteCollections((prev) => prev.map((c) => updatedColMap.get(c.id) || c));
+
+    await logAction(
+      'WASTE_DISPOSAL_CONFIRMED',
+      'Biomedical Waste',
+      `Confirmed disposal ${result.disposal.disposalCode} for handover ${handover.handoverCode} (Ref: ${result.disposal.certificateOrManifestRef})`,
+      actor.name,
+      {
+        targetId: result.disposal.id,
+        metadata: {
+          disposalCode: result.disposal.disposalCode,
+          handoverCode: handover.handoverCode,
+          branchId: result.disposal.branchId,
+          disposalFeePaise: result.disposal.disposalFeePaise,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Accountant'],
+      title: `Waste Disposal Confirmed: ${result.disposal.disposalCode}`,
+      message: `Verified disposal recorded for handover ${handover.handoverCode} (${result.disposal.quantity} ${result.disposal.unit} ${result.disposal.categoryName}, Ref: ${result.disposal.certificateOrManifestRef}).`,
+      type: 'waste_disposal_confirmed',
+      category: 'biomedical_waste',
+      relatedRecordId: result.disposal.id,
+      actionModule: 'biomedicalWaste',
+      priority: 'normal',
+      dedupKey: `waste_disp_${result.disposal.id}`,
+    });
+
+    return result.disposal;
+  };
+
+  const flagClinicHandoverException: DataContextType['flagClinicHandoverException'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('flag waste handover exception');
+    const actor = buildWasteActor();
+    const handover = wasteHandovers.find((h) => h.id === params.handoverId);
+    if (!handover) throw new Error('Waste handover record not found.');
+
+    let result: {
+      updatedHandover: WasteHandoverRecord;
+      updatedCollections: WasteCollectionRecord[];
+    };
+    try {
+      result = flagHandoverExceptionDomain({
+        actor,
+        handover,
+        linkedCollections: wasteCollections,
+        reason: params.reason,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'edit', handover.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await updateWasteHandoverExceptionAtomicInFirestore(result);
+    }
+
+    const updatedColMap = new Map(result.updatedCollections.map((c) => [c.id, c]));
+    setWasteHandovers((prev) =>
+      prev.map((h) => (h.id === result.updatedHandover.id ? result.updatedHandover : h))
+    );
+    setWasteCollections((prev) => prev.map((c) => updatedColMap.get(c.id) || c));
+
+    await logAction(
+      'WASTE_HANDOVER_EXCEPTION_FLAGGED',
+      'Biomedical Waste',
+      `Flagged exception on handover ${handover.handoverCode}: ${params.reason}`,
+      actor.name,
+      {
+        targetId: handover.id,
+        metadata: { handoverCode: handover.handoverCode, branchId: handover.branchId },
+      }
+    );
+
+    return result.updatedHandover;
+  };
+
+  const saveWasteChecklist: DataContextType['saveWasteChecklist'] = async (params) => {
+    assertOnlineForLiveWrite('save internal waste operational checklist');
+    const actor = buildWasteActor();
+
+    let created: WasteComplianceChecklistRecord;
+    try {
+      created = createWasteComplianceChecklistDomain({
+        actor,
+        title: params.title,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        inspectionDate: params.inspectionDate,
+        items: params.items,
+        completeNow: params.completeNow,
+        existingChecklists: wasteChecklists,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'create', 'wasteComplianceChecklists', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteChecklistInFirestore(created);
+    }
+
+    setWasteChecklists((prev) => [created, ...prev]);
+
+    await logAction(
+      'WASTE_CHECKLIST_SAVED',
+      'Biomedical Waste',
+      `Saved internal operational checklist ${created.checklistCode} (${created.title} · ${created.status})`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: {
+          checklistCode: created.checklistCode,
+          branchId: created.branchId,
+          immutableSnapshot: created.immutableSnapshot,
+        },
+      }
+    );
+
+    return created;
+  };
+
+  const reportWasteException: DataContextType['reportWasteException'] = async (params) => {
+    assertOnlineForLiveWrite('report biomedical waste exception');
+    const actor = buildWasteActor();
+
+    let created: WasteComplianceExceptionRecord;
+    try {
+      created = reportWasteComplianceExceptionDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        exceptionType: params.exceptionType,
+        severity: params.severity,
+        description: params.description,
+        linkedCollectionId: params.linkedCollectionId,
+        linkedHandoverId: params.linkedHandoverId,
+        linkedStorageLocationId: params.linkedStorageLocationId,
+        idempotencyKey: params.idempotencyKey,
+        existingExceptions: wasteExceptions,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'create', 'wasteExceptions', err.message);
+      }
+      throw err;
+    }
+
+    if (wasteExceptions.some((e) => e.id === created.id)) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteExceptionInFirestore(created);
+    }
+
+    setWasteExceptions((prev) => [created, ...prev.filter((e) => e.id !== created.id)]);
+
+    await logAction(
+      'WASTE_EXCEPTION_REPORTED',
+      'Biomedical Waste',
+      `Reported waste exception ${created.exceptionCode} ([${created.severity}] ${created.exceptionType} in ${created.department})`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: {
+          exceptionCode: created.exceptionCode,
+          severity: created.severity,
+          branchId: created.branchId,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Waste Exception Reported: ${created.exceptionCode}`,
+      message: `[${created.severity}] ${created.exceptionType} in ${created.department}: ${created.description.slice(0, 140)}`,
+      type: 'waste_exception_reported',
+      category: 'biomedical_waste',
+      relatedRecordId: created.id,
+      actionModule: 'biomedicalWaste',
+      priority: created.severity === 'Critical' || created.severity === 'High' ? 'high' : 'normal',
+      dedupKey: `waste_ex_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const assignWasteExceptionAction: DataContextType['assignWasteExceptionAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('assign corrective action for waste exception');
+    const actor = buildWasteActor();
+    const existing = wasteExceptions.find((e) => e.id === params.exceptionId);
+    if (!existing) throw new Error('Waste compliance exception not found.');
+
+    let updated: WasteComplianceExceptionRecord;
+    try {
+      updated = assignWasteCorrectiveActionDomain({
+        actor,
+        existing,
+        assigneeUid: params.assigneeUid,
+        assigneeName: params.assigneeName,
+        assigneeRole: params.assigneeRole,
+        correctiveActionPlan: params.correctiveActionPlan,
+        targetResolutionDate: params.targetResolutionDate,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteExceptionInFirestore(updated);
+    }
+
+    setWasteExceptions((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+
+    await logAction(
+      'WASTE_CORRECTIVE_ACTION_ASSIGNED',
+      'Biomedical Waste',
+      `Assigned corrective action on ${updated.exceptionCode} to ${updated.assignedToName} (due ${updated.targetResolutionDate})`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { exceptionCode: updated.exceptionCode, assignedToUid: updated.assignedToUid },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor', params.assigneeRole],
+      title: `Corrective Action Assigned: ${updated.exceptionCode}`,
+      message: `Assigned to ${updated.assignedToName} (due ${updated.targetResolutionDate}): ${updated.correctiveActionPlan?.slice(0, 120)}`,
+      type: 'waste_corrective_action_assigned',
+      category: 'biomedical_waste',
+      relatedRecordId: updated.id,
+      actionModule: 'biomedicalWaste',
+      priority: updated.severity === 'Critical' || updated.severity === 'High' ? 'high' : 'normal',
+      dedupKey: `waste_ca_${updated.id}_${updated.updatedAt}`,
+    });
+
+    return updated;
+  };
+
+  const resolveWasteException: DataContextType['resolveWasteException'] = async (params) => {
+    assertOnlineForLiveWrite('resolve waste compliance exception');
+    const actor = buildWasteActor();
+    const existing = wasteExceptions.find((e) => e.id === params.exceptionId);
+    if (!existing) throw new Error('Waste compliance exception not found.');
+
+    let updated: WasteComplianceExceptionRecord;
+    try {
+      updated = resolveWasteComplianceExceptionDomain({
+        actor,
+        existing,
+        resolutionNotes: params.resolutionNotes,
+        resolutionEvidenceKeys: params.resolutionEvidenceKeys,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteExceptionInFirestore(updated);
+    }
+
+    setWasteExceptions((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+
+    await logAction(
+      'WASTE_EXCEPTION_RESOLVED',
+      'Biomedical Waste',
+      `Resolved waste exception ${updated.exceptionCode}: ${updated.resolutionNotes}`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { exceptionCode: updated.exceptionCode },
+      }
+    );
+
+    return updated;
+  };
+
+  const closeWasteException: DataContextType['closeWasteException'] = async (params) => {
+    assertOnlineForLiveWrite('close waste compliance exception');
+    const actor = buildWasteActor();
+    const existing = wasteExceptions.find((e) => e.id === params.exceptionId);
+    if (!existing) throw new Error('Waste compliance exception not found.');
+
+    let updated: WasteComplianceExceptionRecord;
+    try {
+      updated = closeWasteComplianceExceptionDomain({
+        actor,
+        existing,
+        closureNote: params.closureNote,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('biomedicalWaste', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveWasteExceptionInFirestore(updated);
+    }
+
+    setWasteExceptions((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+
+    await logAction(
+      'WASTE_EXCEPTION_CLOSED',
+      'Biomedical Waste',
+      `Closed and locked waste compliance exception ${updated.exceptionCode}`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { exceptionCode: updated.exceptionCode },
+      }
+    );
+
+    return updated;
+  };
+
+  const getWasteDashboardMetrics: DataContextType['getWasteDashboardMetrics'] = useCallback(
+    (params) => {
+      return computeWasteDashboardMetrics({
+        categories: wasteCategories,
+        collections: wasteCollections,
+        storageLocations: wasteStorageLocations,
+        handovers: wasteHandovers,
+        disposals: wasteDisposals,
+        exceptions: wasteExceptions,
+        branchFilter: params?.branchId,
+        nowIso: params?.nowIso || new Date().toISOString(),
+      });
+    },
+    [
+      wasteCategories,
+      wasteCollections,
+      wasteStorageLocations,
+      wasteHandovers,
+      wasteDisposals,
+      wasteExceptions,
+    ]
+  );
+
+  // ============================================================================
+  // PHASE 62: CLINIC FIRE SAFETY, EMERGENCY PREPAREDNESS & INCIDENT MANAGEMENT
+  // ============================================================================
+
+  const buildEmergencyActor = useCallback((): EmergencyActorContext => {
+    const uid = firebaseUser?.uid || currentUser?.uid || currentUser?.id || '';
+    return {
+      uid,
+      name: currentUser?.name || 'Clinic Staff',
+      role: currentUser?.role || 'Receptionist',
+      status: currentUser?.status || 'active',
+      branchId: currentUser?.branchId || activeBranchId,
+      branchIds: currentUser?.branchIds,
+    };
+  }, [firebaseUser?.uid, currentUser, activeBranchId]);
+
+  const saveBranchEmergencyProfile: DataContextType['saveBranchEmergencyProfile'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('save branch emergency preparedness profile');
+    const actor = buildEmergencyActor();
+    const targetBranch = branches.find((b) => b.id === (params.branchId || activeBranchId)) || {
+      id: params.branchId || activeBranchId,
+      name: params.branchId || activeBranchId,
+    };
+    const existingProfile = emergencyProfiles.find((p) => p.branchId === targetBranch.id);
+
+    let saved: BranchEmergencyProfile;
+    try {
+      saved = upsertBranchEmergencyProfileDomain({
+        actor,
+        branch: targetBranch,
+        existingProfile,
+        existingProfiles: emergencyProfiles,
+        emergencyContacts: params.emergencyContacts,
+        escalationNotes: params.escalationNotes,
+        procedures: params.procedures,
+        assemblyPoints: params.assemblyPoints,
+        evacuationRoutes: params.evacuationRoutes,
+        emergencyExits: params.emergencyExits,
+        internalComplianceDisclaimer: params.internalComplianceDisclaimer,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'edit', targetBranch.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveBranchEmergencyProfileInFirestore(saved);
+    }
+
+    setEmergencyProfiles((prev) => {
+      const idx = prev.findIndex((p) => p.id === saved.id);
+      if (idx >= 0) {
+        return prev.map((p) => (p.id === saved.id ? saved : p));
+      }
+      return [...prev, saved];
+    });
+
+    await logAction(
+      'EMERGENCY_PROFILE_SAVED',
+      'Fire Safety & Emergency',
+      `Updated branch emergency preparedness profile ${saved.profileCode} for ${saved.branchName}`,
+      actor.name,
+      {
+        targetId: saved.id,
+        metadata: { branchId: saved.branchId, profileCode: saved.profileCode },
+      }
+    );
+
+    return saved;
+  };
+
+  const addEmergencyEquipment: DataContextType['addEmergencyEquipment'] = async (params) => {
+    assertOnlineForLiveWrite('register fire safety equipment');
+    const actor = buildEmergencyActor();
+    const linkedAsset = params.linkedAssetId
+      ? clinicAssets.find((a) => a.id === params.linkedAssetId)
+      : undefined;
+
+    let created: EmergencyEquipmentRecord;
+    try {
+      created = registerEmergencyEquipmentDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        location: params.location,
+        name: params.name,
+        equipmentType: params.equipmentType,
+        serialNumber: params.serialNumber,
+        capacityOrSpec: params.capacityOrSpec,
+        linkedAsset,
+        lastInspectionDate: params.lastInspectionDate,
+        nextInspectionDate: params.nextInspectionDate,
+        inspectionIntervalDays: params.inspectionIntervalDays,
+        notes: params.notes,
+        existingEquipment: emergencyEquipment,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'create', 'emergencyEquipment', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveEmergencyEquipmentInFirestore(created);
+    }
+
+    setEmergencyEquipment((prev) => [created, ...prev]);
+
+    await logAction(
+      'EMERGENCY_EQUIPMENT_REGISTERED',
+      'Fire Safety & Emergency',
+      `Registered safety equipment ${created.equipmentCode} (${created.name} · ${created.equipmentType})`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: {
+          equipmentCode: created.equipmentCode,
+          branchId: created.branchId,
+          linkedAssetId: created.linkedAssetId,
+        },
+      }
+    );
+
+    return created;
+  };
+
+  const flagEmergencyEquipmentDeficiency: DataContextType['flagEmergencyEquipmentDeficiency'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('flag fire safety equipment deficiency');
+    const actor = buildEmergencyActor();
+    const existing = emergencyEquipment.find((e) => e.id === params.equipmentId);
+    if (!existing) throw new Error('Safety equipment record not found.');
+    const linkedAsset = existing.linkedAssetId
+      ? clinicAssets.find((a) => a.id === existing.linkedAssetId)
+      : undefined;
+
+    let result: {
+      updatedEquipment: EmergencyEquipmentRecord;
+      maintenanceRequest: MaintenanceRequestRecord;
+    };
+    try {
+      result = flagEquipmentDeficiencyWithMaintenanceDomain({
+        actor,
+        equipment: existing,
+        deficiencyDescription: params.deficiencyDescription,
+        priority: params.priority,
+        linkedAsset,
+        existingMaintenanceRequests: maintenanceRequests,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|access denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await flagEmergencyEquipmentDeficiencyAtomicInFirestore(result);
+    }
+
+    setEmergencyEquipment((prev) =>
+      prev.map((e) => (e.id === result.updatedEquipment.id ? result.updatedEquipment : e))
+    );
+    setMaintenanceRequests((prev) => [
+      result.maintenanceRequest,
+      ...prev.filter((r) => r.id !== result.maintenanceRequest.id),
+    ]);
+
+    await logAction(
+      'EMERGENCY_EQUIPMENT_DEFICIENCY_REPORTED',
+      'Fire Safety & Emergency',
+      `Reported deficiency on ${result.updatedEquipment.equipmentCode}; triggered Maintenance Request ${result.maintenanceRequest.requestCode}`,
+      actor.name,
+      {
+        targetId: result.updatedEquipment.id,
+        metadata: {
+          equipmentCode: result.updatedEquipment.equipmentCode,
+          maintenanceRequestCode: result.maintenanceRequest.requestCode,
+          branchId: result.updatedEquipment.branchId,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Safety Equipment Maintenance Requested: ${result.updatedEquipment.equipmentCode}`,
+      message: `${result.updatedEquipment.name} requires maintenance (${result.maintenanceRequest.requestCode}). Explicit safety verification required after repair.`,
+      type: 'maintenance_request_created',
+      category: 'emergency_safety',
+      relatedRecordId: result.updatedEquipment.id,
+      actionModule: 'emergencySafety',
+      priority: 'high',
+      dedupKey: `safety_eq_def_${result.maintenanceRequest.id}`,
+    });
+
+    return result;
+  };
+
+  const verifyEmergencyEquipmentAfterMaintenance: DataContextType['verifyEmergencyEquipmentAfterMaintenance'] =
+    async (params) => {
+      assertOnlineForLiveWrite('verify fire safety equipment after maintenance');
+      const actor = buildEmergencyActor();
+      const existing = emergencyEquipment.find((e) => e.id === params.equipmentId);
+      if (!existing) throw new Error('Safety equipment record not found.');
+
+      let verified: EmergencyEquipmentRecord;
+      try {
+        verified = verifyEmergencyEquipmentSafeDomain({
+          actor,
+          equipment: existing,
+          nextInspectionDate: params.nextInspectionDate,
+          verificationNotes: params.verificationNotes,
+        });
+      } catch (err) {
+        if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+          await logAccessDenied('emergencySafety', 'approve', existing.id, err.message);
+        }
+        throw err;
+      }
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveEmergencyEquipmentInFirestore(verified);
+      }
+
+      setEmergencyEquipment((prev) =>
+        prev.map((e) => (e.id === verified.id ? verified : e))
+      );
+
+      await logAction(
+        'EMERGENCY_EQUIPMENT_VERIFIED_SAFE',
+        'Fire Safety & Emergency',
+        `Verified safety equipment ${verified.equipmentCode} operational after maintenance/check`,
+        actor.name,
+        {
+          targetId: verified.id,
+          metadata: { equipmentCode: verified.equipmentCode, branchId: verified.branchId },
+        }
+      );
+
+      return verified;
+    };
+
+  const scheduleFireSafetyInspection: DataContextType['scheduleFireSafetyInspection'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('schedule fire safety inspection');
+    const actor = buildEmergencyActor();
+
+    let created: FireSafetyInspectionRecord;
+    try {
+      created = createFireSafetyInspectionDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        title: params.title,
+        inspectionMode: params.inspectionMode,
+        scheduledDate: params.scheduledDate,
+        checklistItems: params.checklistItems,
+        responsibleStaffUid: params.responsibleStaffUid,
+        responsibleStaffName: params.responsibleStaffName,
+        responsibleStaffRole: params.responsibleStaffRole,
+        equipmentIdsInspected: params.equipmentIdsInspected,
+        existingInspections: fireSafetyInspections,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'create', 'fireSafetyInspections', err.message);
+      }
+      throw err;
+    }
+
+    if (fireSafetyInspections.some((i) => i.id === created.id)) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveFireSafetyInspectionInFirestore(created);
+    }
+
+    setFireSafetyInspections((prev) => [created, ...prev]);
+
+    await logAction(
+      'FIRE_SAFETY_INSPECTION_SCHEDULED',
+      'Fire Safety & Emergency',
+      `Created ${created.inspectionMode} inspection ${created.inspectionCode} (${created.title}) for ${created.scheduledDate}`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: { inspectionCode: created.inspectionCode, branchId: created.branchId },
+      }
+    );
+
+    await createNotification({
+      recipientUid: created.responsibleStaffUid,
+      recipientRoles: ['Admin'],
+      title: `Fire Safety Inspection Scheduled: ${created.inspectionCode}`,
+      message: `${created.title} (${created.department}) scheduled for ${created.scheduledDate}.`,
+      type: 'emergency_inspection_scheduled',
+      category: 'emergency_safety',
+      relatedRecordId: created.id,
+      actionModule: 'emergencySafety',
+      dedupKey: `fs_insp_sched_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const startFireSafetyInspectionRun: DataContextType['startFireSafetyInspectionRun'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('start fire safety inspection');
+    const actor = buildEmergencyActor();
+    const existing = fireSafetyInspections.find((i) => i.id === params.inspectionId);
+    if (!existing) throw new Error('Fire safety inspection not found.');
+
+    let updated: FireSafetyInspectionRecord;
+    try {
+      updated = startFireSafetyInspectionDomain({ actor, inspection: existing });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveFireSafetyInspectionInFirestore(updated);
+    }
+
+    setFireSafetyInspections((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    return updated;
+  };
+
+  const submitFireSafetyInspectionFindings: DataContextType['submitFireSafetyInspectionFindings'] =
+    async (params) => {
+      assertOnlineForLiveWrite('submit fire safety inspection findings');
+      const actor = buildEmergencyActor();
+      const existing = fireSafetyInspections.find((i) => i.id === params.inspectionId);
+      if (!existing) throw new Error('Fire safety inspection not found.');
+
+      let updated: FireSafetyInspectionRecord;
+      try {
+        updated = submitFireSafetyInspectionFindingsDomain({
+          actor,
+          inspection: existing,
+          checklistItems: params.checklistItems,
+          observations: params.observations,
+          deficienciesSummary: params.deficienciesSummary,
+          outcome: params.outcome,
+        });
+      } catch (err) {
+        if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+          await logAccessDenied('emergencySafety', 'edit', existing.id, err.message);
+        }
+        throw err;
+      }
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveFireSafetyInspectionInFirestore(updated);
+      }
+
+      setFireSafetyInspections((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+
+      await logAction(
+        updated.status === 'Failed'
+          ? 'FIRE_SAFETY_INSPECTION_FAILED'
+          : 'FIRE_SAFETY_INSPECTION_FINDINGS_SUBMITTED',
+        'Fire Safety & Emergency',
+        `Submitted findings for ${updated.inspectionCode} (${updated.status}, Verified: ${updated.verifiedPassed})`,
+        actor.name,
+        {
+          targetId: updated.id,
+          metadata: { inspectionCode: updated.inspectionCode, status: updated.status },
+        }
+      );
+
+      if (updated.status === 'Failed') {
+        await createNotification({
+          recipientRoles: ['Admin', 'Doctor'],
+          title: `Fire Safety Inspection Failed: ${updated.inspectionCode}`,
+          message: `${updated.title} failed inspection in ${updated.department}. Corrective actions required.`,
+          type: 'emergency_inspection_failed',
+          category: 'emergency_safety',
+          relatedRecordId: updated.id,
+          actionModule: 'emergencySafety',
+          priority: 'high',
+          dedupKey: `fs_insp_fail_${updated.id}`,
+        });
+      }
+
+      return updated;
+    };
+
+  const verifyAndPassFireSafetyInspection: DataContextType['verifyAndPassFireSafetyInspection'] =
+    async (params) => {
+      assertOnlineForLiveWrite('verify fire safety inspection');
+      const actor = buildEmergencyActor();
+      const existing = fireSafetyInspections.find((i) => i.id === params.inspectionId);
+      if (!existing) throw new Error('Fire safety inspection not found.');
+
+      let verifiedResult: {
+        verifiedInspection: FireSafetyInspectionRecord;
+        updatedEquipmentList: EmergencyEquipmentRecord[];
+      };
+      try {
+        verifiedResult = verifyAndPassFireSafetyInspectionDomain({
+          actor,
+          inspection: existing,
+          equipmentList: emergencyEquipment,
+          verificationNotes: params.verificationNotes,
+        });
+      } catch (err) {
+        if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+          await logAccessDenied('emergencySafety', 'approve', existing.id, err.message);
+        }
+        throw err;
+      }
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await verifyFireSafetyInspectionAtomicInFirestore(verifiedResult);
+      }
+
+      setFireSafetyInspections((prev) =>
+        prev.map((i) =>
+          i.id === verifiedResult.verifiedInspection.id ? verifiedResult.verifiedInspection : i
+        )
+      );
+      if (verifiedResult.updatedEquipmentList.length > 0) {
+        setEmergencyEquipment((prev) =>
+          prev.map((eq) => verifiedResult.updatedEquipmentList.find((u) => u.id === eq.id) || eq)
+        );
+      }
+
+      await logAction(
+        'FIRE_SAFETY_INSPECTION_VERIFIED',
+        'Fire Safety & Emergency',
+        `Authorized verification passed for fire safety inspection ${verifiedResult.verifiedInspection.inspectionCode}`,
+        actor.name,
+        {
+          targetId: verifiedResult.verifiedInspection.id,
+          metadata: {
+            inspectionCode: verifiedResult.verifiedInspection.inspectionCode,
+            updatedEquipmentCount: verifiedResult.updatedEquipmentList.length,
+          },
+        }
+      );
+
+      await createNotification({
+        recipientRoles: ['Admin', 'Doctor'],
+        title: `Fire Safety Inspection Verified: ${verifiedResult.verifiedInspection.inspectionCode}`,
+        message: `${verifiedResult.verifiedInspection.title} verified passed by ${actor.name}.`,
+        type: 'emergency_inspection_verified',
+        category: 'emergency_safety',
+        relatedRecordId: verifiedResult.verifiedInspection.id,
+        actionModule: 'emergencySafety',
+        dedupKey: `fs_insp_ver_${verifiedResult.verifiedInspection.id}`,
+      });
+
+      return verifiedResult.verifiedInspection;
+    };
+
+  const cancelFireSafetyInspection: DataContextType['cancelFireSafetyInspection'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('cancel fire safety inspection');
+    const actor = buildEmergencyActor();
+    const existing = fireSafetyInspections.find((i) => i.id === params.inspectionId);
+    if (!existing) throw new Error('Fire safety inspection not found.');
+
+    let cancelled: FireSafetyInspectionRecord;
+    try {
+      cancelled = cancelFireSafetyInspectionDomain({
+        actor,
+        inspection: existing,
+        reason: params.reason,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'cancel', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveFireSafetyInspectionInFirestore(cancelled);
+    }
+
+    setFireSafetyInspections((prev) =>
+      prev.map((i) => (i.id === cancelled.id ? cancelled : i))
+    );
+
+    await logAction(
+      'FIRE_SAFETY_INSPECTION_CANCELLED',
+      'Fire Safety & Emergency',
+      `Cancelled fire safety inspection ${cancelled.inspectionCode}: ${cancelled.cancellationReason}`,
+      actor.name,
+      {
+        targetId: cancelled.id,
+        metadata: { inspectionCode: cancelled.inspectionCode },
+      }
+    );
+
+    return cancelled;
+  };
+
+  const reportEmergencyIncident: DataContextType['reportEmergencyIncident'] = async (params) => {
+    assertOnlineForLiveWrite('report clinic emergency incident');
+    const actor = buildEmergencyActor();
+
+    let created: EmergencyIncidentRecord;
+    try {
+      created = reportEmergencyIncidentDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        roomOrLocation: params.roomOrLocation,
+        category: params.category,
+        incidentDate: params.incidentDate,
+        incidentTime: params.incidentTime,
+        severity: params.severity,
+        title: params.title,
+        description: params.description,
+        immediateResponse: params.immediateResponse,
+        peopleInvolvedOperationalSummary: params.peopleInvolvedOperationalSummary,
+        linkedEquipmentId: params.linkedEquipmentId,
+        attachmentStorageKeys: params.attachmentStorageKeys,
+        safetyCostPaise: params.safetyCostPaise,
+        existingIncidents: emergencyIncidents,
+        allowMultipleInSameRoom: params.allowMultipleInSameRoom,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        /permission denied|role scope denied|branch isolation/i.test(err.message)
+      ) {
+        await logAccessDenied('emergencySafety', 'create', 'emergencyIncidents', err.message);
+      }
+      throw err;
+    }
+
+    if (emergencyIncidents.some((i) => i.id === created.id)) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveEmergencyIncidentInFirestore(created);
+    }
+
+    setEmergencyIncidents((prev) => [created, ...prev]);
+
+    await logAction(
+      'EMERGENCY_INCIDENT_REPORTED',
+      'Fire Safety & Emergency',
+      `Reported [${created.severity}] incident ${created.incidentCode} (${created.category}) at ${created.department} / ${created.roomOrLocation}`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: {
+          incidentCode: created.incidentCode,
+          branchId: created.branchId,
+          category: created.category,
+          severity: created.severity,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Emergency Incident Reported: ${created.incidentCode}`,
+      message: `[${created.severity}] ${created.category} in ${created.department} (${created.roomOrLocation}): ${created.title}. Manual response & escalation review required.`,
+      type: 'emergency_incident_reported',
+      category: 'emergency_safety',
+      relatedRecordId: created.id,
+      actionModule: 'emergencySafety',
+      priority: created.severity === 'Critical' || created.severity === 'High' ? 'high' : 'normal',
+      dedupKey: `em_inc_rep_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const transitionEmergencyIncidentStatus: DataContextType['transitionEmergencyIncidentStatus'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update emergency incident status');
+      const actor = buildEmergencyActor();
+      const existing = emergencyIncidents.find((i) => i.id === params.incidentId);
+      if (!existing) throw new Error('Emergency incident not found.');
+
+      let updated: EmergencyIncidentRecord;
+      try {
+        updated = transitionEmergencyIncidentDomain({
+          actor,
+          incident: existing,
+          nextStatus: params.nextStatus,
+          assignedResponderUid: params.assignedResponderUid,
+          assignedResponderName: params.assignedResponderName,
+          assignedResponderRole: params.assignedResponderRole,
+          escalationLevel: params.escalationLevel,
+          escalationContactNotifiedName: params.escalationContactNotifiedName,
+          responseActionTaken: params.responseActionTaken,
+          resolutionNotes: params.resolutionNotes,
+          safetyCostPaise: params.safetyCostPaise,
+        });
+      } catch (err) {
+        if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+          await logAccessDenied('emergencySafety', 'edit', existing.id, err.message);
+        }
+        throw err;
+      }
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveEmergencyIncidentInFirestore(updated);
+      }
+
+      setEmergencyIncidents((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+
+      await logAction(
+        updated.status === 'Closed'
+          ? 'EMERGENCY_INCIDENT_CLOSED'
+          : 'EMERGENCY_INCIDENT_UPDATED',
+        'Fire Safety & Emergency',
+        `Updated emergency incident ${updated.incidentCode} from ${existing.status} to ${updated.status} (Escalation Level ${updated.escalationLevel})`,
+        actor.name,
+        {
+          targetId: updated.id,
+          metadata: {
+            incidentCode: updated.incidentCode,
+            status: updated.status,
+            escalationLevel: updated.escalationLevel,
+          },
+        }
+      );
+
+      if (updated.escalationLevel > existing.escalationLevel) {
+        await createNotification({
+          recipientRoles: ['Admin', 'Doctor'],
+          title: `Incident Escalated (L${updated.escalationLevel}): ${updated.incidentCode}`,
+          message: `Emergency incident ${updated.incidentCode} escalated in ${updated.department}. Contact noted: ${updated.escalationContactNotifiedName || 'Escalation Lead'}.`,
+          type: 'emergency_incident_escalated',
+          category: 'emergency_safety',
+          relatedRecordId: updated.id,
+          actionModule: 'emergencySafety',
+          priority: 'high',
+          dedupKey: `em_inc_esc_${updated.id}_l${updated.escalationLevel}`,
+        });
+      } else if (updated.status === 'Resolved' && existing.status !== 'Resolved') {
+        await createNotification({
+          recipientRoles: ['Admin', 'Doctor'],
+          title: `Emergency Incident Resolved: ${updated.incidentCode}`,
+          message: `Incident ${updated.incidentCode} resolved in ${updated.department}. Pending Admin final closure.`,
+          type: 'emergency_incident_resolved',
+          category: 'emergency_safety',
+          relatedRecordId: updated.id,
+          actionModule: 'emergencySafety',
+          dedupKey: `em_inc_res_${updated.id}`,
+        });
+      }
+
+      return updated;
+    };
+
+  const scheduleEmergencyDrill: DataContextType['scheduleEmergencyDrill'] = async (params) => {
+    assertOnlineForLiveWrite('schedule emergency drill');
+    const actor = buildEmergencyActor();
+    const previousDrill = params.previousDrillId
+      ? emergencyDrills.find((d) => d.id === params.previousDrillId)
+      : undefined;
+
+    let created: EmergencyDrillRecord;
+    try {
+      created = scheduleEmergencyDrillDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        drillType: params.drillType,
+        scenarioTitle: params.scenarioTitle,
+        scenarioDescription: params.scenarioDescription,
+        scheduledDate: params.scheduledDate,
+        scheduledTime: params.scheduledTime,
+        leadCoordinatorUid: params.leadCoordinatorUid,
+        leadCoordinatorName: params.leadCoordinatorName,
+        participatingStaffUids: params.participatingStaffUids,
+        participatingStaffNames: params.participatingStaffNames,
+        assemblyPointUsed: params.assemblyPointUsed,
+        previousDrill,
+        existingDrills: emergencyDrills,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'create', 'emergencyDrills', err.message);
+      }
+      throw err;
+    }
+
+    if (emergencyDrills.some((d) => d.id === created.id)) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveEmergencyDrillInFirestore(created);
+    }
+
+    setEmergencyDrills((prev) => [created, ...prev]);
+
+    await logAction(
+      'EMERGENCY_DRILL_SCHEDULED',
+      'Fire Safety & Emergency',
+      `Scheduled emergency drill ${created.drillCode} (${created.drillType}) for ${created.scheduledDate}`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: { drillCode: created.drillCode, branchId: created.branchId },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+      title: `Emergency Drill Scheduled: ${created.drillCode}`,
+      message: `${created.drillType} ("${created.scenarioTitle}") scheduled for ${created.scheduledDate} at ${created.scheduledTime}.`,
+      type: 'emergency_drill_scheduled',
+      category: 'emergency_safety',
+      relatedRecordId: created.id,
+      actionModule: 'emergencySafety',
+      dedupKey: `em_drill_sched_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const completeEmergencyDrill: DataContextType['completeEmergencyDrill'] = async (params) => {
+    assertOnlineForLiveWrite('complete emergency drill');
+    const actor = buildEmergencyActor();
+    const existing = emergencyDrills.find((d) => d.id === params.drillId);
+    if (!existing) throw new Error('Emergency drill record not found.');
+
+    const previousDrillId = params.previousDrillId || existing.previousDrillId;
+    const previousDrill = previousDrillId
+      ? emergencyDrills.find((d) => d.id === previousDrillId)
+      : undefined;
+
+    let completed: EmergencyDrillRecord;
+    try {
+      completed = completeEmergencyDrillDomain({
+        actor,
+        drill: existing,
+        evacuationDurationMinutes: params.evacuationDurationMinutes,
+        observations: params.observations,
+        findingsSummary: params.findingsSummary,
+        improvementNotes: params.improvementNotes,
+        participatingStaffUids: params.participatingStaffUids,
+        participatingStaffNames: params.participatingStaffNames,
+        previousDrill,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveEmergencyDrillInFirestore(completed);
+    }
+
+    setEmergencyDrills((prev) => prev.map((d) => (d.id === completed.id ? completed : d)));
+
+    await logAction(
+      'EMERGENCY_DRILL_COMPLETED',
+      'Fire Safety & Emergency',
+      `Completed emergency drill ${completed.drillCode} (${completed.participatingStaffUids.length} participants)`,
+      actor.name,
+      {
+        targetId: completed.id,
+        metadata: {
+          drillCode: completed.drillCode,
+          evacuationDurationMinutes: completed.evacuationDurationMinutes,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Emergency Drill Completed: ${completed.drillCode}`,
+      message: `${completed.scenarioTitle} completed. ${completed.comparisonNotes || completed.findingsSummary}`,
+      type: 'emergency_drill_completed',
+      category: 'emergency_safety',
+      relatedRecordId: completed.id,
+      actionModule: 'emergencySafety',
+      dedupKey: `em_drill_comp_${completed.id}`,
+    });
+
+    return completed;
+  };
+
+  const recordStaffSafetyTraining: DataContextType['recordStaffSafetyTraining'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record staff safety training');
+    const actor = buildEmergencyActor();
+
+    let created: StaffSafetyTrainingRecord;
+    try {
+      created = recordStaffSafetyTrainingDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        staffUid: params.staffUid,
+        staffName: params.staffName,
+        staffRole: params.staffRole,
+        department: params.department,
+        topicTitle: params.topicTitle,
+        trainingCategory: params.trainingCategory,
+        sessionDate: params.sessionDate,
+        trainerName: params.trainerName,
+        deliveryMode: params.deliveryMode,
+        completed: params.completed,
+        notes: params.notes,
+        linkedDrillId: params.linkedDrillId,
+        safetyExpensePaise: params.safetyExpensePaise,
+        existingRecords: staffSafetyTraining,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'create', 'staffSafetyTraining', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveStaffSafetyTrainingInFirestore(created);
+    }
+
+    setStaffSafetyTraining((prev) => [created, ...prev]);
+
+    await logAction(
+      'STAFF_SAFETY_TRAINING_RECORDED',
+      'Fire Safety & Emergency',
+      `Recorded internal safety training ${created.trainingCode} for ${created.staffName} (${created.topicTitle})`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: { trainingCode: created.trainingCode, staffUid: created.staffUid },
+      }
+    );
+
+    return created;
+  };
+
+  const acknowledgeStaffSafetyTraining: DataContextType['acknowledgeStaffSafetyTraining'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('acknowledge staff safety training');
+    const actor = buildEmergencyActor();
+    const existing = staffSafetyTraining.find((t) => t.id === params.trainingId);
+    if (!existing) throw new Error('Staff safety training record not found.');
+
+    let updated: StaffSafetyTrainingRecord;
+    try {
+      updated = acknowledgeStaffSafetyTrainingDomain({ actor, record: existing });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveStaffSafetyTrainingInFirestore(updated);
+    }
+
+    setStaffSafetyTraining((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+
+    await logAction(
+      'STAFF_SAFETY_TRAINING_ACKNOWLEDGED',
+      'Fire Safety & Emergency',
+      `${actor.name} acknowledged internal training record ${updated.trainingCode}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    return updated;
+  };
+
+  const createSafetyCorrectiveAction: DataContextType['createSafetyCorrectiveAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create safety corrective action');
+    const actor = buildEmergencyActor();
+
+    let created: SafetyCorrectiveActionRecord;
+    try {
+      created = createCorrectiveActionDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        sourceType: params.sourceType,
+        sourceId: params.sourceId,
+        sourceCode: params.sourceCode,
+        title: params.title,
+        description: params.description,
+        priority: params.priority,
+        assignedToUid: params.assignedToUid,
+        assignedToName: params.assignedToName,
+        assignedToRole: params.assignedToRole,
+        targetDate: params.targetDate,
+        existingActions: safetyCorrectiveActions,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('emergencySafety', 'create', 'safetyCorrectiveActions', err.message);
+      }
+      throw err;
+    }
+
+    if (safetyCorrectiveActions.some((a) => a.id === created.id)) {
+      return created;
+    }
+
+    let updatedInspection: FireSafetyInspectionRecord | undefined;
+    let updatedIncident: EmergencyIncidentRecord | undefined;
+    let updatedDrill: EmergencyDrillRecord | undefined;
+
+    if (created.sourceType === 'Inspection') {
+      const insp = fireSafetyInspections.find((i) => i.id === created.sourceId);
+      if (insp && !insp.immutableSnapshot) {
+        updatedInspection = {
+          ...insp,
+          linkedCorrectiveActionIds: Array.from(
+            new Set([...insp.linkedCorrectiveActionIds, created.id])
+          ),
+        };
+      }
+    } else if (created.sourceType === 'Incident') {
+      const inc = emergencyIncidents.find((i) => i.id === created.sourceId);
+      if (inc && inc.status !== 'Closed') {
+        updatedIncident = {
+          ...inc,
+          linkedCorrectiveActionIds: Array.from(
+            new Set([...inc.linkedCorrectiveActionIds, created.id])
+          ),
+        };
+      }
+    } else if (created.sourceType === 'Drill') {
+      const drl = emergencyDrills.find((d) => d.id === created.sourceId);
+      if (drl && drl.status !== 'Cancelled') {
+        updatedDrill = {
+          ...drl,
+          linkedCorrectiveActionIds: Array.from(
+            new Set([...drl.linkedCorrectiveActionIds, created.id])
+          ),
+        };
+      }
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await createSafetyCorrectiveActionAtomicInFirestore({
+        action: created,
+        updatedInspection,
+        updatedIncident,
+        updatedDrill,
+      });
+    }
+
+    setSafetyCorrectiveActions((prev) => [created, ...prev]);
+    if (updatedInspection) {
+      setFireSafetyInspections((prev) =>
+        prev.map((i) => (i.id === updatedInspection!.id ? updatedInspection! : i))
+      );
+    }
+    if (updatedIncident) {
+      setEmergencyIncidents((prev) =>
+        prev.map((i) => (i.id === updatedIncident!.id ? updatedIncident! : i))
+      );
+    }
+    if (updatedDrill) {
+      setEmergencyDrills((prev) =>
+        prev.map((d) => (d.id === updatedDrill!.id ? updatedDrill! : d))
+      );
+    }
+
+    await logAction(
+      'SAFETY_CORRECTIVE_ACTION_CREATED',
+      'Fire Safety & Emergency',
+      `Assigned corrective action ${created.actionCode} (${created.priority}) to ${created.assignedToName} from ${created.sourceCode}`,
+      actor.name,
+      {
+        targetId: created.id,
+        metadata: {
+          actionCode: created.actionCode,
+          sourceType: created.sourceType,
+          sourceCode: created.sourceCode,
+        },
+      }
+    );
+
+    await createNotification({
+      recipientUid: created.assignedToUid,
+      recipientRoles: ['Admin'],
+      title: `Safety Corrective Action Assigned: ${created.actionCode}`,
+      message: `${created.title} (due ${created.targetDate}) from ${created.sourceType} ${created.sourceCode}.`,
+      type: 'safety_corrective_action_assigned',
+      category: 'emergency_safety',
+      relatedRecordId: created.id,
+      actionModule: 'emergencySafety',
+      priority: created.priority === 'Critical' || created.priority === 'High' ? 'high' : 'normal',
+      dedupKey: `scap_assigned_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const updateSafetyCorrectiveActionStatus: DataContextType['updateSafetyCorrectiveActionStatus'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update safety corrective action');
+      const actor = buildEmergencyActor();
+      const existing = safetyCorrectiveActions.find((a) => a.id === params.actionId);
+      if (!existing) throw new Error('Safety corrective action not found.');
+
+      let updated: SafetyCorrectiveActionRecord;
+      try {
+        updated = updateCorrectiveActionStatusDomain({
+          actor,
+          action: existing,
+          nextStatus: params.nextStatus,
+          progressNotes: params.progressNotes,
+          completionSummary: params.completionSummary,
+          evidenceStorageKeys: params.evidenceStorageKeys,
+          verificationNotes: params.verificationNotes,
+        });
+      } catch (err) {
+        if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+          await logAccessDenied(
+            'emergencySafety',
+            params.nextStatus === 'Verified' ? 'approve' : 'edit',
+            existing.id,
+            err.message
+          );
+        }
+        throw err;
+      }
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveSafetyCorrectiveActionInFirestore(updated);
+      }
+
+      setSafetyCorrectiveActions((prev) =>
+        prev.map((a) => (a.id === updated.id ? updated : a))
+      );
+
+      await logAction(
+        updated.status === 'Verified'
+          ? 'SAFETY_CORRECTIVE_ACTION_VERIFIED'
+          : 'SAFETY_CORRECTIVE_ACTION_UPDATED',
+        'Fire Safety & Emergency',
+        `Updated corrective action ${updated.actionCode} from ${existing.status} to ${updated.status}`,
+        actor.name,
+        {
+          targetId: updated.id,
+          metadata: { actionCode: updated.actionCode, status: updated.status },
+        }
+      );
+
+      if (updated.status === 'Verified') {
+        await createNotification({
+          recipientRoles: ['Admin', 'Doctor'],
+          title: `Corrective Action Verified: ${updated.actionCode}`,
+          message: `${updated.title} verified and locked closed by ${actor.name}.`,
+          type: 'safety_corrective_action_verified',
+          category: 'emergency_safety',
+          relatedRecordId: updated.id,
+          actionModule: 'emergencySafety',
+          dedupKey: `scap_ver_${updated.id}`,
+        });
+      }
+
+      return updated;
+    };
+
+  const getEmergencySafetyDashboardMetrics: DataContextType['getEmergencySafetyDashboardMetrics'] =
+    useCallback(
+      (params) => {
+        return computeEmergencySafetyDashboardMetrics({
+          branchId: params?.branchId,
+          inspections: fireSafetyInspections,
+          equipment: emergencyEquipment,
+          incidents: emergencyIncidents,
+          drills: emergencyDrills,
+          trainingRecords: staffSafetyTraining,
+          correctiveActions: safetyCorrectiveActions,
+          todayDate: params?.todayDate || new Date().toISOString().slice(0, 10),
+        });
+      },
+      [
+        fireSafetyInspections,
+        emergencyEquipment,
+        emergencyIncidents,
+        emergencyDrills,
+        staffSafetyTraining,
+        safetyCorrectiveActions,
+      ]
+    );
+
+  // ============================================================================
+  // PHASE 63: CLINIC INFECTION PREVENTION & CONTROL HANDLERS
+  // ============================================================================
+
+  const buildIpcActor = (): IpcActorContext => {
+    if (!currentUser) {
+      throw new Error('Authentication required for Infection Prevention & Control operations.');
+    }
+    return {
+      uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+    };
+  };
+
+  const createIpcPolicy: DataContextType['createIpcPolicy'] = async (params) => {
+    assertOnlineForLiveWrite('create infection prevention policy');
+    const actor = buildIpcActor();
+    let created: InfectionControlPolicyRecord;
+    try {
+      created = createIpcPolicyDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        title: params.title,
+        category: params.category,
+        instructions: params.instructions,
+        effectiveDate: params.effectiveDate,
+        reviewDate: params.reviewDate,
+        disclaimer: params.disclaimer,
+        existingPolicies: ipcPoliciesRaw,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'create', 'infectionControlPolicies', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcPolicyInFirestore(created);
+    }
+    setIpcPoliciesRaw((prev) => [created, ...prev]);
+
+    await logAction(
+      'IPC_POLICY_CREATED',
+      'Infection Prevention & Control',
+      `Created IPC policy ${created.policyCode} (${created.title}) awaiting Admin approval`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId, policyCode: created.policyCode } }
+    );
+    return created;
+  };
+
+  const reviseIpcPolicy: DataContextType['reviseIpcPolicy'] = async (params) => {
+    assertOnlineForLiveWrite('revise infection prevention policy');
+    const actor = buildIpcActor();
+    const existing = ipcPoliciesRaw.find((p) => p.id === params.policyId);
+    if (!existing) throw new Error('Infection control policy not found.');
+
+    let updated: InfectionControlPolicyRecord;
+    try {
+      updated = updateIpcPolicyVersionDomain({
+        actor,
+        policy: existing,
+        title: params.title,
+        category: params.category,
+        instructions: params.instructions,
+        effectiveDate: params.effectiveDate,
+        reviewDate: params.reviewDate,
+        changeSummary: params.changeSummary,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcPolicyInFirestore(updated);
+    }
+    setIpcPoliciesRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+    await logAction(
+      'IPC_POLICY_REVISED',
+      'Infection Prevention & Control',
+      `Revised IPC policy ${updated.policyCode} to v${updated.versionNumber}: ${params.changeSummary}`,
+      actor.name,
+      { targetId: updated.id, metadata: { versionNumber: updated.versionNumber, branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const publishIpcPolicy: DataContextType['publishIpcPolicy'] = async ({ policyId }) => {
+    assertOnlineForLiveWrite('approve and publish infection prevention policy');
+    const actor = buildIpcActor();
+    const existing = ipcPoliciesRaw.find((p) => p.id === policyId);
+    if (!existing) throw new Error('Infection control policy not found.');
+
+    let published: InfectionControlPolicyRecord;
+    try {
+      published = approveAndPublishIpcPolicyDomain({ actor, policy: existing });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcPolicyInFirestore(published);
+    }
+    setIpcPoliciesRaw((prev) => prev.map((p) => (p.id === published.id ? published : p)));
+
+    await logAction(
+      'IPC_POLICY_PUBLISHED',
+      'Infection Prevention & Control',
+      `Approved and published IPC policy ${published.policyCode} v${published.versionNumber}`,
+      actor.name,
+      { targetId: published.id, metadata: { branchId: published.branchId, policyCode: published.policyCode } }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+      title: `IPC Policy Published: ${published.policyCode}`,
+      message: `${published.title} (v${published.versionNumber}) is now active for operational reference.`,
+      type: 'ipc_policy_published',
+      category: 'infection_control',
+      relatedRecordId: published.id,
+      actionModule: 'infectionControl',
+      dedupKey: `ipc_pol_${published.id}_v${published.versionNumber}`,
+    });
+
+    return published;
+  };
+
+  const toggleIpcPolicyActive: DataContextType['toggleIpcPolicyActive'] = async ({
+    policyId,
+    active,
+  }) => {
+    assertOnlineForLiveWrite('toggle infection prevention policy status');
+    const actor = buildIpcActor();
+    const existing = ipcPoliciesRaw.find((p) => p.id === policyId);
+    if (!existing) throw new Error('Infection control policy not found.');
+
+    const updated = setIpcPolicyActiveStatusDomain({ actor, policy: existing, active });
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcPolicyInFirestore(updated);
+    }
+    setIpcPoliciesRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+    await logAction(
+      'IPC_POLICY_STATUS_TOGGLED',
+      'Infection Prevention & Control',
+      `Set IPC policy ${updated.policyCode} active=${updated.active}`,
+      actor.name,
+      { targetId: updated.id, metadata: { active: updated.active, branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const recordHandHygieneObservation: DataContextType['recordHandHygieneObservation'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record hand hygiene observation');
+    const actor = buildIpcActor();
+    const responsibleStaff = params.responsibleStaffUid
+      ? staff.find((s) => (s.uid || s.id) === params.responsibleStaffUid) || null
+      : null;
+
+    let created: HandHygieneObservationRecord;
+    try {
+      created = recordHandHygieneObservationDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        areaOrLocation: params.areaOrLocation,
+        observationDate: params.observationDate,
+        observationTime: params.observationTime,
+        shift: params.shift,
+        observationCategory: params.observationCategory,
+        outcome: params.outcome,
+        responsibleStaff,
+        observationNotes: params.observationNotes,
+        correctiveGuidance: params.correctiveGuidance,
+        existingObservations: ipcHandHygieneObservations,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation|privacy guard/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'create', 'handHygieneObservations', err.message);
+      }
+      throw err;
+    }
+
+    if (ipcHandHygieneObservations.some((o) => o.id === created.id)) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveHandHygieneObservationInFirestore(created);
+    }
+    setIpcHandHygieneObservations((prev) => [created, ...prev]);
+
+    await logAction(
+      'IPC_HAND_HYGIENE_LOGGED',
+      'Infection Prevention & Control',
+      `Recorded hand hygiene observation ${created.observationCode} (${created.outcome} · ${created.department})`,
+      actor.name,
+      { targetId: created.id, metadata: { outcome: created.outcome, branchId: created.branchId } }
+    );
+
+    if (created.outcome === 'Non-Compliant') {
+      await createNotification({
+        recipientRoles: ['Admin', 'Doctor'],
+        title: `Hand Hygiene Non-Compliance: ${created.department}`,
+        message: `${created.observationCode} (${created.shift}) flagged Non-Compliant at ${created.areaOrLocation}.`,
+        type: 'ipc_hand_hygiene_noncompliant',
+        category: 'infection_control',
+        relatedRecordId: created.id,
+        actionModule: 'infectionControl',
+        priority: 'high',
+        dedupKey: `ipc_hh_${created.id}`,
+      });
+    }
+
+    return created;
+  };
+
+  const addHandHygieneGuidance: DataContextType['addHandHygieneGuidance'] = async (params) => {
+    assertOnlineForLiveWrite('record hand hygiene corrective guidance');
+    const actor = buildIpcActor();
+    const existing = ipcHandHygieneObservations.find((o) => o.id === params.observationId);
+    if (!existing) throw new Error('Hand hygiene observation not found.');
+
+    const updated = addHandHygieneGuidanceDomain({
+      actor,
+      observation: existing,
+      correctiveGuidance: params.correctiveGuidance,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveHandHygieneObservationInFirestore(updated);
+    }
+    setIpcHandHygieneObservations((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+
+    await logAction(
+      'IPC_HAND_HYGIENE_GUIDANCE',
+      'Infection Prevention & Control',
+      `Recorded corrective guidance on observation ${updated.observationCode}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const createCleaningSchedule: DataContextType['createCleaningSchedule'] = async (params) => {
+    assertOnlineForLiveWrite('create cleaning schedule');
+    const actor = buildIpcActor();
+    const assignedStaff = staff.find((s) => (s.uid || s.id) === params.assignedStaffUid);
+    if (!assignedStaff) throw new Error('Selected assigned staff member was not found.');
+
+    let created: CleaningScheduleRecord;
+    try {
+      created = createCleaningScheduleDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        areaType: params.areaType,
+        areaOrEquipmentName: params.areaOrEquipmentName,
+        cleaningCategory: params.cleaningCategory,
+        frequency: params.frequency,
+        customIntervalDays: params.customIntervalDays,
+        assignedStaff,
+        nextDueDate: params.nextDueDate,
+        instructions: params.instructions,
+        existingSchedules: ipcCleaningSchedules,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'create', 'cleaningSchedules', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveCleaningScheduleInFirestore(created);
+    }
+    setIpcCleaningSchedules((prev) => [created, ...prev]);
+
+    await logAction(
+      'IPC_CLEANING_SCHEDULE_CREATED',
+      'Infection Prevention & Control',
+      `Created cleaning schedule ${created.scheduleCode} (${created.areaOrEquipmentName} · ${created.frequency})`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId, areaType: created.areaType } }
+    );
+    return created;
+  };
+
+  const generateCleaningTask: DataContextType['generateCleaningTask'] = async (params) => {
+    assertOnlineForLiveWrite('generate cleaning task');
+    const actor = buildIpcActor();
+    const schedule = ipcCleaningSchedules.find((s) => s.id === params.scheduleId);
+    if (!schedule) throw new Error('Cleaning schedule not found.');
+
+    const created = generateCleaningTaskDomain({
+      actor,
+      schedule,
+      dueDate: params.dueDate,
+      existingTasks: ipcCleaningTasks,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (ipcCleaningTasks.some((t) => t.id === created.id)) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveCleaningTaskInFirestore(created);
+    }
+    setIpcCleaningTasks((prev) => [created, ...prev]);
+
+    await logAction(
+      'IPC_CLEANING_TASK_GENERATED',
+      'Infection Prevention & Control',
+      `Generated cleaning task ${created.taskCode} due ${created.dueDate}`,
+      actor.name,
+      { targetId: created.id, metadata: { scheduleId: schedule.id, branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const completeCleaningTask: DataContextType['completeCleaningTask'] = async (params) => {
+    assertOnlineForLiveWrite('complete cleaning task');
+    const actor = buildIpcActor();
+    const existing = ipcCleaningTasks.find((t) => t.id === params.taskId);
+    if (!existing) throw new Error('Cleaning task not found.');
+
+    let completed: CleaningTaskRecord;
+    try {
+      completed = completeCleaningTaskDomain({
+        actor,
+        task: existing,
+        completionNotes: params.completionNotes,
+        completionDate: params.completionDate,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    const linkedSchedule = existing.scheduleId
+      ? ipcCleaningSchedules.find((s) => s.id === existing.scheduleId)
+      : undefined;
+    const completedDate = (completed.completedAt || new Date().toISOString()).slice(0, 10);
+    const updatedSchedule: CleaningScheduleRecord | undefined = linkedSchedule
+      ? {
+          ...linkedSchedule,
+          lastCompletedDate: completedDate,
+          nextDueDate: computeNextCleaningDueDate(
+            existing.dueDate,
+            linkedSchedule.frequency,
+            linkedSchedule.customIntervalDays
+          ),
+          updatedAt: completed.updatedAt,
+        }
+      : undefined;
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await completeCleaningTaskAtomicInFirestore({
+        completedTask: completed,
+        updatedSchedule,
+      });
+    }
+
+    setIpcCleaningTasks((prev) => prev.map((t) => (t.id === completed.id ? completed : t)));
+    if (updatedSchedule) {
+      setIpcCleaningSchedules((prev) =>
+        prev.map((s) => (s.id === updatedSchedule.id ? updatedSchedule : s))
+      );
+    }
+
+    await logAction(
+      'IPC_CLEANING_TASK_COMPLETED',
+      'Infection Prevention & Control',
+      `Completed cleaning task ${completed.taskCode} (${completed.status})`,
+      actor.name,
+      { targetId: completed.id, metadata: { status: completed.status, branchId: completed.branchId } }
+    );
+    return completed;
+  };
+
+  const flagCleaningTaskMissed: DataContextType['flagCleaningTaskMissed'] = async (params) => {
+    assertOnlineForLiveWrite('flag missed or incomplete cleaning task');
+    const actor = buildIpcActor();
+    const existing = ipcCleaningTasks.find((t) => t.id === params.taskId);
+    if (!existing) throw new Error('Cleaning task not found.');
+
+    const updated = flagCleaningTaskMissedDomain({
+      actor,
+      task: existing,
+      status: params.status,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveCleaningTaskInFirestore(updated);
+    }
+    setIpcCleaningTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+
+    await logAction(
+      'IPC_CLEANING_TASK_FLAGGED',
+      'Infection Prevention & Control',
+      `Flagged cleaning task ${updated.taskCode} as ${updated.status}: ${params.reason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { status: updated.status, branchId: updated.branchId } }
+    );
+
+    await createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `Cleaning Task ${updated.status}: ${updated.taskCode}`,
+      message: `${updated.areaOrEquipmentName} (${updated.department}) marked ${updated.status}.`,
+      type: 'ipc_cleaning_task_missed',
+      category: 'infection_control',
+      relatedRecordId: updated.id,
+      actionModule: 'infectionControl',
+      priority: 'high',
+      dedupKey: `ipc_cl_miss_${updated.id}`,
+    });
+
+    return updated;
+  };
+
+  const verifyCleaningTask: DataContextType['verifyCleaningTask'] = async (params) => {
+    assertOnlineForLiveWrite('verify cleaning task');
+    const actor = buildIpcActor();
+    const existing = ipcCleaningTasks.find((t) => t.id === params.taskId);
+    if (!existing) throw new Error('Cleaning task not found.');
+
+    let verified: CleaningTaskRecord;
+    try {
+      verified = verifyCleaningTaskDomain({
+        actor,
+        task: existing,
+        verificationNotes: params.verificationNotes,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveCleaningTaskInFirestore(verified);
+    }
+    setIpcCleaningTasks((prev) => prev.map((t) => (t.id === verified.id ? verified : t)));
+
+    await logAction(
+      'IPC_CLEANING_TASK_VERIFIED',
+      'Infection Prevention & Control',
+      `Verified & locked cleaning task ${verified.taskCode}`,
+      actor.name,
+      { targetId: verified.id, metadata: { branchId: verified.branchId } }
+    );
+    return verified;
+  };
+
+  const recordEquipmentDisinfection: DataContextType['recordEquipmentDisinfection'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record equipment disinfection');
+    const actor = buildIpcActor();
+    const asset = clinicAssets.find((a) => a.id === params.assetId);
+    if (!asset) throw new Error('Clinic asset record not found.');
+
+    let result: {
+      disinfectionRecord: EquipmentDisinfectionRecord;
+      maintenanceRequest?: MaintenanceRequestRecord;
+    };
+    try {
+      result = recordEquipmentDisinfectionDomain({
+        actor,
+        asset,
+        disinfectionMethod: params.disinfectionMethod,
+        activityDate: params.activityDate,
+        activityTime: params.activityTime,
+        conditionObserved: params.conditionObserved,
+        defectNotes: params.defectNotes,
+        disinfectionSupplyCostPaise: params.disinfectionSupplyCostPaise,
+        existingDisinfections: ipcEquipmentDisinfections,
+        existingMaintenanceRequests: maintenanceRequests,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'create', asset.id, err.message);
+      }
+      throw err;
+    }
+
+    const alreadyRecorded = ipcEquipmentDisinfections.some(
+      (d) => d.id === result.disinfectionRecord.id
+    );
+    if (!alreadyRecorded) {
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await recordEquipmentDisinfectionWithMaintenanceAtomicInFirestore(result);
+      }
+      setIpcEquipmentDisinfections((prev) => [result.disinfectionRecord, ...prev]);
+      if (result.maintenanceRequest) {
+        setMaintenanceRequests((prev) => {
+          const exists = prev.some((m) => m.id === result.maintenanceRequest!.id);
+          return exists ? prev : [result.maintenanceRequest!, ...prev];
+        });
+      }
+
+      await logAction(
+        'IPC_EQUIPMENT_DISINFECTION_LOGGED',
+        'Infection Prevention & Control',
+        `Logged disinfection ${result.disinfectionRecord.disinfectionCode} on ${asset.assetCode} (${asset.name})${
+          result.maintenanceRequest
+            ? `; triggered Maintenance ${result.maintenanceRequest.requestCode}`
+            : ''
+        }`,
+        actor.name,
+        {
+          targetId: result.disinfectionRecord.id,
+          metadata: {
+            assetId: asset.id,
+            assetCode: asset.assetCode,
+            conditionObserved: result.disinfectionRecord.conditionObserved,
+            maintenanceRequestCode: result.maintenanceRequest?.requestCode,
+            branchId: asset.branchId,
+          },
+        }
+      );
+
+      if (result.disinfectionRecord.conditionObserved === 'Defect / Contamination Concern') {
+        await createNotification({
+          recipientRoles: ['Admin', 'Doctor'],
+          title: `Equipment Disinfection Defect: ${asset.assetCode}`,
+          message: `${asset.name} flagged during disinfection (${
+            result.maintenanceRequest?.requestCode || 'Maintenance needed'
+          }).`,
+          type: 'ipc_equipment_disinfection_defect',
+          category: 'infection_control',
+          relatedRecordId: result.disinfectionRecord.id,
+          actionModule: 'infectionControl',
+          priority: 'high',
+          dedupKey: `ipc_eq_def_${result.disinfectionRecord.id}`,
+        });
+      }
+    }
+
+    return result;
+  };
+
+  const verifyEquipmentDisinfection: DataContextType['verifyEquipmentDisinfection'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('verify equipment disinfection');
+    const actor = buildIpcActor();
+    const existing = ipcEquipmentDisinfections.find((d) => d.id === params.disinfectionId);
+    if (!existing) throw new Error('Equipment disinfection record not found.');
+
+    let verified: EquipmentDisinfectionRecord;
+    try {
+      verified = verifyEquipmentDisinfectionDomain({
+        actor,
+        record: existing,
+        verificationNotes: params.verificationNotes,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveEquipmentDisinfectionInFirestore(verified);
+    }
+    setIpcEquipmentDisinfections((prev) => prev.map((d) => (d.id === verified.id ? verified : d)));
+
+    await logAction(
+      'IPC_EQUIPMENT_DISINFECTION_VERIFIED',
+      'Infection Prevention & Control',
+      `Verified disinfection log ${verified.disinfectionCode} for ${verified.assetCode}`,
+      actor.name,
+      { targetId: verified.id, metadata: { branchId: verified.branchId } }
+    );
+    return verified;
+  };
+
+  const reportIpcIncident: DataContextType['reportIpcIncident'] = async (params) => {
+    assertOnlineForLiveWrite('report infection control incident');
+    const actor = buildIpcActor();
+
+    let created: InfectionControlIncidentRecord;
+    try {
+      created = reportIpcIncidentDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        roomOrArea: params.roomOrArea,
+        category: params.category,
+        severity: params.severity,
+        incidentDate: params.incidentDate,
+        incidentTime: params.incidentTime,
+        title: params.title,
+        description: params.description,
+        immediateAction: params.immediateAction,
+        restrictedSensitiveSummary: params.restrictedSensitiveSummary,
+        linkedEquipmentAssetId: params.linkedEquipmentAssetId,
+        ipcExpensePaise: params.ipcExpensePaise,
+        existingIncidents: ipcIncidentsRaw,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation|privacy guard/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'create', 'infectionControlIncidents', err.message);
+      }
+      throw err;
+    }
+
+    if (!ipcIncidentsRaw.some((i) => i.id === created.id)) {
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveIpcIncidentInFirestore(created);
+      }
+      setIpcIncidentsRaw((prev) => [created, ...prev]);
+
+      await logAction(
+        'IPC_INCIDENT_REPORTED',
+        'Infection Prevention & Control',
+        `Reported IPC incident ${created.incidentCode} (${created.severity} · ${created.category})`,
+        actor.name,
+        {
+          targetId: created.id,
+          metadata: { incidentCode: created.incidentCode, severity: created.severity, branchId: created.branchId },
+        }
+      );
+
+      await createNotification({
+        recipientRoles: ['Admin', 'Doctor'],
+        title: `IPC Incident (${created.severity}): ${created.incidentCode}`,
+        message: `${created.title} at ${created.roomOrArea} (${created.department}).`,
+        type: 'ipc_incident_reported',
+        category: 'infection_control',
+        relatedRecordId: created.id,
+        actionModule: 'infectionControl',
+        priority: created.severity === 'High' || created.severity === 'Critical' ? 'high' : 'normal',
+        dedupKey: `ipc_inc_${created.id}`,
+      });
+    }
+
+    return sanitizeIpcIncidentForViewer(created, currentUser?.role);
+  };
+
+  const transitionIpcIncidentStatus: DataContextType['transitionIpcIncidentStatus'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update infection control incident status');
+    const actor = buildIpcActor();
+    const existing = ipcIncidentsRaw.find((i) => i.id === params.incidentId);
+    if (!existing) throw new Error('Infection control incident not found.');
+
+    const reviewer = params.reviewerUid
+      ? staff.find((s) => (s.uid || s.id) === params.reviewerUid) || null
+      : null;
+
+    let updated: InfectionControlIncidentRecord;
+    try {
+      updated = transitionIpcIncidentStatusDomain({
+        actor,
+        incident: existing,
+        newStatus: params.nextStatus,
+        reviewer,
+        followUpNotes: params.followUpNotes,
+        resolutionNotes: params.resolutionNotes,
+        ipcExpensePaise: params.ipcExpensePaise,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcIncidentInFirestore(updated);
+    }
+    setIpcIncidentsRaw((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+
+    await logAction(
+      `IPC_INCIDENT_${updated.status.toUpperCase().replace(/\s+/g, '_')}`,
+      'Infection Prevention & Control',
+      `Transitioned IPC incident ${updated.incidentCode} to ${updated.status}`,
+      actor.name,
+      { targetId: updated.id, metadata: { status: updated.status, branchId: updated.branchId } }
+    );
+
+    if (updated.status === 'Action Required') {
+      await createNotification({
+        recipientRoles: ['Admin', 'Doctor'],
+        title: `IPC Action Required: ${updated.incidentCode}`,
+        message: `${updated.title} requires follow-up corrective action.`,
+        type: 'ipc_incident_escalated',
+        category: 'infection_control',
+        relatedRecordId: updated.id,
+        actionModule: 'infectionControl',
+        priority: 'high',
+        dedupKey: `ipc_inc_act_${updated.id}_${updated.history.length}`,
+      });
+    } else if (updated.status === 'Resolved') {
+      await createNotification({
+        recipientRoles: ['Admin', 'Doctor'],
+        title: `IPC Incident Resolved: ${updated.incidentCode}`,
+        message: `${updated.title} marked Resolved; awaiting Admin closure review.`,
+        type: 'ipc_incident_resolved',
+        category: 'infection_control',
+        relatedRecordId: updated.id,
+        actionModule: 'infectionControl',
+        dedupKey: `ipc_inc_res_${updated.id}`,
+      });
+    }
+
+    return sanitizeIpcIncidentForViewer(updated, currentUser?.role);
+  };
+
+  const createIpcCorrectiveAction: DataContextType['createIpcCorrectiveAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create IPC corrective action');
+    const actor = buildIpcActor();
+    const assignedTo = staff.find((s) => (s.uid || s.id) === params.assignedToUid);
+    if (!assignedTo) throw new Error('Assigned staff member not found.');
+
+    let created: IpcCorrectiveActionRecord;
+    try {
+      created = createIpcCorrectiveActionDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        sourceType: params.sourceType,
+        sourceId: params.sourceId,
+        sourceCode: params.sourceCode,
+        title: params.title,
+        description: params.description,
+        priority: params.priority,
+        assignedTo,
+        targetDate: params.targetDate,
+        actionExpensePaise: params.actionExpensePaise,
+        existingActions: ipcCorrectiveActions,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'create', 'ipcCorrectiveActions', err.message);
+      }
+      throw err;
+    }
+
+    if (ipcCorrectiveActions.some((a) => a.id === created.id)) {
+      return created;
+    }
+
+    let updatedIncident: InfectionControlIncidentRecord | undefined;
+    if (created.sourceType === 'Incident') {
+      const inc = ipcIncidentsRaw.find((i) => i.id === created.sourceId);
+      if (inc) {
+        updatedIncident = {
+          ...inc,
+          linkedCorrectiveActionIds: Array.from(
+            new Set([...inc.linkedCorrectiveActionIds, created.id])
+          ),
+          updatedAt: created.createdAt,
+        };
+      }
+    }
+
+    let updatedAudit: InfectionControlAuditRecord | undefined;
+    if (created.sourceType === 'Audit') {
+      const aud = ipcAudits.find((a) => a.id === created.sourceId);
+      if (aud) {
+        updatedAudit = {
+          ...aud,
+          linkedCorrectiveActionIds: Array.from(
+            new Set([...aud.linkedCorrectiveActionIds, created.id])
+          ),
+          updatedAt: created.createdAt,
+        };
+      }
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await createIpcCorrectiveActionAtomicInFirestore({
+        action: created,
+        updatedIncident,
+        updatedAudit,
+      });
+    }
+
+    setIpcCorrectiveActions((prev) => [created, ...prev]);
+    if (updatedIncident) {
+      setIpcIncidentsRaw((prev) =>
+        prev.map((i) => (i.id === updatedIncident!.id ? updatedIncident! : i))
+      );
+    }
+    if (updatedAudit) {
+      setIpcAudits((prev) => prev.map((a) => (a.id === updatedAudit!.id ? updatedAudit! : a)));
+    }
+
+    await logAction(
+      'IPC_CORRECTIVE_ACTION_CREATED',
+      'Infection Prevention & Control',
+      `Created IPC corrective action ${created.actionCode} (${created.sourceType} ${created.sourceCode}) assigned to ${created.assignedToName}`,
+      actor.name,
+      { targetId: created.id, metadata: { actionCode: created.actionCode, branchId: created.branchId } }
+    );
+
+    await createNotification({
+      recipientUid: created.assignedToUid,
+      recipientRoles: ['Admin', created.assignedToRole],
+      title: `IPC Action Assigned: ${created.actionCode}`,
+      message: `${created.title} (Due ${created.targetDate})`,
+      type: 'ipc_corrective_action_assigned',
+      category: 'infection_control',
+      relatedRecordId: created.id,
+      actionModule: 'infectionControl',
+      priority: created.priority === 'High' || created.priority === 'Critical' ? 'high' : 'normal',
+      dedupKey: `icap_assign_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const updateIpcCorrectiveActionStatus: DataContextType['updateIpcCorrectiveActionStatus'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update IPC corrective action');
+      const actor = buildIpcActor();
+      const existing = ipcCorrectiveActions.find((a) => a.id === params.actionId);
+      if (!existing) throw new Error('IPC corrective action not found.');
+
+      let updated: IpcCorrectiveActionRecord;
+      try {
+        updated = updateIpcCorrectiveActionStatusDomain({
+          actor,
+          action: existing,
+          newStatus: params.nextStatus,
+          notes: params.notes,
+          evidenceStorageKeys: params.evidenceStorageKeys,
+          actionExpensePaise: params.actionExpensePaise,
+        });
+      } catch (err) {
+        if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+          await logAccessDenied('infectionControl', 'edit', existing.id, err.message);
+        }
+        throw err;
+      }
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveIpcCorrectiveActionInFirestore(updated);
+      }
+      setIpcCorrectiveActions((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+      await logAction(
+        `IPC_CORRECTIVE_ACTION_${updated.status.toUpperCase().replace(/\s+/g, '_')}`,
+        'Infection Prevention & Control',
+        `Updated IPC corrective action ${updated.actionCode} to ${updated.status}`,
+        actor.name,
+        { targetId: updated.id, metadata: { status: updated.status, branchId: updated.branchId } }
+      );
+
+      if (updated.status === 'Verified') {
+        await createNotification({
+          recipientRoles: ['Admin', updated.assignedToRole],
+          title: `IPC Corrective Action Verified: ${updated.actionCode}`,
+          message: `${updated.title} has been verified and locked by Admin.`,
+          type: 'ipc_corrective_action_verified',
+          category: 'infection_control',
+          relatedRecordId: updated.id,
+          actionModule: 'infectionControl',
+          dedupKey: `icap_ver_${updated.id}`,
+        });
+      }
+
+      return updated;
+    };
+
+  const recordStaffIpcTraining: DataContextType['recordStaffIpcTraining'] = async (params) => {
+    assertOnlineForLiveWrite('record staff IPC training');
+    const actor = buildIpcActor();
+    const staffMember = staff.find((s) => (s.uid || s.id) === params.staffUid);
+    if (!staffMember) throw new Error('Staff member not found.');
+
+    let created: StaffIpcTrainingRecord;
+    try {
+      created = recordStaffIpcTrainingDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        staffMember,
+        topicTitle: params.topicTitle,
+        trainingCategory: params.trainingCategory,
+        sessionDate: params.sessionDate,
+        refresherCycleDays: params.refresherCycleDays,
+        trainerName: params.trainerName,
+        deliveryMode: params.deliveryMode,
+        completed: params.completed,
+        notes: params.notes,
+        trainingExpensePaise: params.trainingExpensePaise,
+        existingRecords: ipcStaffTraining,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'create', 'staffIpcTraining', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveStaffIpcTrainingInFirestore(created);
+    }
+    setIpcStaffTraining((prev) => [created, ...prev]);
+
+    await logAction(
+      'IPC_TRAINING_RECORDED',
+      'Infection Prevention & Control',
+      `Recorded IPC training ${created.trainingCode} for ${created.staffName} (${created.topicTitle})`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId, staffUid: created.staffUid } }
+    );
+    return created;
+  };
+
+  const acknowledgeStaffIpcTraining: DataContextType['acknowledgeStaffIpcTraining'] = async ({
+    trainingId,
+  }) => {
+    assertOnlineForLiveWrite('acknowledge IPC training');
+    const actor = buildIpcActor();
+    const existing = ipcStaffTraining.find((t) => t.id === trainingId);
+    if (!existing) throw new Error('Staff IPC training record not found.');
+
+    const updated = acknowledgeStaffIpcTrainingDomain({ actor, record: existing });
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveStaffIpcTrainingInFirestore(updated);
+    }
+    setIpcStaffTraining((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+
+    await logAction(
+      'IPC_TRAINING_ACKNOWLEDGED',
+      'Infection Prevention & Control',
+      `${actor.name} acknowledged IPC training ${updated.trainingCode}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const createIpcAudit: DataContextType['createIpcAudit'] = async (params) => {
+    assertOnlineForLiveWrite('create infection control audit');
+    const actor = buildIpcActor();
+    const auditor = staff.find((s) => (s.uid || s.id) === params.auditorUid);
+    if (!auditor) throw new Error('Selected audit lead staff member was not found.');
+
+    let created: InfectionControlAuditRecord;
+    try {
+      created = createIpcAuditDomain({
+        actor,
+        branchId: params.branchId || activeBranchId,
+        department: params.department,
+        title: params.title,
+        auditMode: params.auditMode,
+        scheduledDate: params.scheduledDate,
+        auditor,
+        checklistItems: params.checklistItems,
+        disclaimer: params.disclaimer,
+        existingAudits: ipcAudits,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'create', 'infectionControlAudits', err.message);
+      }
+      throw err;
+    }
+
+    if (ipcAudits.some((a) => a.id === created.id)) {
+      return created;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcAuditInFirestore(created);
+    }
+    setIpcAudits((prev) => [created, ...prev]);
+
+    await logAction(
+      'IPC_AUDIT_CREATED',
+      'Infection Prevention & Control',
+      `Scheduled ${created.auditMode} IPC audit ${created.auditCode} (${created.title})`,
+      actor.name,
+      { targetId: created.id, metadata: { auditCode: created.auditCode, branchId: created.branchId } }
+    );
+
+    await createNotification({
+      recipientUid: created.auditorUid,
+      recipientRoles: ['Admin', 'Doctor'],
+      title: `IPC Audit Scheduled: ${created.auditCode}`,
+      message: `${created.title} (${created.auditMode}) scheduled for ${created.scheduledDate}.`,
+      type: 'ipc_audit_scheduled',
+      category: 'infection_control',
+      relatedRecordId: created.id,
+      actionModule: 'infectionControl',
+      dedupKey: `icaud_sch_${created.id}`,
+    });
+
+    return created;
+  };
+
+  const submitIpcAuditFindings: DataContextType['submitIpcAuditFindings'] = async (params) => {
+    assertOnlineForLiveWrite('submit IPC audit findings');
+    const actor = buildIpcActor();
+    const existing = ipcAudits.find((a) => a.id === params.auditId);
+    if (!existing) throw new Error('IPC audit record not found.');
+
+    let updated: InfectionControlAuditRecord;
+    try {
+      updated = submitIpcAuditFindingsDomain({
+        actor,
+        audit: existing,
+        checklistItems: params.checklistItems,
+        observations: params.observations,
+        findingsSummary: params.findingsSummary,
+        evidenceStorageKeys: params.evidenceStorageKeys,
+        auditExpensePaise: params.auditExpensePaise,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcAuditInFirestore(updated);
+    }
+    setIpcAudits((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    const score = computeAuditChecklistScore(updated);
+    await logAction(
+      'IPC_AUDIT_FINDINGS_SUBMITTED',
+      'Infection Prevention & Control',
+      `Submitted IPC audit ${updated.auditCode} findings (${score.passedCount}/${score.applicableCount} passed, ${score.failedCount} failed)`,
+      actor.name,
+      {
+        targetId: updated.id,
+        metadata: { auditCode: updated.auditCode, failedCount: score.failedCount, branchId: updated.branchId },
+      }
+    );
+
+    if (score.failedCount > 0) {
+      await createNotification({
+        recipientRoles: ['Admin', 'Doctor'],
+        title: `IPC Audit Findings: ${updated.auditCode}`,
+        message: `${score.failedCount} failed checklist item(s) recorded in ${updated.title}. Review and assign corrective actions.`,
+        type: 'ipc_audit_findings',
+        category: 'infection_control',
+        relatedRecordId: updated.id,
+        actionModule: 'infectionControl',
+        priority: 'high',
+        dedupKey: `icaud_find_${updated.id}`,
+      });
+    }
+
+    return updated;
+  };
+
+  const verifyIpcAuditSnapshot: DataContextType['verifyIpcAuditSnapshot'] = async (params) => {
+    assertOnlineForLiveWrite('verify IPC audit snapshot');
+    const actor = buildIpcActor();
+    const existing = ipcAudits.find((a) => a.id === params.auditId);
+    if (!existing) throw new Error('IPC audit record not found.');
+
+    let verified: InfectionControlAuditRecord;
+    try {
+      verified = verifyIpcAuditSnapshotDomain({
+        actor,
+        audit: existing,
+        verificationNotes: params.verificationNotes,
+      });
+    } catch (err) {
+      if (err instanceof Error && /permission denied|branch isolation/i.test(err.message)) {
+        await logAccessDenied('infectionControl', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcAuditInFirestore(verified);
+    }
+    setIpcAudits((prev) => prev.map((a) => (a.id === verified.id ? verified : a)));
+
+    await logAction(
+      'IPC_AUDIT_VERIFIED',
+      'Infection Prevention & Control',
+      `Verified & locked IPC audit snapshot ${verified.auditCode}`,
+      actor.name,
+      { targetId: verified.id, metadata: { branchId: verified.branchId } }
+    );
+    return verified;
+  };
+
+  const cancelIpcAudit: DataContextType['cancelIpcAudit'] = async (params) => {
+    assertOnlineForLiveWrite('cancel IPC audit');
+    const actor = buildIpcActor();
+    const existing = ipcAudits.find((a) => a.id === params.auditId);
+    if (!existing) throw new Error('IPC audit record not found.');
+
+    const cancelled = cancelIpcAuditDomain({
+      actor,
+      audit: existing,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveIpcAuditInFirestore(cancelled);
+    }
+    setIpcAudits((prev) => prev.map((a) => (a.id === cancelled.id ? cancelled : a)));
+
+    await logAction(
+      'IPC_AUDIT_CANCELLED',
+      'Infection Prevention & Control',
+      `Cancelled IPC audit ${cancelled.auditCode}: ${params.reason}`,
+      actor.name,
+      { targetId: cancelled.id, metadata: { branchId: cancelled.branchId } }
+    );
+    return cancelled;
+  };
+
+  const getInfectionControlDashboardMetrics: DataContextType['getInfectionControlDashboardMetrics'] =
+    useCallback(
+      (params) => {
+        return computeInfectionControlDashboardMetrics({
+          branchScope: params?.branchScope || activeBranchId || 'ALL',
+          branches,
+          handHygieneObservations: ipcHandHygieneObservations,
+          cleaningTasks: ipcCleaningTasks,
+          equipmentDisinfections: ipcEquipmentDisinfections,
+          incidents: ipcIncidents,
+          correctiveActions: ipcCorrectiveActions,
+          trainingRecords: ipcStaffTraining,
+          audits: ipcAudits,
+          referenceDate: params?.referenceDate || new Date().toISOString().slice(0, 10),
+        });
+      },
+      [
+        activeBranchId,
+        branches,
+        ipcHandHygieneObservations,
+        ipcCleaningTasks,
+        ipcEquipmentDisinfections,
+        ipcIncidents,
+        ipcCorrectiveActions,
+        ipcStaffTraining,
+        ipcAudits,
+      ]
+    );
+
+  // =========================================================================
+  // PHASE 64 – CLINIC QUALITY MANAGEMENT & PATIENT SAFETY INVESTIGATION
+  // =========================================================================
+
+  const buildQualityActor = (): QualityActorContext => ({
+    uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role,
+    status: currentUser?.status || 'active',
+    branchId: currentUser?.branchId,
+    branchIds: currentUser?.branchIds,
+  });
+
+  const createQualityIndicator: DataContextType['createQualityIndicator'] = async (params) => {
+    assertOnlineForLiveWrite('configure quality indicator');
+    const actor = buildQualityActor();
+    let created: QualityIndicatorConfig;
+    try {
+      created = createQualityIndicatorDomain({
+        actor,
+        ...params,
+        existingIndicators: qualityIndicators,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Only authorized Admin|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'create', 'qualityIndicators', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveQualityIndicatorInFirestore(created);
+    }
+    setQualityIndicators((prev) => [created, ...prev]);
+
+    await logAction(
+      'QUALITY_INDICATOR_CONFIGURED',
+      'Quality Management',
+      `Configured indicator ${created.indicatorCode}: ${created.name} (${created.measurementMethod})`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const updateQualityIndicator: DataContextType['updateQualityIndicator'] = async (params) => {
+    assertOnlineForLiveWrite('update quality indicator');
+    const actor = buildQualityActor();
+    const existing = qualityIndicators.find((i) => i.id === params.indicatorId);
+    if (!existing) throw new Error('Quality indicator configuration not found.');
+
+    let updated: QualityIndicatorConfig;
+    try {
+      updated = updateQualityIndicatorDomain({
+        actor,
+        indicator: existing,
+        updates: params.updates,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Only authorized Admin|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveQualityIndicatorInFirestore(updated);
+    }
+    setQualityIndicators((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+
+    await logAction(
+      'QUALITY_INDICATOR_UPDATED',
+      'Quality Management',
+      `Updated indicator ${updated.indicatorCode} (active: ${updated.active}, target: ${updated.targetValue} ${updated.unit})`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const computeAndSnapshotQualityIndicator: DataContextType['computeAndSnapshotQualityIndicator'] =
+    async (params) => {
+      assertOnlineForLiveWrite('compute quality indicator snapshot');
+      const actor = buildQualityActor();
+      const indicator = qualityIndicators.find((i) => i.id === params.indicatorId);
+      if (!indicator) throw new Error('Quality indicator not found.');
+      if (indicator.measurementMethod !== 'Computed' || !indicator.computedMetricKey) {
+        throw new Error('This indicator uses Manual measurement; use manual entry instead.');
+      }
+
+      const computed = computeQualityIndicatorMetricValue({
+        metricKey: indicator.computedMetricKey,
+        branchId: params.branchId,
+        appointments,
+        consultations,
+        clinicalQaCases,
+        cleaningTasks: ipcCleaningTasks,
+        workOrders,
+        maintenanceRequests,
+        patientComplaints,
+      });
+
+      const snapshot = createQualityIndicatorResultDomain({
+        actor,
+        indicator,
+        branchId: params.branchId,
+        reportingPeriod: params.reportingPeriod,
+        measuredValue: computed.measuredValue,
+        valueSource: 'Measured',
+        sampleSize: computed.sampleSize,
+        notes: params.notes || computed.computationNote,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveQualityIndicatorResultInFirestore(snapshot);
+      }
+      setQualityIndicatorResults((prev) => [snapshot, ...prev]);
+
+      if (!snapshot.targetMet) {
+        await createNotification(
+          buildQualityManagementNotification({
+            type: 'quality_indicator_threshold_missed',
+            recordId: snapshot.id,
+            referenceCode: indicator.indicatorCode,
+            branchId: params.branchId,
+            titleDetail: `${snapshot.measuredValue} ${snapshot.unit} vs target ${snapshot.targetValue}`,
+            recipientRoles: ['Admin', 'Doctor'],
+            createdByUid: actor.uid,
+          })
+        );
+      }
+
+      await logAction(
+        'QUALITY_INDICATOR_MEASURED_SNAPSHOT',
+        'Quality Management',
+        `Recorded Measured snapshot for ${indicator.indicatorCode} (${params.reportingPeriod}): ${snapshot.measuredValue} ${snapshot.unit}`,
+        actor.name,
+        { targetId: snapshot.id, metadata: { branchId: params.branchId } }
+      );
+      return snapshot;
+    };
+
+  const recordManualQualityIndicatorResult: DataContextType['recordManualQualityIndicatorResult'] =
+    async (params) => {
+      assertOnlineForLiveWrite('record manual quality indicator result');
+      const actor = buildQualityActor();
+      const indicator = qualityIndicators.find((i) => i.id === params.indicatorId);
+      if (!indicator) throw new Error('Quality indicator not found.');
+
+      const snapshot = createQualityIndicatorResultDomain({
+        actor,
+        indicator,
+        branchId: params.branchId,
+        reportingPeriod: params.reportingPeriod,
+        measuredValue: params.measuredValue,
+        valueSource: 'Manual',
+        sampleSize: params.sampleSize,
+        notes: params.notes,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveQualityIndicatorResultInFirestore(snapshot);
+      }
+      setQualityIndicatorResults((prev) => [snapshot, ...prev]);
+
+      await logAction(
+        'QUALITY_INDICATOR_MANUAL_SNAPSHOT',
+        'Quality Management',
+        `Recorded Manual entry for ${indicator.indicatorCode} (${params.reportingPeriod}): ${snapshot.measuredValue} ${snapshot.unit}`,
+        actor.name,
+        { targetId: snapshot.id, metadata: { branchId: params.branchId } }
+      );
+      return snapshot;
+    };
+
+  const getLinkableIncidentsForQuality: DataContextType['getLinkableIncidentsForQuality'] =
+    useCallback(
+      (branchId) => {
+        return listLinkableIncidentsForQualityInvestigation({
+          actor: {
+            uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system',
+            name: currentUser?.name || 'Clinic Staff',
+            role: currentUser?.role,
+            status: currentUser?.status || 'active',
+            branchId: currentUser?.branchId,
+            branchIds: currentUser?.branchIds,
+          },
+          branchId: branchId || activeBranchId || 'ALL',
+          clinicalSafetyObservations,
+          emergencyIncidents,
+          ipcIncidents,
+          wasteExceptions,
+          existingInvestigations: safetyInvestigationsRaw,
+        });
+      },
+      [
+        firebaseUser?.uid,
+        currentUser,
+        activeBranchId,
+        clinicalSafetyObservations,
+        emergencyIncidents,
+        ipcIncidents,
+        wasteExceptions,
+        safetyInvestigationsRaw,
+      ]
+    );
+
+  const openSafetyInvestigation: DataContextType['openSafetyInvestigation'] = async (params) => {
+    assertOnlineForLiveWrite('open safety investigation');
+    const actor = buildQualityActor();
+    const ownerStaff = staff.find(
+      (s) => s.id === params.ownerStaffId || s.uid === params.ownerStaffId
+    );
+    if (!ownerStaff) throw new Error('Selected investigation owner not found in staff directory.');
+
+    let created: SafetyInvestigationCase;
+    try {
+      created = createSafetyInvestigationDomain({
+        actor,
+        branchId: params.branchId,
+        sourceModule: params.sourceModule,
+        sourceRecordId: params.sourceRecordId,
+        sourceReferenceCode: params.sourceReferenceCode,
+        category: params.category,
+        severity: params.severity,
+        title: params.title,
+        summary: params.summary,
+        restrictedClinicalInvestigationNotes: params.restrictedClinicalInvestigationNotes,
+        ownerStaff,
+        incidentDate: params.incidentDate,
+        dueDate: params.dueDate,
+        qualityExpensePaise: params.qualityExpensePaise,
+        existingInvestigations: safetyInvestigationsRaw,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Only authorized Admin|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'create', 'safetyInvestigations', err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await createSafetyInvestigationAtomicInFirestore(created);
+    }
+    setSafetyInvestigationsRaw((prev) =>
+      prev.some((i) => i.id === created.id) ? prev : [created, ...prev]
+    );
+
+    await createNotification(
+      buildQualityManagementNotification({
+        type: 'quality_investigation_assigned',
+        recordId: created.id,
+        referenceCode: created.investigationCode,
+        branchId: created.branchId,
+        titleDetail: created.title,
+        recipientUid: created.ownerUid,
+        createdByUid: actor.uid,
+        priority: created.severity === 'Critical' || created.severity === 'High' ? 'high' : 'normal',
+      })
+    );
+
+    await logAction(
+      'QUALITY_INVESTIGATION_OPENED',
+      'Quality Management',
+      `Opened investigation ${created.investigationCode}${created.sourceReferenceCode ? ` linked to ${created.sourceReferenceCode}` : ''} assigned to ${created.ownerName}`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return sanitizeInvestigationForViewer(created, actor.role) || created;
+  };
+
+  const submitRcaVersion: DataContextType['submitRcaVersion'] = async (params) => {
+    assertOnlineForLiveWrite('submit RCA analysis');
+    const actor = buildQualityActor();
+    const existing = safetyInvestigationsRaw.find((i) => i.id === params.investigationId);
+    if (!existing) throw new Error('Safety investigation not found.');
+
+    let updated: SafetyInvestigationCase;
+    try {
+      updated = addRcaVersionDomain({
+        actor,
+        investigation: existing,
+        methodology: params.methodology,
+        fiveWhys: params.fiveWhys,
+        fishbone: params.fishbone,
+        contributingFactors: params.contributingFactors,
+        findingsSummary: params.findingsSummary,
+        conclusions: params.conclusions,
+        evidenceStorageKeys: params.evidenceStorageKeys,
+      });
+    } catch (err) {
+      if (err instanceof Error && /not authorized|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveSafetyInvestigationInFirestore(updated);
+    }
+    setSafetyInvestigationsRaw((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+
+    await logAction(
+      'QUALITY_RCA_SUBMITTED',
+      'Quality Management',
+      `Submitted RCA v${updated.currentRcaVersionNumber} (${params.methodology}) on ${updated.investigationCode}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return sanitizeInvestigationForViewer(updated, actor.role) || updated;
+  };
+
+  const reviewInvestigationRca: DataContextType['reviewInvestigationRca'] = async (params) => {
+    assertOnlineForLiveWrite('review investigation RCA');
+    const actor = buildQualityActor();
+    const existing = safetyInvestigationsRaw.find((i) => i.id === params.investigationId);
+    if (!existing) throw new Error('Safety investigation not found.');
+
+    let updated: SafetyInvestigationCase;
+    try {
+      updated = recordInvestigationRcaDecisionDomain({
+        actor,
+        investigation: existing,
+        decision: params.decision,
+        comments: params.comments,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Only Admin or authorized|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveSafetyInvestigationInFirestore(updated);
+    }
+    setSafetyInvestigationsRaw((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+
+    await createNotification(
+      buildQualityManagementNotification({
+        type: 'quality_investigation_rca_reviewed',
+        recordId: updated.id,
+        referenceCode: updated.investigationCode,
+        branchId: updated.branchId,
+        titleDetail: params.decision,
+        recipientUid: updated.ownerUid,
+        createdByUid: actor.uid,
+      })
+    );
+
+    await logAction(
+      'QUALITY_RCA_REVIEWED',
+      'Quality Management',
+      `Recorded RCA review decision (${params.decision}) on ${updated.investigationCode}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return sanitizeInvestigationForViewer(updated, actor.role) || updated;
+  };
+
+  const closeSafetyInvestigation: DataContextType['closeSafetyInvestigation'] = async (params) => {
+    assertOnlineForLiveWrite('close safety investigation');
+    const actor = buildQualityActor();
+    const existing = safetyInvestigationsRaw.find((i) => i.id === params.investigationId);
+    if (!existing) throw new Error('Safety investigation not found.');
+
+    let closed: SafetyInvestigationCase;
+    try {
+      closed = closeSafetyInvestigationDomain({
+        actor,
+        investigation: existing,
+        closureSummary: params.closureSummary,
+        linkedCapas: qualityCapaPlans,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Only authorized Admin|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveSafetyInvestigationInFirestore(closed);
+    }
+    setSafetyInvestigationsRaw((prev) => prev.map((i) => (i.id === closed.id ? closed : i)));
+
+    await createNotification(
+      buildQualityManagementNotification({
+        type: 'quality_investigation_closed',
+        recordId: closed.id,
+        referenceCode: closed.investigationCode,
+        branchId: closed.branchId,
+        recipientUid: closed.ownerUid,
+        createdByUid: actor.uid,
+      })
+    );
+
+    await logAction(
+      'QUALITY_INVESTIGATION_CLOSED',
+      'Quality Management',
+      `Closed investigation ${closed.investigationCode}`,
+      actor.name,
+      { targetId: closed.id, metadata: { branchId: closed.branchId } }
+    );
+    return sanitizeInvestigationForViewer(closed, actor.role) || closed;
+  };
+
+  const createQualityCapa: DataContextType['createQualityCapa'] = async (params) => {
+    assertOnlineForLiveWrite('create quality CAPA');
+    const actor = buildQualityActor();
+    const assignedStaff = staff.find(
+      (s) => s.id === params.assignedStaffId || s.uid === params.assignedStaffId
+    );
+    if (!assignedStaff) throw new Error('Assigned staff member not found.');
+
+    let created: QualityCapaRecord;
+    try {
+      created = createQualityCapaDomain({
+        actor,
+        branchId: params.branchId,
+        linkedType: params.linkedType,
+        linkedId: params.linkedId,
+        linkedCode: params.linkedCode,
+        department: params.department,
+        title: params.title,
+        description: params.description,
+        completionCriteria: params.completionCriteria,
+        priority: params.priority,
+        assignedStaff,
+        targetDate: params.targetDate,
+        capaExpensePaise: params.capaExpensePaise,
+        existingCapas: qualityCapaPlans,
+        idempotencyKey: params.idempotencyKey,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Only Admin or authorized|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'create', 'qualityCapaPlans', err.message);
+      }
+      throw err;
+    }
+
+    let updatedInvestigation: SafetyInvestigationCase | undefined;
+    if (params.linkedType === 'Investigation') {
+      const parent = safetyInvestigationsRaw.find((i) => i.id === params.linkedId);
+      if (parent && parent.status !== 'Closed') {
+        updatedInvestigation = {
+          ...parent,
+          linkedCapaIds: Array.from(new Set([...parent.linkedCapaIds, created.id])),
+          status: 'CAPA In Progress',
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    let updatedReview: QualityManagementReviewRecord | undefined;
+    if (params.linkedType === 'ManagementReview') {
+      const parentRev = qualityManagementReviewsRaw.find((r) => r.id === params.linkedId);
+      if (parentRev && parentRev.status !== 'Finalized') {
+        updatedReview = {
+          ...parentRev,
+          assignedCapaIds: Array.from(new Set([...parentRev.assignedCapaIds, created.id])),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await createQualityCapaAtomicInFirestore({
+        capa: created,
+        updatedInvestigation,
+        updatedReview,
+      });
+    }
+    setQualityCapaPlans((prev) => (prev.some((c) => c.id === created.id) ? prev : [created, ...prev]));
+    if (updatedInvestigation) {
+      setSafetyInvestigationsRaw((prev) =>
+        prev.map((i) => (i.id === updatedInvestigation!.id ? updatedInvestigation! : i))
+      );
+    }
+    if (updatedReview) {
+      setQualityManagementReviewsRaw((prev) =>
+        prev.map((r) => (r.id === updatedReview!.id ? updatedReview! : r))
+      );
+    }
+
+    await createNotification(
+      buildQualityManagementNotification({
+        type: 'quality_capa_assigned',
+        recordId: created.id,
+        referenceCode: created.capaCode,
+        branchId: created.branchId,
+        titleDetail: created.title,
+        recipientUid: created.assignedToUid,
+        createdByUid: actor.uid,
+        priority: created.priority === 'Critical' || created.priority === 'High' ? 'high' : 'normal',
+      })
+    );
+
+    await logAction(
+      'QUALITY_CAPA_CREATED',
+      'Quality Management',
+      `Created CAPA ${created.capaCode} for ${created.linkedCode} assigned to ${created.assignedToName}`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const updateQualityCapaProgress: DataContextType['updateQualityCapaProgress'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update CAPA progress');
+    const actor = buildQualityActor();
+    const existing = qualityCapaPlans.find((c) => c.id === params.capaId);
+    if (!existing) throw new Error('Quality CAPA record not found.');
+
+    let updated: QualityCapaRecord;
+    try {
+      updated = updateQualityCapaProgressDomain({
+        actor,
+        capa: existing,
+        nextStatus: params.nextStatus,
+        notes: params.notes,
+        evidenceStorageKeys: params.evidenceStorageKeys,
+      });
+    } catch (err) {
+      if (err instanceof Error && /not authorized|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'edit', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveQualityCapaInFirestore(updated);
+    }
+    setQualityCapaPlans((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    if (updated.status === 'Completed') {
+      await createNotification(
+        buildQualityManagementNotification({
+          type: 'quality_capa_completed',
+          recordId: updated.id,
+          referenceCode: updated.capaCode,
+          branchId: updated.branchId,
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: actor.uid,
+        })
+      );
+    }
+
+    await logAction(
+      'QUALITY_CAPA_PROGRESS_UPDATED',
+      'Quality Management',
+      `Updated CAPA ${updated.capaCode} status to ${updated.status}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const verifyOrRejectQualityCapa: DataContextType['verifyOrRejectQualityCapa'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('verify quality CAPA');
+    const actor = buildQualityActor();
+    const existing = qualityCapaPlans.find((c) => c.id === params.capaId);
+    if (!existing) throw new Error('Quality CAPA record not found.');
+
+    let verified: QualityCapaRecord;
+    try {
+      verified = verifyOrRejectQualityCapaDomain({
+        actor,
+        capa: existing,
+        decision: params.decision,
+        verificationNotes: params.verificationNotes,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Independent verification failed|Access denied/i.test(err.message)) {
+        await logAccessDenied('qualityManagement', 'approve', existing.id, err.message);
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await verifyQualityCapaAtomicInFirestore(verified);
+    }
+    setQualityCapaPlans((prev) => prev.map((c) => (c.id === verified.id ? verified : c)));
+
+    await createNotification(
+      buildQualityManagementNotification({
+        type: 'quality_capa_verified',
+        recordId: verified.id,
+        referenceCode: verified.capaCode,
+        branchId: verified.branchId,
+        recipientUid: verified.assignedToUid,
+        createdByUid: actor.uid,
+      })
+    );
+
+    await logAction(
+      'QUALITY_CAPA_VERIFIED',
+      'Quality Management',
+      `Independently marked CAPA ${verified.capaCode} as ${verified.status}`,
+      actor.name,
+      { targetId: verified.id, metadata: { branchId: verified.branchId } }
+    );
+    return verified;
+  };
+
+  const escalateQualityCapa: DataContextType['escalateQualityCapa'] = async (params) => {
+    assertOnlineForLiveWrite('escalate overdue CAPA');
+    const actor = buildQualityActor();
+    const existing = qualityCapaPlans.find((c) => c.id === params.capaId);
+    if (!existing) throw new Error('Quality CAPA record not found.');
+
+    const escalated = escalateOverdueQualityCapaDomain({
+      actor,
+      capa: existing,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveQualityCapaInFirestore(escalated);
+    }
+    setQualityCapaPlans((prev) => prev.map((c) => (c.id === escalated.id ? escalated : c)));
+
+    await createNotification(
+      buildQualityManagementNotification({
+        type: 'quality_capa_escalated',
+        recordId: escalated.id,
+        referenceCode: escalated.capaCode,
+        branchId: escalated.branchId,
+        titleDetail: params.reason,
+        recipientUid: escalated.assignedToUid,
+        createdByUid: actor.uid,
+        priority: 'high',
+      })
+    );
+
+    await logAction(
+      'QUALITY_CAPA_ESCALATED',
+      'Quality Management',
+      `Escalated overdue CAPA ${escalated.capaCode}: ${params.reason}`,
+      actor.name,
+      { targetId: escalated.id, metadata: { branchId: escalated.branchId } }
+    );
+    return escalated;
+  };
+
+  const createQualityImprovementProject: DataContextType['createQualityImprovementProject'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create quality improvement project');
+    const actor = buildQualityActor();
+    const ownerStaff = staff.find(
+      (s) => s.id === params.ownerStaffId || s.uid === params.ownerStaffId
+    );
+    if (!ownerStaff) throw new Error('Project owner not found in staff directory.');
+
+    const linkedIndicator = params.linkedIndicatorId
+      ? qualityIndicators.find((i) => i.id === params.linkedIndicatorId)
+      : undefined;
+
+    let created: QualityImprovementProject;
+    try {
+      created = createQualityProjectDomain({
+        actor,
+        branchId: params.branchId,
+        title: params.title,
+        objective: params.objective,
+        linkedIndicatorId: linkedIndicator?.id,
+        linkedIndicatorCode: linkedIndicator?.indicatorCode,
+        linkedComplaintIds: params.linkedComplaintIds,
+        baselineValue: params.baselineValue,
+        targetValue: params.targetValue,
+        unit: params.unit,
+        ownerStaff,
+        startDate: params.startDate,
+        targetDate: params.targetDate,
+        nextReviewDate: params.nextReviewDate,
+        milestones: params.milestones,
+        evidenceStorageKeys: params.evidenceStorageKeys,
+        projectExpensePaise: params.projectExpensePaise,
+        existingProjects: qualityProjects,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Only authorized Admin|Access denied/i.test(err.message)) {
+        await logAccessDenied(
+          'qualityManagement',
+          'create',
+          'qualityImprovementProjects',
+          err.message
+        );
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveQualityProjectInFirestore(created);
+    }
+    setQualityProjects((prev) => [created, ...prev]);
+
+    await logAction(
+      'QUALITY_QIP_CREATED',
+      'Quality Management',
+      `Created QIP ${created.projectCode}: ${created.title}`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const recordQipReview: DataContextType['recordQipReview'] = async (params) => {
+    assertOnlineForLiveWrite('record QIP review');
+    const actor = buildQualityActor();
+    const existing = qualityProjects.find((p) => p.id === params.projectId);
+    if (!existing) throw new Error('Quality improvement project not found.');
+
+    const updated = addQipReviewAndVersionDomain({
+      actor,
+      project: existing,
+      reviewDate: params.reviewDate,
+      progressPct: params.progressPct,
+      measuredOutcomeValue: params.measuredOutcomeValue,
+      outcomeSummary: params.outcomeSummary,
+      nextStatus: params.nextStatus,
+      milestoneIdToComplete: params.milestoneIdToComplete,
+      nextReviewDate: params.nextReviewDate,
+      evidenceStorageKeys: params.evidenceStorageKeys,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveQualityProjectInFirestore(updated);
+    }
+    setQualityProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+    await logAction(
+      'QUALITY_QIP_REVIEWED',
+      'Quality Management',
+      `Recorded QIP review v${updated.versionNumber} for ${updated.projectCode} (${params.progressPct}%)`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const createQualityManagementReview: DataContextType['createQualityManagementReview'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create management review');
+    const actor = buildQualityActor();
+    const participants = staff.filter(
+      (s) =>
+        params.participantStaffIds.includes(s.id) ||
+        (s.uid && params.participantStaffIds.includes(s.uid))
+    );
+
+    let created: QualityManagementReviewRecord;
+    try {
+      created = createQualityManagementReviewDomain({
+        actor,
+        branchId: params.branchId,
+        reviewDate: params.reviewDate,
+        title: params.title,
+        participants,
+        indicatorsReviewedCodes: params.indicatorsReviewedCodes,
+        linkedInvestigationCodes: params.linkedInvestigationCodes,
+        majorFindings: params.majorFindings,
+        decisions: params.decisions,
+        assignedCapaIds: params.assignedCapaIds,
+        existingReviews: qualityManagementReviewsRaw,
+      });
+    } catch (err) {
+      if (err instanceof Error && /Only authorized Admin|Access denied/i.test(err.message)) {
+        await logAccessDenied(
+          'qualityManagement',
+          'create',
+          'qualityManagementReviews',
+          err.message
+        );
+      }
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveQualityManagementReviewInFirestore(created);
+    }
+    setQualityManagementReviewsRaw((prev) => [created, ...prev]);
+
+    await logAction(
+      'QUALITY_MANAGEMENT_REVIEW_CREATED',
+      'Quality Management',
+      `Created Management Review draft ${created.reviewCode} for branch ${created.branchId}`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const updateOrFinalizeManagementReview: DataContextType['updateOrFinalizeManagementReview'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update management review');
+      const actor = buildQualityActor();
+      const existing = qualityManagementReviewsRaw.find((r) => r.id === params.reviewId);
+      if (!existing) throw new Error('Management review record not found.');
+
+      const updated = updateOrFinalizeManagementReviewDomain({
+        actor,
+        review: existing,
+        majorFindings: params.majorFindings,
+        decisions: params.decisions,
+        indicatorsReviewedCodes: params.indicatorsReviewedCodes,
+        linkedInvestigationCodes: params.linkedInvestigationCodes,
+        assignedCapaIds: params.assignedCapaIds,
+        changeNote: params.changeNote,
+        finalize: params.finalize,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await saveQualityManagementReviewInFirestore(updated);
+      }
+      setQualityManagementReviewsRaw((prev) =>
+        prev.map((r) => (r.id === updated.id ? updated : r))
+      );
+
+      if (updated.status === 'Finalized') {
+        await createNotification(
+          buildQualityManagementNotification({
+            type: 'quality_review_finalized',
+            recordId: updated.id,
+            referenceCode: updated.reviewCode,
+            branchId: updated.branchId,
+            titleDetail: updated.title,
+            recipientRoles: ['Admin', 'Doctor', 'Accountant'],
+            createdByUid: actor.uid,
+          })
+        );
+      }
+
+      await logAction(
+        updated.status === 'Finalized'
+          ? 'QUALITY_MANAGEMENT_REVIEW_FINALIZED'
+          : 'QUALITY_MANAGEMENT_REVIEW_UPDATED',
+        'Quality Management',
+        `${updated.status === 'Finalized' ? 'Finalized' : 'Updated'} Management Review ${updated.reviewCode} (v${updated.versionNumber})`,
+        actor.name,
+        { targetId: updated.id, metadata: { branchId: updated.branchId } }
+      );
+      return updated;
+    };
+
+  const getQualityDashboardMetrics: DataContextType['getQualityDashboardMetrics'] = useCallback(
+    (params) => {
+      return computeQualityDashboardMetricsDomain({
+        branchId: params?.branchScope || activeBranchId || 'ALL',
+        branches,
+        indicators: qualityIndicators,
+        indicatorResults: qualityIndicatorResults,
+        investigations: safetyInvestigations,
+        capas: qualityCapaPlans,
+        projects: qualityProjects,
+        reviews: qualityManagementReviews,
+        patientComplaints,
+        patientFeedback,
+        viewerRole: currentUser?.role,
+        referenceDateIso: params?.referenceDate || new Date().toISOString().slice(0, 10),
+      });
+    },
+    [
+      activeBranchId,
+      branches,
+      qualityIndicators,
+      qualityIndicatorResults,
+      safetyInvestigations,
+      qualityCapaPlans,
+      qualityProjects,
+      qualityManagementReviews,
+      patientComplaints,
+      patientFeedback,
+      currentUser?.role,
+    ]
+  );
+
+  // ==========================================
+  // Phase 65: Clinic Legal Documents, Licenses, Permits & Regulatory Renewal Tracking
+  // ==========================================
+
+  const getLegalActor = () => {
+    if (!currentUser || isPatientSession) {
+      throw new Error('Authentication required for Clinic Legal Documents module.');
+    }
+    return {
+      uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+    };
+  };
+
+  const saveLegalDocumentCategory: DataContextType['saveLegalDocumentCategory'] = async (params) => {
+    assertOnlineForLiveWrite('configure legal document category');
+    const actor = getLegalActor();
+    if (actor.role !== 'Admin') {
+      await logAccessDenied('legalDocuments', 'manage', params.editingCategoryId);
+      throw new Error('Access denied: only Admin can configure legal document categories.');
+    }
+    const saved = createOrUpdateLegalCategoryDomain({
+      actor,
+      existingCategories: legalDocumentCategories,
+      ...params,
+    });
+    setLegalDocumentCategories((prev) =>
+      params.editingCategoryId
+        ? prev.map((c) => (c.id === saved.id ? saved : c))
+        : [saved, ...prev]
+    );
+    if (firebaseUser && !isDemoMode) {
+      await saveLegalDocumentCategoryInFirestore(saved);
+    }
+    await logAction(
+      params.editingCategoryId ? 'LEGAL_CATEGORY_UPDATED' : 'LEGAL_CATEGORY_CREATED',
+      'Legal Documents',
+      `${params.editingCategoryId ? 'Updated' : 'Created'} legal category ${saved.categoryCode} (${saved.name})`,
+      actor.name,
+      { targetId: saved.id }
+    );
+    return saved;
+  };
+
+  const createLegalDocumentWithUpload: DataContextType['createLegalDocumentWithUpload'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('register legal document');
+    const actor = getLegalActor();
+    const staffMember =
+      staff.find((s) => s.id === params.responsibleStaffId || s.uid === params.responsibleStaffId) || {
+        id: actor.uid,
+        uid: actor.uid,
+        name: actor.name,
+        role: actor.role,
+      };
+    const linkedAsset = params.linkedAssetId
+      ? clinicAssets.find((a) => a.id === params.linkedAssetId)
+      : undefined;
+    const linkedVendor = params.linkedVendorId
+      ? serviceVendors.find((v) => v.id === params.linkedVendorId)
+      : undefined;
+
+    let fileAttachment:
+      | {
+          storageObjectKey: string;
+          sanitizedFilename: string;
+          mimeType: string;
+          sizeBytes: number;
+          sha256Checksum: string;
+          storageModeUsed: 'r2_presigned_private' | 'demo_memory_only';
+        }
+      | undefined;
+
+    const rawFilename = params.file?.name || params.filename || '';
+    const rawMime = params.file?.type || params.mimeType || '';
+    const hasFileInput = Boolean(params.file || params.bytes || rawFilename);
+    const provisionalId = `ldoc_${params.branchId.replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now()}`;
+
+    if (hasFileInput) {
+      const bytes = params.bytes
+        ? params.bytes
+        : params.file
+        ? new Uint8Array(await params.file.arrayBuffer())
+        : new Uint8Array(0);
+      const sizeBytes = params.file ? params.file.size : bytes.byteLength;
+      const check = validateLegalDocumentUploadFile({
+        filename: rawFilename,
+        mimeType: rawMime,
+        sizeBytes,
+        bytes,
+      });
+      if (!check.ok || !check.sanitizedFilename) {
+        throw new Error(check.error || 'Invalid legal document file.');
+      }
+      const sha256Checksum = await computeLegalDocumentSha256(bytes);
+      const storageObjectKey = buildSafeLegalDocumentStorageKey({
+        clinicId: CLINIC_ID,
+        branchId: params.branchId,
+        documentId: provisionalId,
+        filename: check.sanitizedFilename,
+      });
+      const adapter = getDocumentStorageAdapter();
+      await adapter.uploadObject({
+        storageObjectKey,
+        mimeType: rawMime,
+        bytes,
+        sha256Checksum,
+        patientId: `clinic_legal_${params.branchId}`,
+        documentId: provisionalId,
+      });
+      const sec = getLegalStorageSecurityStatement(isDemoMode);
+      fileAttachment = {
+        storageObjectKey,
+        sanitizedFilename: check.sanitizedFilename,
+        mimeType: rawMime,
+        sizeBytes,
+        sha256Checksum,
+        storageModeUsed: sec.storageMode,
+      };
+    }
+
+    const created = createLegalDocumentDomain({
+      actor,
+      existingDocuments: legalDocumentsRaw,
+      categories: legalDocumentCategories,
+      branchId: params.branchId,
+      department: params.department,
+      categoryId: params.categoryId,
+      title: params.title,
+      issuingAuthority: params.issuingAuthority,
+      referenceNumber: params.referenceNumber,
+      issueDate: params.issueDate,
+      hasExpiry: params.hasExpiry,
+      expiryDate: params.expiryDate,
+      reminderIntervalsDays: params.reminderIntervalsDays,
+      responsibleStaff: staffMember,
+      visibilityScope: params.visibilityScope,
+      saveAsDraft: params.saveAsDraft,
+      fileAttachment,
+      linkedAssetId: linkedAsset?.id || params.linkedAssetId,
+      linkedAssetCode: linkedAsset?.assetCode,
+      linkedVendorId: linkedVendor?.id || params.linkedVendorId,
+      linkedVendorCode: linkedVendor?.vendorCode,
+      linkedWasteAgreementRef: params.linkedWasteAgreementRef,
+      linkedFireSafetyInspectionId: params.linkedFireSafetyInspectionId,
+      linkedExpenseId: params.linkedExpenseId,
+      notes: params.notes,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    setLegalDocumentsRaw((prev) => [created, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await createLegalDocumentAtomicInFirestore(created);
+    }
+
+    if (created.status === 'Pending Verification') {
+      await createNotification(
+        buildLegalDocumentNotification({
+          type: 'legal_doc_verification_pending',
+          recordId: created.id,
+          referenceCode: created.documentCode,
+          branchId: created.branchId,
+          documentTitle: created.title,
+          recipientRoles: ['Admin'],
+          createdByUid: actor.uid,
+        })
+      );
+    }
+
+    await logAction(
+      'LEGAL_DOCUMENT_CREATED',
+      'Legal Documents',
+      `Created legal document ${created.documentCode} (${created.status}) in branch ${created.branchId}`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const uploadOrReplaceLegalDocumentFile: DataContextType['uploadOrReplaceLegalDocumentFile'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('upload legal document file');
+    const actor = getLegalActor();
+    const docRecord = legalDocumentsRaw.find((d) => d.id === params.documentId);
+    if (!docRecord) throw new Error('Legal document not found.');
+    if (!canStaffViewLegalDocument(actor, docRecord)) {
+      await logAccessDenied('legalDocuments', 'edit', params.documentId);
+      throw new Error('Access denied: unauthorized scope or branch.');
+    }
+
+    const rawFilename = params.file?.name || params.filename || '';
+    const rawMime = params.file?.type || params.mimeType || '';
+    const bytes = params.bytes
+      ? params.bytes
+      : params.file
+      ? new Uint8Array(await params.file.arrayBuffer())
+      : new Uint8Array(0);
+    const sizeBytes = params.file ? params.file.size : bytes.byteLength;
+    const check = validateLegalDocumentUploadFile({
+      filename: rawFilename,
+      mimeType: rawMime,
+      sizeBytes,
+      bytes,
+    });
+    if (!check.ok || !check.sanitizedFilename) {
+      throw new Error(check.error || 'Invalid legal document file.');
+    }
+    const sha256Checksum = await computeLegalDocumentSha256(bytes);
+    const storageObjectKey = buildSafeLegalDocumentStorageKey({
+      clinicId: CLINIC_ID,
+      branchId: docRecord.branchId,
+      documentId: `${docRecord.id}_v${docRecord.versionNumber + 1}`,
+      filename: check.sanitizedFilename,
+    });
+    const adapter = getDocumentStorageAdapter();
+    await adapter.uploadObject({
+      storageObjectKey,
+      mimeType: rawMime,
+      bytes,
+      sha256Checksum,
+      patientId: `clinic_legal_${docRecord.branchId}`,
+      documentId: `${docRecord.id}_v${docRecord.versionNumber + 1}`,
+    });
+    const sec = getLegalStorageSecurityStatement(isDemoMode);
+
+    const updated = attachOrUpdateLegalDocFileDomain({
+      actor,
+      doc: docRecord,
+      fileAttachment: {
+        storageObjectKey,
+        sanitizedFilename: check.sanitizedFilename,
+        mimeType: rawMime,
+        sizeBytes,
+        sha256Checksum,
+        storageModeUsed: sec.storageMode,
+      },
+      submitForVerification: params.submitForVerification,
+      changeNote: params.changeNote,
+    });
+
+    setLegalDocumentsRaw((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    if (firebaseUser && !isDemoMode) {
+      await saveLegalDocumentInFirestore(updated);
+    }
+
+    if (updated.status === 'Pending Verification') {
+      await createNotification(
+        buildLegalDocumentNotification({
+          type: 'legal_doc_verification_pending',
+          recordId: updated.id,
+          referenceCode: updated.documentCode,
+          branchId: updated.branchId,
+          documentTitle: updated.title,
+          recipientRoles: ['Admin'],
+          createdByUid: actor.uid,
+        })
+      );
+    }
+
+    await logAction(
+      'LEGAL_DOCUMENT_FILE_UPLOADED',
+      'Legal Documents',
+      `Uploaded file ${check.sanitizedFilename} for ${updated.documentCode} (v${updated.versionNumber})`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const downloadLegalDocumentFile: DataContextType['downloadLegalDocumentFile'] = async (
+    documentId
+  ) => {
+    const actor = getLegalActor();
+    const docRecord = legalDocumentsRaw.find((d) => d.id === documentId);
+    if (!docRecord) throw new Error('Legal document not found.');
+    if (!canStaffViewLegalDocument(actor, docRecord)) {
+      await logAccessDenied('legalDocuments', 'view', documentId);
+      throw new Error('Access denied: unauthorized role or branch for this legal document.');
+    }
+    if (!docRecord.storageObjectKey || !docRecord.sanitizedFilename) {
+      throw new Error('No uploaded file attached to this legal document record.');
+    }
+
+    const adapter = getDocumentStorageAdapter();
+    const bytes = await adapter.downloadObject({
+      storageObjectKey: docRecord.storageObjectKey,
+      documentId: docRecord.id,
+      patientId: `clinic_legal_${docRecord.branchId}`,
+    });
+    let sha256Verified = false;
+    if (docRecord.sha256Checksum) {
+      const check = await verifyLegalDocumentDownloadedBytes(bytes, docRecord.sha256Checksum);
+      sha256Verified = check.valid;
+      if (!check.valid) {
+        throw new Error(
+          `File integrity verification failed for ${docRecord.documentCode}: SHA-256 mismatch.`
+        );
+      }
+    }
+
+    const auditedDoc = appendLegalDocAuditDomain({
+      doc: docRecord,
+      action: sha256Verified ? 'FileVerifiedIntegrity' : 'FileDownloaded',
+      actor,
+      remarks: `Authorized download by ${actor.name} (${actor.role}); SHA-256 verified=${sha256Verified}.`,
+    });
+    setLegalDocumentsRaw((prev) => prev.map((d) => (d.id === auditedDoc.id ? auditedDoc : d)));
+    if (firebaseUser && !isDemoMode) {
+      await saveLegalDocumentInFirestore(auditedDoc).catch(() => {});
+    }
+    await logAction(
+      'LEGAL_DOCUMENT_DOWNLOADED',
+      'Legal Documents',
+      `Accessed file ${docRecord.sanitizedFilename} on ${docRecord.documentCode}`,
+      actor.name,
+      { targetId: docRecord.id, metadata: { branchId: docRecord.branchId } }
+    );
+
+    return {
+      bytes,
+      sanitizedFilename: docRecord.sanitizedFilename,
+      mimeType: docRecord.mimeType || 'application/pdf',
+      sha256Verified,
+    };
+  };
+
+  const verifyOrRejectLegalDocument: DataContextType['verifyOrRejectLegalDocument'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('verify legal document');
+    const actor = getLegalActor();
+    if (actor.role !== 'Admin') {
+      await logAccessDenied('legalDocuments', 'approve', params.documentId);
+      throw new Error('Access denied: only clinic Admin can verify or reject legal documents.');
+    }
+    const docRecord = legalDocumentsRaw.find((d) => d.id === params.documentId);
+    if (!docRecord) throw new Error('Legal document not found.');
+
+    const updated = verifyOrRejectLegalDocDomain({
+      actor,
+      doc: docRecord,
+      outcome: params.outcome,
+      remarks: params.remarks,
+    });
+    setLegalDocumentsRaw((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    if (firebaseUser && !isDemoMode) {
+      await verifyLegalDocumentAtomicInFirestore(updated);
+    }
+
+    const notifType =
+      params.outcome === 'Verified'
+        ? 'legal_doc_verified'
+        : params.outcome === 'Rejected'
+        ? 'legal_doc_rejected'
+        : 'legal_doc_needs_correction';
+    await createNotification(
+      buildLegalDocumentNotification({
+        type: notifType,
+        recordId: updated.id,
+        referenceCode: updated.documentCode,
+        branchId: updated.branchId,
+        documentTitle: updated.title,
+        recipientUid: updated.responsibleStaffUid,
+        createdByUid: actor.uid,
+      })
+    );
+
+    await logAction(
+      'LEGAL_DOCUMENT_VERIFIED',
+      'Legal Documents',
+      `Admin recorded verification "${params.outcome}" on ${updated.documentCode} -> status ${updated.status}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const transitionLegalDocumentStatus: DataContextType['transitionLegalDocumentStatus'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update legal document status');
+    const actor = getLegalActor();
+    const docRecord = legalDocumentsRaw.find((d) => d.id === params.documentId);
+    if (!docRecord) throw new Error('Legal document not found.');
+    const updated = transitionLegalDocStatusDomain({
+      actor,
+      doc: docRecord,
+      targetStatus: params.targetStatus,
+      reason: params.reason,
+    });
+    setLegalDocumentsRaw((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    if (firebaseUser && !isDemoMode) {
+      await saveLegalDocumentInFirestore(updated);
+    }
+    await logAction(
+      'LEGAL_DOCUMENT_STATUS_UPDATED',
+      'Legal Documents',
+      `Transitioned ${updated.documentCode} -> ${updated.status}: ${params.reason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const createLegalRenewalTask: DataContextType['createLegalRenewalTask'] = async (params) => {
+    assertOnlineForLiveWrite('create renewal workflow task');
+    const actor = getLegalActor();
+    if (actor.role !== 'Admin') {
+      await logAccessDenied('legalDocuments', 'manage', params.documentId);
+      throw new Error('Access denied: only Admin can assign renewal tasks.');
+    }
+    const docRecord = legalDocumentsRaw.find((d) => d.id === params.documentId);
+    if (!docRecord) throw new Error('Target legal document not found.');
+    const assignee =
+      staff.find((s) => s.id === params.assignedStaffId || s.uid === params.assignedStaffId) || {
+        id: actor.uid,
+        uid: actor.uid,
+        name: actor.name,
+        role: actor.role,
+      };
+    const created = createLegalRenewalTaskDomain({
+      actor,
+      doc: docRecord,
+      existingRenewals: legalRenewalTasksRaw,
+      assignedTo: assignee,
+      reminderDaysBefore: params.reminderDaysBefore,
+      dueDate: params.dueDate,
+      renewalExpensePaise: params.renewalExpensePaise,
+      linkedExpenseId: params.linkedExpenseId,
+      remarks: params.remarks,
+      idempotencyKey: params.idempotencyKey,
+    });
+    setLegalRenewalTasksRaw((prev) => [created, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await createLegalRenewalAtomicInFirestore(created);
+    }
+    await createNotification(
+      buildLegalDocumentNotification({
+        type: 'legal_renewal_task_assigned',
+        recordId: created.id,
+        referenceCode: created.renewalCode,
+        branchId: created.branchId,
+        documentTitle: created.documentTitle,
+        recipientUid: created.assignedToUid,
+        createdByUid: actor.uid,
+      })
+    );
+    await logAction(
+      'LEGAL_RENEWAL_CREATED',
+      'Legal Documents',
+      `Created renewal task ${created.renewalCode} for ${created.documentCode} assigned to ${created.assignedToName}`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const updateLegalRenewalProgress: DataContextType['updateLegalRenewalProgress'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update renewal task');
+    const actor = getLegalActor();
+    const task = legalRenewalTasksRaw.find((r) => r.id === params.renewalTaskId);
+    if (!task) throw new Error('Renewal task not found.');
+    const updated = updateLegalRenewalProgressDomain({
+      actor,
+      task,
+      nextStatus: params.nextStatus,
+      submissionDate: params.submissionDate,
+      externalSubmissionRef: params.externalSubmissionRef,
+      renewalExpensePaise: params.renewalExpensePaise,
+      linkedExpenseId: params.linkedExpenseId,
+      outcomeSummary: params.outcomeSummary,
+      remarks: params.remarks,
+    });
+    setLegalRenewalTasksRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    if (firebaseUser && !isDemoMode) {
+      await saveLegalRenewalTaskInFirestore(updated);
+    }
+    await logAction(
+      'LEGAL_RENEWAL_UPDATED',
+      'Legal Documents',
+      `Updated renewal task ${updated.renewalCode} -> ${updated.status}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const issueRenewedLegalDocumentVersion: DataContextType['issueRenewedLegalDocumentVersion'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('issue renewed document version');
+    const actor = getLegalActor();
+    const prevDoc = legalDocumentsRaw.find((d) => d.id === params.previousDocumentId);
+    if (!prevDoc) throw new Error('Previous legal document record not found.');
+    const linkedRenewal = params.linkedRenewalTaskId
+      ? legalRenewalTasksRaw.find((r) => r.id === params.linkedRenewalTaskId)
+      : legalRenewalTasksRaw.find(
+          (r) =>
+            r.documentId === prevDoc.id &&
+            r.status !== 'Completed' &&
+            r.status !== 'Cancelled'
+        );
+    const staffMember =
+      staff.find((s) => s.id === params.responsibleStaffId || s.uid === params.responsibleStaffId) || {
+        id: actor.uid,
+        uid: actor.uid,
+        name: actor.name,
+        role: actor.role,
+      };
+
+    const rawFilename = params.file?.name || params.filename || '';
+    const rawMime = params.file?.type || params.mimeType || '';
+    const bytes = params.bytes
+      ? params.bytes
+      : params.file
+      ? new Uint8Array(await params.file.arrayBuffer())
+      : new Uint8Array(0);
+    const sizeBytes = params.file ? params.file.size : bytes.byteLength;
+    const check = validateLegalDocumentUploadFile({
+      filename: rawFilename,
+      mimeType: rawMime,
+      sizeBytes,
+      bytes,
+    });
+    if (!check.ok || !check.sanitizedFilename) {
+      throw new Error(check.error || 'Valid renewed license/document file scan is required.');
+    }
+    const sha256Checksum = await computeLegalDocumentSha256(bytes);
+    const storageObjectKey = buildSafeLegalDocumentStorageKey({
+      clinicId: CLINIC_ID,
+      branchId: prevDoc.branchId,
+      documentId: `${prevDoc.id}_ren_${Date.now()}`,
+      filename: check.sanitizedFilename,
+    });
+    const adapter = getDocumentStorageAdapter();
+    await adapter.uploadObject({
+      storageObjectKey,
+      mimeType: rawMime,
+      bytes,
+      sha256Checksum,
+      patientId: `clinic_legal_${prevDoc.branchId}`,
+      documentId: `${prevDoc.id}_ren_${Date.now()}`,
+    });
+    const sec = getLegalStorageSecurityStatement(isDemoMode);
+
+    const { preservedPreviousDocument, renewedNewDocument, completedRenewalTask } =
+      issueRenewedLegalDocDomain({
+        actor,
+        previousDocument: prevDoc,
+        existingDocuments: legalDocumentsRaw,
+        categories: legalDocumentCategories,
+        newReferenceNumber: params.newReferenceNumber,
+        newIssueDate: params.newIssueDate,
+        hasExpiry: params.hasExpiry,
+        newExpiryDate: params.newExpiryDate,
+        issuingAuthority: params.issuingAuthority,
+        responsibleStaff: staffMember,
+        fileAttachment: {
+          storageObjectKey,
+          sanitizedFilename: check.sanitizedFilename,
+          mimeType: rawMime,
+          sizeBytes,
+          sha256Checksum,
+          storageModeUsed: sec.storageMode,
+        },
+        linkedRenewalTask: linkedRenewal,
+        renewalExpensePaise: params.renewalExpensePaise,
+        linkedExpenseId: params.linkedExpenseId,
+        notes: params.notes,
+      });
+
+    setLegalDocumentsRaw((prev) => [
+      renewedNewDocument,
+      ...prev.map((d) =>
+        d.id === preservedPreviousDocument.id ? preservedPreviousDocument : d
+      ),
+    ]);
+    if (completedRenewalTask) {
+      setLegalRenewalTasksRaw((prev) =>
+        prev.map((r) => (r.id === completedRenewalTask.id ? completedRenewalTask : r))
+      );
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      await issueRenewedLegalDocumentAtomicInFirestore({
+        preservedPreviousDocument,
+        renewedNewDocument,
+        completedRenewalTask,
+      });
+    }
+
+    await createNotification(
+      buildLegalDocumentNotification({
+        type: 'legal_renewal_completed',
+        recordId: renewedNewDocument.id,
+        referenceCode: renewedNewDocument.documentCode,
+        branchId: renewedNewDocument.branchId,
+        documentTitle: renewedNewDocument.title,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+      })
+    );
+
+    await logAction(
+      'LEGAL_DOCUMENT_RENEWED_VERSION_ISSUED',
+      'Legal Documents',
+      `Issued new version ${renewedNewDocument.documentCode} (v${renewedNewDocument.versionNumber}) while preserving ${preservedPreviousDocument.documentCode} (${preservedPreviousDocument.status})`,
+      actor.name,
+      { targetId: renewedNewDocument.id, metadata: { branchId: renewedNewDocument.branchId } }
+    );
+    return {
+      preservedPrevious: preservedPreviousDocument,
+      renewedNew: renewedNewDocument,
+    };
+  };
+
+  const saveRegulatoryRequirement: DataContextType['saveRegulatoryRequirement'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('save regulatory requirement checklist');
+    const actor = getLegalActor();
+    if (actor.role !== 'Admin') {
+      await logAccessDenied('legalDocuments', 'manage', params.editingRequirementId);
+      throw new Error('Access denied: only Admin can manage regulatory requirement checklists.');
+    }
+    const owner =
+      staff.find((s) => s.id === params.ownerStaffId || s.uid === params.ownerStaffId) || {
+        id: actor.uid,
+        uid: actor.uid,
+        name: actor.name,
+        role: actor.role,
+      };
+    const saved = createOrUpdateRequirementDomain({
+      actor,
+      existingRequirements: regulatoryRequirementsRaw,
+      categories: legalDocumentCategories,
+      editingRequirementId: params.editingRequirementId,
+      branchId: params.branchId,
+      categoryId: params.categoryId,
+      requiredDocumentType: params.requiredDocumentType,
+      applicable: params.applicable,
+      reviewFrequency: params.reviewFrequency,
+      owner,
+      internalStatus: params.internalStatus,
+      linkedDocumentIds: params.linkedDocumentIds,
+      externalReviewReference: params.externalReviewReference,
+      externalReviewNotes: params.externalReviewNotes,
+    });
+    setRegulatoryRequirementsRaw((prev) =>
+      params.editingRequirementId
+        ? prev.map((q) => (q.id === saved.id ? saved : q))
+        : [saved, ...prev]
+    );
+    if (firebaseUser && !isDemoMode) {
+      await saveRegulatoryRequirementInFirestore(saved);
+    }
+    await logAction(
+      params.editingRequirementId ? 'REGULATORY_REQUIREMENT_UPDATED' : 'REGULATORY_REQUIREMENT_CREATED',
+      'Legal Documents',
+      `Saved requirement checklist ${saved.requirementCode} (${saved.internalStatus})`,
+      actor.name,
+      { targetId: saved.id, metadata: { branchId: saved.branchId } }
+    );
+    return saved;
+  };
+
+  const runLegalDocumentAlertScan: DataContextType['runLegalDocumentAlertScan'] = async (
+    referenceDateYmd
+  ) => {
+    const actor = getLegalActor();
+    const candidates = scanLegalDocumentAlertCandidates({
+      documents: legalDocuments,
+      renewals: legalRenewalTasks,
+      referenceDateYmd,
+    });
+    let emitted = 0;
+    for (const c of candidates) {
+      const notifType =
+        c.kind === 'expired'
+          ? 'legal_doc_expired'
+          : c.kind === 'expiring_soon'
+          ? 'legal_doc_expiring_soon'
+          : c.kind === 'renewal_overdue'
+          ? 'legal_renewal_overdue'
+          : c.kind === 'verification_pending'
+          ? 'legal_doc_verification_pending'
+          : 'legal_doc_needs_correction';
+      const notif = buildLegalDocumentNotification({
+        type: notifType,
+        recordId: c.recordId,
+        referenceCode: c.referenceCode,
+        branchId: c.branchId,
+        documentTitle: c.title,
+        intervalDays: c.intervalDaysMatched,
+        recipientUid: c.kind === 'verification_pending' ? undefined : c.responsibleStaffUid,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+        dedupKey: c.dedupKey,
+      });
+      await createNotification(notif);
+      emitted += 1;
+    }
+    return emitted;
+  };
+
+  const getLegalDocumentDashboardMetrics: DataContextType['getLegalDocumentDashboardMetrics'] =
+    useCallback(
+      (params) => {
+        return buildLegalDocMetricsDomain({
+          branchScope: params?.branchScope || activeBranchId || 'all',
+          branches,
+          documents: legalDocuments,
+          renewals: legalRenewalTasks,
+          requirements: regulatoryRequirements,
+          viewerRole: currentUser?.role,
+          referenceDateYmd: params?.referenceDate || new Date().toISOString().slice(0, 10),
+        });
+      },
+      [
+        activeBranchId,
+        branches,
+        legalDocuments,
+        legalRenewalTasks,
+        regulatoryRequirements,
+        currentUser?.role,
+      ]
+    );
+
+  // ==========================================
+  // Phase 66: Clinic Procurement, Purchase Planning & Vendor Performance Actions
+  // ==========================================
+
+  const getProcurementActor = (): ProcurementActorContext => {
+    if (!currentUser) throw new Error('Authentication required for procurement actions.');
+    return {
+      uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+      name: currentUser.name || 'Clinic Staff',
+      role: currentUser.role,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+    };
+  };
+
+  const getProcurementReorderSuggestions: DataContextType['getProcurementReorderSuggestions'] =
+    useCallback(
+      (params) => {
+        const targetBranch = params?.branchId || activeBranchId || DEFAULT_BRANCH_ID;
+        const todayIso = params?.referenceDate || getClinicToday();
+        return computeReorderAndStockSuggestions({
+          medicines,
+          batches: medicineBatches,
+          purchases,
+          procurementRequests: procurementRequestsRaw,
+          branchId: targetBranch,
+          todayIso,
+        });
+      },
+      [activeBranchId, medicines, medicineBatches, purchases, procurementRequestsRaw, getClinicToday]
+    );
+
+  const createProcurementRequest: DataContextType['createProcurementRequest'] = async (params) => {
+    assertOnlineForLiveWrite('create procurement request');
+    const actor = getProcurementActor();
+    if (!canPerform('procurement', 'create')) {
+      await logAccessDenied('procurement', 'create');
+      throw new Error('Access denied: missing permission to create procurement requests.');
+    }
+    const linkedAsset = params.linkedAssetId
+      ? clinicAssets.find((a) => a.id === params.linkedAssetId)
+      : undefined;
+    const todayIso = getClinicToday();
+    const record = createProcurementRequestDomain({
+      actor,
+      existingRequests: procurementRequestsRaw,
+      branchId: params.branchId,
+      department: params.department,
+      category: params.category,
+      title: params.title,
+      justification: params.justification,
+      requiredByDate: params.requiredByDate,
+      priority: params.priority,
+      items: params.items,
+      linkedAsset,
+      linkedMaintenanceRequestId: params.linkedMaintenanceRequestId,
+      linkedWorkOrderId: params.linkedWorkOrderId,
+      saveAsDraft: params.saveAsDraft,
+      todayIso,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    setProcurementRequestsRaw((prev) => {
+      if (prev.some((r) => r.id === record.id)) return prev;
+      return [record, ...prev];
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      await createProcurementRequestAtomicInFirestore(record);
+    }
+    await logAction(
+      'PROCUREMENT_REQUEST_CREATED',
+      'Procurement',
+      `${record.requestCode} (${record.status}) created for ${record.department} in ${record.branchId}`,
+      actor.name,
+      { targetId: record.requestCode, metadata: { branchId: record.branchId, category: record.category } }
+    );
+    if (record.status === 'Submitted') {
+      await createNotification(
+        buildProcurementNotification({
+          type: 'procurement_request_submitted',
+          recordId: record.id,
+          referenceCode: record.requestCode,
+          branchId: record.branchId,
+          detailText: record.title,
+          recipientRoles: ['Admin', 'Accountant'],
+          createdByUid: actor.uid,
+          priority: record.priority === 'Urgent' ? 'high' : 'normal',
+        })
+      );
+    }
+    return record;
+  };
+
+  const submitProcurementDraft: DataContextType['submitProcurementDraft'] = async (
+    requestId,
+    remarks
+  ) => {
+    assertOnlineForLiveWrite('submit procurement draft');
+    const actor = getProcurementActor();
+    if (!canPerform('procurement', 'create') && !canPerform('procurement', 'edit')) {
+      await logAccessDenied('procurement', 'submit', requestId);
+      throw new Error('Access denied: missing permission to submit procurement drafts.');
+    }
+    const existing = procurementRequestsRaw.find((r) => r.id === requestId);
+    if (!existing) throw new Error('Procurement request not found.');
+    const updated = submitProcurementRequestDomain({ actor, request: existing, remarks });
+
+    setProcurementRequestsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    if (firebaseUser && !isDemoMode) {
+      await saveProcurementRequestInFirestore(updated);
+    }
+    await logAction(
+      'PROCUREMENT_REQUEST_SUBMITTED',
+      'Procurement',
+      `Submitted procurement request ${updated.requestCode}`,
+      actor.name,
+      { targetId: updated.requestCode }
+    );
+    await createNotification(
+      buildProcurementNotification({
+        type: 'procurement_request_submitted',
+        recordId: updated.id,
+        referenceCode: updated.requestCode,
+        branchId: updated.branchId,
+        detailText: updated.title,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: actor.uid,
+        priority: updated.priority === 'Urgent' ? 'high' : 'normal',
+      })
+    );
+    return updated;
+  };
+
+  const amendProcurementRequest: DataContextType['amendProcurementRequest'] = async (params) => {
+    assertOnlineForLiveWrite('amend procurement request');
+    const actor = getProcurementActor();
+    if (!canPerform('procurement', 'edit')) {
+      await logAccessDenied('procurement', 'edit', params.requestId);
+      throw new Error('Access denied: missing permission to amend procurement requests.');
+    }
+    const existing = procurementRequestsRaw.find((r) => r.id === params.requestId);
+    if (!existing) throw new Error('Procurement request not found.');
+    const updated = amendProcurementRequestDomain({
+      actor,
+      request: existing,
+      title: params.title,
+      justification: params.justification,
+      requiredByDate: params.requiredByDate,
+      priority: params.priority,
+      items: params.items,
+      changeNote: params.changeNote,
+    });
+    setProcurementRequestsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    if (firebaseUser && !isDemoMode) {
+      await saveProcurementRequestInFirestore(updated);
+    }
+    await logAction(
+      'PROCUREMENT_REQUEST_AMENDED',
+      'Procurement',
+      `Amended ${updated.requestCode}: ${params.changeNote}`,
+      actor.name,
+      { targetId: updated.requestCode }
+    );
+    return updated;
+  };
+
+  const reviewOrApproveProcurementRequest: DataContextType['reviewOrApproveProcurementRequest'] =
+    async (params) => {
+      assertOnlineForLiveWrite('review procurement request');
+      const actor = getProcurementActor();
+      const existing = procurementRequestsRaw.find((r) => r.id === params.requestId);
+      if (!existing) throw new Error('Procurement request not found.');
+
+      const requiresApprovePerm =
+        params.decision === 'Approved' ||
+        params.decision === 'Rejected' ||
+        params.decision === 'Moved to Review' ||
+        params.decision === 'Amendment Requested';
+      if (requiresApprovePerm && !canPerform('procurement', 'approve') && actor.role !== 'Admin') {
+        await logAccessDenied('procurement', 'approve', params.requestId);
+        throw new Error('Access denied: role lacks procurement approval permission.');
+      }
+
+      const policy = resolveApprovalPolicyForBranch(procurementApprovalPolicies, existing.branchId);
+      let updated: ProcurementRequestRecord;
+      try {
+        updated = reviewOrApproveProcurementRequestDomain({
+          actor,
+          request: existing,
+          policy,
+          decision: params.decision,
+          reasonOrRemarks: params.reasonOrRemarks,
+        });
+      } catch (err) {
+        await logAccessDenied('procurement', params.decision.toLowerCase(), existing.requestCode);
+        throw err;
+      }
+
+      setProcurementRequestsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      if (firebaseUser && !isDemoMode) {
+        if (params.decision === 'Approved' || params.decision === 'Rejected') {
+          await approveProcurementRequestAtomicInFirestore(updated);
+        } else {
+          await saveProcurementRequestInFirestore(updated);
+        }
+      }
+
+      await logAction(
+        `PROCUREMENT_${params.decision.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`,
+        'Procurement',
+        `${actor.name} marked ${updated.requestCode} as ${updated.status}`,
+        actor.name,
+        { targetId: updated.requestCode, metadata: { decision: params.decision } }
+      );
+
+      if (params.decision === 'Approved') {
+        await createNotification(
+          buildProcurementNotification({
+            type: 'procurement_request_approved',
+            recordId: updated.id,
+            referenceCode: updated.requestCode,
+            branchId: updated.branchId,
+            detailText: `Approved by ${actor.name}`,
+            recipientUid: updated.requesterUid,
+            recipientRoles: ['Admin', 'Pharmacist', 'Accountant'],
+            createdByUid: actor.uid,
+          })
+        );
+      } else if (params.decision === 'Rejected') {
+        await createNotification(
+          buildProcurementNotification({
+            type: 'procurement_request_rejected',
+            recordId: updated.id,
+            referenceCode: updated.requestCode,
+            branchId: updated.branchId,
+            detailText: params.reasonOrRemarks,
+            recipientUid: updated.requesterUid,
+            recipientRoles: ['Admin'],
+            createdByUid: actor.uid,
+            priority: 'high',
+          })
+        );
+      } else if (params.decision === 'Amendment Requested') {
+        await createNotification(
+          buildProcurementNotification({
+            type: 'procurement_amendment_requested',
+            recordId: updated.id,
+            referenceCode: updated.requestCode,
+            branchId: updated.branchId,
+            detailText: params.reasonOrRemarks,
+            recipientUid: updated.requesterUid,
+            recipientRoles: ['Admin'],
+            createdByUid: actor.uid,
+          })
+        );
+      }
+      return updated;
+    };
+
+  const recordOrReviseProcurementQuotation: DataContextType['recordOrReviseProcurementQuotation'] =
+    async (params) => {
+      assertOnlineForLiveWrite('record supplier quotation');
+      const actor = getProcurementActor();
+      if (!canPerform('procurement', 'edit') && !canPerform('procurement', 'create')) {
+        await logAccessDenied('procurement', 'edit', params.requestId);
+        throw new Error('Access denied: missing permission to record supplier quotations.');
+      }
+      const req = procurementRequestsRaw.find((r) => r.id === params.requestId);
+      if (!req) throw new Error('Procurement request not found.');
+      const supplier = suppliers.find((s) => s.id === params.supplierId);
+      if (!supplier) throw new Error('Selected supplier record not found.');
+
+      let sourceAttachment:
+        | {
+            storageObjectKey: string;
+            filename: string;
+            mimeType: string;
+            sizeBytes: number;
+            sha256Checksum: string;
+          }
+        | undefined;
+
+      const hasFileInput = Boolean(params.file || (params.bytes && params.bytes.byteLength > 0));
+      if (hasFileInput) {
+        const rawFilename = params.file?.name || params.filename || 'quotation.pdf';
+        const rawMime = params.file?.type || params.mimeType || 'application/pdf';
+        const bytes = params.bytes
+          ? params.bytes
+          : params.file
+          ? new Uint8Array(await params.file.arrayBuffer())
+          : new Uint8Array(0);
+        const sizeBytes = params.file ? params.file.size : bytes.byteLength;
+        const check = validateLegalDocumentUploadFile({
+          filename: rawFilename,
+          mimeType: rawMime,
+          sizeBytes,
+          bytes,
+        });
+        if (!check.ok || !check.sanitizedFilename) {
+          throw new Error(check.error || 'Invalid quotation attachment file.');
+        }
+        const sha256Checksum = await computeLegalDocumentSha256(bytes);
+        const attachmentId =
+          params.editingQuotationId || `pqt_${Date.now()}_${req.requestCode.toLowerCase()}`;
+        const storageObjectKey = buildSafeProcurementQuotationStorageKey({
+          clinicId: CLINIC_ID,
+          branchId: req.branchId,
+          quotationId: attachmentId,
+          filename: check.sanitizedFilename,
+        });
+        const adapter = getDocumentStorageAdapter();
+        await adapter.uploadObject({
+          storageObjectKey,
+          mimeType: rawMime,
+          bytes,
+          sha256Checksum,
+          patientId: `clinic_procurement_${req.branchId}`,
+          documentId: attachmentId,
+        });
+        sourceAttachment = {
+          storageObjectKey,
+          filename: check.sanitizedFilename,
+          mimeType: rawMime,
+          sizeBytes,
+          sha256Checksum,
+        };
+      }
+
+      const quotation = createOrReviseQuotationDomain({
+        actor,
+        existingQuotations: procurementQuotationsRaw,
+        request: req,
+        supplier,
+        editingQuotationId: params.editingQuotationId,
+        itemSummary: params.itemSummary,
+        quantity: params.quantity,
+        unit: params.unit,
+        unitPricePaise: params.unitPricePaise,
+        shippingPaise: params.shippingPaise,
+        estimatedDeliveryDays: params.estimatedDeliveryDays,
+        quotedDeliveryDate: params.quotedDeliveryDate,
+        validUntil: params.validUntil,
+        warrantyTerms: params.warrantyTerms,
+        paymentTerms: params.paymentTerms,
+        otherTerms: params.otherTerms,
+        notes: params.notes,
+        sourceAttachment,
+        changeNote: params.changeNote,
+        todayIso: getClinicToday(),
+      });
+
+      setProcurementQuotationsRaw((prev) => {
+        const idx = prev.findIndex((q) => q.id === quotation.id);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = quotation;
+          return copy;
+        }
+        return [quotation, ...prev];
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        await saveProcurementQuotationInFirestore(quotation);
+      }
+
+      await logAction(
+        params.editingQuotationId ? 'PROCUREMENT_QUOTATION_REVISED' : 'PROCUREMENT_QUOTATION_LOGGED',
+        'Procurement',
+        `Quotation ${quotation.quotationCode} v${quotation.versionNumber} from ${supplier.name} for ${req.requestCode}`,
+        actor.name,
+        { targetId: quotation.quotationCode }
+      );
+      await createNotification(
+        buildProcurementNotification({
+          type: 'procurement_quotation_added',
+          recordId: quotation.id,
+          referenceCode: quotation.quotationCode,
+          branchId: quotation.branchId,
+          detailText: `${supplier.name} for ${req.requestCode}`,
+          recipientRoles: ['Admin', 'Accountant'],
+          createdByUid: actor.uid,
+        })
+      );
+      return quotation;
+    };
+
+  const downloadProcurementQuotationDocument: DataContextType['downloadProcurementQuotationDocument'] =
+    async (quotationId) => {
+      const actor = getProcurementActor();
+      if (!canPerform('procurement', 'view')) {
+        await logAccessDenied('procurement', 'view', quotationId);
+        throw new Error('Access denied: missing permission to view procurement documents.');
+      }
+      const quote = procurementQuotationsRaw.find((q) => q.id === quotationId);
+      if (!quote || !quote.sourceDocumentStorageKey) {
+        throw new Error('No quotation document attachment found on this record.');
+      }
+      if (!canStaffAccessBranch(actor, quote.branchId)) {
+        await logAccessDenied('procurement', 'download', quotationId);
+        throw new Error('Access denied: branch outside your authorized scope.');
+      }
+      const adapter = getDocumentStorageAdapter();
+      const bytes = await adapter.downloadObject({
+        storageObjectKey: quote.sourceDocumentStorageKey,
+        documentId: quote.id,
+        patientId: `clinic_procurement_${quote.branchId}`,
+      });
+      let sha256Verified = false;
+      if (quote.sourceDocumentSha256) {
+        const check = await verifyLegalDocumentDownloadedBytes(bytes, quote.sourceDocumentSha256);
+        sha256Verified = check.valid;
+        if (!check.valid) {
+          throw new Error(
+            `File integrity verification failed for ${quote.quotationCode}: SHA-256 mismatch.`
+          );
+        }
+      }
+      await logAction(
+        'PROCUREMENT_QUOTATION_DOC_DOWNLOADED',
+        'Procurement',
+        `Downloaded attachment for ${quote.quotationCode}`,
+        actor.name,
+        { targetId: quote.quotationCode }
+      );
+      return {
+        bytes,
+        sanitizedFilename: quote.sourceDocumentFilename || `${quote.quotationCode}.pdf`,
+        mimeType: quote.sourceDocumentMimeType || 'application/pdf',
+        sha256Verified,
+      };
+    };
+
+  const selectProcurementQuotation: DataContextType['selectProcurementQuotation'] = async (params) => {
+    assertOnlineForLiveWrite('select supplier quotation');
+    const actor = getProcurementActor();
+    if (!canPerform('procurement', 'edit') && !canPerform('procurement', 'approve')) {
+      await logAccessDenied('procurement', 'edit', params.requestId);
+      throw new Error('Access denied: insufficient permissions to select supplier quotation.');
+    }
+    const req = procurementRequestsRaw.find((r) => r.id === params.requestId);
+    if (!req) throw new Error('Procurement request not found.');
+    const reqQuotes = procurementQuotationsRaw.filter((q) => q.procurementRequestId === req.id);
+    const { updatedRequest, updatedQuotations } = selectQuotationForRequestDomain({
+      actor,
+      request: req,
+      quotationsForRequest: reqQuotes,
+      selectedQuotationId: params.quotationId,
+    });
+
+    setProcurementRequestsRaw((prev) =>
+      prev.map((r) => (r.id === updatedRequest.id ? updatedRequest : r))
+    );
+    setProcurementQuotationsRaw((prev) =>
+      prev.map((q) => updatedQuotations.find((uq) => uq.id === q.id) || q)
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      await saveProcurementRequestInFirestore(updatedRequest);
+      for (const uq of updatedQuotations) {
+        await saveProcurementQuotationInFirestore(uq);
+      }
+    }
+    await logAction(
+      'PROCUREMENT_QUOTATION_SELECTED',
+      'Procurement',
+      `Selected supplier ${updatedRequest.selectedSupplierName} for ${updatedRequest.requestCode}`,
+      actor.name,
+      { targetId: updatedRequest.requestCode }
+    );
+    return updatedRequest;
+  };
+
+  const convertApprovedRequestToPurchaseOrder: DataContextType['convertApprovedRequestToPurchaseOrder'] =
+    async (params) => {
+      assertOnlineForLiveWrite('convert approved request to purchase order');
+      const actor = getProcurementActor();
+      if (!canPerform('procurement', 'edit') && !canPerform('procurement', 'manage')) {
+        await logAccessDenied('procurement', 'convert_po', params.requestId);
+        throw new Error('Access denied: missing permission to generate purchase orders.');
+      }
+      const req = procurementRequestsRaw.find((r) => r.id === params.requestId);
+      if (!req) throw new Error('Procurement request not found.');
+      const supplier = suppliers.find((s) => s.id === params.supplierId);
+      if (!supplier) throw new Error('Supplier record not found.');
+      const chosenQuote = params.quotationId
+        ? procurementQuotationsRaw.find((q) => q.id === params.quotationId)
+        : req.selectedQuotationId
+        ? procurementQuotationsRaw.find((q) => q.id === req.selectedQuotationId)
+        : undefined;
+
+      const { purchaseOrder, updatedRequest } = convertApprovedRequestToPurchaseOrderDomain({
+        actor,
+        request: req,
+        supplier,
+        existingPurchases: purchases,
+        selectedQuotation: chosenQuote,
+        expectedDeliveryDate: params.expectedDeliveryDate,
+        paymentStatus: params.paymentStatus,
+        notes: params.notes,
+        todayIso: getClinicToday(),
+        idempotencyKey: params.idempotencyKey,
+      });
+
+      setPurchases((prev) => {
+        if (prev.some((p) => p.id === purchaseOrder.id)) return prev;
+        return [purchaseOrder, ...prev];
+      });
+      setProcurementRequestsRaw((prev) =>
+        prev.map((r) => (r.id === updatedRequest.id ? updatedRequest : r))
+      );
+
+      if (firebaseUser && !isDemoMode) {
+        await convertProcurementRequestToPoAtomicInFirestore({ updatedRequest, purchaseOrder });
+      }
+      await logAction(
+        'PROCUREMENT_PO_CONVERTED',
+        'Procurement',
+        `Converted ${updatedRequest.requestCode} into ${purchaseOrder.orderNumber} (${supplier.name})`,
+        actor.name,
+        { targetId: purchaseOrder.orderNumber, metadata: { requestId: updatedRequest.id } }
+      );
+      await createNotification(
+        buildProcurementNotification({
+          type: 'procurement_po_created',
+          recordId: updatedRequest.id,
+          referenceCode: updatedRequest.requestCode,
+          branchId: updatedRequest.branchId,
+          detailText: `${purchaseOrder.orderNumber} • ${supplier.name}`,
+          recipientUid: updatedRequest.requesterUid,
+          recipientRoles: ['Admin', 'Pharmacist', 'Accountant'],
+          createdByUid: actor.uid,
+        })
+      );
+      return { purchaseOrder, updatedRequest };
+    };
+
+  const saveProcurementApprovalPolicy: DataContextType['saveProcurementApprovalPolicy'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('save procurement approval policy');
+    const actor = getProcurementActor();
+    if (actor.role !== 'Admin') {
+      await logAccessDenied('procurement', 'manage_policy');
+      throw new Error('Access denied: only Clinic Admin can modify procurement approval policies.');
+    }
+    if (
+      !Number.isSafeInteger(params.standardApprovalLimitPaise) ||
+      params.standardApprovalLimitPaise < 0 ||
+      !Number.isSafeInteger(params.requireQuotationAbovePaise) ||
+      params.requireQuotationAbovePaise < 0
+    ) {
+      throw new Error('Policy thresholds must be valid non-negative integer paise amounts.');
+    }
+    const nowIso = new Date().toISOString();
+    const policyId =
+      params.editingPolicyId ||
+      `pol_proc_${String(params.branchId).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+    const policy: ProcurementApprovalPolicyConfig = {
+      id: policyId,
+      branchId: params.branchId,
+      requireSeparationOfDuties: params.requireSeparationOfDuties,
+      standardApprovalLimitPaise: params.standardApprovalLimitPaise,
+      allowAccountantApproval: params.allowAccountantApproval,
+      requireQuotationAbovePaise: params.requireQuotationAbovePaise,
+      active: params.active,
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+      updatedAt: nowIso,
+    };
+
+    setProcurementApprovalPolicies((prev) => {
+      const idx = prev.findIndex((p) => p.id === policy.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = policy;
+        return copy;
+      }
+      return [policy, ...prev];
+    });
+    if (firebaseUser && !isDemoMode) {
+      await saveProcurementApprovalPolicyInFirestore(policy);
+    }
+    await logAction(
+      'PROCUREMENT_POLICY_UPDATED',
+      'Procurement',
+      `Updated procurement approval policy (${policy.branchId})`,
+      actor.name,
+      { targetId: policy.id }
+    );
+    return policy;
+  };
+
+  const saveProcurementBudgetConfig: DataContextType['saveProcurementBudgetConfig'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('save procurement budget config');
+    const actor = getProcurementActor();
+    if (!canPerform('procurement', 'manage') && actor.role !== 'Admin' && actor.role !== 'Accountant') {
+      await logAccessDenied('procurement', 'manage_budget');
+      throw new Error('Access denied: only Admin or Accountant can configure procurement budgets.');
+    }
+    const saved = saveProcurementBudgetConfigDomain({
+      actor,
+      existingBudgets: procurementBudgetsRaw,
+      editingBudgetId: params.editingBudgetId,
+      branchId: params.branchId,
+      department: params.department,
+      periodLabel: params.periodLabel,
+      periodStart: params.periodStart,
+      periodEnd: params.periodEnd,
+      allocatedPaise: params.allocatedPaise,
+      warningThresholdPct: params.warningThresholdPct,
+      active: params.active,
+      notes: params.notes,
+      todayIso: getClinicToday(),
+    });
+
+    const nextBudgets = procurementBudgetsRaw.some((b) => b.id === saved.id)
+      ? procurementBudgetsRaw.map((b) => (b.id === saved.id ? saved : b))
+      : [saved, ...procurementBudgetsRaw];
+    setProcurementBudgetsRaw(nextBudgets);
+
+    if (firebaseUser && !isDemoMode) {
+      await saveProcurementBudgetInFirestore(saved);
+    }
+    await logAction(
+      'PROCUREMENT_BUDGET_SAVED',
+      'Procurement',
+      `Configured ${saved.budgetCode} for ${saved.branchId} (${saved.department})`,
+      actor.name,
+      { targetId: saved.budgetCode }
+    );
+
+    const summaries = summarizeProcurementBudgetsAndCosts({
+      budgets: [saved],
+      requests: procurementRequestsRaw,
+      purchases,
+      expenses,
+      branchScope: saved.branchId,
+    });
+    if (summaries[0]?.thresholdExceeded) {
+      await createNotification(
+        buildProcurementNotification({
+          type: 'procurement_budget_threshold',
+          recordId: saved.id,
+          referenceCode: saved.budgetCode,
+          branchId: saved.branchId,
+          detailText: `${summaries[0].utilizationPct}% utilized`,
+          recipientRoles: ['Admin', 'Accountant'],
+          createdByUid: actor.uid,
+          priority: 'high',
+        })
+      );
+    }
+    return saved;
+  };
+
+  const recordVendorPerformanceObservation: DataContextType['recordVendorPerformanceObservation'] =
+    async (params) => {
+      assertOnlineForLiveWrite('record vendor observation');
+      const actor = getProcurementActor();
+      if (!canPerform('procurement', 'create') && !canPerform('procurement', 'edit')) {
+        await logAccessDenied('procurement', 'record_vendor_observation');
+        throw new Error('Access denied: missing permission to log vendor observations.');
+      }
+      const supplier = suppliers.find((s) => s.id === params.supplierId);
+      if (!supplier) throw new Error('Supplier not found.');
+      const relatedPo = params.relatedPurchaseOrderId
+        ? purchases.find((p) => p.id === params.relatedPurchaseOrderId)
+        : undefined;
+      const relatedReceipt = params.relatedReceiptId
+        ? purchaseReceipts.find((r) => r.id === params.relatedReceiptId)
+        : undefined;
+      const relatedReturn = params.relatedReturnId
+        ? purchaseReturns.find((r) => r.id === params.relatedReturnId)
+        : undefined;
+
+      const obs = recordVendorPerformanceObservationDomain({
+        actor,
+        existingObservations: vendorObservationsRaw,
+        branchId: params.branchId,
+        supplier,
+        relatedPurchaseOrder: relatedPo,
+        relatedReceipt,
+        relatedReturn,
+        observationType: params.observationType,
+        outcome: params.outcome,
+        deliveredOnTime: params.deliveredOnTime,
+        delayDays: params.delayDays,
+        acceptedQty: params.acceptedQty,
+        rejectedOrDamagedQty: params.rejectedOrDamagedQty,
+        factualNotes: params.factualNotes,
+        todayIso: getClinicToday(),
+      });
+
+      setVendorObservationsRaw((prev) => [obs, ...prev]);
+      if (firebaseUser && !isDemoMode) {
+        await saveVendorPerformanceObservationInFirestore(obs);
+      }
+      await logAction(
+        'VENDOR_OBSERVATION_LOGGED',
+        'Procurement',
+        `Logged ${obs.observationCode} (${obs.observationType}: ${obs.outcome}) for ${supplier.name}`,
+        actor.name,
+        { targetId: obs.observationCode }
+      );
+      if (obs.outcome === 'Issue Logged') {
+        await createNotification(
+          buildProcurementNotification({
+            type: 'procurement_vendor_issue_logged',
+            recordId: obs.id,
+            referenceCode: obs.observationCode,
+            branchId: obs.branchId,
+            detailText: `${supplier.name} • ${obs.observationType}`,
+            recipientRoles: ['Admin', 'Accountant', 'Pharmacist'],
+            createdByUid: actor.uid,
+            priority: 'high',
+          })
+        );
+      }
+      return obs;
+    };
+
+  const getVendorPerformanceSummaries: DataContextType['getVendorPerformanceSummaries'] =
+    useCallback(() => {
+      return computeVendorPerformanceSummaries({
+        suppliers,
+        purchases,
+        receipts: purchaseReceipts,
+        invoices: purchaseInvoices,
+        payments: supplierPayments,
+        returns: purchaseReturns,
+        quotations: procurementQuotations,
+        observations: vendorPerformanceObservations,
+      });
+    }, [
+      suppliers,
+      purchases,
+      purchaseReceipts,
+      purchaseInvoices,
+      supplierPayments,
+      purchaseReturns,
+      procurementQuotations,
+      vendorPerformanceObservations,
+    ]);
+
+  const getProcurementDashboardMetrics: DataContextType['getProcurementDashboardMetrics'] =
+    useCallback(
+      (params) => {
+        const scope = params?.branchScope || activeBranchId || 'ALL';
+        const todayIso = params?.referenceDate || getClinicToday();
+        const reorderScope = scope === 'ALL' ? activeBranchId || DEFAULT_BRANCH_ID : scope;
+        const reorderSuggestions = computeReorderAndStockSuggestions({
+          medicines,
+          batches: medicineBatches,
+          purchases,
+          procurementRequests: procurementRequestsRaw,
+          branchId: reorderScope,
+          todayIso,
+        });
+        const includeFinancials =
+          canPerform('expenses', 'view') ||
+          canPerform('purchases', 'view') ||
+          canPerform('procurement', 'manage');
+        return buildProcurementMetricsDomain({
+          requests: procurementRequests,
+          quotations: procurementQuotations,
+          purchases,
+          receipts: purchaseReceipts,
+          expenses,
+          budgets: procurementBudgets,
+          observations: vendorPerformanceObservations,
+          reorderSuggestions,
+          branches,
+          branchScope: scope,
+          includeFinancials,
+        });
+      },
+      [
+        activeBranchId,
+        getClinicToday,
+        medicines,
+        medicineBatches,
+        purchases,
+        procurementRequestsRaw,
+        procurementRequests,
+        procurementQuotations,
+        purchaseReceipts,
+        expenses,
+        procurementBudgets,
+        vendorPerformanceObservations,
+        branches,
+        canPerform,
+      ]
+    );
+
   const addConsultation = async (
     data: Omit<Consultation, 'id' | 'date'> & {
       idempotencyKey?: string;
@@ -16792,12 +25204,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const existingPo = purchases.find((po) => po.id === poId);
-    const updatedPoItems = existingPo
-      ? existingPo.items.map((it) => {
-          const recItem = receipt.items.find((ri) => ri.medicineId === it.medicineId);
-          return recItem ? { ...it, receivedQuantity: it.quantity } : it;
-        })
-      : [];
+    const poReceiptEval = existingPo
+      ? applyReceiptQuantitiesToPurchaseOrder(existingPo, receipt.items)
+      : null;
+    const updatedPoItems = poReceiptEval ? poReceiptEval.updatedPo.items : [];
+    const nextPoStatus: POStatus = poReceiptEval ? poReceiptEval.nextStatus : 'Received';
 
     setPurchaseReceipts((prev) => [receipt, ...prev]);
 
@@ -16806,7 +25217,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         po.id === poId
           ? {
               ...po,
-              status: 'Received',
+              status: nextPoStatus,
               receiptRef: receipt.receiptNumber,
               items: updatedPoItems,
             }
@@ -16953,16 +25364,64 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: receipt.receiptNumber }
     );
 
+    let syncedProcurementReq: ProcurementRequestRecord | null = null;
+    if (existingPo?.procurementRequestId && poReceiptEval && currentUser) {
+      const linkedReq = procurementRequestsRaw.find(
+        (r) => r.id === existingPo.procurementRequestId
+      );
+      if (linkedReq) {
+        const updatedReq = syncProcurementRequestFromPurchaseReceiptDomain({
+          request: linkedReq,
+          updatedPo: {
+            ...poReceiptEval.updatedPo,
+            receiptRef: receipt.receiptNumber,
+          },
+          receiptNumber: receipt.receiptNumber,
+          actor: {
+            uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+            name: currentUser.name || 'Clinic Staff',
+            role: currentUser.role,
+            branchId: currentUser.branchId,
+            branchIds: currentUser.branchIds,
+          },
+        });
+        syncedProcurementReq = updatedReq;
+        setProcurementRequestsRaw((prev) =>
+          prev.map((r) => (r.id === updatedReq.id ? updatedReq : r))
+        );
+        if (updatedReq.status === 'Partially Received' || updatedReq.status === 'Completed') {
+          await createNotification(
+            buildProcurementNotification({
+              type:
+                updatedReq.status === 'Completed'
+                  ? 'procurement_completed'
+                  : 'procurement_partial_delivery',
+              recordId: updatedReq.id,
+              referenceCode: updatedReq.requestCode,
+              branchId: updatedReq.branchId,
+              detailText: `${receipt.receiptNumber} (${existingPo.orderNumber})`,
+              recipientUid: updatedReq.requesterUid,
+              recipientRoles: ['Admin', 'Pharmacist', 'Accountant'],
+              createdByUid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+            })
+          );
+        }
+      }
+    }
+
     if (firebaseUser && !isDemoMode) {
       try {
         await setDoc(doc(db, 'purchaseReceipts', receipt.id), omitUndefined(receipt));
         await setDoc(doc(db, 'purchaseInvoices', newInv.id), omitUndefined(newInv));
-        if (existingPo) {
+        if (existingPo && poReceiptEval) {
           await updateDoc(doc(db, 'purchases', poId), {
-            status: 'Received',
+            status: nextPoStatus,
             receiptRef: receipt.receiptNumber,
             items: updatedPoItems,
           });
+        }
+        if (syncedProcurementReq) {
+          await saveProcurementRequestInFirestore(syncedProcurementReq);
         }
         for (const u of medUpdates) {
           await updateDoc(doc(db, 'medicines', u.id), omitUndefined(u.fields));
@@ -28529,6 +36988,166 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         approveDischargeSummary,
         amendDischargeSummary,
         getVisitClosureDashboardMetrics,
+        clinicAssets,
+        maintenanceRequests,
+        workOrders,
+        serviceVendors,
+        submitMaintenanceRequest,
+        transitionMaintenanceRequest,
+        approveClinicMaintenanceRequest,
+        rejectClinicMaintenanceRequest,
+        createClinicWorkOrder,
+        updateClinicWorkOrderStatus,
+        updateClinicWorkOrderServiceDetails,
+        recordClinicWorkOrderCosts,
+        completeClinicWorkOrder,
+        verifyAndRestoreClinicAsset,
+        registerServiceVendor,
+        updateClinicServiceVendor,
+        getMaintenanceDashboardMetrics,
+        wasteCategories,
+        wasteCollections,
+        wasteStorageLocations,
+        wasteAgencies,
+        wasteHandovers,
+        wasteDisposals,
+        wasteChecklists,
+        wasteExceptions,
+        addWasteCategory,
+        editWasteCategory,
+        recordWasteCollection,
+        verifyWasteCollection,
+        addWasteStorageLocation,
+        moveCollectionToTemporaryStorage,
+        adjustWasteStorageStock,
+        registerWasteAgency,
+        editWasteAgency,
+        createWasteHandover,
+        confirmClinicWasteDisposal,
+        flagClinicHandoverException,
+        saveWasteChecklist,
+        reportWasteException,
+        assignWasteExceptionAction,
+        resolveWasteException,
+        closeWasteException,
+        getWasteDashboardMetrics,
+        emergencyProfiles,
+        emergencyEquipment,
+        fireSafetyInspections,
+        emergencyIncidents,
+        emergencyDrills,
+        staffSafetyTraining,
+        safetyCorrectiveActions,
+        saveBranchEmergencyProfile,
+        addEmergencyEquipment,
+        flagEmergencyEquipmentDeficiency,
+        verifyEmergencyEquipmentAfterMaintenance,
+        scheduleFireSafetyInspection,
+        startFireSafetyInspectionRun,
+        submitFireSafetyInspectionFindings,
+        verifyAndPassFireSafetyInspection,
+        cancelFireSafetyInspection,
+        reportEmergencyIncident,
+        transitionEmergencyIncidentStatus,
+        scheduleEmergencyDrill,
+        completeEmergencyDrill,
+        recordStaffSafetyTraining,
+        acknowledgeStaffSafetyTraining,
+        createSafetyCorrectiveAction,
+        updateSafetyCorrectiveActionStatus,
+        getEmergencySafetyDashboardMetrics,
+        ipcPolicies,
+        ipcHandHygieneObservations,
+        ipcCleaningSchedules,
+        ipcCleaningTasks,
+        ipcEquipmentDisinfections,
+        ipcIncidents,
+        ipcCorrectiveActions,
+        ipcStaffTraining,
+        ipcAudits,
+        createIpcPolicy,
+        reviseIpcPolicy,
+        publishIpcPolicy,
+        toggleIpcPolicyActive,
+        recordHandHygieneObservation,
+        addHandHygieneGuidance,
+        createCleaningSchedule,
+        generateCleaningTask,
+        completeCleaningTask,
+        flagCleaningTaskMissed,
+        verifyCleaningTask,
+        recordEquipmentDisinfection,
+        verifyEquipmentDisinfection,
+        reportIpcIncident,
+        transitionIpcIncidentStatus,
+        createIpcCorrectiveAction,
+        updateIpcCorrectiveActionStatus,
+        recordStaffIpcTraining,
+        acknowledgeStaffIpcTraining,
+        createIpcAudit,
+        submitIpcAuditFindings,
+        verifyIpcAuditSnapshot,
+        cancelIpcAudit,
+        getInfectionControlDashboardMetrics,
+        qualityIndicators,
+        qualityIndicatorResults,
+        safetyInvestigations,
+        qualityCapaPlans,
+        qualityProjects,
+        qualityManagementReviews,
+        createQualityIndicator,
+        updateQualityIndicator,
+        computeAndSnapshotQualityIndicator,
+        recordManualQualityIndicatorResult,
+        getLinkableIncidentsForQuality,
+        openSafetyInvestigation,
+        submitRcaVersion,
+        reviewInvestigationRca,
+        closeSafetyInvestigation,
+        createQualityCapa,
+        updateQualityCapaProgress,
+        verifyOrRejectQualityCapa,
+        escalateQualityCapa,
+        createQualityImprovementProject,
+        recordQipReview,
+        createQualityManagementReview,
+        updateOrFinalizeManagementReview,
+        getQualityDashboardMetrics,
+        legalDocumentCategories,
+        legalDocuments,
+        legalRenewalTasks,
+        regulatoryRequirements,
+        saveLegalDocumentCategory,
+        createLegalDocumentWithUpload,
+        uploadOrReplaceLegalDocumentFile,
+        downloadLegalDocumentFile,
+        verifyOrRejectLegalDocument,
+        transitionLegalDocumentStatus,
+        createLegalRenewalTask,
+        updateLegalRenewalProgress,
+        issueRenewedLegalDocumentVersion,
+        saveRegulatoryRequirement,
+        runLegalDocumentAlertScan,
+        getLegalDocumentDashboardMetrics,
+        procurementRequests,
+        procurementQuotations,
+        procurementApprovalPolicies,
+        procurementBudgets,
+        vendorPerformanceObservations,
+        getProcurementReorderSuggestions,
+        createProcurementRequest,
+        submitProcurementDraft,
+        amendProcurementRequest,
+        reviewOrApproveProcurementRequest,
+        recordOrReviseProcurementQuotation,
+        downloadProcurementQuotationDocument,
+        selectProcurementQuotation,
+        convertApprovedRequestToPurchaseOrder,
+        saveProcurementApprovalPolicy,
+        saveProcurementBudgetConfig,
+        recordVendorPerformanceObservation,
+        getVendorPerformanceSummaries,
+        getProcurementDashboardMetrics,
       }}
     >
       {children}

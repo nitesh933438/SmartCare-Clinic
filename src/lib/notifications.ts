@@ -123,14 +123,75 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'work_order_assigned', label: 'Maintenance Work Order Assigned', category: 'maintenance' },
   { type: 'work_order_completed', label: 'Maintenance Work Order Completed', category: 'maintenance' },
   { type: 'asset_safety_restored', label: 'Asset Clinical Safety Verified & Restored', category: 'maintenance' },
+  { type: 'waste_collection_recorded', label: 'Biomedical Waste Collection Recorded', category: 'biomedical_waste' },
+  { type: 'waste_storage_overdue', label: 'Temporary Waste Storage Overdue Alert', category: 'biomedical_waste' },
+  { type: 'waste_handover_created', label: 'Authorized Waste Handover Logged', category: 'biomedical_waste' },
+  { type: 'waste_disposal_confirmed', label: 'Waste Disposal Confirmation Verified', category: 'biomedical_waste' },
+  { type: 'waste_exception_reported', label: 'Waste Compliance Exception Reported', category: 'biomedical_waste' },
+  { type: 'waste_corrective_action_assigned', label: 'Waste Corrective Action Assigned', category: 'biomedical_waste' },
+  { type: 'emergency_inspection_scheduled', label: 'Fire Safety Inspection Scheduled', category: 'emergency_safety' },
+  { type: 'emergency_inspection_overdue', label: 'Fire Safety Inspection Overdue', category: 'emergency_safety' },
+  { type: 'emergency_inspection_failed', label: 'Fire Safety Inspection Failed', category: 'emergency_safety' },
+  { type: 'emergency_inspection_verified', label: 'Fire Safety Inspection Verified', category: 'emergency_safety' },
+  { type: 'emergency_incident_reported', label: 'Emergency Incident Reported', category: 'emergency_safety' },
+  { type: 'emergency_incident_escalated', label: 'Emergency Incident Escalated', category: 'emergency_safety' },
+  { type: 'emergency_incident_resolved', label: 'Emergency Incident Resolved', category: 'emergency_safety' },
+  { type: 'emergency_drill_scheduled', label: 'Emergency Drill Scheduled', category: 'emergency_safety' },
+  { type: 'emergency_drill_completed', label: 'Emergency Drill Completed', category: 'emergency_safety' },
+  { type: 'safety_corrective_action_assigned', label: 'Safety Corrective Action Assigned', category: 'emergency_safety' },
+  { type: 'safety_corrective_action_verified', label: 'Safety Corrective Action Verified', category: 'emergency_safety' },
+  { type: 'ipc_policy_published', label: 'Infection Prevention Policy Published', category: 'infection_control' },
+  { type: 'ipc_hand_hygiene_noncompliant', label: 'Hand Hygiene Non-Compliance Observed', category: 'infection_control' },
+  { type: 'ipc_cleaning_task_overdue', label: 'Cleaning / Disinfection Task Overdue', category: 'infection_control' },
+  { type: 'ipc_cleaning_task_missed', label: 'Cleaning / Disinfection Task Missed', category: 'infection_control' },
+  { type: 'ipc_equipment_disinfection_defect', label: 'Equipment Disinfection Defect Reported', category: 'infection_control' },
+  { type: 'ipc_incident_reported', label: 'Infection Control Incident Reported', category: 'infection_control' },
+  { type: 'ipc_incident_escalated', label: 'Infection Control Incident Action Required', category: 'infection_control' },
+  { type: 'ipc_incident_resolved', label: 'Infection Control Incident Resolved', category: 'infection_control' },
+  { type: 'ipc_audit_scheduled', label: 'Infection Control Audit Scheduled', category: 'infection_control' },
+  { type: 'ipc_audit_findings', label: 'Infection Control Audit Findings Logged', category: 'infection_control' },
+  { type: 'ipc_corrective_action_assigned', label: 'IPC Corrective Action Assigned', category: 'infection_control' },
+  { type: 'ipc_corrective_action_verified', label: 'IPC Corrective Action Verified', category: 'infection_control' },
+  { type: 'ipc_training_refresher_due', label: 'Staff IPC Training Refresher Due', category: 'infection_control' },
+  { type: 'quality_indicator_threshold_missed', label: 'Quality Indicator Target Missed', category: 'quality_management' },
+  { type: 'quality_investigation_assigned', label: 'Safety Investigation Assigned', category: 'quality_management' },
+  { type: 'quality_investigation_rca_reviewed', label: 'Investigation RCA Decision Recorded', category: 'quality_management' },
+  { type: 'quality_investigation_closed', label: 'Safety Investigation Closed', category: 'quality_management' },
+  { type: 'quality_capa_assigned', label: 'Quality CAPA Assigned', category: 'quality_management' },
+  { type: 'quality_capa_completed', label: 'Quality CAPA Ready for Verification', category: 'quality_management' },
+  { type: 'quality_capa_verified', label: 'Quality CAPA Verified', category: 'quality_management' },
+  { type: 'quality_capa_overdue', label: 'Quality CAPA Overdue', category: 'quality_management' },
+  { type: 'quality_capa_escalated', label: 'Overdue Quality CAPA Escalated', category: 'quality_management' },
+  { type: 'quality_project_milestone_due', label: 'Quality Project Milestone Due', category: 'quality_management' },
+  { type: 'quality_review_finalized', label: 'Quality Management Review Finalized', category: 'quality_management' },
+  { type: 'legal_doc_verification_pending', label: 'Legal Document Awaiting Verification', category: 'legal_documents' },
+  { type: 'legal_doc_verified', label: 'Legal Document Verified by Admin', category: 'legal_documents' },
+  { type: 'legal_doc_rejected', label: 'Legal Document Rejected', category: 'legal_documents' },
+  { type: 'legal_doc_needs_correction', label: 'Legal Document Needs Correction', category: 'legal_documents' },
+  { type: 'legal_doc_expiring_soon', label: 'License / Permit Expiring Soon', category: 'legal_documents' },
+  { type: 'legal_doc_expired', label: 'License / Permit Expired', category: 'legal_documents' },
+  { type: 'legal_renewal_task_assigned', label: 'Renewal Task Assigned', category: 'legal_documents' },
+  { type: 'legal_renewal_overdue', label: 'Legal Renewal Task Overdue', category: 'legal_documents' },
+  { type: 'legal_renewal_completed', label: 'Renewal Version Issued', category: 'legal_documents' },
+  { type: 'legal_requirement_review_due', label: 'Regulatory Requirement Review Due', category: 'legal_documents' },
+  { type: 'procurement_request_submitted', label: 'Procurement Request Submitted', category: 'procurement' },
+  { type: 'procurement_request_approved', label: 'Procurement Request Approved', category: 'procurement' },
+  { type: 'procurement_request_rejected', label: 'Procurement Request Rejected', category: 'procurement' },
+  { type: 'procurement_amendment_requested', label: 'Procurement Amendment Requested', category: 'procurement' },
+  { type: 'procurement_po_created', label: 'Purchase Order Generated', category: 'procurement' },
+  { type: 'procurement_partial_delivery', label: 'Partial Delivery Recorded', category: 'procurement' },
+  { type: 'procurement_completed', label: 'Procurement Order Completed', category: 'procurement' },
+  { type: 'procurement_quotation_added', label: 'Supplier Quotation Recorded', category: 'procurement' },
+  { type: 'procurement_budget_threshold', label: 'Procurement Budget Threshold Alert', category: 'procurement' },
+  { type: 'procurement_vendor_issue_logged', label: 'Vendor Performance Issue Logged', category: 'procurement' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance'],
-  Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
+  Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [
@@ -184,6 +245,13 @@ export function getAuthorizedRolesForNotification(
     chronic_care: ['Admin', 'Doctor', 'Receptionist'],
     clinical_qa: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
     tasks: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+    maintenance: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+    biomedical_waste: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+    emergency_safety: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+    infection_control: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+    quality_management: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+    legal_documents: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+    procurement: ['Admin', 'Accountant', 'Pharmacist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -516,6 +584,223 @@ export function buildWorkflowTaskNotification(params: {
     dedupKey: `${params.type}__${params.taskId}__${params.recipientUid || 'roles'}${
       params.dedupSuffix ? `__${params.dedupSuffix}` : ''
     }`,
+  });
+}
+
+export function buildQualityManagementNotification(params: {
+  type:
+    | 'quality_indicator_threshold_missed'
+    | 'quality_investigation_assigned'
+    | 'quality_investigation_rca_reviewed'
+    | 'quality_investigation_closed'
+    | 'quality_capa_assigned'
+    | 'quality_capa_completed'
+    | 'quality_capa_verified'
+    | 'quality_capa_overdue'
+    | 'quality_capa_escalated'
+    | 'quality_project_milestone_due'
+    | 'quality_review_finalized';
+  recordId: string;
+  referenceCode: string;
+  branchId: string;
+  titleDetail?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+}): AppNotification {
+  const detail = params.titleDetail ? `: ${sanitizeNotificationText(params.titleDetail, 64)}` : '';
+  const titles: Record<typeof params.type, string> = {
+    quality_indicator_threshold_missed: `Indicator Target Missed (${params.referenceCode})`,
+    quality_investigation_assigned: `Investigation Assigned (${params.referenceCode})`,
+    quality_investigation_rca_reviewed: `RCA Reviewed (${params.referenceCode})`,
+    quality_investigation_closed: `Investigation Closed (${params.referenceCode})`,
+    quality_capa_assigned: `Quality CAPA Assigned (${params.referenceCode})`,
+    quality_capa_completed: `CAPA Awaiting Independent Verification (${params.referenceCode})`,
+    quality_capa_verified: `Quality CAPA Verified (${params.referenceCode})`,
+    quality_capa_overdue: `Overdue Quality CAPA (${params.referenceCode})`,
+    quality_capa_escalated: `Overdue Quality CAPA Escalated (${params.referenceCode})`,
+    quality_project_milestone_due: `QIP Review / Milestone Due (${params.referenceCode})`,
+    quality_review_finalized: `Management Review Finalized (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    quality_indicator_threshold_missed: `Quality indicator ${params.referenceCode} missed its configured branch target in branch ${params.branchId}${detail}.`,
+    quality_investigation_assigned: `Safety process investigation ${params.referenceCode} assigned in branch ${params.branchId}${detail}.`,
+    quality_investigation_rca_reviewed: `RCA review decision recorded on investigation ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    quality_investigation_closed: `Investigation ${params.referenceCode} closed in branch ${params.branchId}${detail}.`,
+    quality_capa_assigned: `Corrective & preventive action ${params.referenceCode} assigned in branch ${params.branchId}${detail}.`,
+    quality_capa_completed: `CAPA ${params.referenceCode} marked completed and ready for independent verification in branch ${params.branchId}.`,
+    quality_capa_verified: `CAPA ${params.referenceCode} independently verified in branch ${params.branchId}.`,
+    quality_capa_overdue: `CAPA ${params.referenceCode} in branch ${params.branchId} has passed its target completion date.`,
+    quality_capa_escalated: `Overdue CAPA ${params.referenceCode} escalated in branch ${params.branchId}${detail}.`,
+    quality_project_milestone_due: `Quality Improvement Project ${params.referenceCode} has a review or milestone approaching in branch ${params.branchId}.`,
+    quality_review_finalized: `Management Review ${params.referenceCode} was finalized for branch ${params.branchId}${detail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Doctor'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'quality_management',
+    relatedRecordId: params.recordId,
+    actionModule: 'qualityManagement',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'quality_capa_overdue' || params.type === 'quality_capa_escalated'
+        ? 'high'
+        : 'normal'),
+    dedupKey: `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function buildLegalDocumentNotification(params: {
+  type:
+    | 'legal_doc_verification_pending'
+    | 'legal_doc_verified'
+    | 'legal_doc_rejected'
+    | 'legal_doc_needs_correction'
+    | 'legal_doc_expiring_soon'
+    | 'legal_doc_expired'
+    | 'legal_renewal_task_assigned'
+    | 'legal_renewal_overdue'
+    | 'legal_renewal_completed'
+    | 'legal_requirement_review_due';
+  recordId: string;
+  referenceCode: string;
+  branchId: string;
+  documentTitle?: string;
+  intervalDays?: number;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  dedupKey?: string;
+}): AppNotification {
+  const cleanTitle = params.documentTitle
+    ? `: ${sanitizeNotificationText(params.documentTitle, 64)}`
+    : '';
+  const windowPart = params.intervalDays ? ` (${params.intervalDays}d window)` : '';
+  const titles: Record<typeof params.type, string> = {
+    legal_doc_verification_pending: `Legal Document Verification Needed (${params.referenceCode})`,
+    legal_doc_verified: `Legal Document Verified (${params.referenceCode})`,
+    legal_doc_rejected: `Legal Document Rejected (${params.referenceCode})`,
+    legal_doc_needs_correction: `Legal Document Needs Correction (${params.referenceCode})`,
+    legal_doc_expiring_soon: `License Expiring Soon (${params.referenceCode})`,
+    legal_doc_expired: `License Expired (${params.referenceCode})`,
+    legal_renewal_task_assigned: `Renewal Task Assigned (${params.referenceCode})`,
+    legal_renewal_overdue: `Overdue Renewal Task (${params.referenceCode})`,
+    legal_renewal_completed: `Renewed Document Issued (${params.referenceCode})`,
+    legal_requirement_review_due: `Requirement Review Due (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    legal_doc_verification_pending: `Uploaded record ${params.referenceCode}${cleanTitle} in branch ${params.branchId} is awaiting Admin verification.`,
+    legal_doc_verified: `Admin verified document ${params.referenceCode}${cleanTitle} in branch ${params.branchId}.`,
+    legal_doc_rejected: `Admin rejected document ${params.referenceCode}${cleanTitle} in branch ${params.branchId}; check verification notes.`,
+    legal_doc_needs_correction: `Corrections requested on document ${params.referenceCode}${cleanTitle} in branch ${params.branchId}.`,
+    legal_doc_expiring_soon: `Document ${params.referenceCode}${cleanTitle} in branch ${params.branchId} is approaching expiry${windowPart}. Manual external renewal required.`,
+    legal_doc_expired: `Document ${params.referenceCode}${cleanTitle} in branch ${params.branchId} has passed its expiry date. Preserved for audit history; manual renewal required.`,
+    legal_renewal_task_assigned: `Renewal task ${params.referenceCode}${cleanTitle} assigned in branch ${params.branchId}.`,
+    legal_renewal_overdue: `Renewal task ${params.referenceCode}${cleanTitle} in branch ${params.branchId} is past its due date.`,
+    legal_renewal_completed: `Renewal task ${params.referenceCode}${cleanTitle} issued a new document version for Admin verification.`,
+    legal_requirement_review_due: `Regulatory requirement checklist ${params.referenceCode} in branch ${params.branchId} requires review.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'legal_documents',
+    relatedRecordId: params.recordId,
+    actionModule: 'legalDocuments',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'legal_doc_expired' ||
+      params.type === 'legal_renewal_overdue' ||
+      params.type === 'legal_doc_rejected'
+        ? 'high'
+        : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function buildProcurementNotification(params: {
+  type:
+    | 'procurement_request_submitted'
+    | 'procurement_request_approved'
+    | 'procurement_request_rejected'
+    | 'procurement_amendment_requested'
+    | 'procurement_po_created'
+    | 'procurement_partial_delivery'
+    | 'procurement_completed'
+    | 'procurement_quotation_added'
+    | 'procurement_budget_threshold'
+    | 'procurement_vendor_issue_logged';
+  recordId: string;
+  referenceCode: string;
+  branchId: string;
+  detailText?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  dedupKey?: string;
+}): AppNotification {
+  const detail = params.detailText
+    ? `: ${sanitizeNotificationText(params.detailText, 72)}`
+    : '';
+  const titles: Record<typeof params.type, string> = {
+    procurement_request_submitted: `Procurement Request (${params.referenceCode})`,
+    procurement_request_approved: `Procurement Approved (${params.referenceCode})`,
+    procurement_request_rejected: `Procurement Rejected (${params.referenceCode})`,
+    procurement_amendment_requested: `Amendment Requested (${params.referenceCode})`,
+    procurement_po_created: `PO Created (${params.referenceCode})`,
+    procurement_partial_delivery: `Partial Delivery Received (${params.referenceCode})`,
+    procurement_completed: `Procurement Completed (${params.referenceCode})`,
+    procurement_quotation_added: `Quotation Logged (${params.referenceCode})`,
+    procurement_budget_threshold: `Budget Threshold Alert (${params.referenceCode})`,
+    procurement_vendor_issue_logged: `Vendor Issue Logged (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    procurement_request_submitted: `Request ${params.referenceCode} submitted in branch ${params.branchId} awaiting review${detail}.`,
+    procurement_request_approved: `Request ${params.referenceCode} in branch ${params.branchId} was approved${detail}.`,
+    procurement_request_rejected: `Request ${params.referenceCode} in branch ${params.branchId} was rejected${detail}.`,
+    procurement_amendment_requested: `Amendment requested on ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    procurement_po_created: `Purchase order generated from ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    procurement_partial_delivery: `Partial GRN delivery recorded for ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    procurement_completed: `All ordered items for ${params.referenceCode} received in branch ${params.branchId}${detail}.`,
+    procurement_quotation_added: `Supplier quotation recorded for ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    procurement_budget_threshold: `Configured budget ${params.referenceCode} in branch ${params.branchId} reached alert threshold${detail}.`,
+    procurement_vendor_issue_logged: `Factual supplier issue ${params.referenceCode} recorded in branch ${params.branchId}${detail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Accountant', 'Pharmacist'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'procurement',
+    relatedRecordId: params.recordId,
+    actionModule: 'procurement',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'procurement_budget_threshold' ||
+      params.type === 'procurement_vendor_issue_logged' ||
+      params.type === 'procurement_request_rejected'
+        ? 'high'
+        : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
   });
 }
 
