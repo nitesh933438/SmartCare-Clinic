@@ -16,6 +16,7 @@ export const DOCUMENT_CATEGORIES: DocumentCategory[] = [
   'Previous Prescription',
   'Medical History Document',
   'Consent Form',
+  'Medical Certificate',
   'Other Authorized Clinical Document',
 ];
 

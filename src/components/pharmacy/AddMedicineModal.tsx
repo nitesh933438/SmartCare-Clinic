@@ -163,6 +163,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                 <option value="Vitamins & Minerals">Vitamins & Minerals</option>
                 <option value="Dermatology">Dermatology</option>
                 <option value="Pediatric Drops">Pediatric Drops</option>
+                <option value="Vaccines">Vaccines</option>
               </select>
             </div>
             <div>

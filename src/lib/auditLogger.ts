@@ -43,7 +43,7 @@ export interface BuildAuditLogInput {
   actorUid?: string;
   staffId?: string;
   userName: string;
-  userRole: StaffRole | UserRole;
+  userRole: StaffRole | UserRole | 'Patient';
   action: string;
   module: string;
   targetId?: string;

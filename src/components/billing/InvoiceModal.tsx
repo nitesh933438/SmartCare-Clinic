@@ -68,6 +68,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
       ? 'Radiology & Imaging'
       : invoice.type === 'consultation_plus_imaging'
       ? 'Consultation + Imaging'
+      : invoice.type === 'vaccination_service'
+      ? 'Vaccination & Immunization Service'
       : invoice.type === 'procedure_service' || invoice.type === 'other_income'
       ? invoice.serviceCategory || 'Clinical Procedure / Service'
       : 'Pharmacy Over-The-Counter Dispense';

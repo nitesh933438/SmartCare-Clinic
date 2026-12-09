@@ -140,6 +140,36 @@ import {
   ClinicalProcedureRecord,
   ProcedureCatalogueItem,
   ProcedureStatus,
+  VaccineCatalogueItem,
+  VaccinationRecord,
+  VaccinationDoseStatus,
+  VaccineAdministrationRoute,
+  FeedbackConfig,
+  FeedbackExperienceAspect,
+  PatientFeedbackRecord,
+  ComplaintCategoryConfig,
+  ComplaintEscalationPolicy,
+  ComplaintPriority,
+  ComplaintRelatedServiceType,
+  ComplaintStatus,
+  PatientComplaintRecord,
+  PatientComplaintPortalView,
+  ComplaintInternalNoteRecord,
+  AccountStatus,
+  CertificateType,
+  CertificateTemplateConfig,
+  MedicalCertificateRecord,
+  CertificateVerificationRecord,
+  CertificateVerificationView,
+  ExternalMedicalRecord,
+  ExternalRecordCategory,
+  ExternalRecordFacilityType,
+  ExternalRecordConsentMethod,
+  ExternalRecordImportStatus,
+  ExternalRecordHistoryEntry,
+  ExternalRecordReconciliationReview,
+  ReconciledMedication,
+  ReconciledFinding,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -188,6 +218,18 @@ import {
   INITIAL_CLINICAL_CARE_PLANS,
   INITIAL_PROCEDURE_CATALOGUE,
   INITIAL_CLINICAL_PROCEDURES,
+  INITIAL_VACCINE_BATCHES,
+  INITIAL_VACCINE_CATALOGUE,
+  INITIAL_VACCINATION_RECORDS,
+  INITIAL_FEEDBACK_CONFIG,
+  INITIAL_COMPLAINT_CATEGORIES,
+  INITIAL_COMPLAINT_ESCALATION_POLICIES,
+  INITIAL_PATIENT_FEEDBACK,
+  INITIAL_PATIENT_COMPLAINTS,
+  INITIAL_CERTIFICATE_TEMPLATES,
+  INITIAL_MEDICAL_CERTIFICATES,
+  INITIAL_CERTIFICATE_VERIFICATIONS,
+  INITIAL_EXTERNAL_RECORDS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -309,6 +351,38 @@ import {
   updateClinicalProcedureInFirestore,
   listProcedureCatalogueFromFirestore,
   saveProcedureCatalogueItemInFirestore,
+  listVaccineCatalogueFromFirestore,
+  saveVaccineCatalogueItemInFirestore,
+  listVaccinationRecordsFromFirestore,
+  createVaccinationRecordInFirestore,
+  updateVaccinationRecordInFirestore,
+  administerVaccinationInFirestore,
+  toggleBatchRecallOrQuarantineInFirestore,
+  loadFeedbackConfigFromFirestore,
+  saveFeedbackConfigInFirestore,
+  listComplaintCategoriesFromFirestore,
+  saveComplaintCategoryInFirestore,
+  listComplaintEscalationPoliciesFromFirestore,
+  saveComplaintEscalationPolicyInFirestore,
+  listPatientFeedbackFromFirestore,
+  savePatientFeedbackInFirestore,
+  listPatientComplaintsFromFirestore,
+  createPatientComplaintInFirestore,
+  updatePatientComplaintInFirestore,
+  listComplaintInternalNotesFromFirestore,
+  createComplaintInternalNoteInFirestore,
+  listCertificateTemplatesFromFirestore,
+  saveCertificateTemplateInFirestore,
+  listMedicalCertificatesFromFirestore,
+  createMedicalCertificateDraftInFirestore,
+  updateMedicalCertificateInFirestore,
+  issueCertificateWithVerificationInFirestore,
+  replaceCertificateWithVerificationInFirestore,
+  revokeCertificateWithVerificationInFirestore,
+  getCertificateVerificationFromFirestore,
+  listExternalRecordsFromFirestore,
+  createExternalRecordInFirestore,
+  updateExternalRecordInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -337,6 +411,83 @@ import {
   validateProcedureCatalogueItem,
   filterProceduresForPatient,
 } from '../lib/procedures';
+import {
+  VaccinationActor,
+  validateVaccineCatalogueItem,
+  approveVaccineCatalogueItem as approveVaccineCatalogueItemDomain,
+  buildVaccinationScheduleRecord,
+  recordVaccinationConsentChange,
+  updateVaccinationChecklistItem,
+  updateVaccinationStatusHelper,
+  rescheduleVaccinationRecordHelper,
+  validateAndRecordAdministration,
+  buildVaccinationStockDeduction,
+  buildVaccinationBillingPayload,
+  recommendNextVaccineDose,
+  amendVaccinationRecord,
+  filterVaccinationsForPatient,
+} from '../lib/vaccinations';
+import {
+  ServiceQualityActor,
+  DEFAULT_FEEDBACK_CONFIG,
+  DEFAULT_COMPLAINT_CATEGORIES,
+  DEFAULT_ESCALATION_POLICIES,
+  validateFeedbackConfigInput,
+  validateComplaintCategoryInput,
+  validateEscalationPolicyInput,
+  buildPatientFeedbackRecord,
+  enableFeedbackCorrectionHelper,
+  buildPatientComplaintRecord,
+  assignComplaintHelper,
+  addComplaintInternalNoteHelper,
+  transitionComplaintStatusHelper,
+  submitPatientClarificationHelper,
+  escalateComplaintHelper,
+  reopenComplaintHelper,
+  filterFeedbackForPatient,
+  filterComplaintsForPatient,
+  filterComplaintsForStaff,
+  sanitizeComplaintForPatient,
+  canManageComplaints,
+} from '../lib/serviceQuality';
+import {
+  CertificateActorContext,
+  DEFAULT_CERTIFICATE_TEMPLATES,
+  canConfigureCertificateTemplates,
+  canDoctorApproveOrIssueCertificate,
+  canActorViewCertificatesModule,
+  canActorViewCertificateRecord,
+  canPatientViewCertificate,
+  filterCertificatesForPatient,
+  filterCertificatesForStaff,
+  validateCertificateTemplateInput,
+  createCertificateDraftHelper,
+  updateCertificateDraftHelper,
+  approveCertificateHelper,
+  finalizeCertificateIssuanceHelper,
+  createReplacementCertificateHelper,
+  revokeCertificateHelper,
+  hashVerificationCode,
+  buildCertificateVerificationRecord,
+  checkVerificationThrottle,
+  verifyCertificateLookup,
+  generateCertificatePdfBytes,
+} from '../lib/medicalCertificates';
+import {
+  validateExternalRecordFile,
+  validateExternalRecordIntake,
+  detectDuplicateExternalRecord,
+  buildExternalRecordStorageKey,
+  generateExternalRecordReference,
+  buildExternalRecordHistoryEntry,
+  claimRecordForReviewHelper,
+  acceptExternalRecordHelper,
+  rejectExternalRecordHelper,
+  requestClarificationHelper,
+  supersedeExternalRecordHelper,
+  formatExternalRecordForTimeline,
+  DoctorAcceptanceInput,
+} from '../lib/externalRecords';
 import {
   buildDemoSamplePdfBytes,
   buildDocumentAuditEvent,
@@ -1626,6 +1777,268 @@ interface DataContextType {
     newDateTime: string;
     reason: string;
   }) => Promise<ClinicalProcedureRecord>;
+  // Phase 41: Vaccination & Immunization Management
+  vaccineCatalogue: VaccineCatalogueItem[];
+  vaccinationRecords: VaccinationRecord[];
+  patientScopedVaccinations: VaccinationRecord[];
+  saveVaccineCatalogueItem: (item: VaccineCatalogueItem) => Promise<VaccineCatalogueItem>;
+  approveVaccineCatalogueItem: (itemId: string) => Promise<VaccineCatalogueItem>;
+  scheduleVaccination: (params: {
+    patientId: string;
+    catalogueItemId: string;
+    doseNumber: number;
+    scheduledDateTime: string;
+    doctorId?: string;
+    doctorName?: string;
+    linkedAppointmentId?: string;
+    branchId?: string;
+    idempotencyKey?: string;
+  }) => Promise<VaccinationRecord>;
+  recordVaccinationConsent: (params: {
+    recordId: string;
+    action: 'Granted' | 'Withdrawn';
+    acknowledgedBy: string;
+    relationship: 'Self' | 'Parent' | 'Guardian';
+    notes?: string;
+  }) => Promise<VaccinationRecord>;
+  updateVaccinationChecklist: (params: {
+    recordId: string;
+    itemId: string;
+    verified: boolean;
+    notes?: string;
+  }) => Promise<VaccinationRecord>;
+  administerVaccination: (params: {
+    recordId: string;
+    batchId: string;
+    doctorAuthorizerUid?: string;
+    administrationSite: string;
+    route?: VaccineAdministrationRoute;
+    doseVolumeMl?: string;
+    screeningObservations: string;
+    clinicalNotes?: string;
+  }) => Promise<VaccinationRecord>;
+  recommendNextDose: (params: {
+    recordId: string;
+    recommendedDate: string;
+    notes?: string;
+  }) => Promise<VaccinationRecord>;
+  updateVaccinationStatus: (params: {
+    recordId: string;
+    nextStatus: 'Confirmed' | 'Missed' | 'Cancelled';
+    reason?: string;
+  }) => Promise<VaccinationRecord>;
+  rescheduleVaccination: (params: {
+    recordId: string;
+    newScheduledDateTime: string;
+    doctorId?: string;
+    doctorName?: string;
+  }) => Promise<VaccinationRecord>;
+  amendVaccination: (params: {
+    recordId: string;
+    reason: string;
+    newStatus?: VaccinationDoseStatus;
+    clinicalNotes?: string;
+  }) => Promise<VaccinationRecord>;
+  billVaccinationRecord: (params: {
+    recordId: string;
+    paymentMode: PaymentMode;
+    paidAmount?: number;
+    discountAmount?: number;
+    notes?: string;
+  }) => Promise<{ invoice: Invoice; record: VaccinationRecord }>;
+  toggleBatchRecallOrQuarantine: (params: {
+    batchId: string;
+    recalled?: boolean;
+    quarantined?: boolean;
+    recallReason?: string;
+  }) => Promise<MedicineBatch>;
+  // Phase 42: Patient Feedback, Complaints & Service Quality Management
+  feedbackConfig: FeedbackConfig;
+  complaintCategories: ComplaintCategoryConfig[];
+  complaintEscalationPolicies: ComplaintEscalationPolicy[];
+  patientFeedback: PatientFeedbackRecord[];
+  patientComplaints: PatientComplaintRecord[];
+  patientScopedFeedback: PatientFeedbackRecord[];
+  patientScopedComplaints: PatientComplaintPortalView[];
+  saveFeedbackConfig: (input: Partial<FeedbackConfig>) => Promise<FeedbackConfig>;
+  saveComplaintCategory: (input: Partial<ComplaintCategoryConfig>) => Promise<ComplaintCategoryConfig>;
+  saveComplaintEscalationPolicy: (
+    input: Partial<ComplaintEscalationPolicy>
+  ) => Promise<ComplaintEscalationPolicy>;
+  submitPatientFeedback: (params: {
+    branchId?: string;
+    appointmentId?: string;
+    invoiceId?: string;
+    aspectRatings: Partial<Record<FeedbackExperienceAspect, number>>;
+    overallRating?: number;
+    comments?: string;
+    idempotencyKey?: string;
+  }) => Promise<PatientFeedbackRecord>;
+  enableFeedbackCorrection: (params: {
+    feedbackId: string;
+    reason: string;
+  }) => Promise<PatientFeedbackRecord>;
+  markFeedbackReviewed: (feedbackId: string) => Promise<PatientFeedbackRecord>;
+  submitPatientComplaint: (params: {
+    branchId?: string;
+    categoryId: string;
+    description: string;
+    priority?: ComplaintPriority;
+    relatedServiceType?: ComplaintRelatedServiceType;
+    relatedAppointmentId?: string;
+    relatedReferenceId?: string;
+    idempotencyKey?: string;
+  }) => Promise<PatientComplaintPortalView>;
+  assignPatientComplaint: (params: {
+    complaintId: string;
+    assigneeStaffId: string;
+    note?: string;
+  }) => Promise<PatientComplaintRecord>;
+  addComplaintInternalNote: (params: {
+    complaintId: string;
+    note: string;
+  }) => Promise<PatientComplaintRecord>;
+  transitionComplaintStatus: (params: {
+    complaintId: string;
+    nextStatus: Exclude<ComplaintStatus, 'Submitted' | 'Reopened'>;
+    patientVisibleMessage?: string;
+    resolutionSummary?: string;
+  }) => Promise<PatientComplaintRecord>;
+  submitPatientComplaintClarification: (params: {
+    complaintId: string;
+    message: string;
+  }) => Promise<PatientComplaintPortalView>;
+  escalatePatientComplaint: (params: {
+    complaintId: string;
+    reason: string;
+    targetPriority?: ComplaintPriority;
+  }) => Promise<PatientComplaintRecord>;
+  reopenPatientComplaint: (params: {
+    complaintId: string;
+    reason: string;
+  }) => Promise<PatientComplaintRecord | PatientComplaintPortalView>;
+  // Phase 43: Medical Certificates & Clinical Document Issuance
+  certificateTemplates: CertificateTemplateConfig[];
+  medicalCertificates: MedicalCertificateRecord[];
+  patientScopedCertificates: MedicalCertificateRecord[];
+  saveCertificateTemplate: (input: {
+    id?: string;
+    certificateType: CertificateType;
+    title: string;
+    description: string;
+    guidanceNotes?: string;
+    defaultValidityRequired?: boolean;
+    requiresLeaveDates?: boolean;
+    requiresConsultation?: boolean;
+    active?: boolean;
+  }) => Promise<CertificateTemplateConfig>;
+  createCertificateDraft: (params: {
+    patientId: string;
+    consultationId: string;
+    certificateType: CertificateType;
+    customDocumentTitle?: string;
+    templateId?: string;
+    branchId?: string;
+    issueDate: string;
+    validFrom?: string;
+    validUntil?: string;
+    leaveFromDate?: string;
+    leaveToDate?: string;
+    clinicalStatements: string;
+    restrictionsOrNotes?: string;
+    patientPortalSummary?: string;
+    initialStatus?: 'Draft' | 'Pending Doctor Approval';
+    idempotencyKey?: string;
+  }) => Promise<MedicalCertificateRecord>;
+  updateCertificateDraft: (params: {
+    certificateId: string;
+    customDocumentTitle?: string;
+    issueDate?: string;
+    validFrom?: string;
+    validUntil?: string;
+    leaveFromDate?: string;
+    leaveToDate?: string;
+    clinicalStatements?: string;
+    restrictionsOrNotes?: string;
+    patientPortalSummary?: string;
+    submitForApproval?: boolean;
+  }) => Promise<MedicalCertificateRecord>;
+  approveCertificate: (certificateId: string) => Promise<MedicalCertificateRecord>;
+  issueCertificate: (params: {
+    certificateId: string;
+    approveAndIssue?: boolean;
+  }) => Promise<MedicalCertificateRecord>;
+  replaceIssuedCertificate: (params: {
+    originalCertificateId: string;
+    replacementReason: string;
+    issueDate?: string;
+    validFrom?: string;
+    validUntil?: string;
+    leaveFromDate?: string;
+    leaveToDate?: string;
+    clinicalStatements: string;
+    restrictionsOrNotes?: string;
+    patientPortalSummary?: string;
+  }) => Promise<{ original: MedicalCertificateRecord; replacement: MedicalCertificateRecord }>;
+  revokeIssuedCertificate: (params: {
+    certificateId: string;
+    revocationReason: string;
+  }) => Promise<MedicalCertificateRecord>;
+  downloadCertificatePdf: (certificateId: string) => Promise<{
+    bytes: Uint8Array;
+    filename: string;
+    mimeType: string;
+    sha256Verified: boolean;
+  }>;
+  verifyCertificateReference: (params: {
+    certificateReference: string;
+    verificationCode: string;
+  }) => Promise<CertificateVerificationView>;
+  // Phase 44: Medical History Import, External Records & Reconciliation
+  externalMedicalRecords: ExternalMedicalRecord[];
+  patientScopedExternalRecords: ExternalMedicalRecord[];
+  intakeExternalRecord: (params: {
+    patientId: string;
+    category: ExternalRecordCategory;
+    sourceOrganization: string;
+    facilityType: ExternalRecordFacilityType;
+    documentDate: string;
+    consentMethod: ExternalRecordConsentMethod;
+    intakeNotes?: string;
+    file: {
+      name: string;
+      type: string;
+      size: number;
+      data: Uint8Array | ArrayBuffer;
+    };
+    idempotencyKey?: string;
+  }) => Promise<ExternalMedicalRecord>;
+  claimExternalRecordReview: (recordId: string) => Promise<ExternalMedicalRecord>;
+  acceptExternalRecord: (params: {
+    recordId: string;
+    summary: string;
+    clinicalInterpretation: string;
+    reconciledDiagnoses?: string[];
+    reconciledMedications?: ReconciledMedication[];
+    findings?: ReconciledFinding[];
+    releaseToPatientPortal?: boolean;
+    notes?: string;
+  }) => Promise<ExternalMedicalRecord>;
+  rejectExternalRecord: (params: {
+    recordId: string;
+    rejectionReason: string;
+  }) => Promise<ExternalMedicalRecord>;
+  requestExternalRecordClarification: (params: {
+    recordId: string;
+    clarificationMessage: string;
+  }) => Promise<ExternalMedicalRecord>;
+  downloadExternalRecordDocument: (recordId: string) => Promise<{
+    bytes: Uint8Array;
+    filename: string;
+    mimeType: string;
+    sha256: string;
+    sha256Verified: boolean;
+  }>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -1667,8 +2080,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const [patients, setPatients] = useState<Patient[]>(INITIAL_PATIENTS);
   const [medicines, setMedicines] = useState<Medicine[]>(INITIAL_MEDICINES);
-  const [medicineBatches, setMedicineBatches] = useState<MedicineBatch[]>(() =>
-    INITIAL_MEDICINES.map((m) => ({
+  const [medicineBatches, setMedicineBatches] = useState<MedicineBatch[]>(() => {
+    const baseBatches = INITIAL_MEDICINES.filter((m) => m.category !== 'Vaccines').map((m) => ({
       id: `bat-${m.id}-primary`,
       medicineId: m.id,
       medicineName: m.name,
@@ -1681,8 +2094,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unit: m.unit,
       rackLocation: m.rackLocation,
       receivedDate: '2026-03-01',
-    }))
-  );
+    }));
+    return [...baseBatches, ...INITIAL_VACCINE_BATCHES];
+  });
   const [dispensings, setDispensings] = useState<DispensingRecord[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovementRecord[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>(INITIAL_INVOICES);
@@ -1955,6 +2369,163 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return filterProceduresForPatient(procedures, pid);
   }, [isPatientSession, myPatientRecord?.id, patientAccount?.linkedPatientDocId, procedures]);
 
+  const [vaccineCatalogue, setVaccineCatalogue] = useState<VaccineCatalogueItem[]>(INITIAL_VACCINE_CATALOGUE);
+  const [vaccinationRecords, setVaccinationRecords] = useState<VaccinationRecord[]>(INITIAL_VACCINATION_RECORDS);
+  const [patientScopedVaccinationsRaw, setPatientScopedVaccinationsRaw] = useState<VaccinationRecord[]>([]);
+
+  const patientScopedVaccinations = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedVaccinationsRaw
+        : vaccinationRecords;
+    return filterVaccinationsForPatient(source, pid, pCode);
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedVaccinationsRaw,
+    vaccinationRecords,
+  ]);
+
+  const [feedbackConfig, setFeedbackConfig] = useState<FeedbackConfig>(INITIAL_FEEDBACK_CONFIG);
+  const [complaintCategories, setComplaintCategories] = useState<ComplaintCategoryConfig[]>(
+    INITIAL_COMPLAINT_CATEGORIES
+  );
+  const [complaintEscalationPolicies, setComplaintEscalationPolicies] = useState<
+    ComplaintEscalationPolicy[]
+  >(INITIAL_COMPLAINT_ESCALATION_POLICIES);
+  const [patientFeedback, setPatientFeedback] = useState<PatientFeedbackRecord[]>(
+    INITIAL_PATIENT_FEEDBACK
+  );
+  const [patientComplaints, setPatientComplaints] = useState<PatientComplaintRecord[]>(
+    INITIAL_PATIENT_COMPLAINTS
+  );
+  const [patientScopedFeedbackRaw, setPatientScopedFeedbackRaw] = useState<
+    PatientFeedbackRecord[]
+  >([]);
+  const [patientScopedComplaintsRaw, setPatientScopedComplaintsRaw] = useState<
+    PatientComplaintPortalView[]
+  >([]);
+
+  const patientScopedFeedback = useMemo(() => {
+    if (!isPatientSession) return [];
+    const uid = patientAccount?.uid || firebaseUser?.uid || '';
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedFeedbackRaw
+        : patientFeedback;
+    return filterFeedbackForPatient(source, uid, pid);
+  }, [
+    isPatientSession,
+    patientAccount?.uid,
+    firebaseUser,
+    myPatientRecord?.id,
+    patientAccount?.linkedPatientDocId,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedFeedbackRaw,
+    patientFeedback,
+  ]);
+
+  const patientScopedComplaints = useMemo(() => {
+    if (!isPatientSession) return [];
+    const uid = patientAccount?.uid || firebaseUser?.uid || '';
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      return patientScopedComplaintsRaw;
+    }
+    return filterComplaintsForPatient(patientComplaints, uid, pid);
+  }, [
+    isPatientSession,
+    patientAccount?.uid,
+    firebaseUser,
+    myPatientRecord?.id,
+    patientAccount?.linkedPatientDocId,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedComplaintsRaw,
+    patientComplaints,
+  ]);
+
+  const [certificateTemplates, setCertificateTemplates] = useState<CertificateTemplateConfig[]>(
+    INITIAL_CERTIFICATE_TEMPLATES
+  );
+  const [medicalCertificates, setMedicalCertificates] = useState<MedicalCertificateRecord[]>(
+    INITIAL_MEDICAL_CERTIFICATES
+  );
+  const [certificateVerifications, setCertificateVerifications] = useState<
+    CertificateVerificationRecord[]
+  >(INITIAL_CERTIFICATE_VERIFICATIONS);
+  const [patientScopedCertificatesRaw, setPatientScopedCertificatesRaw] = useState<
+    MedicalCertificateRecord[]
+  >([]);
+
+  const patientScopedCertificates = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedCertificatesRaw
+        : medicalCertificates;
+    return filterCertificatesForPatient(source, pid, pCode);
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedCertificatesRaw,
+    medicalCertificates,
+  ]);
+
+  const [externalMedicalRecords, setExternalMedicalRecords] = useState<ExternalMedicalRecord[]>(
+    INITIAL_EXTERNAL_RECORDS
+  );
+  const [patientScopedExternalRecordsRaw, setPatientScopedExternalRecordsRaw] = useState<
+    ExternalMedicalRecord[]
+  >([]);
+
+  const patientScopedExternalRecords = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedExternalRecordsRaw
+        : externalMedicalRecords;
+    return source.filter(
+      (r) =>
+        (pid && r.patientId === pid) ||
+        (pCode && r.patientCode === pCode) ||
+        (patientAccount?.uid && r.uploadedByUid === patientAccount.uid)
+    );
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    patientAccount?.uid,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedExternalRecordsRaw,
+    externalMedicalRecords,
+  ]);
+
   const [patientLoading, setPatientLoading] = useState<boolean>(false);
 
   const demoDocumentStorageRef = useRef<DemoMemoryDocumentStorageAdapter | null>(null);
@@ -1963,6 +2534,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     for (const seedDoc of INITIAL_PATIENT_DOCUMENTS) {
       const label = DEMO_SEED_DOCUMENT_LABELS[seedDoc.id] || seedDoc.id;
       adapter.seedObject(seedDoc.storageObjectKey, buildDemoSamplePdfBytes(label));
+    }
+    for (const extRec of INITIAL_EXTERNAL_RECORDS) {
+      adapter.seedObject(
+        extRec.storageObjectKey,
+        buildDemoSamplePdfBytes(`Sample External Record: ${extRec.fileName}`)
+      );
     }
     demoDocumentStorageRef.current = adapter;
   }
@@ -2065,6 +2642,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setDiagnosticQcRecords([]);
       setDiagnosticCriticalAlerts([]);
       setCriticalEscalationPolicy(INITIAL_CRITICAL_ESCALATION_POLICY);
+      setVaccineCatalogue([]);
+      setVaccinationRecords([]);
+      setPatientScopedVaccinationsRaw([]);
+      setFeedbackConfig(DEFAULT_FEEDBACK_CONFIG);
+      setComplaintCategories(DEFAULT_COMPLAINT_CATEGORIES);
+      setComplaintEscalationPolicies(DEFAULT_ESCALATION_POLICIES);
+      setPatientFeedback([]);
+      setPatientComplaints([]);
+      setPatientScopedFeedbackRaw([]);
+      setPatientScopedComplaintsRaw([]);
+      setCertificateTemplates(DEFAULT_CERTIFICATE_TEMPLATES);
+      setMedicalCertificates([]);
+      setCertificateVerifications([]);
+      setPatientScopedCertificatesRaw([]);
+      setCertificateTemplates(DEFAULT_CERTIFICATE_TEMPLATES);
+      setMedicalCertificates([]);
+      setCertificateVerifications([]);
+      setPatientScopedCertificatesRaw([]);
       return;
     }
 
@@ -2120,6 +2715,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setPatientScopedLabResults(
               filterReleasedLabResultsForPatient(
                 INITIAL_DIAGNOSTIC_RESULTS,
+                demoPatient.id,
+                demoPatient.patientId
+              )
+            );
+            setVaccineCatalogue(INITIAL_VACCINE_CATALOGUE);
+            setPatientScopedVaccinationsRaw(
+              filterVaccinationsForPatient(
+                INITIAL_VACCINATION_RECORDS,
+                demoPatient.id,
+                demoPatient.patientId
+              )
+            );
+            setFeedbackConfig(INITIAL_FEEDBACK_CONFIG);
+            setComplaintCategories(INITIAL_COMPLAINT_CATEGORIES);
+            setComplaintEscalationPolicies(INITIAL_COMPLAINT_ESCALATION_POLICIES);
+            setPatientScopedFeedbackRaw(
+              filterFeedbackForPatient(INITIAL_PATIENT_FEEDBACK, demoUid, demoPatient.id)
+            );
+            setPatientScopedComplaintsRaw(
+              filterComplaintsForPatient(INITIAL_PATIENT_COMPLAINTS, demoUid, demoPatient.id)
+            );
+            setCertificateTemplates(INITIAL_CERTIFICATE_TEMPLATES);
+            setCertificateVerifications(INITIAL_CERTIFICATE_VERIFICATIONS);
+            setPatientScopedCertificatesRaw(
+              filterCertificatesForPatient(
+                INITIAL_MEDICAL_CERTIFICATES,
                 demoPatient.id,
                 demoPatient.patientId
               )
@@ -2279,6 +2900,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   patientAccount.linkedPatientDocId
                 )
               );
+              setPatientScopedVaccinationsRaw(scoped.vaccinations);
+              const [patVacCat, remoteFbCfg, remoteCmpCats, remoteEscPolicies] = await Promise.all([
+                listVaccineCatalogueFromFirestore(100).catch(() => []),
+                loadFeedbackConfigFromFirestore().catch(() => null),
+                listComplaintCategoriesFromFirestore(100).catch(() => []),
+                listComplaintEscalationPoliciesFromFirestore(25).catch(() => []),
+              ]);
+              if (isMounted && patVacCat.length > 0) {
+                setVaccineCatalogue(patVacCat);
+              }
+              if (isMounted) {
+                if (remoteFbCfg) setFeedbackConfig(remoteFbCfg);
+                if (remoteCmpCats.length > 0) setComplaintCategories(remoteCmpCats);
+                if (remoteEscPolicies.length > 0) setComplaintEscalationPolicies(remoteEscPolicies);
+                setPatientScopedFeedbackRaw(scoped.feedback);
+                setPatientScopedComplaintsRaw(scoped.complaints);
+                setPatientScopedCertificatesRaw(scoped.certificates);
+              }
             } else {
               setMyPatientRecord(null);
               setPatientScopedAppointments([]);
@@ -2302,6 +2941,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setPatientScopedLabResults([]);
               setPatientScopedImagingAppointments([]);
               setPatientScopedImagingReports([]);
+              setPatientScopedVaccinationsRaw([]);
+              setPatientScopedFeedbackRaw([]);
+              setPatientScopedComplaintsRaw([]);
+              setPatientScopedCertificatesRaw([]);
             }
             reportConnectivitySuccess();
           }
@@ -2324,8 +2967,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsSyncing(false);
       setPatients(INITIAL_PATIENTS);
       setMedicines(INITIAL_MEDICINES);
-      setMedicineBatches(
-        INITIAL_MEDICINES.map((m) => ({
+      setMedicineBatches([
+        ...INITIAL_MEDICINES.filter((m) => m.category !== 'Vaccines').map((m) => ({
           id: `bat-${m.id}-primary`,
           medicineId: m.id,
           medicineName: m.name,
@@ -2339,8 +2982,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           rackLocation: m.rackLocation,
           receivedDate: '2026-03-01',
           branchId: DEFAULT_BRANCH_ID,
-        }))
-      );
+        })),
+        ...INITIAL_VACCINE_BATCHES,
+      ]);
       setDispensings([]);
       setStockMovements([]);
       setStockTransfers([]);
@@ -2473,6 +3117,40 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (cp): cp is ClinicalCarePlanRecord => Boolean(cp)
         )
       );
+      setVaccineCatalogue(INITIAL_VACCINE_CATALOGUE);
+      setVaccinationRecords(
+        currentUser?.role === 'Accountant' ? [] : INITIAL_VACCINATION_RECORDS
+      );
+      const demoQualityActor: ServiceQualityActor = {
+        uid: currentUser?.uid || currentUser?.id || 'demo-staff',
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role || 'Receptionist',
+        status: currentUser?.status || 'active',
+        branchId: currentUser?.branchId,
+        branchIds: currentUser?.branchIds,
+      };
+      setFeedbackConfig(INITIAL_FEEDBACK_CONFIG);
+      setComplaintCategories(INITIAL_COMPLAINT_CATEGORIES);
+      setComplaintEscalationPolicies(INITIAL_COMPLAINT_ESCALATION_POLICIES);
+      setPatientFeedback(INITIAL_PATIENT_FEEDBACK);
+      setPatientComplaints(
+        filterComplaintsForStaff(INITIAL_PATIENT_COMPLAINTS, demoQualityActor).map((c) =>
+          currentUser?.role === 'Accountant' ? { ...c, internalNotes: [] } : c
+        )
+      );
+      const demoCertActor: CertificateActorContext = {
+        uid: currentUser?.uid || currentUser?.id || 'demo-staff',
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role || 'Receptionist',
+        status: currentUser?.status || 'active',
+        branchId: currentUser?.branchId,
+        branchIds: currentUser?.branchIds,
+      };
+      setCertificateTemplates(INITIAL_CERTIFICATE_TEMPLATES);
+      setCertificateVerifications(INITIAL_CERTIFICATE_VERIFICATIONS);
+      setMedicalCertificates(
+        filterCertificatesForStaff(INITIAL_MEDICAL_CERTIFICATES, demoCertActor)
+      );
       return;
     }
 
@@ -2535,6 +3213,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setImagingReports([]);
       setPatientScopedImagingAppointments([]);
       setPatientScopedImagingReports([]);
+      setVaccineCatalogue([]);
+      setVaccinationRecords([]);
+      setPatientScopedVaccinationsRaw([]);
+      setFeedbackConfig(DEFAULT_FEEDBACK_CONFIG);
+      setComplaintCategories(DEFAULT_COMPLAINT_CATEGORIES);
+      setComplaintEscalationPolicies(DEFAULT_ESCALATION_POLICIES);
+      setPatientFeedback([]);
+      setPatientComplaints([]);
+      setPatientScopedFeedbackRaw([]);
+      setPatientScopedComplaintsRaw([]);
 
       try {
         await testConnection();
@@ -2728,6 +3416,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteSpecialists,
           remoteReferrals,
           remoteCarePlans,
+          remoteVaccineCatalogue,
+          remoteVaccinationRecords,
+          remoteFeedbackConfig,
+          remoteComplaintCategories,
+          remoteEscalationPolicies,
+          remotePatientFeedback,
+          remotePatientComplaints,
+          remoteComplaintNotes,
+          remoteCertificateTemplates,
+          remoteMedicalCertificates,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -2758,6 +3456,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           listSpecialistDirectoryFromFirestore(100).catch(() => []),
           listClinicalReferralsFromFirestore(role, 150).catch(() => []),
           listClinicalCarePlansFromFirestore(role, 150).catch(() => []),
+          listVaccineCatalogueFromFirestore(100).catch(() => []),
+          listVaccinationRecordsFromFirestore(role, 200).catch(() => []),
+          loadFeedbackConfigFromFirestore().catch(() => null),
+          listComplaintCategoriesFromFirestore(100).catch(() => []),
+          listComplaintEscalationPoliciesFromFirestore(25).catch(() => []),
+          listPatientFeedbackFromFirestore(250).catch(() => []),
+          listPatientComplaintsFromFirestore(250).catch(() => []),
+          listComplaintInternalNotesFromFirestore(role, 300).catch(() => []),
+          listCertificateTemplatesFromFirestore(50).catch(() => []),
+          listMedicalCertificatesFromFirestore(role, 250).catch(() => []),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -2833,6 +3541,53 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             remoteCarePlans
               .map((cp) => redactCarePlanForRole(cp, liveRadiologyActor))
               .filter((cp): cp is ClinicalCarePlanRecord => Boolean(cp))
+          );
+          setVaccineCatalogue(remoteVaccineCatalogue);
+          setVaccinationRecords(remoteVaccinationRecords);
+          if (remoteFeedbackConfig) setFeedbackConfig(remoteFeedbackConfig);
+          if (remoteComplaintCategories.length > 0) setComplaintCategories(remoteComplaintCategories);
+          if (remoteEscalationPolicies.length > 0) {
+            setComplaintEscalationPolicies(remoteEscalationPolicies);
+          }
+          setPatientFeedback(remotePatientFeedback);
+          const notesByComplaint = new Map<string, ComplaintInternalNoteRecord[]>();
+          for (const noteRec of remoteComplaintNotes) {
+            const arr = notesByComplaint.get(noteRec.complaintId) || [];
+            arr.push(noteRec);
+            notesByComplaint.set(noteRec.complaintId, arr);
+          }
+          const liveQualityActor: ServiceQualityActor = {
+            uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system',
+            name: currentUser?.name || 'Clinic Staff',
+            role: currentUser?.role || 'Receptionist',
+            status: currentUser?.status || 'active',
+            branchId: currentUser?.branchId,
+            branchIds: currentUser?.branchIds,
+          };
+          setPatientComplaints(
+            filterComplaintsForStaff(
+              remotePatientComplaints.map((c) => ({
+                ...c,
+                internalNotes: (notesByComplaint.get(c.id) || []).map(
+                  ({ complaintId: _cid, branchId: _bid, ...noteFields }) => noteFields
+                ),
+              })),
+              liveQualityActor
+            )
+          );
+          if (remoteCertificateTemplates.length > 0) {
+            setCertificateTemplates(remoteCertificateTemplates);
+          }
+          const liveCertActor: CertificateActorContext = {
+            uid: liveQualityActor.uid,
+            name: liveQualityActor.name,
+            role: liveQualityActor.role,
+            status: (liveQualityActor.status as AccountStatus) || 'active',
+            branchId: liveQualityActor.branchId,
+            branchIds: liveQualityActor.branchIds,
+          };
+          setMedicalCertificates(
+            filterCertificatesForStaff(remoteMedicalCertificates, liveCertActor)
           );
         }
 
@@ -3241,6 +3996,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteSpecialists,
         remoteReferrals,
         remoteCarePlans,
+        remoteVaccineCatalogue,
+        remoteVaccinationRecords,
+        remoteFeedbackConfig,
+        remoteComplaintCategories,
+        remoteEscalationPolicies,
+        remotePatientFeedback,
+        remotePatientComplaints,
+        remoteComplaintNotes,
+        remoteCertificateTemplates,
+        remoteMedicalCertificates,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -3267,6 +4032,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         listSpecialistDirectoryFromFirestore(100).catch(() => []),
         listClinicalReferralsFromFirestore(role, 150).catch(() => []),
         listClinicalCarePlansFromFirestore(role, 150).catch(() => []),
+        listVaccineCatalogueFromFirestore(100).catch(() => []),
+        listVaccinationRecordsFromFirestore(role, 200).catch(() => []),
+        loadFeedbackConfigFromFirestore().catch(() => null),
+        listComplaintCategoriesFromFirestore(100).catch(() => []),
+        listComplaintEscalationPoliciesFromFirestore(25).catch(() => []),
+        listPatientFeedbackFromFirestore(250).catch(() => []),
+        listPatientComplaintsFromFirestore(250).catch(() => []),
+        listComplaintInternalNotesFromFirestore(role, 300).catch(() => []),
+        listCertificateTemplatesFromFirestore(50).catch(() => []),
+        listMedicalCertificatesFromFirestore(role, 250).catch(() => []),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -3341,6 +4116,52 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteCarePlans
           .map((cp) => redactCarePlanForRole(cp, refreshRadiologyActor))
           .filter((cp): cp is ClinicalCarePlanRecord => Boolean(cp))
+      );
+      setVaccineCatalogue(remoteVaccineCatalogue);
+      setVaccinationRecords(remoteVaccinationRecords);
+      if (remoteFeedbackConfig) setFeedbackConfig(remoteFeedbackConfig);
+      if (remoteComplaintCategories.length > 0) setComplaintCategories(remoteComplaintCategories);
+      if (remoteEscalationPolicies.length > 0) {
+        setComplaintEscalationPolicies(remoteEscalationPolicies);
+      }
+      setPatientFeedback(remotePatientFeedback);
+      const refreshNotesMap = new Map<string, ComplaintInternalNoteRecord[]>();
+      for (const noteRec of remoteComplaintNotes) {
+        const arr = refreshNotesMap.get(noteRec.complaintId) || [];
+        arr.push(noteRec);
+        refreshNotesMap.set(noteRec.complaintId, arr);
+      }
+      const refreshQualityActor: ServiceQualityActor = {
+        uid: firebaseUser.uid,
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role || 'Receptionist',
+        status: currentUser?.status || 'active',
+        branchId: currentUser?.branchId,
+        branchIds: currentUser?.branchIds,
+      };
+      setPatientComplaints(
+        filterComplaintsForStaff(
+          remotePatientComplaints.map((c) => ({
+            ...c,
+            internalNotes: (refreshNotesMap.get(c.id) || []).map(
+              ({ complaintId: _cid, branchId: _bid, ...noteFields }) => noteFields
+            ),
+          })),
+          refreshQualityActor
+        )
+      );
+      if (remoteCertificateTemplates.length > 0) {
+        setCertificateTemplates(remoteCertificateTemplates);
+      }
+      setMedicalCertificates(
+        filterCertificatesForStaff(remoteMedicalCertificates, {
+          uid: firebaseUser.uid,
+          name: currentUser?.name || 'Clinic Staff',
+          role: currentUser?.role || 'Receptionist',
+          status: currentUser?.status || 'active',
+          branchId: currentUser?.branchId,
+          branchIds: currentUser?.branchIds,
+        })
       );
 
       if (canAccessPayroll) {
@@ -5259,6 +6080,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const isPatientTarget = Boolean(
         params.recipientUid &&
           (params.category === 'patient_portal' ||
+            params.category === 'service_quality' ||
             params.recipientPatientId ||
             targetPatientAcct ||
             targetPatientDoc)
@@ -8807,6 +9629,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           )
         );
       }
+      if (rawInvoiceData.vaccinationRecordId) {
+        const linkedVacRec = vaccinationRecords.find(
+          (v) => v.id === rawInvoiceData.vaccinationRecordId
+        );
+        if (!linkedVacRec) {
+          throw new Error('Referenced vaccination record was not found.');
+        }
+        if (linkedVacRec.billingStatus === 'Billed' && linkedVacRec.billedInvoiceId) {
+          throw new Error(
+            `Vaccination ${linkedVacRec.vaccinationNumber} is already billed under ${linkedVacRec.billedInvoiceNumber || linkedVacRec.billedInvoiceId}.`
+          );
+        }
+        setVaccinationRecords((prev) =>
+          prev.map((v) =>
+            v.id === linkedVacRec.id
+              ? {
+                  ...v,
+                  billingStatus: 'Billed',
+                  billedInvoiceId: bundle.invoiceDoc.id,
+                  billedInvoiceNumber: bundle.invoiceDoc.invoiceNumber,
+                  updatedAt: nowIso,
+                }
+              : v
+          )
+        );
+      }
 
       await logAction(
         'INVOICE_GENERATED',
@@ -8987,6 +9835,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
+        let liveVacRec: VaccinationRecord | undefined;
+        if (rawInvoiceData.vaccinationRecordId) {
+          const vacSnap = await tx.get(
+            doc(db, 'vaccinationRecords', rawInvoiceData.vaccinationRecordId)
+          );
+          if (!vacSnap.exists()) {
+            throw new Error('Referenced vaccination record was not found in Firestore.');
+          }
+          liveVacRec = vacSnap.data() as VaccinationRecord;
+          if (liveVacRec.status === 'Cancelled') {
+            throw new Error('Cannot generate a bill for a cancelled vaccination record.');
+          }
+          if (liveVacRec.billingStatus === 'Billed' && liveVacRec.billedInvoiceId) {
+            throw new Error(
+              `Vaccination ${liveVacRec.vaccinationNumber} is already billed under ${liveVacRec.billedInvoiceNumber || liveVacRec.billedInvoiceId}.`
+            );
+          }
+        }
+
         let liveRx: PrescriptionRecord | undefined;
         if (rawInvoiceData.prescriptionId) {
           const rxSnap = await tx.get(doc(db, 'prescriptions', rawInvoiceData.prescriptionId));
@@ -9061,6 +9928,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         if (liveImgOrder) {
           tx.update(doc(db, 'imagingOrders', liveImgOrder.id), {
+            billingStatus: 'Billed',
+            billedInvoiceId: bundle.invoiceDoc.id,
+            billedInvoiceNumber: bundle.invoiceDoc.invoiceNumber,
+            updatedAt: nowIso,
+          });
+        }
+        if (liveVacRec) {
+          tx.update(doc(db, 'vaccinationRecords', liveVacRec.id), {
             billingStatus: 'Billed',
             billedInvoiceId: bundle.invoiceDoc.id,
             billedInvoiceNumber: bundle.invoiceDoc.invoiceNumber,
@@ -9168,6 +10043,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   updatedAt: nowIso,
                 }
               : o
+          )
+        );
+      }
+      if (finalInv.vaccinationRecordId) {
+        setVaccinationRecords((prev) =>
+          prev.map((v) =>
+            v.id === finalInv.vaccinationRecordId
+              ? {
+                  ...v,
+                  billingStatus: 'Billed',
+                  billedInvoiceId: finalInv.id,
+                  billedInvoiceNumber: finalInv.invoiceNumber,
+                  updatedAt: nowIso,
+                }
+              : v
           )
         );
       }
@@ -9417,6 +10307,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           )
         );
       }
+      if (target.vaccinationRecordId) {
+        setVaccinationRecords((prev) =>
+          prev.map((v) =>
+            v.id === target.vaccinationRecordId
+              ? {
+                  ...v,
+                  billingStatus: 'Cancelled',
+                  billedInvoiceId: undefined,
+                  billedInvoiceNumber: undefined,
+                  updatedAt: nowIso,
+                }
+              : v
+          )
+        );
+      }
       if (res.updatedMeds.length > 0) {
         const upMedMap = new Map(res.updatedMeds.map((m) => [m.id, m]));
         setMedicines((prev) => prev.map((m) => upMedMap.get(m.id) || m));
@@ -9458,6 +10363,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let linkedDispensingId: string | undefined;
     let linkedDiagnosticOrderId: string | undefined;
     let linkedImagingOrderId: string | undefined;
+    let linkedVaccinationRecordId: string | undefined;
 
     try {
       await runTransaction(db, async (tx) => {
@@ -9467,6 +10373,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         linkedDispensingId = undefined;
         linkedDiagnosticOrderId = undefined;
         linkedImagingOrderId = undefined;
+        linkedVaccinationRecordId = undefined;
 
         const invRef = doc(db, 'invoices', invoiceId);
         const invSnap = await tx.get(invRef);
@@ -9486,6 +10393,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let liveImgOrdSnap: any = null;
         if (liveInv.imagingOrderId) {
           liveImgOrdSnap = await tx.get(doc(db, 'imagingOrders', liveInv.imagingOrderId));
+        }
+
+        let liveVacRecSnap: any = null;
+        if (liveInv.vaccinationRecordId) {
+          liveVacRecSnap = await tx.get(doc(db, 'vaccinationRecords', liveInv.vaccinationRecordId));
         }
 
         const medSnaps = await Promise.all(medIds.map((id) => tx.get(doc(db, 'medicines', id))));
@@ -9530,6 +10442,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: nowIso,
           });
           linkedImagingOrderId = liveInv.imagingOrderId;
+        }
+        if (liveInv.vaccinationRecordId && liveVacRecSnap?.exists()) {
+          tx.update(doc(db, 'vaccinationRecords', liveInv.vaccinationRecordId), {
+            billingStatus: 'Cancelled',
+            billedInvoiceId: '',
+            billedInvoiceNumber: '',
+            updatedAt: nowIso,
+          });
+          linkedVaccinationRecordId = liveInv.vaccinationRecordId;
         }
         for (const b of res.updatedBatches) {
           tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
@@ -9591,6 +10512,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 updatedAt: nowIso,
               }
             : o
+        )
+      );
+    }
+    if (linkedVaccinationRecordId) {
+      setVaccinationRecords((prev) =>
+        prev.map((v) =>
+          v.id === linkedVaccinationRecordId
+            ? {
+                ...v,
+                billingStatus: 'Cancelled',
+                billedInvoiceId: undefined,
+                billedInvoiceNumber: undefined,
+                updatedAt: nowIso,
+              }
+            : v
         )
       );
     }
@@ -10061,6 +10997,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             )
           );
         }
+        if (inv.vaccinationRecordId && toPaise(updatedRefunded) >= toPaise(inv.grandTotal)) {
+          setVaccinationRecords((prev) =>
+            prev.map((v) =>
+              v.id === inv.vaccinationRecordId
+                ? { ...v, billingStatus: 'Refunded', updatedAt: nowIso }
+                : v
+            )
+          );
+        }
         if (retVal.normalizedReturnItems.length > 0) {
           const medMap = new Map(medicines.map((m) => [m.id, m]));
           const batchMap = new Map(medicineBatches.map((b) => [b.id, b]));
@@ -10135,6 +11080,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let committedMovements: StockMovementRecord[] = [];
     let committedRefundedDiagOrderId: string | undefined;
     let committedRefundedImgOrderId: string | undefined;
+    let committedRefundedVacRecId: string | undefined;
     let wasIdempotentHit = false;
 
     try {
@@ -10147,6 +11093,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         committedMovements = [];
         committedRefundedDiagOrderId = undefined;
         committedRefundedImgOrderId = undefined;
+        committedRefundedVacRecId = undefined;
         wasIdempotentHit = false;
 
         // 1. Idempotency check FIRST
@@ -10178,6 +11125,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let liveImgOrdSnap: any = null;
         if (canAutoApprove && liveInv.imagingOrderId) {
           liveImgOrdSnap = await tx.get(doc(db, 'imagingOrders', liveInv.imagingOrderId));
+        }
+        let liveVacRecSnap: any = null;
+        if (canAutoApprove && liveInv.vaccinationRecordId) {
+          liveVacRecSnap = await tx.get(doc(db, 'vaccinationRecords', liveInv.vaccinationRecordId));
         }
 
         const existingRefundSnaps = await Promise.all(
@@ -10278,6 +11229,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
             committedRefundedImgOrderId = liveInv.imagingOrderId;
           }
+          if (
+            liveInv.vaccinationRecordId &&
+            liveVacRecSnap?.exists() &&
+            updatedRefundedPaise >= toPaise(liveInv.grandTotal)
+          ) {
+            tx.update(doc(db, 'vaccinationRecords', liveInv.vaccinationRecordId), {
+              billingStatus: 'Refunded',
+              updatedAt: nowIso,
+            });
+            committedRefundedVacRecId = liveInv.vaccinationRecordId;
+          }
 
           if (retVal.normalizedReturnItems.length > 0) {
             const stockRes = applyApprovedReturnStock({
@@ -10351,6 +11313,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             o.id === committedRefundedImgOrderId
               ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
               : o
+          )
+        );
+      }
+      if (committedRefundedVacRecId) {
+        setVaccinationRecords((prev) =>
+          prev.map((v) =>
+            v.id === committedRefundedVacRecId
+              ? { ...v, billingStatus: 'Refunded', updatedAt: nowIso }
+              : v
           )
         );
       }
@@ -10634,6 +11605,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let committedRestockApplied = false;
     let committedReviewedDiagOrderId: string | undefined;
     let committedReviewedImgOrderId: string | undefined;
+    let committedReviewedVacRecId: string | undefined;
 
     try {
       await runTransaction(db, async (tx) => {
@@ -10645,6 +11617,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         committedRestockApplied = false;
         committedReviewedDiagOrderId = undefined;
         committedReviewedImgOrderId = undefined;
+        committedReviewedVacRecId = undefined;
 
         const refRef = doc(db, 'refunds', refundId);
         const refSnap = await tx.get(refRef);
@@ -10678,6 +11651,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         let liveImgOrdSnap: any = null;
         if (liveInv.imagingOrderId) {
           liveImgOrdSnap = await tx.get(doc(db, 'imagingOrders', liveInv.imagingOrderId));
+        }
+        let liveVacRecSnap: any = null;
+        if (liveInv.vaccinationRecordId) {
+          liveVacRecSnap = await tx.get(doc(db, 'vaccinationRecords', liveInv.vaccinationRecordId));
         }
 
         const paidPaise = toPaise(liveInv.paidAmount || 0);
@@ -10744,6 +11721,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: nowIso,
           });
           committedReviewedImgOrderId = liveInv.imagingOrderId;
+        }
+        if (
+          liveInv.vaccinationRecordId &&
+          liveVacRecSnap?.exists() &&
+          updatedRefundedPaise >= toPaise(liveInv.grandTotal)
+        ) {
+          tx.update(doc(db, 'vaccinationRecords', liveInv.vaccinationRecordId), {
+            billingStatus: 'Refunded',
+            updatedAt: nowIso,
+          });
+          committedReviewedVacRecId = liveInv.vaccinationRecordId;
         }
 
         for (const b of stockRes.updatedBatches) {
@@ -10815,6 +11803,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           o.id === committedReviewedImgOrderId
             ? { ...o, billingStatus: 'Refunded', updatedAt: nowIso }
             : o
+        )
+      );
+    }
+    if (committedReviewedVacRecId) {
+      setVaccinationRecords((prev) =>
+        prev.map((v) =>
+          v.id === committedReviewedVacRecId
+            ? { ...v, billingStatus: 'Refunded', updatedAt: nowIso }
+            : v
         )
       );
     }
@@ -13360,6 +14357,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               patientAccount.linkedPatientId
             )
           );
+          setPatientScopedVaccinationsRaw(scoped.vaccinations);
+          setPatientScopedFeedbackRaw(scoped.feedback);
+          setPatientScopedComplaintsRaw(scoped.complaints);
+          setPatientScopedCertificatesRaw(scoped.certificates);
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -18887,6 +19888,2902 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return updated;
   };
 
+  // ==========================================
+  // Phase 41: Vaccination & Immunization Methods
+  // ==========================================
+
+  const buildVaccinationActor = (): VaccinationActor => ({
+    uid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'user',
+    name: currentUser?.name || 'Clinic Staff',
+    role: currentUser?.role || 'Receptionist',
+    status: currentUser?.status || 'active',
+    branchId: currentUser?.branchId || activeBranchId,
+    branchIds: currentUser?.branchIds,
+  });
+
+  const saveVaccineCatalogueItem = async (
+    item: VaccineCatalogueItem
+  ): Promise<VaccineCatalogueItem> => {
+    assertOnlineForLiveWrite('save vaccine catalogue item');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Doctor') {
+      await logAccessDenied('vaccinations', 'create', item.id);
+      throw new Error(
+        'Unauthorized: Only Clinic Administrators or Doctors can configure the vaccine catalogue.'
+      );
+    }
+    const validated = validateVaccineCatalogueItem(item);
+    const nowIso = new Date().toISOString();
+    const isDoctorActor = currentUser?.role === 'Doctor' || currentUser?.role === 'Admin';
+    const itemToSave: VaccineCatalogueItem = {
+      ...item,
+      ...validated,
+      doctorApproved: item.doctorApproved ?? isDoctorActor,
+      reviewedByDoctorUid:
+        item.reviewedByDoctorUid || (isDoctorActor ? buildVaccinationActor().uid : undefined),
+      reviewedByDoctorName:
+        item.reviewedByDoctorName || (isDoctorActor ? currentUser?.name : undefined),
+      reviewedAt: item.reviewedAt || (isDoctorActor ? nowIso : undefined),
+      updatedAt: nowIso,
+      createdAt: item.createdAt || nowIso,
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveVaccineCatalogueItemInFirestore(itemToSave);
+      if (!ok) throw new Error('Failed to save vaccine catalogue item in Firestore.');
+    }
+
+    setVaccineCatalogue((prev) => {
+      const idx = prev.findIndex((v) => v.id === itemToSave.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = itemToSave;
+        return copy;
+      }
+      return [itemToSave, ...prev];
+    });
+
+    await logAction(
+      'VACCINE_CATALOGUE_SAVED',
+      'Vaccinations',
+      `Saved vaccine catalogue item "${itemToSave.name}" (₹${(itemToSave.billingAmountPaise / 100).toFixed(2)})`,
+      currentUser?.name || 'Staff',
+      { targetId: itemToSave.id }
+    );
+
+    return itemToSave;
+  };
+
+  const approveVaccineCatalogueItem = async (
+    itemId: string
+  ): Promise<VaccineCatalogueItem> => {
+    assertOnlineForLiveWrite('approve vaccine catalogue configuration');
+    const actor = buildVaccinationActor();
+    const existing = vaccineCatalogue.find((v) => v.id === itemId);
+    if (!existing) throw new Error(`Vaccine catalogue item not found: ${itemId}`);
+
+    const approved = approveVaccineCatalogueItemDomain({ item: existing, doctorActor: actor });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveVaccineCatalogueItemInFirestore(approved);
+      if (!ok) throw new Error('Failed to approve vaccine catalogue item in Firestore.');
+    }
+
+    setVaccineCatalogue((prev) => prev.map((v) => (v.id === approved.id ? approved : v)));
+
+    await logAction(
+      'VACCINE_CATALOGUE_APPROVED',
+      'Vaccinations',
+      `Doctor approved vaccine configuration "${approved.name}"`,
+      actor.name,
+      { targetId: approved.id }
+    );
+
+    return approved;
+  };
+
+  const scheduleVaccination = async (params: {
+    patientId: string;
+    catalogueItemId: string;
+    doseNumber: number;
+    scheduledDateTime: string;
+    doctorId?: string;
+    doctorName?: string;
+    linkedAppointmentId?: string;
+    branchId?: string;
+    idempotencyKey?: string;
+  }): Promise<VaccinationRecord> => {
+    assertOnlineForLiveWrite('schedule vaccination');
+    const actor = buildVaccinationActor();
+    const patient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    if (!patient) throw new Error(`Patient not found: ${params.patientId}`);
+    const catalogueItem = vaccineCatalogue.find((v) => v.id === params.catalogueItemId);
+    if (!catalogueItem) throw new Error(`Vaccine not found: ${params.catalogueItemId}`);
+
+    const seqNum = vaccinationRecords.length + 1;
+    const vacNum = `VAC-2026-${String(seqNum).padStart(4, '0')}`;
+
+    const { record, wasIdempotentHit } = buildVaccinationScheduleRecord({
+      actor,
+      vaccinationNumber: vacNum,
+      patient,
+      catalogueItem,
+      doseNumber: params.doseNumber,
+      scheduledDateTime: params.scheduledDateTime,
+      doctorId: params.doctorId,
+      doctorName: params.doctorName,
+      linkedAppointmentId: params.linkedAppointmentId,
+      medicineId: catalogueItem.linkedMedicineId,
+      branchId: params.branchId || activeBranchId,
+      existingRecords: vaccinationRecords,
+      existingAppointments: appointments,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (wasIdempotentHit) {
+      return record;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createVaccinationRecordInFirestore(record);
+      if (!ok) throw new Error('Failed to create vaccination record in Firestore.');
+    }
+
+    setVaccinationRecords((prev) =>
+      prev.some((r) => r.id === record.id) ? prev : [record, ...prev]
+    );
+
+    await logAction(
+      'VACCINATION_SCHEDULED',
+      'Vaccinations',
+      `Scheduled ${record.vaccineName} (Dose ${record.doseNumber}/${record.totalDosesInSeries}) for ${record.patientName} [${record.vaccinationNumber}]`,
+      actor.name,
+      { targetId: record.id }
+    );
+
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: `Vaccination Scheduled: ${record.vaccinationNumber}`,
+      message: `${record.vaccineName} Dose ${record.doseNumber} scheduled for ${record.patientName}.`,
+      type: 'vaccination_scheduled',
+      category: 'vaccinations',
+      relatedRecordId: record.id,
+      actionModule: 'vaccinations',
+      dedupKey: `vac-sched-staff-${record.id}`,
+    }).catch(() => {});
+
+    if (patient.portalUid) {
+      createNotification({
+        recipientUid: patient.portalUid,
+        recipientPatientId: patient.id,
+        recipientRoles: [],
+        title: 'Vaccination Visit Scheduled',
+        message: 'You have an upcoming immunization appointment at SmartCare Clinic. Open your portal to view details.',
+        type: 'vaccination_scheduled',
+        category: 'vaccinations',
+        relatedRecordId: record.id,
+        dedupKey: `vac-sched-pat-${record.id}`,
+      }).catch(() => {});
+    }
+
+    return record;
+  };
+
+  const recordVaccinationConsent = async (params: {
+    recordId: string;
+    action: 'Granted' | 'Withdrawn';
+    acknowledgedBy: string;
+    relationship: 'Self' | 'Parent' | 'Guardian';
+    notes?: string;
+  }): Promise<VaccinationRecord> => {
+    assertOnlineForLiveWrite('update vaccination consent');
+    const actor = buildVaccinationActor();
+    const existing = vaccinationRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error(`Vaccination record not found: ${params.recordId}`);
+
+    const updated = recordVaccinationConsentChange({
+      record: existing,
+      actor,
+      action: params.action,
+      acknowledgedBy: params.acknowledgedBy,
+      relationship: params.relationship,
+      notes: params.notes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateVaccinationRecordInFirestore(updated.id, {
+        consentObtained: updated.consentObtained,
+        consentWithdrawn: updated.consentWithdrawn,
+        consentObtainedAt: updated.consentObtainedAt,
+        consentWithdrawnAt: updated.consentWithdrawnAt,
+        consentId: updated.consentId,
+        consentAcknowledgedBy: updated.consentAcknowledgedBy,
+        consentRelationship: updated.consentRelationship,
+        consentNotes: updated.consentNotes,
+        consentHistory: updated.consentHistory,
+        safetyChecklist: updated.safetyChecklist,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to save vaccination consent in Firestore.');
+    }
+
+    setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      params.action === 'Granted' ? 'VACCINATION_CONSENT_GRANTED' : 'VACCINATION_CONSENT_WITHDRAWN',
+      'Vaccinations',
+      `Vaccination consent ${params.action.toLowerCase()} by ${updated.consentAcknowledgedBy} (${updated.consentRelationship}) for ${updated.vaccinationNumber}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    return updated;
+  };
+
+  const updateVaccinationChecklist = async (params: {
+    recordId: string;
+    itemId: string;
+    verified: boolean;
+    notes?: string;
+  }): Promise<VaccinationRecord> => {
+    assertOnlineForLiveWrite('update vaccination checklist');
+    const actor = buildVaccinationActor();
+    const existing = vaccinationRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error(`Vaccination record not found: ${params.recordId}`);
+
+    const updated = updateVaccinationChecklistItem({
+      record: existing,
+      actor,
+      itemId: params.itemId,
+      verified: params.verified,
+      notes: params.notes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateVaccinationRecordInFirestore(updated.id, {
+        safetyChecklist: updated.safetyChecklist,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update vaccination safety checklist in Firestore.');
+    }
+
+    setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    return updated;
+  };
+
+  const administerVaccination = async (params: {
+    recordId: string;
+    batchId: string;
+    doctorAuthorizerUid?: string;
+    administrationSite: string;
+    route?: VaccineAdministrationRoute;
+    doseVolumeMl?: string;
+    screeningObservations: string;
+    clinicalNotes?: string;
+  }): Promise<VaccinationRecord> => {
+    assertOnlineForLiveWrite('administer clinical vaccination');
+    const actor = buildVaccinationActor();
+    const existing = vaccinationRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error(`Vaccination record not found: ${params.recordId}`);
+
+    let doctorAuthorizer: VaccinationActor = actor;
+    if (params.doctorAuthorizerUid && params.doctorAuthorizerUid !== actor.uid) {
+      const staffMatch = staff.find(
+        (s) => s.uid === params.doctorAuthorizerUid || s.id === params.doctorAuthorizerUid
+      );
+      if (!staffMatch) {
+        throw new Error('Selected authorizing doctor was not found in active staff directory.');
+      }
+      doctorAuthorizer = {
+        uid: staffMatch.uid || staffMatch.id,
+        name: staffMatch.name,
+        role: staffMatch.role,
+        status: staffMatch.employmentStatus === 'Active' ? 'active' : 'inactive',
+        branchId: staffMatch.branchId,
+        branchIds: staffMatch.branchIds,
+      };
+    }
+
+    const catalogueItem = vaccineCatalogue.find((v) => v.id === existing.catalogueItemId);
+    const currentDateStr = getClinicToday();
+
+    let updatedRecord: VaccinationRecord;
+    let updatedBatch: MedicineBatch;
+    let updatedMedicine: Medicine | undefined;
+    let stockMovement: StockMovementRecord;
+
+    if (firebaseUser && !isDemoMode) {
+      const txRes = await administerVaccinationInFirestore({
+        recordId: existing.id,
+        batchId: params.batchId,
+        actor,
+        doctorAuthorizer,
+        manufacturer: catalogueItem?.manufacturer,
+        administrationSite: params.administrationSite,
+        route: params.route || catalogueItem?.routeOfAdministration,
+        doseVolumeMl: params.doseVolumeMl,
+        screeningObservations: params.screeningObservations,
+        clinicalNotes: params.clinicalNotes,
+        currentDateStr,
+      });
+      updatedRecord = txRes.updatedRecord;
+      updatedBatch = txRes.updatedBatch;
+      updatedMedicine = txRes.updatedMedicine;
+      stockMovement = txRes.stockMovement;
+    } else {
+      const batch = medicineBatches.find((b) => b.id === params.batchId);
+      if (!batch) {
+        throw new Error(`Vaccine batch (${params.batchId}) not found in pharmacy inventory.`);
+      }
+      const medicine = medicines.find((m) => m.id === batch.medicineId) || null;
+      const nowIso = new Date().toISOString();
+      updatedRecord = validateAndRecordAdministration({
+        record: existing,
+        actor,
+        doctorAuthorizer,
+        batch,
+        manufacturer: catalogueItem?.manufacturer,
+        administeredAt: nowIso,
+        administrationSite: params.administrationSite,
+        route: params.route || catalogueItem?.routeOfAdministration,
+        doseVolumeMl: params.doseVolumeMl,
+        screeningObservations: params.screeningObservations,
+        clinicalNotes: params.clinicalNotes,
+        currentDateStr,
+      });
+      const deduction = buildVaccinationStockDeduction({
+        record: updatedRecord,
+        batch,
+        medicine,
+        actor,
+        nowIso,
+      });
+      updatedBatch = deduction.updatedBatch;
+      updatedMedicine = deduction.updatedMedicine;
+      stockMovement = deduction.stockMovement;
+    }
+
+    setVaccinationRecords((prev) =>
+      prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
+    );
+    setMedicineBatches((prev) =>
+      prev.map((b) => (b.id === updatedBatch.id ? updatedBatch : b))
+    );
+    if (updatedMedicine) {
+      setMedicines((prev) =>
+        prev.map((m) => (m.id === updatedMedicine!.id ? updatedMedicine! : m))
+      );
+    }
+    setStockMovements((prev) => [stockMovement, ...prev]);
+
+    await logAction(
+      'VACCINATION_ADMINISTERED',
+      'Vaccinations',
+      `Administered ${updatedRecord.vaccineName} Dose ${updatedRecord.doseNumber} [${updatedRecord.vaccinationNumber}] Lot ${updatedRecord.batchNumber} (Authorized by ${updatedRecord.authorizedByDoctorName})`,
+      actor.name,
+      { targetId: updatedRecord.id, metadata: { batchId: updatedBatch.id, movementId: stockMovement.id } }
+    );
+
+    const linkedPatient = patients.find((p) => p.id === updatedRecord.patientId);
+    if (linkedPatient?.portalUid) {
+      createNotification({
+        recipientUid: linkedPatient.portalUid,
+        recipientPatientId: linkedPatient.id,
+        recipientRoles: [],
+        title: 'Immunization Record Updated',
+        message: 'Your clinic immunization record has been updated and is available in the Patient Portal.',
+        type: 'vaccination_administered',
+        category: 'vaccinations',
+        relatedRecordId: updatedRecord.id,
+        dedupKey: `vac-admin-pat-${updatedRecord.id}`,
+      }).catch(() => {});
+    }
+
+    return updatedRecord;
+  };
+
+  const recommendNextDose = async (params: {
+    recordId: string;
+    recommendedDate: string;
+    notes?: string;
+  }): Promise<VaccinationRecord> => {
+    assertOnlineForLiveWrite('recommend next vaccine dose');
+    const actor = buildVaccinationActor();
+    const existing = vaccinationRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error(`Vaccination record not found: ${params.recordId}`);
+
+    const updated = recommendNextVaccineDose({
+      record: existing,
+      doctorActor: actor,
+      recommendedDate: params.recommendedDate,
+      notes: params.notes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateVaccinationRecordInFirestore(updated.id, {
+        nextDoseRecommended: updated.nextDoseRecommended,
+        nextDoseNumber: updated.nextDoseNumber,
+        nextDoseRecommendedDate: updated.nextDoseRecommendedDate,
+        nextDoseDoctorNotes: updated.nextDoseDoctorNotes,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to save next-dose recommendation in Firestore.');
+    }
+
+    setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'VACCINATION_NEXT_DOSE_RECOMMENDED',
+      'Vaccinations',
+      `Doctor recommended Dose ${updated.nextDoseNumber} for ${updated.patientName} on ${updated.nextDoseRecommendedDate}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    const linkedPatient = patients.find((p) => p.id === updated.patientId);
+    if (linkedPatient?.portalUid) {
+      createNotification({
+        recipientUid: linkedPatient.portalUid,
+        recipientPatientId: linkedPatient.id,
+        recipientRoles: [],
+        title: 'Next Immunization Dose Recommended',
+        message: `Your doctor recommended your next immunization follow-up date (${updated.nextDoseRecommendedDate}). View details in the Patient Portal.`,
+        type: 'vaccination_next_dose_recommended',
+        category: 'vaccinations',
+        relatedRecordId: updated.id,
+        dedupKey: `vac-next-pat-${updated.id}-${updated.nextDoseRecommendedDate}`,
+      }).catch(() => {});
+    }
+
+    return updated;
+  };
+
+  const updateVaccinationStatus = async (params: {
+    recordId: string;
+    nextStatus: 'Confirmed' | 'Missed' | 'Cancelled';
+    reason?: string;
+  }): Promise<VaccinationRecord> => {
+    assertOnlineForLiveWrite('update vaccination status');
+    const actor = buildVaccinationActor();
+    const existing = vaccinationRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error(`Vaccination record not found: ${params.recordId}`);
+
+    const updated = updateVaccinationStatusHelper({
+      record: existing,
+      actor,
+      nextStatus: params.nextStatus,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateVaccinationRecordInFirestore(updated.id, {
+        status: updated.status,
+        cancellationReason: updated.cancellationReason,
+        clinicalNotes: updated.clinicalNotes,
+        releasedToPatient: updated.releasedToPatient,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update vaccination status in Firestore.');
+    }
+
+    setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      `VACCINATION_${params.nextStatus.toUpperCase()}`,
+      'Vaccinations',
+      `Vaccination ${updated.vaccinationNumber} marked ${params.nextStatus}${params.reason ? `: ${params.reason}` : ''}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    if (params.nextStatus === 'Cancelled' || params.nextStatus === 'Missed') {
+      const linkedPatient = patients.find((p) => p.id === updated.patientId);
+      if (linkedPatient?.portalUid) {
+        createNotification({
+          recipientUid: linkedPatient.portalUid,
+          recipientPatientId: linkedPatient.id,
+          recipientRoles: [],
+          title:
+            params.nextStatus === 'Cancelled'
+              ? 'Vaccination Appointment Cancelled'
+              : 'Missed Vaccination Follow-up Notice',
+          message:
+            params.nextStatus === 'Cancelled'
+              ? 'A scheduled clinic immunization visit has been cancelled. Contact clinic desk to reschedule.'
+              : 'Your scheduled clinic immunization visit was missed. Please contact reception to reschedule.',
+          type: 'vaccination_cancelled',
+          category: 'vaccinations',
+          relatedRecordId: updated.id,
+          dedupKey: `vac-${params.nextStatus.toLowerCase()}-pat-${updated.id}`,
+        }).catch(() => {});
+      }
+    }
+
+    return updated;
+  };
+
+  const rescheduleVaccination = async (params: {
+    recordId: string;
+    newScheduledDateTime: string;
+    doctorId?: string;
+    doctorName?: string;
+  }): Promise<VaccinationRecord> => {
+    assertOnlineForLiveWrite('reschedule vaccination');
+    const actor = buildVaccinationActor();
+    const existing = vaccinationRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error(`Vaccination record not found: ${params.recordId}`);
+
+    const updated = rescheduleVaccinationRecordHelper({
+      record: existing,
+      actor,
+      newScheduledDateTime: params.newScheduledDateTime,
+      existingRecords: vaccinationRecords,
+      doctorId: params.doctorId,
+      doctorName: params.doctorName,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateVaccinationRecordInFirestore(updated.id, {
+        scheduledDateTime: updated.scheduledDateTime,
+        doctorId: updated.doctorId,
+        doctorName: updated.doctorName,
+        status: updated.status,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to reschedule vaccination in Firestore.');
+    }
+
+    setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'VACCINATION_RESCHEDULED',
+      'Vaccinations',
+      `Rescheduled vaccination ${updated.vaccinationNumber} to ${updated.scheduledDateTime}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    const linkedPatient = patients.find((p) => p.id === updated.patientId);
+    if (linkedPatient?.portalUid) {
+      createNotification({
+        recipientUid: linkedPatient.portalUid,
+        recipientPatientId: linkedPatient.id,
+        recipientRoles: [],
+        title: 'Vaccination Visit Rescheduled',
+        message: 'Your clinic immunization visit has been rescheduled. View updated timing in your portal.',
+        type: 'vaccination_scheduled',
+        category: 'vaccinations',
+        relatedRecordId: updated.id,
+        dedupKey: `vac-resched-pat-${updated.id}-${updated.scheduledDateTime}`,
+      }).catch(() => {});
+    }
+
+    return updated;
+  };
+
+  const amendVaccination = async (params: {
+    recordId: string;
+    reason: string;
+    newStatus?: VaccinationDoseStatus;
+    clinicalNotes?: string;
+  }): Promise<VaccinationRecord> => {
+    assertOnlineForLiveWrite('amend vaccination record');
+    const actor = buildVaccinationActor();
+    const existing = vaccinationRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error(`Vaccination record not found: ${params.recordId}`);
+
+    const updated = amendVaccinationRecord({
+      record: existing,
+      actor,
+      reason: params.reason,
+      newStatus: params.newStatus,
+      clinicalNotes: params.clinicalNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateVaccinationRecordInFirestore(updated.id, {
+        status: updated.status,
+        clinicalNotes: updated.clinicalNotes,
+        amendmentHistory: updated.amendmentHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to amend vaccination record in Firestore.');
+    }
+
+    setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+
+    await logAction(
+      'VACCINATION_AMENDED',
+      'Vaccinations',
+      `Amended vaccination ${updated.vaccinationNumber}: ${params.reason.trim()}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    return updated;
+  };
+
+  const billVaccinationRecord = async (params: {
+    recordId: string;
+    paymentMode: PaymentMode;
+    paidAmount?: number;
+    discountAmount?: number;
+    notes?: string;
+  }): Promise<{ invoice: Invoice; record: VaccinationRecord }> => {
+    const existing = vaccinationRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error(`Vaccination record not found: ${params.recordId}`);
+
+    const catalogueItem = vaccineCatalogue.find((v) => v.id === existing.catalogueItemId);
+    const payload = buildVaccinationBillingPayload({
+      record: existing,
+      catalogueItem,
+    });
+
+    const discountPaise = toPaise(params.discountAmount || 0);
+    const grandTotalPaise = Math.max(0, payload.totalAmountPaise - discountPaise);
+    const grandTotal = fromPaise(grandTotalPaise);
+
+    const invoice = await addInvoice({
+      patientId: existing.patientId,
+      patientName: existing.patientName,
+      patientPhone: existing.patientPhone,
+      doctorName: existing.doctorName || existing.authorizedByDoctorName,
+      type: 'vaccination_service',
+      consultationFee: payload.administrationChargeInr,
+      serviceCategory: 'Procedures',
+      serviceDescription: `${payload.lineSummary}${
+        payload.administrationChargeInr > 0
+          ? ` (Vaccine ₹${payload.vaccineChargeInr.toFixed(2)} + Admin Fee ₹${payload.administrationChargeInr.toFixed(2)})`
+          : ''
+      }`,
+      serviceFee: payload.vaccineChargeInr,
+      items: [],
+      subtotal: payload.totalAmountInr,
+      discountAmount: fromPaise(discountPaise),
+      taxAmount: 0,
+      grandTotal,
+      paidAmount:
+        params.paidAmount !== undefined
+          ? params.paidAmount
+          : params.paymentMode === 'Pending'
+          ? 0
+          : grandTotal,
+      paymentMode: params.paymentMode,
+      paymentStatus: params.paymentMode === 'Pending' ? 'Pending' : 'Paid',
+      billedBy: currentUser?.name || 'Billing Desk',
+      vaccinationRecordId: existing.id,
+      notes: params.notes || `Immunization fee for ${existing.vaccinationNumber}`,
+      idempotencyKey: payload.idempotencyKey,
+      branchId: existing.branchId,
+    });
+
+    const updatedRecord: VaccinationRecord = {
+      ...existing,
+      billingStatus: 'Billed',
+      billedInvoiceId: invoice.id,
+      billedInvoiceNumber: invoice.invoiceNumber,
+      updatedAt: new Date().toISOString(),
+    };
+
+    return { invoice, record: updatedRecord };
+  };
+
+  const toggleBatchRecallOrQuarantine = async (params: {
+    batchId: string;
+    recalled?: boolean;
+    quarantined?: boolean;
+    recallReason?: string;
+  }): Promise<MedicineBatch> => {
+    assertOnlineForLiveWrite('update batch recall or quarantine status');
+    if (
+      currentUser?.role !== 'Admin' &&
+      currentUser?.role !== 'Pharmacist'
+    ) {
+      await logAccessDenied('medicineInventory', 'edit', params.batchId);
+      throw new Error(
+        'Unauthorized: Only Admin or Pharmacist can update batch recall or quarantine status.'
+      );
+    }
+    const existing = medicineBatches.find((b) => b.id === params.batchId);
+    if (!existing) throw new Error(`Batch not found: ${params.batchId}`);
+
+    const updates = {
+      recalled: params.recalled ?? existing.recalled ?? false,
+      quarantined: params.quarantined ?? existing.quarantined ?? false,
+      recallReason: params.recallReason?.trim() || existing.recallReason || '',
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await toggleBatchRecallOrQuarantineInFirestore(existing.id, updates);
+      if (!ok) throw new Error('Failed to update batch safety status in Firestore.');
+    }
+
+    const updatedBatch: MedicineBatch = {
+      ...existing,
+      recalled: updates.recalled,
+      quarantined: updates.quarantined,
+      ...(updates.recallReason ? { recallReason: updates.recallReason } : { recallReason: undefined }),
+    };
+
+    setMedicineBatches((prev) =>
+      prev.map((b) => (b.id === updatedBatch.id ? updatedBatch : b))
+    );
+
+    await logAction(
+      updates.recalled || updates.quarantined ? 'BATCH_SAFETY_FLAGGED' : 'BATCH_SAFETY_CLEARED',
+      'Pharmacy Inventory',
+      `Batch ${updatedBatch.batchNumber} (${updatedBatch.medicineName}) recall=${updates.recalled}, quarantine=${updates.quarantined}${updates.recallReason ? ` (${updates.recallReason})` : ''}`,
+      currentUser?.name || 'Staff',
+      { targetId: updatedBatch.id }
+    );
+
+    return updatedBatch;
+  };
+
+  // =========================================================================
+  // PHASE 42: PATIENT FEEDBACK, COMPLAINTS & SERVICE QUALITY MANAGEMENT
+  // =========================================================================
+
+  const buildQualityStaffActor = (): ServiceQualityActor => {
+    if (isPatientSession || !currentUser) {
+      throw new Error('Unauthorized: Authenticated clinic staff session required.');
+    }
+    return {
+      uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+    };
+  };
+
+  const logPatientQualityAudit = async (params: {
+    action: string;
+    details: string;
+    targetId: string;
+    patientUid: string;
+    patientName: string;
+    metadata?: Record<string, unknown>;
+  }) => {
+    const newLog = createAuditLogRecord({
+      actorUid: params.patientUid,
+      userName: params.patientName,
+      userRole: 'Patient',
+      action: params.action,
+      module: 'ServiceQuality',
+      targetId: params.targetId,
+      result: 'Success',
+      metadata: params.metadata,
+      details: params.details,
+    });
+    setAuditLogs((prev) => [newLog, ...prev]);
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await appendAuditLogInFirestore(newLog).catch(() => {});
+    }
+  };
+
+  const saveFeedbackConfig = async (
+    input: Partial<FeedbackConfig>
+  ): Promise<FeedbackConfig> => {
+    assertOnlineForLiveWrite('save feedback configuration');
+    const actor = buildQualityStaffActor();
+    const nextConfig = validateFeedbackConfigInput(input, actor);
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFeedbackConfigInFirestore(nextConfig);
+      if (!ok) throw new Error('Failed to persist feedback configuration in Firestore.');
+    }
+
+    setFeedbackConfig(nextConfig);
+    await logAction(
+      'SERVICE_QUALITY_CONFIG_SAVED',
+      'ServiceQuality',
+      `Updated feedback rating scale (${nextConfig.ratingScaleMin}-${nextConfig.ratingScaleMax}), throttle (${nextConfig.maxSubmissionsPerWindow}/${nextConfig.throttleWindowMinutes}m), retention (${nextConfig.retentionPolicyDays}d).`,
+      actor.name,
+      { targetId: nextConfig.id }
+    );
+    return nextConfig;
+  };
+
+  const saveComplaintCategory = async (
+    input: Partial<ComplaintCategoryConfig>
+  ): Promise<ComplaintCategoryConfig> => {
+    assertOnlineForLiveWrite('save complaint category');
+    const actor = buildQualityStaffActor();
+    const category = validateComplaintCategoryInput(input, actor);
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveComplaintCategoryInFirestore(category);
+      if (!ok) throw new Error('Failed to persist complaint category in Firestore.');
+    }
+
+    setComplaintCategories((prev) => {
+      const idx = prev.findIndex((c) => c.id === category.id);
+      if (idx >= 0) {
+        return prev.map((c) => (c.id === category.id ? category : c));
+      }
+      return [...prev, category];
+    });
+
+    await logAction(
+      'COMPLAINT_CATEGORY_SAVED',
+      'ServiceQuality',
+      `Saved complaint category "${category.name}" (Priority: ${category.defaultPriority}, Active: ${category.active}).`,
+      actor.name,
+      { targetId: category.id }
+    );
+    return category;
+  };
+
+  const saveComplaintEscalationPolicy = async (
+    input: Partial<ComplaintEscalationPolicy>
+  ): Promise<ComplaintEscalationPolicy> => {
+    assertOnlineForLiveWrite('save complaint escalation policy');
+    const actor = buildQualityStaffActor();
+    const policy = validateEscalationPolicyInput(input, actor);
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveComplaintEscalationPolicyInFirestore(policy);
+      if (!ok) throw new Error('Failed to persist complaint escalation policy in Firestore.');
+    }
+
+    setComplaintEscalationPolicies((prev) => {
+      const idx = prev.findIndex((p) => p.id === policy.id || p.priority === policy.priority);
+      if (idx >= 0) {
+        return prev.map((p, i) => (i === idx ? policy : p));
+      }
+      return [...prev, policy];
+    });
+
+    await logAction(
+      'COMPLAINT_ESCALATION_POLICY_SAVED',
+      'ServiceQuality',
+      `Updated escalation SLA for ${policy.priority}: response ${policy.slaResponseHours}h, resolution ${policy.slaResolutionHours}h, escalate to ${policy.autoEscalateToRole}.`,
+      actor.name,
+      { targetId: policy.id }
+    );
+    return policy;
+  };
+
+  const submitPatientFeedback: DataContextType['submitPatientFeedback'] = async (params) => {
+    assertOnlineForLiveWrite('submit patient feedback');
+    if (!isPatientSession || !myPatientRecord || !patientAccount) {
+      throw new Error('Only signed-in linked patients may submit feedback.');
+    }
+    const patientUid = firebaseUser?.uid || patientAccount.uid;
+    const appointment = params.appointmentId
+      ? patientScopedAppointments.find((a) => a.id === params.appointmentId) || null
+      : null;
+    if (params.appointmentId && !appointment) {
+      throw new Error('Selected appointment was not found for your account.');
+    }
+    const invoice = params.invoiceId
+      ? patientScopedInvoices.find((inv) => inv.id === params.invoiceId) || null
+      : null;
+    if (params.invoiceId && !invoice) {
+      throw new Error('Selected invoice was not found for your account.');
+    }
+
+    const existingPool =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedFeedbackRaw
+        : patientFeedback;
+    const seq = existingPool.length + 1;
+    const feedbackNumber = `FB-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
+
+    const { record, wasIdempotentHit, isCorrectionResubmission } = buildPatientFeedbackRecord({
+      feedbackNumber,
+      patient: myPatientRecord,
+      patientUid,
+      branchId:
+        appointment?.branchId ||
+        invoice?.branchId ||
+        params.branchId ||
+        activeBranchId ||
+        DEFAULT_BRANCH_ID,
+      appointment,
+      invoice,
+      aspectRatings: params.aspectRatings,
+      overallRating: params.overallRating,
+      comments: params.comments,
+      config: feedbackConfig,
+      existingFeedback: existingPool,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (wasIdempotentHit) {
+      return record;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await savePatientFeedbackInFirestore(record, isCorrectionResubmission);
+      if (!ok) throw new Error('Failed to save feedback in Firestore.');
+    }
+
+    setPatientFeedback((prev) => {
+      const idx = prev.findIndex((f) => f.id === record.id);
+      if (idx >= 0) return prev.map((f) => (f.id === record.id ? record : f));
+      return [record, ...prev];
+    });
+    setPatientScopedFeedbackRaw((prev) => {
+      const clean = { ...record, idempotencyKey: undefined };
+      const idx = prev.findIndex((f) => f.id === clean.id);
+      if (idx >= 0) return prev.map((f) => (f.id === clean.id ? clean : f));
+      return [clean, ...prev];
+    });
+
+    await logPatientQualityAudit({
+      action: isCorrectionResubmission ? 'FEEDBACK_CORRECTED' : 'FEEDBACK_SUBMITTED',
+      details: `Patient submitted service feedback ${record.feedbackNumber} (${record.overallRating}/${record.ratingScaleMax}) for branch ${record.branchId}.`,
+      targetId: record.id,
+      patientUid,
+      patientName: myPatientRecord.name,
+      metadata: { branchId: record.branchId },
+    });
+
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+      title: isCorrectionResubmission ? 'Updated Patient Feedback' : 'New Patient Feedback',
+      message: `Service feedback ${record.feedbackNumber} (${record.overallRating}/${record.ratingScaleMax}) received.`,
+      type: 'feedback_submitted',
+      category: 'service_quality',
+      relatedRecordId: record.id,
+      dedupKey: `fb-${record.id}-${record.updatedAt}`,
+    }).catch(() => {});
+
+    return record;
+  };
+
+  const enableFeedbackCorrection: DataContextType['enableFeedbackCorrection'] = async ({
+    feedbackId,
+    reason,
+  }) => {
+    assertOnlineForLiveWrite('enable feedback correction');
+    const actor = buildQualityStaffActor();
+    const existing = patientFeedback.find((f) => f.id === feedbackId);
+    if (!existing) throw new Error(`Feedback record not found: ${feedbackId}`);
+
+    const updated = enableFeedbackCorrectionHelper({
+      feedback: existing,
+      adminActor: actor,
+      reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePatientFeedbackInFirestore(updated, true);
+      if (!ok) throw new Error('Failed to update feedback correction workflow in Firestore.');
+    }
+
+    setPatientFeedback((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+    setPatientScopedFeedbackRaw((prev) =>
+      prev.map((f) => (f.id === updated.id ? { ...updated, idempotencyKey: undefined } : f))
+    );
+
+    await logAction(
+      'FEEDBACK_CORRECTION_ENABLED',
+      'ServiceQuality',
+      `Enabled correction workflow for feedback ${updated.feedbackNumber}: ${reason.trim()}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const markFeedbackReviewed: DataContextType['markFeedbackReviewed'] = async (feedbackId) => {
+    assertOnlineForLiveWrite('mark feedback reviewed');
+    const actor = buildQualityStaffActor();
+    if (!canManageComplaints(actor)) {
+      throw new Error('Unauthorized: Staff role cannot review patient feedback.');
+    }
+    const existing = patientFeedback.find((f) => f.id === feedbackId);
+    if (!existing) throw new Error(`Feedback record not found: ${feedbackId}`);
+
+    const updated: PatientFeedbackRecord = {
+      ...existing,
+      status: 'Reviewed',
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePatientFeedbackInFirestore(updated, true);
+      if (!ok) throw new Error('Failed to mark feedback as reviewed in Firestore.');
+    }
+
+    setPatientFeedback((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+    setPatientScopedFeedbackRaw((prev) =>
+      prev.map((f) => (f.id === updated.id ? { ...updated, idempotencyKey: undefined } : f))
+    );
+
+    await logAction(
+      'FEEDBACK_REVIEWED',
+      'ServiceQuality',
+      `Reviewed patient feedback ${updated.feedbackNumber}.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const submitPatientComplaint: DataContextType['submitPatientComplaint'] = async (params) => {
+    assertOnlineForLiveWrite('submit patient complaint');
+    if (!isPatientSession || !myPatientRecord || !patientAccount) {
+      throw new Error('Only signed-in linked patients may file service complaints.');
+    }
+    const patientUid = firebaseUser?.uid || patientAccount.uid;
+    const category = complaintCategories.find((c) => c.id === params.categoryId);
+    if (!category) {
+      throw new Error('Selected complaint category was not found.');
+    }
+    if (params.relatedAppointmentId) {
+      const ownsApt = patientScopedAppointments.some((a) => a.id === params.relatedAppointmentId);
+      if (!ownsApt) {
+        throw new Error('Selected appointment does not belong to your account.');
+      }
+    }
+
+    const existingPool =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedComplaintsRaw.map((c) => ({ ...c, internalNotes: [] }))
+        : patientComplaints;
+    const seq = existingPool.length + 1;
+    const complaintNumber = `CMP-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
+
+    const matchedApt = params.relatedAppointmentId
+      ? patientScopedAppointments.find((a) => a.id === params.relatedAppointmentId)
+      : undefined;
+
+    const { record, wasIdempotentHit } = buildPatientComplaintRecord({
+      complaintNumber,
+      patient: myPatientRecord,
+      patientUid,
+      branchId: matchedApt?.branchId || params.branchId || activeBranchId || DEFAULT_BRANCH_ID,
+      category,
+      description: params.description,
+      priority: params.priority,
+      relatedServiceType: params.relatedServiceType,
+      relatedAppointmentId: params.relatedAppointmentId,
+      relatedReferenceId: params.relatedReferenceId,
+      policies: complaintEscalationPolicies,
+      config: feedbackConfig,
+      existingComplaints: existingPool,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    const portalView = sanitizeComplaintForPatient(record);
+    if (wasIdempotentHit) {
+      return portalView;
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await createPatientComplaintInFirestore(record);
+      if (!ok) throw new Error('Failed to create complaint in Firestore.');
+    }
+
+    setPatientComplaints((prev) => [record, ...prev]);
+    setPatientScopedComplaintsRaw((prev) => [portalView, ...prev]);
+
+    await logPatientQualityAudit({
+      action: 'COMPLAINT_SUBMITTED',
+      details: `Patient submitted complaint ${record.complaintNumber} (${record.categoryName}, ${record.priority}).`,
+      targetId: record.id,
+      patientUid,
+      patientName: myPatientRecord.name,
+      metadata: { branchId: record.branchId, categoryId: record.categoryId },
+    });
+
+    // Notify staff
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+      title: `New Complaint (${record.priority})`,
+      message: `Complaint ${record.complaintNumber} submitted under ${record.categoryName}.`,
+      type: 'complaint_submitted',
+      category: 'service_quality',
+      relatedRecordId: record.id,
+      dedupKey: `cmp-sub-staff-${record.id}`,
+    }).catch(() => {});
+
+    // Consent-gated confirmation notification for patient
+    createNotification({
+      recipientUid: patientUid,
+      recipientPatientId: myPatientRecord.id,
+      recipientRoles: [],
+      title: 'Complaint Registered',
+      message: `Your complaint ${record.complaintNumber} (${record.categoryName}) has been logged for review.`,
+      type: 'complaint_submitted',
+      category: 'service_quality',
+      relatedRecordId: record.id,
+      dedupKey: `cmp-sub-pat-${record.id}`,
+    }).catch(() => {});
+
+    return portalView;
+  };
+
+  const assignPatientComplaint: DataContextType['assignPatientComplaint'] = async ({
+    complaintId,
+    assigneeStaffId,
+    note,
+  }) => {
+    assertOnlineForLiveWrite('assign complaint');
+    const actor = buildQualityStaffActor();
+    const existing = patientComplaints.find((c) => c.id === complaintId);
+    if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+
+    const assignee = staff.find(
+      (s) => s.id === assigneeStaffId || s.uid === assigneeStaffId
+    );
+    if (!assignee) throw new Error(`Staff member not found: ${assigneeStaffId}`);
+
+    const updated = assignComplaintHelper({
+      complaint: existing,
+      staffActor: actor,
+      assignee,
+      note,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientComplaintInFirestore(updated.id, {
+        status: updated.status,
+        assignedToUid: updated.assignedToUid,
+        assignedToName: updated.assignedToName,
+        assignedToRole: updated.assignedToRole,
+        assignedAt: updated.assignedAt,
+        statusHistory: updated.statusHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to assign complaint in Firestore.');
+    }
+
+    setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setPatientScopedComplaintsRaw((prev) =>
+      prev.map((c) => (c.id === updated.id ? sanitizeComplaintForPatient(updated) : c))
+    );
+
+    await logAction(
+      'COMPLAINT_ASSIGNED',
+      'ServiceQuality',
+      `Assigned complaint ${updated.complaintNumber} to ${assignee.name} (${assignee.role}).`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientUid: updated.patientUid,
+      recipientPatientId: updated.patientId,
+      recipientRoles: [],
+      title: 'Complaint Assigned for Review',
+      message: `Your complaint ${updated.complaintNumber} has been assigned to the clinic service team.`,
+      type: 'complaint_assigned',
+      category: 'service_quality',
+      relatedRecordId: updated.id,
+      dedupKey: `cmp-assign-${updated.id}-${updated.assignedToUid}`,
+    }).catch(() => {});
+
+    return updated;
+  };
+
+  const addComplaintInternalNote: DataContextType['addComplaintInternalNote'] = async ({
+    complaintId,
+    note,
+  }) => {
+    assertOnlineForLiveWrite('add complaint internal note');
+    const actor = buildQualityStaffActor();
+    const existing = patientComplaints.find((c) => c.id === complaintId);
+    if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+
+    const updated = addComplaintInternalNoteHelper({
+      complaint: existing,
+      staffActor: actor,
+      note,
+    });
+    const addedNote = updated.internalNotes[updated.internalNotes.length - 1];
+
+    if (firebaseUser && !isDemoMode && addedNote) {
+      const noteRecord: ComplaintInternalNoteRecord = {
+        ...addedNote,
+        complaintId: existing.id,
+        branchId: existing.branchId,
+      };
+      const ok = await createComplaintInternalNoteInFirestore(noteRecord);
+      if (!ok) throw new Error('Failed to save internal note in Firestore.');
+    }
+
+    setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    await logAction(
+      'COMPLAINT_INTERNAL_NOTE_ADDED',
+      'ServiceQuality',
+      `Added internal staff note on complaint ${updated.complaintNumber}.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    // Internal notes NEVER notify the patient and NEVER enter patientScopedComplaintsRaw
+    return updated;
+  };
+
+  const transitionComplaintStatus: DataContextType['transitionComplaintStatus'] = async ({
+    complaintId,
+    nextStatus,
+    patientVisibleMessage,
+    resolutionSummary,
+  }) => {
+    assertOnlineForLiveWrite('update complaint status');
+    const actor = buildQualityStaffActor();
+    const existing = patientComplaints.find((c) => c.id === complaintId);
+    if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+
+    const updated = transitionComplaintStatusHelper({
+      complaint: existing,
+      staffActor: actor,
+      nextStatus,
+      patientVisibleMessage,
+      resolutionSummary,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientComplaintInFirestore(updated.id, {
+        status: updated.status,
+        resolutionSummary: updated.resolutionSummary,
+        resolvedAt: updated.resolvedAt,
+        resolvedByUid: updated.resolvedByUid,
+        resolvedByName: updated.resolvedByName,
+        closedAt: updated.closedAt,
+        patientResponses: updated.patientResponses,
+        statusHistory: updated.statusHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to update complaint status in Firestore.');
+    }
+
+    setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setPatientScopedComplaintsRaw((prev) =>
+      prev.map((c) => (c.id === updated.id ? sanitizeComplaintForPatient(updated) : c))
+    );
+
+    const auditAction =
+      nextStatus === 'Resolved'
+        ? 'COMPLAINT_RESOLVED'
+        : nextStatus === 'Waiting for Patient'
+        ? 'COMPLAINT_CLARIFICATION_REQUESTED'
+        : 'COMPLAINT_STATUS_UPDATED';
+
+    await logAction(
+      auditAction,
+      'ServiceQuality',
+      `Complaint ${updated.complaintNumber} moved to ${nextStatus}.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    const notifType =
+      nextStatus === 'Resolved'
+        ? 'complaint_resolved'
+        : nextStatus === 'Waiting for Patient'
+        ? 'complaint_clarification_requested'
+        : 'complaint_status_updated';
+
+    createNotification({
+      recipientUid: updated.patientUid,
+      recipientPatientId: updated.patientId,
+      recipientRoles: [],
+      title:
+        nextStatus === 'Resolved'
+          ? 'Complaint Resolved'
+          : nextStatus === 'Waiting for Patient'
+          ? 'Clarification Requested on Complaint'
+          : `Complaint Status: ${nextStatus}`,
+      message:
+        nextStatus === 'Resolved'
+          ? `Your complaint ${updated.complaintNumber} has been marked Resolved. View the summary in your Patient Portal.`
+          : nextStatus === 'Waiting for Patient'
+          ? `Clinic team requested clarification on complaint ${updated.complaintNumber}. Reply in your Patient Portal.`
+          : `Complaint ${updated.complaintNumber} status updated to ${nextStatus}.`,
+      type: notifType,
+      category: 'service_quality',
+      relatedRecordId: updated.id,
+      dedupKey: `cmp-st-${updated.id}-${nextStatus}-${updated.updatedAt}`,
+    }).catch(() => {});
+
+    return updated;
+  };
+
+  const submitPatientComplaintClarification: DataContextType['submitPatientComplaintClarification'] =
+    async ({ complaintId, message }) => {
+      assertOnlineForLiveWrite('submit complaint clarification');
+      if (!isPatientSession || !myPatientRecord || !patientAccount) {
+        throw new Error('Only signed-in linked patients may reply to complaints.');
+      }
+      const patientUid = firebaseUser?.uid || patientAccount.uid;
+      const portalMatch = patientScopedComplaints.find((c) => c.id === complaintId);
+      const staffMatch = patientComplaints.find((c) => c.id === complaintId);
+      const baseRecord: PatientComplaintRecord | undefined =
+        staffMatch || (portalMatch ? { ...portalMatch, internalNotes: [] } : undefined);
+      if (!baseRecord) {
+        throw new Error(`Complaint not found: ${complaintId}`);
+      }
+
+      const updated = submitPatientClarificationHelper({
+        complaint: baseRecord,
+        patientUid,
+        patientDocId: myPatientRecord.id,
+        patientName: myPatientRecord.name,
+        message,
+      });
+      const portalView = sanitizeComplaintForPatient(updated);
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await updatePatientComplaintInFirestore(updated.id, {
+          status: updated.status,
+          patientResponses: updated.patientResponses,
+          statusHistory: updated.statusHistory,
+          updatedAt: updated.updatedAt,
+        });
+        if (!ok) throw new Error('Failed to submit clarification reply in Firestore.');
+      }
+
+      setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setPatientScopedComplaintsRaw((prev) =>
+        prev.map((c) => (c.id === updated.id ? portalView : c))
+      );
+
+      await logPatientQualityAudit({
+        action: 'COMPLAINT_CLARIFICATION_SUBMITTED',
+        details: `Patient submitted clarification reply on complaint ${updated.complaintNumber}.`,
+        targetId: updated.id,
+        patientUid,
+        patientName: myPatientRecord.name,
+        metadata: { branchId: updated.branchId },
+      });
+
+      createNotification({
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+        title: 'Patient Clarification Received',
+        message: `Patient replied on complaint ${updated.complaintNumber}.`,
+        type: 'complaint_clarification_submitted',
+        category: 'service_quality',
+        relatedRecordId: updated.id,
+        dedupKey: `cmp-clar-${updated.id}-${updated.updatedAt}`,
+      }).catch(() => {});
+
+      return portalView;
+    };
+
+  const escalatePatientComplaint: DataContextType['escalatePatientComplaint'] = async ({
+    complaintId,
+    reason,
+    targetPriority,
+  }) => {
+    assertOnlineForLiveWrite('escalate complaint');
+    const actor = buildQualityStaffActor();
+    const existing = patientComplaints.find((c) => c.id === complaintId);
+    if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+
+    const updated = escalateComplaintHelper({
+      complaint: existing,
+      staffActor: actor,
+      reason,
+      targetPriority,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientComplaintInFirestore(updated.id, {
+        priority: updated.priority,
+        escalated: updated.escalated,
+        escalatedAt: updated.escalatedAt,
+        escalatedReason: updated.escalatedReason,
+        escalatedByUid: updated.escalatedByUid,
+        statusHistory: updated.statusHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to escalate complaint in Firestore.');
+    }
+
+    setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setPatientScopedComplaintsRaw((prev) =>
+      prev.map((c) => (c.id === updated.id ? sanitizeComplaintForPatient(updated) : c))
+    );
+
+    await logAction(
+      'COMPLAINT_ESCALATED',
+      'ServiceQuality',
+      `Escalated complaint ${updated.complaintNumber} to ${updated.priority}: ${reason.trim()}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: `Escalated Complaint (${updated.priority})`,
+      message: `Complaint ${updated.complaintNumber} has been escalated for priority attention.`,
+      type: 'complaint_status_updated',
+      category: 'service_quality',
+      relatedRecordId: updated.id,
+      dedupKey: `cmp-esc-${updated.id}-${updated.escalatedAt}`,
+    }).catch(() => {});
+
+    return updated;
+  };
+
+  const reopenPatientComplaint: DataContextType['reopenPatientComplaint'] = async ({
+    complaintId,
+    reason,
+  }) => {
+    assertOnlineForLiveWrite('reopen complaint');
+
+    if (isPatientSession) {
+      if (!myPatientRecord || !patientAccount) {
+        throw new Error('Only signed-in linked patients may reopen complaints.');
+      }
+      const patientUid = firebaseUser?.uid || patientAccount.uid;
+      const portalMatch = patientScopedComplaints.find((c) => c.id === complaintId);
+      const staffMatch = patientComplaints.find((c) => c.id === complaintId);
+      const baseRecord: PatientComplaintRecord | undefined =
+        staffMatch || (portalMatch ? { ...portalMatch, internalNotes: [] } : undefined);
+      if (!baseRecord) throw new Error(`Complaint not found: ${complaintId}`);
+
+      const updated = reopenComplaintHelper({
+        complaint: baseRecord,
+        actorType: 'Patient',
+        actorUid: patientUid,
+        actorName: myPatientRecord.name,
+        actorRole: 'Patient',
+        patientDocId: myPatientRecord.id,
+        reason,
+      });
+      const portalView = sanitizeComplaintForPatient(updated);
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await updatePatientComplaintInFirestore(updated.id, {
+          status: updated.status,
+          reopenCount: updated.reopenCount,
+          patientResponses: updated.patientResponses,
+          statusHistory: updated.statusHistory,
+          updatedAt: updated.updatedAt,
+        });
+        if (!ok) throw new Error('Failed to reopen complaint in Firestore.');
+      }
+
+      setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setPatientScopedComplaintsRaw((prev) =>
+        prev.map((c) => (c.id === updated.id ? portalView : c))
+      );
+
+      await logPatientQualityAudit({
+        action: 'COMPLAINT_REOPENED',
+        details: `Patient reopened complaint ${updated.complaintNumber} (#${updated.reopenCount}): ${reason.trim()}`,
+        targetId: updated.id,
+        patientUid,
+        patientName: myPatientRecord.name,
+        metadata: { branchId: updated.branchId, reopenCount: updated.reopenCount },
+      });
+
+      createNotification({
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+        title: 'Complaint Reopened by Patient',
+        message: `Complaint ${updated.complaintNumber} was reopened by the patient for further review.`,
+        type: 'complaint_reopened',
+        category: 'service_quality',
+        relatedRecordId: updated.id,
+        dedupKey: `cmp-reopen-pat-${updated.id}-${updated.reopenCount}`,
+      }).catch(() => {});
+
+      return portalView;
+    }
+
+    const actor = buildQualityStaffActor();
+    const existing = patientComplaints.find((c) => c.id === complaintId);
+    if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+
+    const updated = reopenComplaintHelper({
+      complaint: existing,
+      actorType: 'Staff',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      actorRole: actor.role,
+      staffActor: actor,
+      reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientComplaintInFirestore(updated.id, {
+        status: updated.status,
+        reopenCount: updated.reopenCount,
+        patientResponses: updated.patientResponses,
+        statusHistory: updated.statusHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to reopen complaint in Firestore.');
+    }
+
+    setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setPatientScopedComplaintsRaw((prev) =>
+      prev.map((c) => (c.id === updated.id ? sanitizeComplaintForPatient(updated) : c))
+    );
+
+    await logAction(
+      'COMPLAINT_REOPENED',
+      'ServiceQuality',
+      `Staff reopened complaint ${updated.complaintNumber} (#${updated.reopenCount}): ${reason.trim()}`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    createNotification({
+      recipientUid: updated.patientUid,
+      recipientPatientId: updated.patientId,
+      recipientRoles: [],
+      title: 'Complaint Reopened',
+      message: `Complaint ${updated.complaintNumber} has been reopened for follow-up review.`,
+      type: 'complaint_reopened',
+      category: 'service_quality',
+      relatedRecordId: updated.id,
+      dedupKey: `cmp-reopen-staff-${updated.id}-${updated.reopenCount}`,
+    }).catch(() => {});
+
+    return updated;
+  };
+
+  // --- Phase 43: Medical Certificates & Clinical Document Issuance Handlers ---
+
+  const buildCertificateStaffActor = (): CertificateActorContext => {
+    if (isPatientSession || !currentUser || !isAuthenticated) {
+      throw new Error('Only authenticated clinic staff may perform certificate operations.');
+    }
+    const matchingDoctor = doctors.find(
+      (d) =>
+        d.name.toLowerCase() === currentUser.name.toLowerCase() ||
+        (currentUser.staffId && d.staffId === currentUser.staffId)
+    );
+    const matchingStaff = staff.find(
+      (s) =>
+        (s.uid && s.uid === currentUser.id) ||
+        s.email.toLowerCase() === currentUser.email.toLowerCase()
+    );
+    return {
+      uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      qualification: matchingDoctor?.qualification || matchingStaff?.qualification,
+      registrationNumber:
+        matchingDoctor?.registrationNumber || matchingStaff?.licenseNumber,
+    };
+  };
+
+  const resolvePatientPortalUidForCertificate = (patient: Patient): string | undefined => {
+    if (patient.portalUid) return patient.portalUid;
+    const matchedAcct = patientAccounts.find(
+      (a) =>
+        a.status === 'active' &&
+        (a.linkedPatientDocId === patient.id || a.linkedPatientId === patient.patientId)
+    );
+    if (matchedAcct?.uid) return matchedAcct.uid;
+    if ((isDemoMode || isDemoPatient) && patient.id === 'pat-1') {
+      return 'demo-patient-pat-1';
+    }
+    return undefined;
+  };
+
+  const saveCertificateTemplate: DataContextType['saveCertificateTemplate'] = async (
+    input
+  ) => {
+    assertOnlineForLiveWrite('configure certificate template');
+    const actor = buildCertificateStaffActor();
+    const existing = input.id
+      ? certificateTemplates.find((t) => t.id === input.id)
+      : certificateTemplates.find((t) => t.certificateType === input.certificateType);
+
+    const validated = validateCertificateTemplateInput({
+      actor,
+      existing,
+      certificateType: input.certificateType,
+      title: input.title,
+      description: input.description,
+      guidanceNotes: input.guidanceNotes,
+      defaultValidityRequired: input.defaultValidityRequired,
+      requiresLeaveDates: input.requiresLeaveDates,
+      requiresConsultation: input.requiresConsultation,
+      active: input.active,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveCertificateTemplateInFirestore(validated, Boolean(existing));
+      if (!ok) throw new Error('Failed to save certificate template in Firestore.');
+    }
+
+    setCertificateTemplates((prev) => {
+      const idx = prev.findIndex((t) => t.id === validated.id);
+      if (idx >= 0) {
+        return prev.map((t) => (t.id === validated.id ? validated : t));
+      }
+      return [...prev, validated];
+    });
+
+    await logAction(
+      'CERTIFICATE_TEMPLATE_SAVED',
+      'MedicalCertificates',
+      `${existing ? 'Updated' : 'Created'} certificate template "${validated.title}" (${validated.certificateType}).`,
+      actor.name,
+      { targetId: validated.id }
+    );
+
+    return validated;
+  };
+
+  const createCertificateDraft: DataContextType['createCertificateDraft'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create medical certificate draft');
+    const actor = buildCertificateStaffActor();
+    if (!canDoctorApproveOrIssueCertificate(actor)) {
+      await logAccessDenied(
+        'MedicalCertificates',
+        'Blocked non-Doctor attempt to prepare medical certificate draft'
+      );
+      throw new Error(
+        'Access denied: only an active licensed Doctor may author clinical certificates.'
+      );
+    }
+
+    const targetPatient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    const targetConsultation = consultations.find((c) => c.id === params.consultationId);
+    const branchId =
+      params.branchId || targetConsultation?.branchId || activeBranchId || DEFAULT_BRANCH_ID;
+    const branchObj = branches.find((b) => b.id === branchId) || activeBranch;
+
+    if (!targetPatient || !targetConsultation) {
+      throw new Error(
+        'Valid clinic patient and recorded clinical consultation are required before creating a certificate.'
+      );
+    }
+
+    const record = createCertificateDraftHelper({
+      actor,
+      existingCertificates: medicalCertificates,
+      patient: targetPatient,
+      consultation: targetConsultation,
+      certificateType: params.certificateType,
+      customDocumentTitle: params.customDocumentTitle,
+      templateId: params.templateId,
+      clinicName: clinicSettings.clinicName || 'SmartCare Clinic',
+      branchId,
+      branchName: branchObj?.name || branchId,
+      issueDate: params.issueDate,
+      validFrom: params.validFrom,
+      validUntil: params.validUntil,
+      leaveFromDate: params.leaveFromDate,
+      leaveToDate: params.leaveToDate,
+      clinicalStatements: params.clinicalStatements,
+      restrictionsOrNotes: params.restrictionsOrNotes,
+      patientPortalSummary: params.patientPortalSummary,
+      initialStatus: params.initialStatus,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    const isDupRetry = medicalCertificates.some((c) => c.id === record.id);
+    if (isDupRetry) return record;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createMedicalCertificateDraftInFirestore(record);
+      if (!ok) throw new Error('Failed to persist certificate draft in Firestore.');
+    }
+
+    setMedicalCertificates((prev) => [record, ...prev]);
+
+    await logAction(
+      'CERTIFICATE_DRAFT_CREATED',
+      'MedicalCertificates',
+      `Prepared ${record.certificateType} draft ${record.certificateReference} for ${record.patientName}.`,
+      actor.name,
+      { targetId: record.id }
+    );
+
+    if (record.status === 'Pending Doctor Approval') {
+      createNotification({
+        recipientRoles: ['Doctor'],
+        title: 'Certificate Awaiting Doctor Approval',
+        message: `Certificate ${record.certificateReference} (${record.certificateType}) is awaiting final physician approval.`,
+        type: 'certificate_pending_approval',
+        category: 'medical_certificates',
+        relatedRecordId: record.id,
+        actionModule: 'medicalCertificates',
+        dedupKey: `cert-pend-${record.id}`,
+      }).catch(() => {});
+    }
+
+    return record;
+  };
+
+  const updateCertificateDraft: DataContextType['updateCertificateDraft'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update medical certificate draft');
+    const actor = buildCertificateStaffActor();
+    if (!canDoctorApproveOrIssueCertificate(actor)) {
+      await logAccessDenied(
+        'MedicalCertificates',
+        'Blocked non-Doctor attempt to update medical certificate draft',
+        params.certificateId
+      );
+      throw new Error(
+        'Access denied: only an active licensed Doctor may update clinical certificate drafts.'
+      );
+    }
+
+    const existing = medicalCertificates.find((c) => c.id === params.certificateId);
+    if (!existing) throw new Error(`Certificate not found: ${params.certificateId}`);
+
+    const updated = updateCertificateDraftHelper({
+      certificate: existing,
+      actor,
+      customDocumentTitle: params.customDocumentTitle,
+      issueDate: params.issueDate,
+      validFrom: params.validFrom,
+      validUntil: params.validUntil,
+      leaveFromDate: params.leaveFromDate,
+      leaveToDate: params.leaveToDate,
+      clinicalStatements: params.clinicalStatements,
+      restrictionsOrNotes: params.restrictionsOrNotes,
+      patientPortalSummary: params.patientPortalSummary,
+      submitForApproval: params.submitForApproval,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateMedicalCertificateInFirestore(updated.id, {
+        customDocumentTitle: updated.customDocumentTitle,
+        issueDate: updated.issueDate,
+        validFrom: updated.validFrom,
+        validUntil: updated.validUntil,
+        leaveFromDate: updated.leaveFromDate,
+        leaveToDate: updated.leaveToDate,
+        clinicalStatements: updated.clinicalStatements,
+        restrictionsOrNotes: updated.restrictionsOrNotes,
+        patientPortalSummary: updated.patientPortalSummary,
+        status: updated.status,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+        updatedByName: updated.updatedByName,
+      });
+      if (!ok) throw new Error('Failed to update certificate draft in Firestore.');
+    }
+
+    setMedicalCertificates((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+
+    await logAction(
+      'CERTIFICATE_DRAFT_UPDATED',
+      'MedicalCertificates',
+      `Updated draft ${updated.certificateReference} (${updated.status}).`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    return updated;
+  };
+
+  const approveCertificate: DataContextType['approveCertificate'] = async (certificateId) => {
+    assertOnlineForLiveWrite('approve medical certificate');
+    const actor = buildCertificateStaffActor();
+    if (!canDoctorApproveOrIssueCertificate(actor)) {
+      await logAccessDenied(
+        'MedicalCertificates',
+        'Blocked non-Doctor attempt to approve medical certificate',
+        certificateId
+      );
+      throw new Error(
+        'Access denied: only an active licensed Doctor may approve clinical certificates.'
+      );
+    }
+
+    const existing = medicalCertificates.find((c) => c.id === certificateId);
+    if (!existing) throw new Error(`Certificate not found: ${certificateId}`);
+    const patient = patients.find((p) => p.id === existing.patientId);
+    const consultation = consultations.find((c) => c.id === existing.consultationId);
+    if (!patient || !consultation) {
+      throw new Error('Linked patient and consultation could not be resolved for approval.');
+    }
+
+    const approved = approveCertificateHelper({
+      certificate: existing,
+      actor,
+      patient,
+      consultation,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateMedicalCertificateInFirestore(approved.id, {
+        doctorUid: approved.doctorUid,
+        doctorName: approved.doctorName,
+        doctorQualification: approved.doctorQualification,
+        doctorRegistrationNumber: approved.doctorRegistrationNumber,
+        status: approved.status,
+        approvedAt: approved.approvedAt,
+        approvedByUid: approved.approvedByUid,
+        approvedByName: approved.approvedByName,
+        approvedByRole: approved.approvedByRole,
+        history: approved.history,
+        updatedAt: approved.updatedAt,
+        updatedByUid: approved.updatedByUid,
+        updatedByName: approved.updatedByName,
+      });
+      if (!ok) throw new Error('Failed to record doctor approval in Firestore.');
+    }
+
+    setMedicalCertificates((prev) => prev.map((c) => (c.id === approved.id ? approved : c)));
+
+    await logAction(
+      'CERTIFICATE_APPROVED',
+      'MedicalCertificates',
+      `Doctor approved certificate ${approved.certificateReference} for ${approved.patientName}.`,
+      actor.name,
+      { targetId: approved.id }
+    );
+
+    return approved;
+  };
+
+  const issueCertificate: DataContextType['issueCertificate'] = async ({
+    certificateId,
+    approveAndIssue,
+  }) => {
+    assertOnlineForLiveWrite('issue medical certificate');
+    const actor = buildCertificateStaffActor();
+    if (!canDoctorApproveOrIssueCertificate(actor)) {
+      await logAccessDenied(
+        'MedicalCertificates',
+        'Blocked non-Doctor attempt to issue medical certificate',
+        certificateId
+      );
+      throw new Error(
+        'Access denied: only an active licensed Doctor may finalize and issue clinical certificates.'
+      );
+    }
+
+    const existing = medicalCertificates.find((c) => c.id === certificateId);
+    if (!existing) throw new Error(`Certificate not found: ${certificateId}`);
+    const patient = patients.find((p) => p.id === existing.patientId);
+    const consultation = consultations.find((c) => c.id === existing.consultationId);
+    if (!patient || !consultation) {
+      throw new Error('Linked patient and consultation could not be resolved for issuance.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const preparedApproved =
+      existing.status === 'Approved'
+        ? existing
+        : approveAndIssue
+        ? approveCertificateHelper({
+            certificate: existing,
+            actor,
+            patient,
+            consultation,
+            nowIso,
+          })
+        : (() => {
+            throw new Error(
+              'Explicit Doctor approval is required before finalizing and issuing a certificate.'
+            );
+          })();
+
+    const pdfCandidate: MedicalCertificateRecord = {
+      ...preparedApproved,
+      status: 'Issued',
+      issuedAt: nowIso,
+      issuedByUid: actor.uid,
+      issuedByName: actor.name,
+      issuedByRole: 'Doctor',
+    };
+
+    const pdfBytes = generateCertificatePdfBytes(pdfCandidate);
+    const pdfSha256 = await computeBinarySha256Hex(pdfBytes);
+    const docId = `doc_cert_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const sanitizedFilename = `${preparedApproved.certificateReference}.pdf`;
+    const storageObjectKey = buildSafeStorageObjectKey({
+      clinicId: CLINIC_ID,
+      patientId: patient.id,
+      documentId: docId,
+      sanitizedFilename,
+    });
+
+    const storageAdapter = getDocumentStorageAdapter();
+    // Fail-closed: upload PDF binary to private storage FIRST before writing any Firestore metadata
+    await storageAdapter.uploadObject({
+      storageObjectKey,
+      bytes: pdfBytes,
+      mimeType: 'application/pdf',
+      sha256Checksum: pdfSha256,
+      patientId: patient.id,
+      documentId: docId,
+    });
+
+    const finalizedCert = finalizeCertificateIssuanceHelper({
+      certificate: preparedApproved,
+      actor,
+      patient,
+      consultation,
+      documentId: docId,
+      storageObjectKey,
+      storageProvider: storageAdapter.providerId,
+      pdfSha256,
+      pdfFileSizeBytes: pdfBytes.byteLength,
+      nowIso,
+    });
+
+    const codeHash = await hashVerificationCode(finalizedCert.verificationCode);
+    const verificationRecord = buildCertificateVerificationRecord(
+      finalizedCert,
+      codeHash,
+      nowIso
+    );
+
+    const patientDocument: PatientDocumentRecord = {
+      id: docId,
+      patientId: patient.id,
+      patientCode: patient.patientId,
+      patientName: patient.name,
+      consultationId: consultation.id,
+      category: 'Medical Certificate',
+      originalFilename: sanitizedFilename,
+      sanitizedFilename,
+      mimeType: 'application/pdf',
+      fileSizeBytes: pdfBytes.byteLength,
+      uploadedAt: nowIso,
+      uploadedByUid: actor.uid,
+      uploadedByName: actor.name,
+      uploadedByRole: 'Doctor',
+      storageProvider: storageAdapter.providerId,
+      storageObjectKey,
+      sha256Checksum: pdfSha256,
+      accessClassification: 'Patient Portal Approved',
+      status: 'Active',
+      patientApproved: true,
+      patientApprovedAt: nowIso,
+      patientApprovedByUid: actor.uid,
+      patientApprovedByName: actor.name,
+      notes: `${finalizedCert.certificateType} (${finalizedCert.certificateReference}) issued by ${actor.name}.`,
+      updatedAt: nowIso,
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    };
+
+    const documentAuditEvent = buildDocumentAuditEvent({
+      id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      documentId: patientDocument.id,
+      patientId: patient.id,
+      patientCode: patient.patientId,
+      patientName: patient.name,
+      action: 'upload_success',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      actorRole: 'Doctor',
+      timestamp: nowIso,
+      outcome: 'Success',
+      storageObjectKey,
+      sha256Verified: true,
+      details: `Issued private PDF for ${finalizedCert.certificateType} (${finalizedCert.certificateReference}, SHA-256 ${pdfSha256.slice(0, 12)}...).`,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await issueCertificateWithVerificationInFirestore({
+        certificate: finalizedCert,
+        verificationRecord,
+        patientDocument,
+        documentAuditEvent,
+      });
+      if (!ok) {
+        throw new Error(
+          'Failed to atomically commit issued certificate, private PDF document, and verification record in Firestore.'
+        );
+      }
+    }
+
+    setMedicalCertificates((prev) =>
+      prev.map((c) => (c.id === finalizedCert.id ? finalizedCert : c))
+    );
+    setCertificateVerifications((prev) => [
+      verificationRecord,
+      ...prev.filter((v) => v.id !== verificationRecord.id),
+    ]);
+    setPatientDocumentsRaw((prev) => [patientDocument, ...prev]);
+    setPatientDocumentEventsRaw((prev) => [documentAuditEvent, ...prev]);
+
+    await logAction(
+      'CERTIFICATE_ISSUED',
+      'MedicalCertificates',
+      `Issued ${finalizedCert.certificateType} ${finalizedCert.certificateReference} for ${finalizedCert.patientName} (SHA-256 ${pdfSha256.slice(0, 12)}...).`,
+      actor.name,
+      { targetId: finalizedCert.id }
+    );
+
+    const patUid = resolvePatientPortalUidForCertificate(patient);
+    createNotification({
+      ...(patUid ? { recipientUid: patUid } : {}),
+      recipientPatientId: patient.id,
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: 'Medical Certificate Issued',
+      message: `${finalizedCert.certificateType} (${finalizedCert.certificateReference}) issued on ${finalizedCert.issueDate} is now available.`,
+      type: 'certificate_issued',
+      category: 'medical_certificates',
+      relatedRecordId: finalizedCert.id,
+      actionModule: 'medicalCertificates',
+      dedupKey: `cert-iss-${finalizedCert.id}`,
+    }).catch(() => {});
+
+    return finalizedCert;
+  };
+
+  const replaceIssuedCertificate: DataContextType['replaceIssuedCertificate'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('replace issued medical certificate');
+    const actor = buildCertificateStaffActor();
+    if (!canDoctorApproveOrIssueCertificate(actor)) {
+      await logAccessDenied(
+        'MedicalCertificates',
+        'Blocked non-Doctor attempt to issue replacement medical certificate',
+        params.originalCertificateId
+      );
+      throw new Error(
+        'Access denied: only an active licensed Doctor may issue replacement clinical certificates.'
+      );
+    }
+
+    const original = medicalCertificates.find((c) => c.id === params.originalCertificateId);
+    if (!original) throw new Error(`Certificate not found: ${params.originalCertificateId}`);
+    const patient = patients.find((p) => p.id === original.patientId);
+    const consultation = consultations.find((c) => c.id === original.consultationId);
+    if (!patient || !consultation) {
+      throw new Error('Linked patient and consultation could not be resolved.');
+    }
+
+    const nowIso = new Date().toISOString();
+    // Pre-build a provisional candidate to render deterministic PDF bytes first
+    const storageAdapter = getDocumentStorageAdapter();
+    const docId = `doc_cert_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const provisionalPair = createReplacementCertificateHelper({
+      original,
+      existingCertificates: medicalCertificates,
+      actor,
+      patient,
+      consultation,
+      replacementReason: params.replacementReason,
+      issueDate: params.issueDate,
+      validFrom: params.validFrom,
+      validUntil: params.validUntil,
+      leaveFromDate: params.leaveFromDate,
+      leaveToDate: params.leaveToDate,
+      clinicalStatements: params.clinicalStatements,
+      restrictionsOrNotes: params.restrictionsOrNotes,
+      patientPortalSummary: params.patientPortalSummary,
+      documentId: docId,
+      storageObjectKey: 'pending-upload',
+      storageProvider: storageAdapter.providerId,
+      pdfSha256: '0'.repeat(64),
+      pdfFileSizeBytes: 1,
+      nowIso,
+    });
+
+    const sanitizedFilename = `${provisionalPair.replacement.certificateReference}.pdf`;
+    const storageObjectKey = buildSafeStorageObjectKey({
+      clinicId: CLINIC_ID,
+      patientId: patient.id,
+      documentId: docId,
+      sanitizedFilename,
+    });
+
+    const pdfBytes = generateCertificatePdfBytes(provisionalPair.replacement);
+    const pdfSha256 = await computeBinarySha256Hex(pdfBytes);
+
+    // Upload replacement PDF binary to private storage BEFORE mutating Firestore state
+    await storageAdapter.uploadObject({
+      storageObjectKey,
+      bytes: pdfBytes,
+      mimeType: 'application/pdf',
+      sha256Checksum: pdfSha256,
+      patientId: patient.id,
+      documentId: docId,
+    });
+
+    const replacementCert: MedicalCertificateRecord = {
+      ...provisionalPair.replacement,
+      documentId: docId,
+      storageObjectKey,
+      storageProvider: storageAdapter.providerId,
+      pdfSha256,
+      pdfFileSizeBytes: pdfBytes.byteLength,
+    };
+    const updatedOriginal: MedicalCertificateRecord = provisionalPair.updatedOriginal;
+
+    const codeHash = await hashVerificationCode(replacementCert.verificationCode);
+    const replacementVerification = buildCertificateVerificationRecord(
+      replacementCert,
+      codeHash,
+      nowIso
+    );
+
+    const patientDocument: PatientDocumentRecord = {
+      id: docId,
+      patientId: patient.id,
+      patientCode: patient.patientId,
+      patientName: patient.name,
+      consultationId: consultation.id,
+      category: 'Medical Certificate',
+      originalFilename: sanitizedFilename,
+      sanitizedFilename,
+      mimeType: 'application/pdf',
+      fileSizeBytes: pdfBytes.byteLength,
+      uploadedAt: nowIso,
+      uploadedByUid: actor.uid,
+      uploadedByName: actor.name,
+      uploadedByRole: 'Doctor',
+      storageProvider: storageAdapter.providerId,
+      storageObjectKey,
+      sha256Checksum: pdfSha256,
+      accessClassification: 'Patient Portal Approved',
+      status: 'Active',
+      patientApproved: true,
+      patientApprovedAt: nowIso,
+      patientApprovedByUid: actor.uid,
+      patientApprovedByName: actor.name,
+      notes: `Replacement v${replacementCert.versionNumber} (${replacementCert.certificateReference}) for ${original.certificateReference}.`,
+      updatedAt: nowIso,
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    };
+
+    const documentAuditEvent = buildDocumentAuditEvent({
+      id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      documentId: patientDocument.id,
+      patientId: patient.id,
+      patientCode: patient.patientId,
+      patientName: patient.name,
+      action: 'upload_success',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      actorRole: 'Doctor',
+      timestamp: nowIso,
+      outcome: 'Success',
+      storageObjectKey,
+      sha256Verified: true,
+      details: `Issued replacement certificate PDF ${replacementCert.certificateReference} superseding ${original.certificateReference}.`,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await replaceCertificateWithVerificationInFirestore({
+        originalId: updatedOriginal.id,
+        originalUpdates: {
+          supersededByCertificateId: updatedOriginal.supersededByCertificateId,
+          supersededByReference: updatedOriginal.supersededByReference,
+          history: updatedOriginal.history,
+          updatedAt: updatedOriginal.updatedAt,
+          updatedByUid: updatedOriginal.updatedByUid,
+          updatedByName: updatedOriginal.updatedByName,
+        },
+        originalVerificationReference: updatedOriginal.certificateReference,
+        originalVerificationUpdates: {
+          validityStatus: 'Superseded',
+          supersededByReference: replacementCert.certificateReference,
+          updatedAt: nowIso,
+        },
+        replacement: replacementCert,
+        replacementVerification,
+        patientDocument,
+        documentAuditEvent,
+      });
+      if (!ok) {
+        throw new Error('Failed to atomically replace medical certificate in Firestore.');
+      }
+    }
+
+    setMedicalCertificates((prev) => [
+      replacementCert,
+      ...prev.map((c) => (c.id === updatedOriginal.id ? updatedOriginal : c)),
+    ]);
+    setCertificateVerifications((prev) => [
+      replacementVerification,
+      ...prev
+        .filter((v) => v.id !== replacementVerification.id)
+        .map((v) =>
+          v.id === updatedOriginal.certificateReference
+            ? {
+                ...v,
+                validityStatus: 'Superseded' as const,
+                supersededByReference: replacementCert.certificateReference,
+                updatedAt: nowIso,
+              }
+            : v
+        ),
+    ]);
+    setPatientDocumentsRaw((prev) => [patientDocument, ...prev]);
+    setPatientDocumentEventsRaw((prev) => [documentAuditEvent, ...prev]);
+
+    await logAction(
+      'CERTIFICATE_REPLACED',
+      'MedicalCertificates',
+      `Issued replacement ${replacementCert.certificateReference} (v${replacementCert.versionNumber}) superseding ${updatedOriginal.certificateReference}: ${params.replacementReason.trim()}`,
+      actor.name,
+      { targetId: replacementCert.id }
+    );
+
+    const patUid = resolvePatientPortalUidForCertificate(patient);
+    createNotification({
+      ...(patUid ? { recipientUid: patUid } : {}),
+      recipientPatientId: patient.id,
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: 'Updated Medical Certificate Issued',
+      message: `Certificate ${replacementCert.certificateReference} replaces previous certificate ${updatedOriginal.certificateReference}.`,
+      type: 'certificate_replaced',
+      category: 'medical_certificates',
+      relatedRecordId: replacementCert.id,
+      actionModule: 'medicalCertificates',
+      dedupKey: `cert-rep-${replacementCert.id}`,
+    }).catch(() => {});
+
+    return { original: updatedOriginal, replacement: replacementCert };
+  };
+
+  const revokeIssuedCertificate: DataContextType['revokeIssuedCertificate'] = async ({
+    certificateId,
+    revocationReason,
+  }) => {
+    assertOnlineForLiveWrite('revoke issued medical certificate');
+    const actor = buildCertificateStaffActor();
+    if (!canDoctorApproveOrIssueCertificate(actor)) {
+      await logAccessDenied(
+        'MedicalCertificates',
+        'Blocked non-Doctor attempt to revoke medical certificate',
+        certificateId
+      );
+      throw new Error(
+        'Access denied: only an active licensed Doctor may revoke an issued clinical certificate.'
+      );
+    }
+
+    const existing = medicalCertificates.find((c) => c.id === certificateId);
+    if (!existing) throw new Error(`Certificate not found: ${certificateId}`);
+
+    const revoked = revokeCertificateHelper({
+      certificate: existing,
+      actor,
+      revocationReason,
+    });
+
+    const linkedDoc = revoked.documentId
+      ? patientDocumentsRaw.find((d) => d.id === revoked.documentId)
+      : undefined;
+    const nowIso = revoked.updatedAt;
+    const docArchiveUpdates: Partial<PatientDocumentRecord> | undefined = linkedDoc
+      ? {
+          status: 'Archived',
+          patientApproved: false,
+          archivedAt: nowIso,
+          archivedByUid: actor.uid,
+          archivedByName: actor.name,
+          archiveReason: `Certificate revoked: ${revocationReason.trim()}`.slice(0, 250),
+          updatedAt: nowIso,
+          updatedByUid: actor.uid,
+          updatedByName: actor.name,
+        }
+      : undefined;
+    const docAuditEvent = linkedDoc
+      ? buildDocumentAuditEvent({
+          id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          documentId: linkedDoc.id,
+          patientId: linkedDoc.patientId,
+          patientCode: linkedDoc.patientCode,
+          patientName: linkedDoc.patientName,
+          action: 'archived',
+          actorUid: actor.uid,
+          actorName: actor.name,
+          actorRole: 'Doctor',
+          timestamp: nowIso,
+          outcome: 'Success',
+          storageObjectKey: linkedDoc.storageObjectKey,
+          details: `Archived PDF linked to revoked certificate ${revoked.certificateReference}.`,
+        })
+      : undefined;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await revokeCertificateWithVerificationInFirestore({
+        certificateId: revoked.id,
+        certificateUpdates: {
+          status: revoked.status,
+          revokedAt: revoked.revokedAt,
+          revokedByUid: revoked.revokedByUid,
+          revokedByName: revoked.revokedByName,
+          revocationReason: revoked.revocationReason,
+          history: revoked.history,
+          updatedAt: revoked.updatedAt,
+          updatedByUid: revoked.updatedByUid,
+          updatedByName: revoked.updatedByName,
+        },
+        verificationReference: revoked.certificateReference,
+        verificationUpdates: {
+          validityStatus: 'Revoked',
+          revoked: true,
+          revokedAt: revoked.revokedAt,
+          updatedAt: revoked.updatedAt,
+        },
+        linkedDocumentId: linkedDoc?.id,
+        documentArchiveUpdates: docArchiveUpdates,
+        documentAuditEvent: docAuditEvent,
+      });
+      if (!ok) {
+        throw new Error('Failed to atomically revoke certificate in Firestore.');
+      }
+    }
+
+    setMedicalCertificates((prev) => prev.map((c) => (c.id === revoked.id ? revoked : c)));
+    setCertificateVerifications((prev) =>
+      prev.map((v) =>
+        v.id === revoked.certificateReference
+          ? {
+              ...v,
+              validityStatus: 'Revoked' as const,
+              revoked: true,
+              revokedAt: revoked.revokedAt,
+              updatedAt: revoked.updatedAt,
+            }
+          : v
+      )
+    );
+    if (linkedDoc && docArchiveUpdates) {
+      setPatientDocumentsRaw((prev) =>
+        prev.map((d) => (d.id === linkedDoc.id ? { ...d, ...docArchiveUpdates } : d))
+      );
+    }
+    if (docAuditEvent) {
+      setPatientDocumentEventsRaw((prev) => [docAuditEvent, ...prev]);
+    }
+
+    await logAction(
+      'CERTIFICATE_REVOKED',
+      'MedicalCertificates',
+      `Revoked certificate ${revoked.certificateReference}: ${revocationReason.trim()}`,
+      actor.name,
+      { targetId: revoked.id }
+    );
+
+    const pat = patients.find((p) => p.id === revoked.patientId);
+    const patUid = pat ? resolvePatientPortalUidForCertificate(pat) : undefined;
+    createNotification({
+      ...(patUid ? { recipientUid: patUid } : {}),
+      recipientPatientId: revoked.patientId,
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: 'Medical Certificate Revoked',
+      message: `Certificate ${revoked.certificateReference} was revoked on ${revoked.issueDate}.`,
+      type: 'certificate_revoked',
+      category: 'medical_certificates',
+      relatedRecordId: revoked.id,
+      actionModule: 'medicalCertificates',
+      dedupKey: `cert-rev-${revoked.id}`,
+    }).catch(() => {});
+
+    return revoked;
+  };
+
+  const downloadCertificatePdf: DataContextType['downloadCertificatePdf'] = async (
+    certificateId
+  ) => {
+    const record = isPatientSession
+      ? patientScopedCertificates.find((c) => c.id === certificateId)
+      : medicalCertificates.find((c) => c.id === certificateId);
+
+    if (!record) {
+      throw new Error('Access denied or certificate not found.');
+    }
+
+    if (isPatientSession) {
+      const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      if (!canPatientViewCertificate(record, pid, pCode) || record.status !== 'Issued') {
+        throw new Error(
+          'Access denied: only active issued certificates belonging to your record can be downloaded.'
+        );
+      }
+    } else {
+      const actor = buildCertificateStaffActor();
+      if (!canActorViewCertificateRecord(actor, record)) {
+        await logAccessDenied(
+          'MedicalCertificates',
+          `Blocked unauthorized certificate PDF download (${record.id}) for role ${actor.role}`,
+          record.id
+        );
+        throw new Error('Access denied: you are not authorized to download this certificate.');
+      }
+      if (record.status !== 'Issued') {
+        throw new Error(
+          `Only final Issued certificates can be downloaded as official PDFs (current status: ${record.status}).`
+        );
+      }
+    }
+
+    if (record.documentId) {
+      const result = await downloadPatientDocument(record.documentId);
+      return {
+        bytes: result.bytes,
+        filename: result.filename,
+        mimeType: result.mimeType,
+        sha256Verified: result.sha256Verified,
+      };
+    }
+
+    // Seeded demo-only fallback when viewing initial sample issued certificate without R2 backend
+    if ((isDemoMode || isDemoPatient) && !firebaseUser) {
+      const demoBytes = generateCertificatePdfBytes(record);
+      return {
+        bytes: demoBytes,
+        filename: `${record.certificateReference}.pdf`,
+        mimeType: 'application/pdf',
+        sha256Verified: true,
+      };
+    }
+
+    throw new Error(
+      'Private PDF file reference is missing for this certificate. Live PDF download aborted safely.'
+    );
+  };
+
+  const verifyCertificateReference: DataContextType['verifyCertificateReference'] = async ({
+    certificateReference,
+    verificationCode,
+  }) => {
+    const actorKey = isPatientSession
+      ? patientAccount?.uid || firebaseUser?.uid || 'patient'
+      : currentUser?.id || firebaseUser?.uid || 'staff';
+    checkVerificationThrottle(actorKey);
+
+    const cleanRef = certificateReference.trim().toUpperCase();
+    let verificationRecord: CertificateVerificationRecord | null = null;
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      verificationRecord = await getCertificateVerificationFromFirestore(cleanRef);
+    } else {
+      verificationRecord =
+        certificateVerifications.find(
+          (v) => v.certificateReference.toUpperCase() === cleanRef
+        ) || null;
+    }
+
+    return verifyCertificateLookup({
+      certificateReference: cleanRef,
+      verificationCode,
+      verificationRecord,
+      todayStr: getClinicToday(),
+    });
+  };
+
+  // --- Phase 44: Medical History Import, External Records & Reconciliation ---
+
+  const intakeExternalRecord: DataContextType['intakeExternalRecord'] = async (params) => {
+    const isPatient = isPatientSession;
+    let actorUid = '';
+    let actorName = '';
+    let actorRole: StaffRole | 'Patient' = 'Patient';
+    let actorBranchId = '';
+
+    if (isPatient) {
+      actorUid = patientAccount?.uid || firebaseUser?.uid || 'patient-unknown';
+      actorName = myPatientRecord?.name || patientAccount?.name || 'Patient';
+      actorRole = 'Patient';
+      const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      if (!pid || pid !== params.patientId) {
+        throw new Error('Access denied: patients may only upload external records to their own profile.');
+      }
+      actorBranchId = myPatientRecord?.branchId || clinicSettings.primaryBranchId || 'branch-main';
+    } else {
+      if (!currentUser) throw new Error('Unauthenticated staff session.');
+      if (currentUser.role === 'Pharmacist' || currentUser.role === 'Accountant') {
+        throw new Error(`Access denied: role ${currentUser.role} is not permitted to register external records.`);
+      }
+      actorUid = currentUser.id || firebaseUser?.uid || 'staff-unknown';
+      actorName = currentUser.name || 'Clinic Staff';
+      actorRole = currentUser.role;
+      actorBranchId = currentUser.branchId || clinicSettings.primaryBranchId || 'branch-main';
+    }
+
+    const patient = patients.find((p) => p.id === params.patientId) || myPatientRecord;
+    if (!patient) throw new Error('Patient record not found.');
+
+    const fileValidation = validateExternalRecordFile(params.file);
+    if (!fileValidation.valid) {
+      throw new Error(fileValidation.error || 'Invalid external document file.');
+    }
+
+    const fileBytes = params.file.data instanceof Uint8Array ? params.file.data : new Uint8Array(params.file.data);
+    const sha256 = await computeBinarySha256Hex(fileBytes);
+
+    const duplicateCheck = detectDuplicateExternalRecord(externalMedicalRecords, {
+      patientId: patient.id,
+      fileSha256: sha256,
+      documentDate: params.documentDate,
+      sourceOrganization: params.sourceOrganization,
+      category: params.category,
+    });
+    if (duplicateCheck.isDuplicate) {
+      throw new Error(duplicateCheck.message || 'Duplicate external record detected.');
+    }
+
+    const refSequence = externalMedicalRecords.length + 1;
+    const recordReference = generateExternalRecordReference(refSequence);
+    const storageKey = buildExternalRecordStorageKey(
+      CLINIC_ID,
+      patient.id,
+      recordReference,
+      params.file.name
+    );
+
+    const storageAdapter = getDocumentStorageAdapter();
+    await storageAdapter.uploadObject({
+      storageObjectKey: storageKey,
+      bytes: fileBytes,
+      mimeType: params.file.type,
+      documentId: recordReference,
+      patientId: patient.id,
+    });
+
+    const nowIso = new Date().toISOString();
+    const branchName =
+      branches.find((b) => b.id === (patient.branchId || actorBranchId))?.name ||
+      clinicSettings.clinicName ||
+      'SmartCare Clinic';
+
+    const record: ExternalMedicalRecord = {
+      id: `ext_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      recordReference,
+      patientId: patient.id,
+      patientCode: patient.patientId,
+      patientName: patient.name,
+      patientDob: patient.dob,
+      patientGender: patient.gender,
+      branchId: patient.branchId || actorBranchId,
+      branchName,
+      category: params.category,
+      sourceOrganization: params.sourceOrganization.trim(),
+      facilityType: params.facilityType,
+      documentDate: params.documentDate,
+      uploadDate: nowIso,
+      uploadedByUid: actorUid,
+      uploadedByName: actorName,
+      uploadedByRole: actorRole,
+      intakeMethod: isPatient ? 'Patient Portal Upload' : 'Staff Registration',
+      consentMethod: isPatient ? 'Patient Portal Direct Upload' : params.consentMethod,
+      intakeNotes: params.intakeNotes?.trim() || undefined,
+      fileName: params.file.name,
+      fileMimeType: params.file.type,
+      fileSizeBytes: params.file.size,
+      storageObjectKey: storageKey,
+      storageProvider: isDemoMode || isDemoPatient || !firebaseUser ? 'demo_memory_only' : 'cloudflare_r2_presigned',
+      fileSha256: sha256,
+      status: 'Received',
+      history: [
+        buildExternalRecordHistoryEntry(
+          isPatient ? 'Portal Upload' : 'Intake',
+          undefined,
+          'Received',
+          { uid: actorUid, name: actorName, role: actorRole },
+          isPatient
+            ? 'External record uploaded by patient via Patient Portal.'
+            : `Intake registered at clinic desk. Consent: ${params.consentMethod}.`
+        ),
+      ],
+      idempotencyKey: params.idempotencyKey,
+      createdAt: nowIso,
+      createdByUid: actorUid,
+      updatedAt: nowIso,
+      updatedByUid: actorUid,
+    };
+
+    const intakeValidation = validateExternalRecordIntake(record);
+    if (!intakeValidation.valid) {
+      throw new Error(`External record intake validation failed: ${intakeValidation.errors.join(', ')}`);
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await createExternalRecordInFirestore(record);
+      if (!ok) {
+        throw new Error('Failed to persist external medical record in Firestore.');
+      }
+    }
+
+    setExternalMedicalRecords((prev) => [record, ...prev]);
+    if (isPatient) {
+      setPatientScopedExternalRecordsRaw((prev) => [record, ...prev]);
+    }
+
+    await logAction(
+      'EXTERNAL_RECORD_REGISTERED',
+      'ExternalRecords',
+      `Registered external record ${record.recordReference} (${record.category}) from ${record.sourceOrganization} for ${record.patientName}.`,
+      actorName,
+      { targetId: record.id }
+    );
+
+    createNotification({
+      recipientRoles: ['Admin', 'Doctor'],
+      title: 'External Medical Record Uploaded',
+      message: `External record ${record.recordReference} (${record.category}) received for patient ${record.patientName} (${record.sourceOrganization}).`,
+      type: 'external_record_uploaded',
+      category: 'external_records',
+      relatedRecordId: record.id,
+      actionModule: 'externalRecords',
+      dedupKey: `ext-up-${record.id}`,
+    }).catch(() => {});
+
+    return record;
+  };
+
+  const claimExternalRecordReview: DataContextType['claimExternalRecordReview'] = async (recordId) => {
+    if (!currentUser) throw new Error('Unauthenticated staff session.');
+    if (currentUser.role !== 'Doctor' && currentUser.role !== 'Admin') {
+      throw new Error('Access denied: only authorized doctors or administrators can claim external records for review.');
+    }
+
+    const existing = externalMedicalRecords.find((r) => r.id === recordId);
+    if (!existing) throw new Error('External record not found.');
+
+    const doctorActor = {
+      uid: currentUser.id || firebaseUser?.uid || 'doctor-unknown',
+      name: currentUser.name || 'Doctor',
+      role: currentUser.role,
+    };
+
+    const { record: updated, error } = claimRecordForReviewHelper(existing, doctorActor);
+    if (error) throw new Error(error);
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await updateExternalRecordInFirestore(recordId, {
+        status: updated.status,
+        assignedDoctorUid: updated.assignedDoctorUid,
+        assignedDoctorName: updated.assignedDoctorName,
+        reviewClaimedAt: updated.reviewClaimedAt,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+      });
+      if (!ok) throw new Error('Failed to update external record review status in Firestore.');
+    }
+
+    setExternalMedicalRecords((prev) => prev.map((r) => (r.id === recordId ? updated : r)));
+
+    await logAction(
+      'EXTERNAL_RECORD_CLAIMED',
+      'ExternalRecords',
+      `Dr. ${doctorActor.name} claimed external record ${updated.recordReference} for clinical review.`,
+      doctorActor.name,
+      { targetId: recordId }
+    );
+
+    return updated;
+  };
+
+  const acceptExternalRecord: DataContextType['acceptExternalRecord'] = async (params) => {
+    if (!currentUser) throw new Error('Unauthenticated staff session.');
+    if (currentUser.role !== 'Doctor') {
+      throw new Error('Access denied: only a licensed Doctor can perform clinical reconciliation and accept external records.');
+    }
+
+    const existing = externalMedicalRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error('External record not found.');
+
+    const doctorActor = {
+      uid: currentUser.id || firebaseUser?.uid || 'doctor-unknown',
+      name: currentUser.name || 'Doctor',
+      role: currentUser.role,
+    };
+
+    const input: DoctorAcceptanceInput = {
+      summary: params.summary,
+      clinicalInterpretation: params.clinicalInterpretation,
+      reconciledDiagnoses: params.reconciledDiagnoses || [],
+      reconciledMedications: params.reconciledMedications || [],
+      findings: params.findings || [],
+      releaseToPatientPortal: params.releaseToPatientPortal !== false,
+      notes: params.notes,
+    };
+
+    const { record: updated, error } = acceptExternalRecordHelper(existing, doctorActor, input);
+    if (error) throw new Error(error);
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await updateExternalRecordInFirestore(params.recordId, {
+        status: updated.status,
+        reconciliation: updated.reconciliation,
+        assignedDoctorUid: updated.assignedDoctorUid,
+        assignedDoctorName: updated.assignedDoctorName,
+        timelineBadgeLabel: updated.timelineBadgeLabel,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+      });
+      if (!ok) throw new Error('Failed to persist external record acceptance in Firestore.');
+    }
+
+    setExternalMedicalRecords((prev) => prev.map((r) => (r.id === params.recordId ? updated : r)));
+
+    await logAction(
+      'EXTERNAL_RECORD_ACCEPTED',
+      'ExternalRecords',
+      `Dr. ${doctorActor.name} accepted external record ${updated.recordReference} into patient timeline.`,
+      doctorActor.name,
+      { targetId: params.recordId }
+    );
+
+    const pat = patients.find((p) => p.id === updated.patientId);
+    const patUid = pat ? resolvePatientPortalUidForCertificate(pat) : undefined;
+    createNotification({
+      ...(patUid ? { recipientUid: patUid } : {}),
+      recipientPatientId: updated.patientId,
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: 'External Medical Record Verified',
+      message: `Your external record (${updated.recordReference} - ${updated.category}) was reviewed and verified by Dr. ${doctorActor.name}.`,
+      type: 'external_record_accepted',
+      category: 'external_records',
+      relatedRecordId: updated.id,
+      actionModule: 'externalRecords',
+      dedupKey: `ext-acc-${updated.id}`,
+    }).catch(() => {});
+
+    return updated;
+  };
+
+  const rejectExternalRecord: DataContextType['rejectExternalRecord'] = async (params) => {
+    if (!currentUser) throw new Error('Unauthenticated staff session.');
+    if (currentUser.role !== 'Doctor' && currentUser.role !== 'Admin') {
+      throw new Error('Access denied: only authorized doctors or administrators can reject external records.');
+    }
+
+    const existing = externalMedicalRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error('External record not found.');
+
+    const doctorActor = {
+      uid: currentUser.id || firebaseUser?.uid || 'doctor-unknown',
+      name: currentUser.name || 'Doctor',
+      role: currentUser.role,
+    };
+
+    const { record: updated, error } = rejectExternalRecordHelper(existing, doctorActor, params.rejectionReason);
+    if (error) throw new Error(error);
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await updateExternalRecordInFirestore(params.recordId, {
+        status: updated.status,
+        rejectionReason: updated.rejectionReason,
+        assignedDoctorUid: updated.assignedDoctorUid,
+        assignedDoctorName: updated.assignedDoctorName,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+      });
+      if (!ok) throw new Error('Failed to persist external record rejection in Firestore.');
+    }
+
+    setExternalMedicalRecords((prev) => prev.map((r) => (r.id === params.recordId ? updated : r)));
+
+    await logAction(
+      'EXTERNAL_RECORD_REJECTED',
+      'ExternalRecords',
+      `Rejected external record ${updated.recordReference}: ${params.rejectionReason.trim()}`,
+      doctorActor.name,
+      { targetId: params.recordId }
+    );
+
+    const pat = patients.find((p) => p.id === updated.patientId);
+    const patUid = pat ? resolvePatientPortalUidForCertificate(pat) : undefined;
+    createNotification({
+      ...(patUid ? { recipientUid: patUid } : {}),
+      recipientPatientId: updated.patientId,
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: 'External Record Review Update',
+      message: `Your external record submission (${updated.recordReference}) could not be accepted: ${params.rejectionReason.trim()}`,
+      type: 'external_record_rejected',
+      category: 'external_records',
+      relatedRecordId: updated.id,
+      actionModule: 'externalRecords',
+      dedupKey: `ext-rej-${updated.id}`,
+    }).catch(() => {});
+
+    return updated;
+  };
+
+  const requestExternalRecordClarification: DataContextType['requestExternalRecordClarification'] = async (params) => {
+    if (!currentUser) throw new Error('Unauthenticated staff session.');
+    if (currentUser.role !== 'Doctor' && currentUser.role !== 'Admin') {
+      throw new Error('Access denied: only authorized doctors or administrators can request clarification.');
+    }
+
+    const existing = externalMedicalRecords.find((r) => r.id === params.recordId);
+    if (!existing) throw new Error('External record not found.');
+
+    const doctorActor = {
+      uid: currentUser.id || firebaseUser?.uid || 'doctor-unknown',
+      name: currentUser.name || 'Doctor',
+      role: currentUser.role,
+    };
+
+    const { record: updated, error } = requestClarificationHelper(existing, doctorActor, params.clarificationMessage);
+    if (error) throw new Error(error);
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await updateExternalRecordInFirestore(params.recordId, {
+        status: updated.status,
+        clarificationRequest: updated.clarificationRequest,
+        assignedDoctorUid: updated.assignedDoctorUid,
+        assignedDoctorName: updated.assignedDoctorName,
+        history: updated.history,
+        updatedAt: updated.updatedAt,
+        updatedByUid: updated.updatedByUid,
+      });
+      if (!ok) throw new Error('Failed to update clarification request in Firestore.');
+    }
+
+    setExternalMedicalRecords((prev) => prev.map((r) => (r.id === params.recordId ? updated : r)));
+
+    const pat = patients.find((p) => p.id === updated.patientId);
+    const patUid = pat ? resolvePatientPortalUidForCertificate(pat) : undefined;
+    createNotification({
+      ...(patUid ? { recipientUid: patUid } : {}),
+      recipientPatientId: updated.patientId,
+      recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+      title: 'Clarification Needed on External Record',
+      message: `Clarification requested regarding your external record (${updated.recordReference}): ${params.clarificationMessage.trim()}`,
+      type: 'external_record_clarification_requested',
+      category: 'external_records',
+      relatedRecordId: updated.id,
+      actionModule: 'externalRecords',
+      dedupKey: `ext-clar-${updated.id}`,
+    }).catch(() => {});
+
+    return updated;
+  };
+
+  const downloadExternalRecordDocument: DataContextType['downloadExternalRecordDocument'] = async (recordId) => {
+    const pool = isPatientSession ? patientScopedExternalRecords : externalMedicalRecords;
+    const record = pool.find((r) => r.id === recordId);
+    if (!record) throw new Error('External record not found or access denied.');
+
+    if (isPatientSession) {
+      const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const matchesPatient =
+        (pid && record.patientId === pid) ||
+        (pCode && record.patientCode === pCode) ||
+        (patientAccount?.uid && record.uploadedByUid === patientAccount.uid);
+      if (!matchesPatient) {
+        throw new Error('Access denied: you may only download external records attached to your own medical record.');
+      }
+    } else {
+      if (!currentUser) throw new Error('Unauthenticated staff session.');
+      if (currentUser.role === 'Pharmacist' || currentUser.role === 'Accountant') {
+        throw new Error(`Access denied: role ${currentUser.role} is not authorized to view external documents.`);
+      }
+    }
+
+    const storageAdapter = getDocumentStorageAdapter();
+    const bytes = await storageAdapter.downloadObject({
+      storageObjectKey: record.storageObjectKey,
+      documentId: record.recordReference,
+      patientId: record.patientId,
+    });
+
+    const integrity = await verifyDownloadedBytesIntegrity(bytes, record.fileSha256);
+    if (!integrity.valid) {
+      throw new Error(`Document integrity check failed: SHA-256 hash does not match original registered checksum.`);
+    }
+
+    return {
+      bytes,
+      filename: record.fileName,
+      mimeType: record.fileMimeType,
+      sha256: record.fileSha256,
+      sha256Verified: true,
+    };
+  };
+
   return (
     <DataContext.Provider
       value={{
@@ -19145,6 +23042,61 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         documentProcedure,
         updateProcedureStatus,
         rescheduleClinicalProcedure,
+        vaccineCatalogue,
+        vaccinationRecords,
+        patientScopedVaccinations,
+        saveVaccineCatalogueItem,
+        approveVaccineCatalogueItem,
+        scheduleVaccination,
+        recordVaccinationConsent,
+        updateVaccinationChecklist,
+        administerVaccination,
+        recommendNextDose,
+        updateVaccinationStatus,
+        rescheduleVaccination,
+        amendVaccination,
+        billVaccinationRecord,
+        toggleBatchRecallOrQuarantine,
+        feedbackConfig,
+        complaintCategories,
+        complaintEscalationPolicies,
+        patientFeedback,
+        patientComplaints,
+        patientScopedFeedback,
+        patientScopedComplaints,
+        saveFeedbackConfig,
+        saveComplaintCategory,
+        saveComplaintEscalationPolicy,
+        submitPatientFeedback,
+        enableFeedbackCorrection,
+        markFeedbackReviewed,
+        submitPatientComplaint,
+        assignPatientComplaint,
+        addComplaintInternalNote,
+        transitionComplaintStatus,
+        submitPatientComplaintClarification,
+        escalatePatientComplaint,
+        reopenPatientComplaint,
+        certificateTemplates,
+        medicalCertificates,
+        patientScopedCertificates,
+        saveCertificateTemplate,
+        createCertificateDraft,
+        updateCertificateDraft,
+        approveCertificate,
+        issueCertificate,
+        replaceIssuedCertificate,
+        revokeIssuedCertificate,
+        downloadCertificatePdf,
+        verifyCertificateReference,
+        externalMedicalRecords,
+        patientScopedExternalRecords,
+        intakeExternalRecord,
+        claimExternalRecordReview,
+        acceptExternalRecord,
+        rejectExternalRecord,
+        requestExternalRecordClarification,
+        downloadExternalRecordDocument,
       }}
     >
       {children}

@@ -70,13 +70,31 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'vaccination_administered', label: 'Vaccination Administered', category: 'vaccinations' },
   { type: 'vaccination_cancelled', label: 'Vaccination Cancelled', category: 'vaccinations' },
   { type: 'vaccination_next_dose_recommended', label: 'Next Vaccination Dose Due', category: 'vaccinations' },
+  { type: 'feedback_submitted', label: 'Patient Feedback Received', category: 'service_quality' },
+  { type: 'complaint_submitted', label: 'Patient Complaint Submitted', category: 'service_quality' },
+  { type: 'complaint_assigned', label: 'Complaint Assigned', category: 'service_quality' },
+  { type: 'complaint_status_updated', label: 'Complaint Status Updated', category: 'service_quality' },
+  { type: 'complaint_clarification_requested', label: 'Complaint Clarification Requested', category: 'service_quality' },
+  { type: 'complaint_clarification_submitted', label: 'Patient Clarification Provided', category: 'service_quality' },
+  { type: 'complaint_resolved', label: 'Complaint Resolved', category: 'service_quality' },
+  { type: 'complaint_reopened', label: 'Complaint Reopened', category: 'service_quality' },
+  { type: 'certificate_pending_approval', label: 'Certificate Awaiting Doctor Approval', category: 'medical_certificates' },
+  { type: 'certificate_approved', label: 'Certificate Approved by Doctor', category: 'medical_certificates' },
+  { type: 'certificate_issued', label: 'Medical Certificate Issued', category: 'medical_certificates' },
+  { type: 'certificate_revoked', label: 'Medical Certificate Revoked', category: 'medical_certificates' },
+  { type: 'certificate_replaced', label: 'Medical Certificate Replaced', category: 'medical_certificates' },
+  { type: 'external_record_uploaded', label: 'External Medical Record Uploaded', category: 'external_records' },
+  { type: 'external_record_under_review', label: 'External Record Under Doctor Review', category: 'external_records' },
+  { type: 'external_record_accepted', label: 'External Record Accepted by Doctor', category: 'external_records' },
+  { type: 'external_record_rejected', label: 'External Record Review Concluded', category: 'external_records' },
+  { type: 'external_record_clarification_requested', label: 'External Record Clarification Requested', category: 'external_records' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality'],
   Accountant: ['finance', 'approvals', 'admin'],
 };
 
@@ -124,6 +142,9 @@ export function getAuthorizedRolesForNotification(
     care_plans: ['Admin', 'Doctor', 'Receptionist'],
     procedures: ['Admin', 'Doctor', 'Receptionist'],
     vaccinations: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+    service_quality: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+    medical_certificates: ['Admin', 'Doctor', 'Receptionist'],
+    external_records: ['Admin', 'Doctor', 'Receptionist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {

@@ -207,7 +207,8 @@ export type MedicineCategory =
   | 'Respiratory & Allergy'
   | 'Vitamins & Minerals'
   | 'Dermatology'
-  | 'Pediatric Drops';
+  | 'Pediatric Drops'
+  | 'Vaccines';
 
 export interface Medicine {
   id: string;
@@ -315,6 +316,7 @@ export interface Invoice {
   dispensingId?: string;
   diagnosticOrderId?: string;
   imagingOrderId?: string;
+  vaccinationRecordId?: string;
   idempotencyKey?: string;
   returnedQtyByItem?: Record<string, number>;
   branchId?: string;
@@ -446,7 +448,8 @@ export type StockMovementType =
   | 'RETURN_QUARANTINE'
   | 'PURCHASE_RETURN'
   | 'BRANCH_TRANSFER_OUT'
-  | 'BRANCH_TRANSFER_IN';
+  | 'BRANCH_TRANSFER_IN'
+  | 'Vaccination';
 
 export interface StockMovementRecord {
   id: string;
@@ -735,7 +738,7 @@ export interface AuditLog {
   actorUid?: string;
   staffId?: string;
   userName: string;
-  userRole: StaffRole | UserRole;
+  userRole: StaffRole | UserRole | 'Patient';
   action: string;
   module: string;
   targetId?: string;
@@ -820,7 +823,10 @@ export type ClinicModuleId =
   | 'settings'
   | 'carePlans'
   | 'procedures'
-  | 'vaccinations';
+  | 'vaccinations'
+  | 'serviceQuality'
+  | 'medicalCertificates'
+  | 'externalRecords';
 
 export type PermissionAction =
   | 'view'
@@ -1013,7 +1019,25 @@ export type NotificationType =
   | 'vaccination_scheduled'
   | 'vaccination_administered'
   | 'vaccination_cancelled'
-  | 'vaccination_next_dose_recommended';
+  | 'vaccination_next_dose_recommended'
+  | 'feedback_submitted'
+  | 'complaint_submitted'
+  | 'complaint_assigned'
+  | 'complaint_status_updated'
+  | 'complaint_clarification_requested'
+  | 'complaint_clarification_submitted'
+  | 'complaint_resolved'
+  | 'complaint_reopened'
+  | 'certificate_pending_approval'
+  | 'certificate_approved'
+  | 'certificate_issued'
+  | 'certificate_revoked'
+  | 'certificate_replaced'
+  | 'external_record_uploaded'
+  | 'external_record_under_review'
+  | 'external_record_accepted'
+  | 'external_record_rejected'
+  | 'external_record_clarification_requested';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1028,7 +1052,10 @@ export type NotificationCategory =
   | 'referrals'
   | 'care_plans'
   | 'procedures'
-  | 'vaccinations';
+  | 'vaccinations'
+  | 'service_quality'
+  | 'medical_certificates'
+  | 'external_records';
 
 export interface AppNotification {
   id: string;
@@ -1269,7 +1296,10 @@ export type PatientPortalNavTab =
   | 'vaccinations'
   | 'referrals'
   | 'documents'
+  | 'certificates'
   | 'billing'
+  | 'feedback_complaints'
+  | 'external_records'
   | 'profile'
   | 'notifications';
 
@@ -1586,6 +1616,7 @@ export type DocumentCategory =
   | 'Previous Prescription'
   | 'Medical History Document'
   | 'Consent Form'
+  | 'Medical Certificate'
   | 'Other Authorized Clinical Document';
 
 export type DocumentAccessClassification =
@@ -2695,9 +2726,23 @@ export interface VaccineCatalogueItem {
   reviewedByDoctorUid?: string;
   reviewedByDoctorName?: string;
   reviewedAt?: string;
+  doctorApproved?: boolean;
+  linkedMedicineId?: string;
+  vaccineChargePaise?: number;
+  administrationChargePaise?: number;
   billingAmountPaise: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface VaccinationConsentHistoryEntry {
+  action: 'Granted' | 'Withdrawn';
+  timestamp: string;
+  acknowledgedBy: string;
+  relationship: 'Self' | 'Parent' | 'Guardian';
+  recordedByUid: string;
+  recordedByName: string;
+  notes?: string;
 }
 
 export type VaccinationDoseStatus =
@@ -2729,8 +2774,12 @@ export interface VaccinationRecord {
   totalDosesInSeries: number;
   scheduledDateTime: string;
   status: VaccinationDoseStatus;
+  doctorId?: string;
+  doctorName?: string;
+  linkedAppointmentId?: string;
 
   // Batch & Inventory Linkage
+  medicineId?: string;
   batchId?: string;
   batchNumber?: string;
   batchExpiryDate?: string;
@@ -2757,6 +2806,11 @@ export interface VaccinationRecord {
   consentObtainedAt?: string;
   consentId?: string;
   consentNotes?: string;
+  consentAcknowledgedBy?: string;
+  consentRelationship?: 'Self' | 'Parent' | 'Guardian';
+  consentWithdrawn?: boolean;
+  consentWithdrawnAt?: string;
+  consentHistory?: VaccinationConsentHistoryEntry[];
 
   // Checklist & Safety Screening
   safetyChecklist: PreVaccinationChecklistItem[];
@@ -2770,8 +2824,10 @@ export interface VaccinationRecord {
   nextDoseDoctorNotes?: string;
 
   // Billing Linkage
+  vaccineChargePaise?: number;
+  administrationChargePaise?: number;
   billingAmountPaise: number;
-  billingStatus: 'Unbilled' | 'Billed' | 'Waived' | 'Cancelled';
+  billingStatus: 'Unbilled' | 'Billed' | 'Waived' | 'Cancelled' | 'Refunded';
   billedInvoiceId?: string;
   billedInvoiceNumber?: string;
 
@@ -2792,6 +2848,491 @@ export interface VaccinationRecord {
   createdByName: string;
   updatedAt: string;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 42: Patient Feedback, Complaints & Service Quality Management
+// ---------------------------------------------------------------------------
+
+export type FeedbackExperienceAspect =
+  | 'appointment_experience'
+  | 'waiting_time'
+  | 'reception_service'
+  | 'pharmacy_service'
+  | 'overall_experience';
+
+export type FeedbackSubmissionStatus =
+  | 'Submitted'
+  | 'Reviewed'
+  | 'Correction Enabled'
+  | 'Archived';
+
+export interface FeedbackConfig {
+  id: 'default';
+  ratingScaleMin: number;
+  ratingScaleMax: number;
+  allowOptionalComments: boolean;
+  maxCommentLength: number;
+  throttleWindowMinutes: number;
+  maxSubmissionsPerWindow: number;
+  retentionPolicyDays: number;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface PatientFeedbackRecord {
+  id: string;
+  feedbackNumber: string;
+  patientId: string;
+  patientUid: string;
+  patientCode?: string;
+  branchId: string;
+  appointmentId?: string;
+  invoiceId?: string;
+  ratingScaleMax: number;
+  overallRating: number;
+  aspectRatings: Partial<Record<FeedbackExperienceAspect, number>>;
+  comments?: string;
+  submissionDate: string; // YYYY-MM-DD
+  status: FeedbackSubmissionStatus;
+  correctionEnabled?: boolean;
+  correctionEnabledByUid?: string;
+  correctionEnabledByName?: string;
+  correctionEnabledReason?: string;
+  correctionEnabledAt?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ComplaintStatus =
+  | 'Submitted'
+  | 'Under Review'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Waiting for Patient'
+  | 'Resolved'
+  | 'Closed'
+  | 'Reopened';
+
+export type ComplaintPriority = 'Low' | 'Medium' | 'High' | 'Urgent';
+
+export type ComplaintRelatedServiceType =
+  | 'Appointment'
+  | 'Reception'
+  | 'Pharmacy'
+  | 'Billing'
+  | 'Laboratory'
+  | 'General';
+
+export interface ComplaintCategoryConfig {
+  id: string;
+  name: string;
+  description: string;
+  defaultPriority: ComplaintPriority;
+  active: boolean;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface ComplaintEscalationPolicy {
+  id: string;
+  priority: ComplaintPriority;
+  slaResponseHours: number;
+  slaResolutionHours: number;
+  autoEscalateToRole: StaffRole;
+  active: boolean;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface ComplaintInternalNote {
+  id: string;
+  createdAt: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: StaffRole;
+  note: string;
+}
+
+export interface ComplaintInternalNoteRecord extends ComplaintInternalNote {
+  complaintId: string;
+  branchId: string;
+}
+
+export interface ComplaintPatientVisibleResponse {
+  id: string;
+  createdAt: string;
+  authorType: 'Staff' | 'Patient';
+  authorDisplayName: string;
+  message: string;
+  kind:
+    | 'response'
+    | 'clarification_request'
+    | 'clarification_reply'
+    | 'resolution'
+    | 'reopen_reason';
+}
+
+export interface ComplaintHistoryEntry {
+  id: string;
+  timestamp: string;
+  previousStatus?: ComplaintStatus;
+  newStatus: ComplaintStatus;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole | 'Patient';
+  action: string;
+  summary: string;
+  assignedToUid?: string;
+  assignedToName?: string;
+  escalated?: boolean;
+}
+
+export interface PatientComplaintRecord {
+  id: string;
+  complaintNumber: string;
+  patientId: string;
+  patientUid: string;
+  patientCode?: string;
+  branchId: string;
+  categoryId: string;
+  categoryName: string;
+  description: string;
+  relatedServiceType?: ComplaintRelatedServiceType;
+  relatedAppointmentId?: string;
+  relatedReferenceId?: string;
+  submissionDate: string; // YYYY-MM-DD
+  priority: ComplaintPriority;
+  status: ComplaintStatus;
+  slaDueAt?: string;
+  assignedToUid?: string;
+  assignedToName?: string;
+  assignedToRole?: StaffRole;
+  assignedAt?: string;
+  escalated?: boolean;
+  escalatedAt?: string;
+  escalatedReason?: string;
+  escalatedByUid?: string;
+  resolutionSummary?: string;
+  resolvedAt?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  closedAt?: string;
+  reopenCount: number;
+  retentionUntil?: string;
+  internalNotes: ComplaintInternalNote[];
+  patientResponses: ComplaintPatientVisibleResponse[];
+  statusHistory: ComplaintHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PatientComplaintPortalView = Omit<
+  PatientComplaintRecord,
+  'internalNotes' | 'assignedToUid' | 'escalatedByUid' | 'resolvedByUid' | 'idempotencyKey'
+>;
+
+// --- Phase 43: Medical Certificates & Clinical Document Issuance Management ---
+
+export type CertificateType =
+  | 'Medical Certificate'
+  | 'Sick Leave Certificate'
+  | 'Fitness Certificate'
+  | 'Consultation Certificate'
+  | 'Treatment Attendance Certificate'
+  | 'Other Clinical Document';
+
+export type MedicalCertificateStatus =
+  | 'Draft'
+  | 'Pending Doctor Approval'
+  | 'Approved'
+  | 'Issued'
+  | 'Revoked';
+
+export type CertificateValidityStatus = 'Valid' | 'Expired' | 'Revoked' | 'Superseded';
+
+export interface CertificateTemplateConfig {
+  id: string;
+  certificateType: CertificateType;
+  title: string;
+  description: string;
+  defaultValidityRequired: boolean;
+  requiresLeaveDates: boolean;
+  requiresConsultation: boolean;
+  guidanceNotes: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface MedicalCertificateHistoryEntry {
+  id: string;
+  timestamp: string;
+  action:
+    | 'Draft Created'
+    | 'Draft Updated'
+    | 'Submitted for Doctor Approval'
+    | 'Doctor Approved'
+    | 'Issued'
+    | 'Replacement Issued'
+    | 'Superseded'
+    | 'Revoked';
+  previousStatus?: MedicalCertificateStatus;
+  newStatus: MedicalCertificateStatus;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  summary: string;
+  reason?: string;
+}
+
+export interface MedicalCertificateRecord {
+  id: string;
+  certificateReference: string;
+  verificationCode: string;
+  versionNumber: number;
+  supersedesCertificateId?: string;
+  supersedesReference?: string;
+  supersededByCertificateId?: string;
+  supersededByReference?: string;
+  replacementReason?: string;
+  templateId?: string;
+  certificateType: CertificateType;
+  customDocumentTitle?: string;
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  consultationId: string;
+  visitDate: string;
+  branchId: string;
+  branchName: string;
+  clinicName: string;
+  doctorUid: string;
+  doctorName: string;
+  doctorQualification?: string;
+  doctorRegistrationNumber?: string;
+  status: MedicalCertificateStatus;
+  issueDate: string;
+  validFrom?: string;
+  validUntil?: string;
+  leaveFromDate?: string;
+  leaveToDate?: string;
+  clinicalStatements: string;
+  restrictionsOrNotes?: string;
+  patientPortalSummary?: string;
+  approvedAt?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedByRole?: StaffRole;
+  issuedAt?: string;
+  issuedByUid?: string;
+  issuedByName?: string;
+  issuedByRole?: StaffRole;
+  revokedAt?: string;
+  revokedByUid?: string;
+  revokedByName?: string;
+  revocationReason?: string;
+  documentId?: string;
+  storageObjectKey?: string;
+  storageProvider?: DocumentStorageProvider;
+  pdfSha256?: string;
+  pdfFileSizeBytes?: number;
+  visualSignOffLabel: string;
+  history: MedicalCertificateHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  updatedAt: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface CertificateVerificationRecord {
+  id: string;
+  certificateReference: string;
+  verificationCodeHash: string;
+  validityStatus: 'Valid' | 'Revoked' | 'Superseded';
+  revoked: boolean;
+  revokedAt?: string;
+  supersededByReference?: string;
+  certificateType: CertificateType;
+  clinicName: string;
+  branchId: string;
+  branchName: string;
+  issueDate: string;
+  validFrom?: string;
+  validUntil?: string;
+  issuedByUid: string;
+  updatedAt: string;
+}
+
+export interface CertificateVerificationView {
+  certificateReference: string;
+  certificateType: CertificateType;
+  validityStatus: CertificateValidityStatus;
+  clinicName: string;
+  branchName: string;
+  issueDate: string;
+  validFrom?: string;
+  validUntil?: string;
+  revokedAt?: string;
+  supersededByReference?: string;
+  checkedAt: string;
+}
+
+// --- Phase 44: Medical History Import, External Records & Patient Record Reconciliation ---
+
+export type ExternalRecordCategory =
+  | 'Discharge Summary'
+  | 'Hospital IPD/OPD Record'
+  | 'External Lab Report'
+  | 'External Radiology/Imaging'
+  | 'Prescription / Medication History'
+  | 'Immunization Record'
+  | 'Surgical / Operative Note'
+  | 'Other';
+
+export type ExternalRecordFacilityType =
+  | 'Hospital'
+  | 'Diagnostic Centre / Lab'
+  | 'Specialty Clinic'
+  | 'Primary Care Centre'
+  | 'Patient Provided'
+  | 'Other';
+
+export type ExternalRecordConsentMethod =
+  | 'In-Person Physical Form'
+  | 'Patient Portal Direct Upload'
+  | 'Verbal Consent at Reception'
+  | 'Legal Representative Authorization'
+  | 'Institutional Transfer Referral';
+
+export type ExternalRecordImportStatus =
+  | 'Received'
+  | 'Pending Review'
+  | 'Under Doctor Review'
+  | 'Accepted'
+  | 'Rejected'
+  | 'Superseded';
+
+export interface ExternalRecordHistoryEntry {
+  id: string;
+  action:
+    | 'Intake'
+    | 'Status Change'
+    | 'Claim Review'
+    | 'Doctor Acceptance'
+    | 'Doctor Rejection'
+    | 'Clarification Requested'
+    | 'Superseded'
+    | 'Portal Upload';
+  fromStatus?: ExternalRecordImportStatus;
+  toStatus: ExternalRecordImportStatus;
+  performedAt: string;
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: StaffRole | 'Patient';
+  notes?: string;
+  reconciliationSummarySnippet?: string;
+}
+
+export interface ReconciledMedication {
+  medicineName: string;
+  dosage?: string;
+  frequency?: string;
+  status: 'Continue' | 'Discontinue' | 'Modify' | 'Noted Only';
+  clinicalNotes?: string;
+}
+
+export interface ReconciledFinding {
+  category: 'Diagnosis' | 'Allergy' | 'Lab Finding' | 'Imaging Finding' | 'Surgical History' | 'Other';
+  description: string;
+  significance: 'Critical' | 'Relevant' | 'Historical' | 'Incidental';
+  addedToPatientSummary?: boolean;
+}
+
+export interface ExternalRecordReconciliationReview {
+  reviewedAt: string;
+  reviewedByDoctorUid: string;
+  reviewedByDoctorName: string;
+  summary: string;
+  clinicalInterpretation: string;
+  reconciledDiagnoses: string[];
+  reconciledMedications: ReconciledMedication[];
+  findings: ReconciledFinding[];
+  actionTaken: 'Accepted into Timeline' | 'Rejected' | 'Clarification Requested' | 'Not Relevant to Care';
+  releaseToPatientPortal: boolean;
+  releasedAt?: string;
+  releasedByDoctorUid?: string;
+}
+
+export interface ExternalMedicalRecord {
+  id: string;
+  recordReference: string; // e.g. EXT-2026-0001
+  patientId: string;       // Firestore patient document ID
+  patientCode: string;     // e.g. PAT-001
+  patientName: string;
+  patientDob?: string;
+  patientGender?: string;
+  branchId: string;
+  branchName: string;
+
+  // Intake metadata
+  category: ExternalRecordCategory;
+  sourceOrganization: string;
+  facilityType: ExternalRecordFacilityType;
+  documentDate: string;    // Date on external record (YYYY-MM-DD)
+  uploadDate: string;      // ISO string
+  uploadedByUid: string;
+  uploadedByName: string;
+  uploadedByRole: StaffRole | 'Patient';
+  intakeMethod: 'Staff Registration' | 'Patient Portal Upload' | 'Referral Import';
+  consentMethod: ExternalRecordConsentMethod;
+  intakeNotes?: string;
+
+  // Secure storage reference
+  documentId?: string;
+  fileName: string;
+  fileMimeType: string;    // application/pdf, image/png, image/jpeg, image/webp
+  fileSizeBytes: number;   // Max 15MB
+  storageObjectKey: string;
+  storageProvider: DocumentStorageProvider;
+  fileSha256: string;
+  fileBase64Preview?: string; // Optional for in-memory or demo preview
+
+  // Review & Workflow
+  status: ExternalRecordImportStatus;
+  assignedDoctorUid?: string;
+  assignedDoctorName?: string;
+  reviewClaimedAt?: string;
+
+  // Physician Reconciliation
+  reconciliation?: ExternalRecordReconciliationReview;
+  rejectionReason?: string;
+  clarificationRequest?: string;
+  supersededByRecordId?: string;
+
+  // Timeline & presentation
+  timelineBadgeLabel?: string; // e.g. "[EXTERNAL RECORD — Verified by Dr. Robert Chen]"
+
+  history: ExternalRecordHistoryEntry[];
+  idempotencyKey?: string;
+  createdAt: string;
+  createdByUid: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+
+
 
 
 

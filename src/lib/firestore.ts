@@ -79,14 +79,41 @@ import {
   ClinicalReferralRecord,
   ClinicalProcedureRecord,
   ProcedureCatalogueItem,
+  ClinicalCarePlanRecord,
   VaccineCatalogueItem,
   VaccinationRecord,
+  Medicine,
+  MedicineBatch,
+  StockMovementRecord,
+  VaccineAdministrationRoute,
+  FeedbackConfig,
+  ComplaintCategoryConfig,
+  ComplaintEscalationPolicy,
+  PatientFeedbackRecord,
+  PatientComplaintRecord,
+  PatientComplaintPortalView,
+  ComplaintInternalNoteRecord,
+  CertificateTemplateConfig,
+  MedicalCertificateRecord,
+  CertificateVerificationRecord,
+  ExternalMedicalRecord,
 } from '../types/clinic';
+import { filterCertificatesForPatient } from './medicalCertificates';
+import {
+  filterComplaintsForPatient,
+  filterFeedbackForPatient,
+} from './serviceQuality';
 import { sanitizeDiagnosticResultForPatient } from './laboratory';
 import {
   filterImagingAppointmentsForPatient,
   filterReleasedImagingReportsForPatient,
 } from './radiology';
+import {
+  VaccinationActor,
+  validateAndRecordAdministration,
+  buildVaccinationStockDeduction,
+  filterVaccinationsForPatient,
+} from './vaccinations';
 import { handleFirestoreError, OperationType } from './errorHandling';
 import { STAFF_ROLES, normalizeRolePermissions } from './permissions';
 import { normalizePatientCommunicationPreferences } from './communicationConsent';
@@ -610,6 +637,10 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   labResults: DiagnosticResultRecord[];
   imagingAppointments: ImagingAppointment[];
   imagingReports: ImagingReportRecord[];
+  vaccinations: VaccinationRecord[];
+  feedback: PatientFeedbackRecord[];
+  complaints: PatientComplaintPortalView[];
+  certificates: MedicalCertificateRecord[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
 
@@ -631,6 +662,11 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     patLabResultsSnap,
     patImagingAppointmentsSnap,
     patImagingReportsSnap,
+    patVaccinationsSnap,
+    patFeedbackSnap,
+    patComplaintsSnap,
+    patCertificatesSnap,
+    patExternalRecordsSnap,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch((err) => {
       handleFirestoreError(err, OperationType.GET, `patients/${linkedPatientDocId}`);
@@ -690,7 +726,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       query(
         collection(db, 'notifications'),
         where('recipientUid', '==', uid),
-        where('category', 'in', ['appointments', 'finance', 'patient_portal', 'laboratory', 'radiology']),
+        where('category', 'in', ['appointments', 'finance', 'patient_portal', 'laboratory', 'radiology', 'vaccinations', 'service_quality']),
         limit(50)
       )
     ).catch((err) => {
@@ -757,6 +793,43 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
         where('patientId', '==', linkedPatientDocId),
         where('verificationStatus', '==', 'Verified'),
         where('releasedToPatient', '==', true),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'vaccinationRecords'),
+        where('patientId', '==', linkedPatientDocId),
+        where('releasedToPatient', '==', true),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'patientFeedback'),
+        where('patientUid', '==', uid),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'patientComplaints'),
+        where('patientUid', '==', uid),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'medicalCertificates'),
+        where('patientId', '==', linkedPatientDocId),
+        where('status', 'in', ['Issued', 'Revoked']),
+        limit(100)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'externalMedicalRecords'),
+        where('patientId', '==', linkedPatientDocId),
         limit(100)
       )
     ).catch(() => null),
@@ -842,6 +915,39 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
           patImagingReportsSnap.docs.map((d) => d.data() as ImagingReportRecord),
           linkedPatientDocId
         )
+      : [],
+    vaccinations: patVaccinationsSnap
+      ? filterVaccinationsForPatient(
+          patVaccinationsSnap.docs.map((d) => d.data() as VaccinationRecord),
+          linkedPatientDocId,
+          linkedPatientDocId
+        )
+      : [],
+    feedback: patFeedbackSnap
+      ? filterFeedbackForPatient(
+          patFeedbackSnap.docs.map((d) => d.data() as PatientFeedbackRecord),
+          uid,
+          linkedPatientDocId
+        )
+      : [],
+    complaints: patComplaintsSnap
+      ? filterComplaintsForPatient(
+          patComplaintsSnap.docs.map((d) => d.data() as PatientComplaintRecord),
+          uid,
+          linkedPatientDocId
+        )
+      : [],
+    certificates: patCertificatesSnap
+      ? filterCertificatesForPatient(
+          patCertificatesSnap.docs.map((d) => d.data() as MedicalCertificateRecord),
+          linkedPatientDocId,
+          linkedPatientCode
+        )
+      : [],
+    externalRecords: patExternalRecordsSnap
+      ? patExternalRecordsSnap.docs
+          .map((d) => d.data() as ExternalMedicalRecord)
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
       : [],
   };
 }
@@ -3192,4 +3298,754 @@ export async function saveProcedureCatalogueItemInFirestore(
     return false;
   }
 }
+
+// ==========================================
+// Phase 41: Vaccination & Immunization Management
+// ==========================================
+
+export async function listVaccineCatalogueFromFirestore(
+  maxResults = 100
+): Promise<VaccineCatalogueItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'vaccineCatalogue'), limit(maxResults)));
+    return snap.docs.map((d) => d.data() as VaccineCatalogueItem);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'vaccineCatalogue');
+    return [];
+  }
+}
+
+export async function saveVaccineCatalogueItemInFirestore(
+  item: VaccineCatalogueItem
+): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, 'vaccineCatalogue', item.id),
+      stripUndefinedFields(item),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `vaccineCatalogue/${item.id}`);
+    return false;
+  }
+}
+
+export async function listVaccinationRecordsFromFirestore(
+  role?: string,
+  maxResults = 200
+): Promise<VaccinationRecord[]> {
+  try {
+    if (role === 'Accountant') {
+      return [];
+    }
+    const q = query(
+      collection(db, 'vaccinationRecords'),
+      orderBy('createdAt', 'desc'),
+      limit(maxResults)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as VaccinationRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'vaccinationRecords');
+    return [];
+  }
+}
+
+export async function createVaccinationRecordInFirestore(
+  record: VaccinationRecord
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'vaccinationRecords', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `vaccinationRecords/${record.id}`);
+    return false;
+  }
+}
+
+export async function updateVaccinationRecordInFirestore(
+  recordId: string,
+  updates: Partial<VaccinationRecord>
+): Promise<boolean> {
+  try {
+    await updateDoc(doc(db, 'vaccinationRecords', recordId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `vaccinationRecords/${recordId}`);
+    return false;
+  }
+}
+
+export async function administerVaccinationInFirestore(params: {
+  recordId: string;
+  batchId: string;
+  actor: VaccinationActor;
+  doctorAuthorizer: VaccinationActor;
+  manufacturer?: string;
+  administrationSite: string;
+  route?: VaccineAdministrationRoute;
+  doseVolumeMl?: string;
+  screeningObservations: string;
+  clinicalNotes?: string;
+  currentDateStr: string;
+}): Promise<{
+  updatedRecord: VaccinationRecord;
+  updatedBatch: MedicineBatch;
+  updatedMedicine?: Medicine;
+  stockMovement: StockMovementRecord;
+}> {
+  const {
+    recordId,
+    batchId,
+    actor,
+    doctorAuthorizer,
+    manufacturer,
+    administrationSite,
+    route,
+    doseVolumeMl,
+    screeningObservations,
+    clinicalNotes,
+    currentDateStr,
+  } = params;
+
+  return runTransaction(db, async (tx) => {
+    const recRef = doc(db, 'vaccinationRecords', recordId);
+    const batchRef = doc(db, 'medicineBatches', batchId);
+
+    // 1. Transaction READS first
+    const [recSnap, batchSnap] = await Promise.all([tx.get(recRef), tx.get(batchRef)]);
+    if (!recSnap.exists()) {
+      throw new Error(`Vaccination record ${recordId} not found in Firestore.`);
+    }
+    if (!batchSnap.exists()) {
+      throw new Error(`Vaccine batch ${batchId} not found in Firestore.`);
+    }
+
+    const liveRecord = recSnap.data() as VaccinationRecord;
+    const liveBatch = batchSnap.data() as MedicineBatch;
+
+    const medRef = doc(db, 'medicines', liveBatch.medicineId);
+    const medSnap = await tx.get(medRef);
+    const liveMedicine = medSnap.exists() ? (medSnap.data() as Medicine) : null;
+
+    // 2. Pure validations (consent, checklist, Doctor auth, batch expiry/recall/quarantine/branch/stock)
+    const nowIso = new Date().toISOString();
+    const updatedRecord = validateAndRecordAdministration({
+      record: liveRecord,
+      actor,
+      doctorAuthorizer,
+      batch: liveBatch,
+      manufacturer,
+      administeredAt: nowIso,
+      administrationSite,
+      route,
+      doseVolumeMl,
+      screeningObservations,
+      clinicalNotes,
+      currentDateStr,
+    });
+
+    const deduction = buildVaccinationStockDeduction({
+      record: updatedRecord,
+      batch: liveBatch,
+      medicine: liveMedicine,
+      actor,
+      nowIso,
+    });
+
+    // 3. Transaction WRITES after all reads
+    tx.update(batchRef, { stock: deduction.updatedBatch.stock });
+    if (deduction.updatedMedicine) {
+      tx.update(medRef, { stock: deduction.updatedMedicine.stock });
+    }
+    tx.set(
+      doc(db, 'stockMovements', deduction.stockMovement.id),
+      stripUndefinedFields(deduction.stockMovement)
+    );
+    tx.set(recRef, stripUndefinedFields(updatedRecord), { merge: true });
+
+    return {
+      updatedRecord,
+      updatedBatch: deduction.updatedBatch,
+      updatedMedicine: deduction.updatedMedicine,
+      stockMovement: deduction.stockMovement,
+    };
+  });
+}
+
+export async function toggleBatchRecallOrQuarantineInFirestore(
+  batchId: string,
+  updates: { recalled?: boolean; quarantined?: boolean; recallReason?: string }
+): Promise<boolean> {
+  try {
+    await updateDoc(doc(db, 'medicineBatches', batchId), stripUndefinedFields(updates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `medicineBatches/${batchId}`);
+    return false;
+  }
+}
+
+// ==========================================
+// Phase 42: Patient Feedback, Complaints & Service Quality Management
+// ==========================================
+
+export async function loadFeedbackConfigFromFirestore(): Promise<FeedbackConfig | null> {
+  try {
+    const snap = await getDoc(doc(db, 'feedbackConfig', 'default'));
+    return snap.exists() ? (snap.data() as FeedbackConfig) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'feedbackConfig/default');
+    return null;
+  }
+}
+
+export async function saveFeedbackConfigInFirestore(
+  config: FeedbackConfig
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'feedbackConfig', 'default'), stripUndefinedFields(config), {
+      merge: true,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'feedbackConfig/default');
+    return false;
+  }
+}
+
+export async function listComplaintCategoriesFromFirestore(
+  maxResults = 100
+): Promise<ComplaintCategoryConfig[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'complaintCategories'), limit(maxResults)));
+    return snap.docs.map((d) => d.data() as ComplaintCategoryConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'complaintCategories');
+    return [];
+  }
+}
+
+export async function saveComplaintCategoryInFirestore(
+  category: ComplaintCategoryConfig
+): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, 'complaintCategories', category.id),
+      stripUndefinedFields(category),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `complaintCategories/${category.id}`);
+    return false;
+  }
+}
+
+export async function listComplaintEscalationPoliciesFromFirestore(
+  maxResults = 25
+): Promise<ComplaintEscalationPolicy[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'complaintEscalationPolicies'), limit(maxResults))
+    );
+    return snap.docs.map((d) => d.data() as ComplaintEscalationPolicy);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'complaintEscalationPolicies');
+    return [];
+  }
+}
+
+export async function saveComplaintEscalationPolicyInFirestore(
+  policy: ComplaintEscalationPolicy
+): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, 'complaintEscalationPolicies', policy.id),
+      stripUndefinedFields(policy),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `complaintEscalationPolicies/${policy.id}`
+    );
+    return false;
+  }
+}
+
+export async function listPatientFeedbackFromFirestore(
+  maxResults = 250
+): Promise<PatientFeedbackRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'patientFeedback'),
+      orderBy('createdAt', 'desc'),
+      limit(maxResults)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as PatientFeedbackRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientFeedback');
+    return [];
+  }
+}
+
+export async function savePatientFeedbackInFirestore(
+  feedback: PatientFeedbackRecord,
+  isUpdate: boolean = false
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'patientFeedback', feedback.id), stripUndefinedFields(feedback), {
+      merge: isUpdate,
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      isUpdate ? OperationType.UPDATE : OperationType.CREATE,
+      `patientFeedback/${feedback.id}`
+    );
+    return false;
+  }
+}
+
+export async function listPatientComplaintsFromFirestore(
+  maxResults = 250
+): Promise<PatientComplaintRecord[]> {
+  try {
+    const q = query(
+      collection(db, 'patientComplaints'),
+      orderBy('createdAt', 'desc'),
+      limit(maxResults)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as PatientComplaintRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientComplaints');
+    return [];
+  }
+}
+
+export async function createPatientComplaintInFirestore(
+  complaint: PatientComplaintRecord
+): Promise<boolean> {
+  try {
+    // Database-level privacy: never store internal staff notes inside patient-readable document
+    const sanitizedDoc: PatientComplaintRecord = {
+      ...complaint,
+      internalNotes: [],
+    };
+    await setDoc(doc(db, 'patientComplaints', complaint.id), stripUndefinedFields(sanitizedDoc));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `patientComplaints/${complaint.id}`);
+    return false;
+  }
+}
+
+export async function updatePatientComplaintInFirestore(
+  complaintId: string,
+  updates: Partial<PatientComplaintRecord>
+): Promise<boolean> {
+  try {
+    // Never write internalNotes onto the patient-readable patientComplaints document
+    const { internalNotes: _ignoredInternalNotes, ...safeUpdates } = updates;
+    await updateDoc(doc(db, 'patientComplaints', complaintId), stripUndefinedFields(safeUpdates));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `patientComplaints/${complaintId}`);
+    return false;
+  }
+}
+
+export async function listComplaintInternalNotesFromFirestore(
+  role: StaffRole | undefined,
+  maxResults = 300
+): Promise<ComplaintInternalNoteRecord[]> {
+  if (!role || role === 'Accountant') {
+    return [];
+  }
+  try {
+    const q = query(
+      collection(db, 'complaintInternalNotes'),
+      orderBy('createdAt', 'asc'),
+      limit(maxResults)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ComplaintInternalNoteRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'complaintInternalNotes');
+    return [];
+  }
+}
+
+export async function createComplaintInternalNoteInFirestore(
+  note: ComplaintInternalNoteRecord
+): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'complaintInternalNotes', note.id), stripUndefinedFields(note));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `complaintInternalNotes/${note.id}`);
+    return false;
+  }
+}
+
+// --- Phase 43: Medical Certificates & Verification Firestore Helpers ---
+
+export async function listCertificateTemplatesFromFirestore(
+  maxResults = 50
+): Promise<CertificateTemplateConfig[]> {
+  try {
+    const q = query(
+      collection(db, 'certificateTemplates'),
+      orderBy('certificateType', 'asc'),
+      limit(maxResults)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as CertificateTemplateConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'certificateTemplates');
+    return [];
+  }
+}
+
+export async function saveCertificateTemplateInFirestore(
+  template: CertificateTemplateConfig,
+  isUpdate: boolean = false
+): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, 'certificateTemplates', template.id),
+      stripUndefinedFields(template),
+      { merge: isUpdate }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      isUpdate ? OperationType.UPDATE : OperationType.CREATE,
+      `certificateTemplates/${template.id}`
+    );
+    return false;
+  }
+}
+
+export async function listMedicalCertificatesFromFirestore(
+  role: StaffRole | undefined,
+  maxResults = 250
+): Promise<MedicalCertificateRecord[]> {
+  if (!role || role === 'Pharmacist' || role === 'Accountant') {
+    return [];
+  }
+  try {
+    const q =
+      role === 'Receptionist'
+        ? query(
+            collection(db, 'medicalCertificates'),
+            where('status', 'in', ['Issued', 'Revoked']),
+            orderBy('createdAt', 'desc'),
+            limit(maxResults)
+          )
+        : query(
+            collection(db, 'medicalCertificates'),
+            orderBy('createdAt', 'desc'),
+            limit(maxResults)
+          );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as MedicalCertificateRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'medicalCertificates');
+    return [];
+  }
+}
+
+export async function createMedicalCertificateDraftInFirestore(
+  certificate: MedicalCertificateRecord
+): Promise<boolean> {
+  try {
+    await setDoc(
+      doc(db, 'medicalCertificates', certificate.id),
+      stripUndefinedFields(certificate)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.CREATE,
+      `medicalCertificates/${certificate.id}`
+    );
+    return false;
+  }
+}
+
+export async function updateMedicalCertificateInFirestore(
+  certificateId: string,
+  updates: Partial<MedicalCertificateRecord>
+): Promise<boolean> {
+  try {
+    await updateDoc(
+      doc(db, 'medicalCertificates', certificateId),
+      stripUndefinedFields(updates)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `medicalCertificates/${certificateId}`
+    );
+    return false;
+  }
+}
+
+export async function issueCertificateWithVerificationInFirestore(params: {
+  certificate: MedicalCertificateRecord;
+  verificationRecord: CertificateVerificationRecord;
+  patientDocument: PatientDocumentRecord;
+  documentAuditEvent: PatientDocumentAuditEvent;
+}): Promise<boolean> {
+  try {
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'patientDocuments', params.patientDocument.id),
+      stripUndefinedFields(params.patientDocument)
+    );
+    batch.set(
+      doc(db, 'patientDocumentEvents', params.documentAuditEvent.id),
+      stripUndefinedFields(params.documentAuditEvent)
+    );
+    batch.set(
+      doc(db, 'medicalCertificates', params.certificate.id),
+      stripUndefinedFields(params.certificate),
+      { merge: true }
+    );
+    batch.set(
+      doc(db, 'certificateVerifications', params.verificationRecord.id),
+      stripUndefinedFields(params.verificationRecord)
+    );
+    await batch.commit();
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `medicalCertificates/${params.certificate.id}`
+    );
+    return false;
+  }
+}
+
+export async function replaceCertificateWithVerificationInFirestore(params: {
+  originalId: string;
+  originalUpdates: Partial<MedicalCertificateRecord>;
+  originalVerificationReference: string;
+  originalVerificationUpdates: Partial<CertificateVerificationRecord>;
+  replacement: MedicalCertificateRecord;
+  replacementVerification: CertificateVerificationRecord;
+  patientDocument: PatientDocumentRecord;
+  documentAuditEvent: PatientDocumentAuditEvent;
+}): Promise<boolean> {
+  try {
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'patientDocuments', params.patientDocument.id),
+      stripUndefinedFields(params.patientDocument)
+    );
+    batch.set(
+      doc(db, 'patientDocumentEvents', params.documentAuditEvent.id),
+      stripUndefinedFields(params.documentAuditEvent)
+    );
+    batch.update(
+      doc(db, 'medicalCertificates', params.originalId),
+      stripUndefinedFields(params.originalUpdates)
+    );
+    batch.update(
+      doc(db, 'certificateVerifications', params.originalVerificationReference),
+      stripUndefinedFields(params.originalVerificationUpdates)
+    );
+    batch.set(
+      doc(db, 'medicalCertificates', params.replacement.id),
+      stripUndefinedFields(params.replacement)
+    );
+    batch.set(
+      doc(db, 'certificateVerifications', params.replacementVerification.id),
+      stripUndefinedFields(params.replacementVerification)
+    );
+    await batch.commit();
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `medicalCertificates/${params.originalId}`
+    );
+    return false;
+  }
+}
+
+export async function revokeCertificateWithVerificationInFirestore(params: {
+  certificateId: string;
+  certificateUpdates: Partial<MedicalCertificateRecord>;
+  verificationReference: string;
+  verificationUpdates: Partial<CertificateVerificationRecord>;
+  linkedDocumentId?: string;
+  documentArchiveUpdates?: Partial<PatientDocumentRecord>;
+  documentAuditEvent?: PatientDocumentAuditEvent;
+}): Promise<boolean> {
+  try {
+    const batch = writeBatch(db);
+    batch.update(
+      doc(db, 'medicalCertificates', params.certificateId),
+      stripUndefinedFields(params.certificateUpdates)
+    );
+    batch.update(
+      doc(db, 'certificateVerifications', params.verificationReference),
+      stripUndefinedFields(params.verificationUpdates)
+    );
+    if (params.linkedDocumentId && params.documentArchiveUpdates) {
+      batch.update(
+        doc(db, 'patientDocuments', params.linkedDocumentId),
+        stripUndefinedFields(params.documentArchiveUpdates)
+      );
+    }
+    if (params.documentAuditEvent) {
+      batch.set(
+        doc(db, 'patientDocumentEvents', params.documentAuditEvent.id),
+        stripUndefinedFields(params.documentAuditEvent)
+      );
+    }
+    await batch.commit();
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `medicalCertificates/${params.certificateId}`
+    );
+    return false;
+  }
+}
+
+export async function getCertificateVerificationFromFirestore(
+  certificateReference: string
+): Promise<CertificateVerificationRecord | null> {
+  const cleanRef = certificateReference.trim().toUpperCase();
+  if (!cleanRef) return null;
+  try {
+    const snap = await getDoc(doc(db, 'certificateVerifications', cleanRef));
+    if (!snap.exists()) return null;
+    return snap.data() as CertificateVerificationRecord;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.GET,
+      `certificateVerifications/${cleanRef}`
+    );
+    return null;
+  }
+}
+
+// --- Phase 44: External Records & Clinical Reconciliation ---
+
+export async function listExternalRecordsFromFirestore(params?: {
+  branchId?: string;
+  patientId?: string;
+  maxResults?: number;
+}): Promise<ExternalMedicalRecord[]> {
+  if (isFirestoreConfiguredClientOnly()) {
+    return [];
+  }
+  const maxResults = params?.maxResults || 200;
+  try {
+    const constraints: any[] = [orderBy('createdAt', 'desc'), limit(maxResults)];
+    if (params?.patientId) {
+      constraints.unshift(where('patientId', '==', params.patientId));
+    } else if (params?.branchId) {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'externalMedicalRecords'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ExternalMedicalRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'externalMedicalRecords');
+    return [];
+  }
+}
+
+export async function createExternalRecordInFirestore(
+  record: ExternalMedicalRecord,
+  auditEvent?: PatientDocumentAuditEvent
+): Promise<boolean> {
+  try {
+    if (auditEvent) {
+      const batch = writeBatch(db);
+      batch.set(
+        doc(db, 'externalMedicalRecords', record.id),
+        stripUndefinedFields(record)
+      );
+      batch.set(
+        doc(db, 'patientDocumentEvents', auditEvent.id),
+        stripUndefinedFields(auditEvent)
+      );
+      await batch.commit();
+    } else {
+      await setDoc(
+        doc(db, 'externalMedicalRecords', record.id),
+        stripUndefinedFields(record)
+      );
+    }
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.CREATE,
+      `externalMedicalRecords/${record.id}`
+    );
+    return false;
+  }
+}
+
+export async function updateExternalRecordInFirestore(
+  recordId: string,
+  updates: Partial<ExternalMedicalRecord>,
+  auditEvent?: PatientDocumentAuditEvent
+): Promise<boolean> {
+  try {
+    if (auditEvent) {
+      const batch = writeBatch(db);
+      batch.update(
+        doc(db, 'externalMedicalRecords', recordId),
+        stripUndefinedFields(updates)
+      );
+      batch.set(
+        doc(db, 'patientDocumentEvents', auditEvent.id),
+        stripUndefinedFields(auditEvent)
+      );
+      await batch.commit();
+    } else {
+      await updateDoc(
+        doc(db, 'externalMedicalRecords', recordId),
+        stripUndefinedFields(updates)
+      );
+    }
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `externalMedicalRecords/${recordId}`
+    );
+    return false;
+  }
+}
+
+
+
+
+
 

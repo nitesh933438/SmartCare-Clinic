@@ -385,6 +385,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
             <option value="imaging_only">Radiology &amp; Imaging</option>
             <option value="consultation_plus_imaging">Consultation + Imaging</option>
             <option value="procedure_service">Procedures / Labs</option>
+            <option value="vaccination_service">Vaccination / Immunization</option>
             <option value="other_income">Other Income</option>
           </select>
 
@@ -440,6 +441,8 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
                     ? 'Radiology & Imaging'
                     : inv.type === 'consultation_plus_imaging'
                     ? 'Consultation + Imaging'
+                    : inv.type === 'vaccination_service'
+                    ? 'Vaccination / Immunization'
                     : inv.type === 'procedure_service' || inv.type === 'other_income'
                     ? inv.serviceCategory || 'Procedures / Service'
                     : 'Pharmacy Only';

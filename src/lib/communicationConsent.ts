@@ -326,7 +326,10 @@ export function mapNotificationTypeToCategory(
       essentialSecurity: true,
     };
   }
-  if (type === 'follow_up_reminder') {
+  if (
+    type === 'follow_up_reminder' ||
+    type === 'vaccination_next_dose_recommended'
+  ) {
     return {
       commCategory: 'follow_up_reminder',
       prefKey: 'followUpReminders',
@@ -337,7 +340,26 @@ export function mapNotificationTypeToCategory(
   if (
     type === 'new_appointment' ||
     type === 'upcoming_appointment' ||
-    type === 'appointment_cancelled'
+    type === 'appointment_cancelled' ||
+    type === 'vaccination_scheduled' ||
+    type === 'vaccination_cancelled' ||
+    type === 'vaccination_administered' ||
+    type === 'complaint_submitted' ||
+    type === 'complaint_assigned' ||
+    type === 'complaint_status_updated' ||
+    type === 'complaint_clarification_requested' ||
+    type === 'complaint_resolved' ||
+    type === 'complaint_reopened' ||
+    type === 'certificate_pending_approval' ||
+    type === 'certificate_approved' ||
+    type === 'certificate_issued' ||
+    type === 'certificate_revoked' ||
+    type === 'certificate_replaced' ||
+    type === 'external_record_uploaded' ||
+    type === 'external_record_under_review' ||
+    type === 'external_record_accepted' ||
+    type === 'external_record_rejected' ||
+    type === 'external_record_clarification_requested'
   ) {
     return {
       commCategory: 'appointment_reminder',

@@ -66,6 +66,9 @@ const CarePlansPage = lazy(() =>
 const ProceduresPage = lazy(() =>
   import('./pages/ProceduresPage').then((m) => ({ default: m.ProceduresPage }))
 );
+const VaccinationsPage = lazy(() =>
+  import('./pages/VaccinationsPage').then((m) => ({ default: m.VaccinationsPage }))
+);
 const PharmacyPage = lazy(() =>
   import('./pages/PharmacyPage').then((m) => ({ default: m.PharmacyPage }))
 );
@@ -86,6 +89,15 @@ const ExpensesPage = lazy(() =>
 );
 const ReportsPage = lazy(() =>
   import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const ServiceQualityPage = lazy(() =>
+  import('./pages/ServiceQualityPage').then((m) => ({ default: m.ServiceQualityPage }))
+);
+const MedicalCertificatesPage = lazy(() =>
+  import('./pages/MedicalCertificatesPage').then((m) => ({ default: m.MedicalCertificatesPage }))
+);
+const ExternalRecordsPage = lazy(() =>
+  import('./pages/ExternalRecordsPage').then((m) => ({ default: m.ExternalRecordsPage }))
 );
 const StaffPage = lazy(() =>
   import('./pages/StaffPage').then((m) => ({ default: m.StaffPage }))
@@ -351,6 +363,8 @@ const ClinicPortal: React.FC = () => {
         return <CarePlansPage />;
       case 'procedures':
         return <ProceduresPage />;
+      case 'vaccinations':
+        return <VaccinationsPage />;
       case 'pharmacy':
         return <PharmacyPage onNewBill={() => handleOpenNewBill(null)} />;
       case 'medicineInventory':
@@ -365,6 +379,10 @@ const ClinicPortal: React.FC = () => {
         return <ExpensesPage />;
       case 'reports':
         return <ReportsPage />;
+      case 'serviceQuality':
+        return <ServiceQualityPage />;
+      case 'medicalCertificates':
+        return <MedicalCertificatesPage />;
       case 'staffRoles':
         return <StaffPage />;
       case 'auditLogs':

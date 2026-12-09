@@ -26,6 +26,10 @@ import {
   Video,
   Share2,
   Scissors,
+  Syringe,
+  Award,
+  FileCheck,
+  FolderInput,
 } from 'lucide-react';
 
 export type NavModule =
@@ -40,6 +44,7 @@ export type NavModule =
   | 'referrals'
   | 'carePlans'
   | 'procedures'
+  | 'vaccinations'
   | 'pharmacy'
   | 'medicineInventory'
   | 'salesBilling'
@@ -47,6 +52,9 @@ export type NavModule =
   | 'suppliers'
   | 'expenses'
   | 'reports'
+  | 'serviceQuality'
+  | 'medicalCertificates'
+  | 'externalRecords'
   | 'staffRoles'
   | 'auditLogs'
   | 'settings';
@@ -86,6 +94,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'referrals', label: t.nav.referrals, icon: Share2 },
     { id: 'carePlans', label: t.nav.carePlans, icon: Activity },
     { id: 'procedures', label: t.nav.procedures, icon: Scissors },
+    { id: 'vaccinations', label: t.nav.vaccinations, icon: Syringe },
     { id: 'pharmacy', label: t.nav.pharmacy, icon: Pill, badge: totalPharmacyAlerts },
     { id: 'medicineInventory', label: t.nav.medicineInventory, icon: Package },
     { id: 'salesBilling', label: t.nav.salesBilling, icon: Receipt },
@@ -93,6 +102,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'suppliers', label: t.nav.suppliers, icon: Truck },
     { id: 'expenses', label: t.nav.expenses, icon: Wallet },
     { id: 'reports', label: t.nav.reports, icon: BarChart3 },
+    { id: 'serviceQuality', label: t.nav.serviceQuality, icon: Award },
+    { id: 'medicalCertificates', label: t.nav.medicalCertificates, icon: FileCheck },
+    { id: 'externalRecords', label: t.nav.externalRecords, icon: FolderInput },
     { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },

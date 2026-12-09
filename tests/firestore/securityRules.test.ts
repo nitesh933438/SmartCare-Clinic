@@ -2598,7 +2598,808 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       // Delete is denied for all
       await assertFails(deleteDoc(doc(admin, 'clinicalReferrals', 'ref-38-001')));
     });
+
+    it('SECTION M: Vaccination & Immunization Security Rules (Phase 41)', async () => {
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const recep = staffCtx();
+      const pharm = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+      const acct = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+      const unauth = unauthCtx();
+
+      const catalogueDoc = {
+        id: 'vcat-41-hepb',
+        name: 'Recombinant Hepatitis B Vaccine',
+        description: 'Adult Hepatitis B immunization series.',
+        manufacturer: 'Serum Institute of India',
+        targetDisease: 'Hepatitis B',
+        totalDosesInSeries: 3,
+        recommendedIntervalDays: 30,
+        routeOfAdministration: 'Intramuscular',
+        standardSite: 'Left Deltoid',
+        storageTemperatureGuidance: '2°C to 8°C',
+        vaccineChargePaise: 45000,
+        administrationChargePaise: 15000,
+        billingAmountPaise: 60000,
+        linkedMedicineId: 'med-vac-hepb',
+        active: true,
+        doctorApproved: true,
+      };
+
+      // 1. vaccineCatalogue permissions
+      await assertFails(setDoc(doc(recep, 'vaccineCatalogue', 'vcat-41-hepb'), catalogueDoc));
+      await assertFails(setDoc(doc(pharm, 'vaccineCatalogue', 'vcat-41-hepb'), catalogueDoc));
+      await assertFails(setDoc(doc(pat1, 'vaccineCatalogue', 'vcat-41-hepb'), catalogueDoc));
+      await assertSucceeds(setDoc(doc(doctor, 'vaccineCatalogue', 'vcat-41-hepb'), catalogueDoc));
+      await assertSucceeds(getDoc(doc(pat1, 'vaccineCatalogue', 'vcat-41-hepb')));
+      await assertFails(getDoc(doc(unauth, 'vaccineCatalogue', 'vcat-41-hepb')));
+      await assertFails(deleteDoc(doc(admin, 'vaccineCatalogue', 'vcat-41-hepb')));
+
+      const baseVacRecord = {
+        id: 'vac-41-001',
+        vaccinationNumber: 'VAC-2026-4101',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        patientPhone: TEST_USERS.patient1.phone,
+        catalogueItemId: 'vcat-41-hepb',
+        vaccineName: 'Recombinant Hepatitis B Vaccine',
+        targetDisease: 'Hepatitis B',
+        doseNumber: 1,
+        totalDosesInSeries: 3,
+        scheduledDateTime: '2026-12-20T10:00',
+        status: 'Scheduled',
+        branchId: 'branch-main',
+        consentRequired: true,
+        consentObtained: false,
+        safetyChecklist: [
+          { id: 'vchk-1', label: 'Patient Identity Verified', verified: true },
+          { id: 'vchk-5', label: 'Informed Consent Acknowledged', verified: false },
+        ],
+        billingAmountPaise: 60000,
+        billingStatus: 'Unbilled',
+        releasedToPatient: true,
+        createdAt: '2026-12-09T10:00:00Z',
+        createdByUid: TEST_USERS.receptionist.uid,
+        createdByName: 'Anita Desk',
+        updatedAt: '2026-12-09T10:00:00Z',
+      };
+
+      // 2. vaccinationRecords create permissions
+      await assertFails(setDoc(doc(pat1, 'vaccinationRecords', 'vac-41-001'), baseVacRecord));
+      await assertFails(setDoc(doc(acct, 'vaccinationRecords', 'vac-41-001'), baseVacRecord));
+      await assertFails(
+        setDoc(doc(recep, 'vaccinationRecords', 'vac-41-001'), {
+          ...baseVacRecord,
+          status: 'Administered',
+        })
+      );
+      await assertSucceeds(setDoc(doc(recep, 'vaccinationRecords', 'vac-41-001'), baseVacRecord));
+
+      // 3. vaccinationRecords read isolation
+      await assertFails(getDoc(doc(acct, 'vaccinationRecords', 'vac-41-001')));
+      await assertFails(getDoc(doc(pat2, 'vaccinationRecords', 'vac-41-001')));
+      await assertSucceeds(getDoc(doc(pat1, 'vaccinationRecords', 'vac-41-001')));
+      await assertSucceeds(getDoc(doc(doctor, 'vaccinationRecords', 'vac-41-001')));
+
+      // 4. Role boundaries on clinical administration & next-dose recommendations
+      await assertFails(
+        updateDoc(doc(recep, 'vaccinationRecords', 'vac-41-001'), {
+          status: 'Administered',
+          authorizedByDoctorUid: TEST_USERS.doctor.uid,
+          updatedAt: '2026-12-20T10:05:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(pharm, 'vaccinationRecords', 'vac-41-001'), {
+          status: 'Administered',
+          // missing authorizedByDoctorUid
+          updatedAt: '2026-12-20T10:05:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(pharm, 'vaccinationRecords', 'vac-41-001'), {
+          nextDoseRecommended: true,
+          nextDoseRecommendedDate: '2027-01-20',
+          updatedAt: '2026-12-20T10:05:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(pharm, 'vaccinationRecords', 'vac-41-001'), {
+          status: 'Administered',
+          consentObtained: true,
+          batchId: 'batch-hbv-01',
+          batchNumber: 'HBV-01',
+          batchExpiryDate: '2027-06-30',
+          authorizedByDoctorUid: TEST_USERS.doctor.uid,
+          authorizedByDoctorName: TEST_USERS.doctor.name,
+          updatedAt: '2026-12-20T10:05:00Z',
+        })
+      );
+
+      // Doctor sets next-dose recommendation; patient still cannot read Cancelled records
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'vaccinationRecords', 'vac-41-001'), {
+          nextDoseRecommended: true,
+          nextDoseNumber: 2,
+          nextDoseRecommendedDate: '2027-01-20',
+          updatedAt: '2026-12-20T10:06:00Z',
+        })
+      );
+      await assertFails(deleteDoc(doc(admin, 'vaccinationRecords', 'vac-41-001')));
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'vaccinationRecords', 'vac-41-cancelled'), {
+          ...baseVacRecord,
+          id: 'vac-41-cancelled',
+          vaccinationNumber: 'VAC-2026-4102',
+          doseNumber: 2,
+          status: 'Cancelled',
+          releasedToPatient: false,
+        });
+      });
+      await assertFails(getDoc(doc(pat1, 'vaccinationRecords', 'vac-41-cancelled')));
+
+      // 5. Doctor vaccination stockMovements & vaccination_service invoice rules
+      const validMovement = {
+        id: 'mov-vac-41-1',
+        medicineId: 'med-vac-hepb',
+        medicineName: 'Hep-B Engerix Vial',
+        batchId: 'batch-hbv-01',
+        batchNumber: 'HBV-01',
+        movementType: 'Vaccination',
+        delta: -1,
+        referenceType: 'vaccination',
+        referenceId: 'vac-41-001',
+        actorUid: TEST_USERS.doctor.uid,
+        createdAt: '2026-12-20T10:05:00Z',
+        branchId: 'branch-main',
+      };
+      await assertFails(setDoc(doc(recep, 'stockMovements', 'mov-vac-41-recep'), { ...validMovement, id: 'mov-vac-41-recep', actorUid: TEST_USERS.receptionist.uid }));
+      await assertFails(setDoc(doc(doctor, 'stockMovements', 'mov-vac-41-pos'), { ...validMovement, id: 'mov-vac-41-pos', delta: 1 }));
+      await assertSucceeds(setDoc(doc(doctor, 'stockMovements', 'mov-vac-41-1'), validMovement));
+
+      await assertSucceeds(
+        setDoc(doc(recep, 'invoices', 'inv-vac-41-1'), {
+          id: 'inv-vac-41-1',
+          invoiceNumber: 'INV-2026-4101',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          type: 'vaccination_service',
+          vaccinationRecordId: 'vac-41-001',
+          grandTotal: 600,
+          paymentStatus: 'Paid',
+          status: 'Active',
+          branchId: 'branch-main',
+        })
+      );
+    });
+  });
+
+  describe('N. Phase 42 Service Quality, Feedback, Complaints & Internal Note Isolation', () => {
+    it('enforces Admin-only quality governance, patient ownership isolation, internal note separation, and complaint workflow rules', async () => {
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const recep = staffCtx();
+      const pharm = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+      const acct = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+      const unauth = unauthCtx();
+
+      // Seed branch-main & branch-other appointments so ownership rules on appointmentId can be tested
+      await seedScheduledAppointment({
+        appointmentId: 'apt-42-p1',
+        patientDocId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        date: '2026-12-22',
+        time: TIME_1000,
+        tokenNumber: 1,
+      });
+      await seedScheduledAppointment({
+        appointmentId: 'apt-42-p2',
+        patientDocId: TEST_USERS.patient2.patientDocId,
+        patientUid: TEST_USERS.patient2.uid,
+        date: '2026-12-22',
+        time: TIME_1015,
+        tokenNumber: 2,
+      });
+
+      // 1. Governance configs (feedbackConfig, complaintCategories, complaintEscalationPolicies)
+      const fbConfig = {
+        id: 'default',
+        ratingScaleMin: 1,
+        ratingScaleMax: 5,
+        allowOptionalComments: true,
+        maxCommentLength: 1000,
+        throttleWindowMinutes: 15,
+        maxSubmissionsPerWindow: 5,
+        retentionPolicyDays: 1825,
+        updatedAt: '2026-12-09T10:00:00Z',
+        updatedByUid: TEST_USERS.admin.uid,
+        updatedByName: 'Dr. Admin',
+      };
+      const catDoc = {
+        id: 'ccat-waiting',
+        name: 'Waiting Time & Queue',
+        description: 'Queue and consultation wait times.',
+        defaultPriority: 'Medium',
+        active: true,
+        updatedAt: '2026-12-09T10:00:00Z',
+      };
+      const policyDoc = {
+        id: 'cexc-medium',
+        priority: 'Medium',
+        slaResponseHours: 24,
+        slaResolutionHours: 72,
+        autoEscalateToRole: 'Receptionist',
+        active: true,
+        updatedAt: '2026-12-09T10:00:00Z',
+      };
+
+      await assertFails(setDoc(doc(unauth, 'feedbackConfig', 'default'), fbConfig));
+      await assertFails(setDoc(doc(doctor, 'feedbackConfig', 'default'), fbConfig));
+      await assertFails(setDoc(doc(pat1, 'complaintCategories', 'ccat-waiting'), catDoc));
+      await assertFails(setDoc(doc(recep, 'complaintEscalationPolicies', 'cexc-medium'), policyDoc));
+
+      await assertSucceeds(setDoc(doc(admin, 'feedbackConfig', 'default'), fbConfig));
+      await assertSucceeds(setDoc(doc(admin, 'complaintCategories', 'ccat-waiting'), catDoc));
+      await assertSucceeds(setDoc(doc(admin, 'complaintEscalationPolicies', 'cexc-medium'), policyDoc));
+
+      await assertFails(getDoc(doc(unauth, 'feedbackConfig', 'default')));
+      await assertSucceeds(getDoc(doc(pat1, 'feedbackConfig', 'default')));
+      await assertSucceeds(getDoc(doc(doctor, 'complaintCategories', 'ccat-waiting')));
+
+      // 2. Patient Feedback rules (ownership, cross-appointment block, Admin correction unlock)
+      const validFeedback = {
+        id: 'fb-42-1',
+        feedbackNumber: 'FB-2026-4201',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        branchId: 'branch-main',
+        appointmentId: 'apt-42-p1',
+        ratingScaleMax: 5,
+        overallRating: 4,
+        aspectRatings: {
+          appointment_experience: 4,
+          waiting_time: 4,
+          overall_experience: 4,
+        },
+        comments: 'Clear consultation flow.',
+        submissionDate: '2026-12-09',
+        status: 'Submitted',
+        createdAt: '2026-12-09T10:05:00Z',
+        updatedAt: '2026-12-09T10:05:00Z',
+      };
+
+      await assertFails(setDoc(doc(unauth, 'patientFeedback', 'fb-42-1'), validFeedback));
+      // Cross-patient appointment reference rejected
+      await assertFails(
+        setDoc(doc(pat1, 'patientFeedback', 'fb-42-cross'), {
+          ...validFeedback,
+          id: 'fb-42-cross',
+          appointmentId: 'apt-42-p2',
+        })
+      );
+      // Patient cannot self-enable correctionEnabled
+      await assertFails(
+        setDoc(doc(pat1, 'patientFeedback', 'fb-42-corr-abuse'), {
+          ...validFeedback,
+          id: 'fb-42-corr-abuse',
+          correctionEnabled: true,
+        })
+      );
+      await assertSucceeds(setDoc(doc(pat1, 'patientFeedback', 'fb-42-1'), validFeedback));
+
+      // Patient 2 cannot read Patient 1 feedback
+      await assertFails(getDoc(doc(pat2, 'patientFeedback', 'fb-42-1')));
+      await assertSucceeds(getDoc(doc(pat1, 'patientFeedback', 'fb-42-1')));
+      await assertSucceeds(getDoc(doc(recep, 'patientFeedback', 'fb-42-1')));
+
+      // Accountant cannot mark feedback Reviewed; Receptionist can
+      await assertFails(
+        updateDoc(doc(acct, 'patientFeedback', 'fb-42-1'), {
+          status: 'Reviewed',
+          updatedAt: '2026-12-09T10:06:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(recep, 'patientFeedback', 'fb-42-1'), {
+          status: 'Reviewed',
+          updatedAt: '2026-12-09T10:06:00Z',
+        })
+      );
+
+      // Patient 1 cannot modify without Admin unlock
+      await assertFails(
+        updateDoc(doc(pat1, 'patientFeedback', 'fb-42-1'), {
+          overallRating: 5,
+          status: 'Submitted',
+          updatedAt: '2026-12-09T10:07:00Z',
+        })
+      );
+      // Non-admin cannot unlock correction
+      await assertFails(
+        updateDoc(doc(doctor, 'patientFeedback', 'fb-42-1'), {
+          status: 'Correction Enabled',
+          correctionEnabled: true,
+          correctionEnabledByUid: TEST_USERS.doctor.uid,
+          correctionEnabledReason: 'Unauthorized unlock attempt',
+          updatedAt: '2026-12-09T10:08:00Z',
+        })
+      );
+      // Admin unlocks correction; Patient 1 resubmits once and resets correctionEnabled=false
+      await assertSucceeds(
+        updateDoc(doc(admin, 'patientFeedback', 'fb-42-1'), {
+          status: 'Correction Enabled',
+          correctionEnabled: true,
+          correctionEnabledByUid: TEST_USERS.admin.uid,
+          correctionEnabledByName: 'Dr. Admin',
+          correctionEnabledReason: 'Patient tapped wrong waiting time rating.',
+          correctionEnabledAt: '2026-12-09T10:08:00Z',
+          updatedAt: '2026-12-09T10:08:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(pat1, 'patientFeedback', 'fb-42-1'), {
+          overallRating: 5,
+          aspectRatings: { appointment_experience: 5, waiting_time: 5, overall_experience: 5 },
+          status: 'Submitted',
+          correctionEnabled: false,
+          updatedAt: '2026-12-09T10:09:00Z',
+        })
+      );
+
+      // 3. Patient Complaints & Database-Level Internal Notes Isolation
+      const validComplaint = {
+        id: 'cmp-42-1',
+        complaintNumber: 'CMP-2026-4201',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        branchId: 'branch-main',
+        categoryId: 'ccat-waiting',
+        categoryName: 'Waiting Time & Queue',
+        description: 'Consultation token wait time was longer than expected schedule.',
+        relatedServiceType: 'Pharmacy',
+        relatedAppointmentId: 'apt-42-p1',
+        submissionDate: '2026-12-09',
+        priority: 'Medium',
+        status: 'Submitted',
+        reopenCount: 0,
+        internalNotes: [],
+        patientResponses: [],
+        statusHistory: [
+          {
+            id: 'cmph-1',
+            timestamp: '2026-12-09T10:10:00Z',
+            newStatus: 'Submitted',
+            actorUid: TEST_USERS.patient1.uid,
+            actorName: TEST_USERS.patient1.name,
+            actorRole: 'Patient',
+            action: 'Submitted',
+            summary: 'Complaint submitted.',
+          },
+        ],
+        createdAt: '2026-12-09T10:10:00Z',
+        updatedAt: '2026-12-09T10:10:00Z',
+      };
+
+      // Reject non-empty internalNotes on patientComplaints doc
+      await assertFails(
+        setDoc(doc(pat1, 'patientComplaints', 'cmp-42-leak'), {
+          ...validComplaint,
+          id: 'cmp-42-leak',
+          internalNotes: [
+            {
+              id: 'n1',
+              createdAt: '2026-12-09T10:10:00Z',
+              authorUid: TEST_USERS.patient1.uid,
+              authorName: 'Bad',
+              authorRole: 'Receptionist',
+              note: 'Injected note',
+            },
+          ],
+        })
+      );
+      await assertSucceeds(setDoc(doc(pat1, 'patientComplaints', 'cmp-42-1'), validComplaint));
+
+      // Patient 2 and Accountant denied reading non-Billing complaint; Patient 1 and Staff permitted
+      await assertFails(getDoc(doc(pat2, 'patientComplaints', 'cmp-42-1')));
+      await assertFails(getDoc(doc(acct, 'patientComplaints', 'cmp-42-1')));
+      await assertSucceeds(getDoc(doc(pat1, 'patientComplaints', 'cmp-42-1')));
+      await assertSucceeds(getDoc(doc(pharm, 'patientComplaints', 'cmp-42-1')));
+
+      // Seed a Billing complaint -> Accountant CAN read it, still CANNOT update/create internal notes
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'patientComplaints', 'cmp-42-billing'), {
+          ...validComplaint,
+          id: 'cmp-42-billing',
+          complaintNumber: 'CMP-2026-4202',
+          relatedServiceType: 'Billing',
+        });
+      });
+      await assertSucceeds(getDoc(doc(acct, 'patientComplaints', 'cmp-42-billing')));
+      await assertFails(
+        updateDoc(doc(acct, 'patientComplaints', 'cmp-42-billing'), {
+          status: 'Under Review',
+          updatedAt: '2026-12-09T10:11:00Z',
+        })
+      );
+
+      // Internal Notes strictly separated in /complaintInternalNotes
+      const internalNote = {
+        id: 'cnote-42-1',
+        complaintId: 'cmp-42-1',
+        branchId: 'branch-main',
+        createdAt: '2026-12-09T10:12:00Z',
+        authorUid: TEST_USERS.doctor.uid,
+        authorName: TEST_USERS.doctor.name,
+        authorRole: 'Doctor',
+        note: 'Internal staff investigation note: verify morning queue handover.',
+      };
+      await assertFails(setDoc(doc(pat1, 'complaintInternalNotes', 'cnote-p1'), { ...internalNote, id: 'cnote-p1', authorUid: TEST_USERS.patient1.uid }));
+      await assertFails(setDoc(doc(acct, 'complaintInternalNotes', 'cnote-acct'), { ...internalNote, id: 'cnote-acct', authorUid: TEST_USERS.accountant.uid, authorRole: 'Accountant' }));
+      await assertSucceeds(setDoc(doc(doctor, 'complaintInternalNotes', 'cnote-42-1'), internalNote));
+      await assertFails(getDoc(doc(pat1, 'complaintInternalNotes', 'cnote-42-1')));
+      await assertFails(getDoc(doc(acct, 'complaintInternalNotes', 'cnote-42-1')));
+      await assertSucceeds(getDoc(doc(pharm, 'complaintInternalNotes', 'cnote-42-1')));
+
+      // Pharmacist cannot assign complaints; Receptionist can assign
+      await assertFails(
+        updateDoc(doc(pharm, 'patientComplaints', 'cmp-42-1'), {
+          status: 'Assigned',
+          assignedToUid: TEST_USERS.receptionist.uid,
+          assignedToName: 'Anita Desk',
+          assignedToRole: 'Receptionist',
+          assignedAt: '2026-12-09T10:13:00Z',
+          updatedAt: '2026-12-09T10:13:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(recep, 'patientComplaints', 'cmp-42-1'), {
+          status: 'Assigned',
+          assignedToUid: TEST_USERS.receptionist.uid,
+          assignedToName: 'Anita Desk',
+          assignedToRole: 'Receptionist',
+          assignedAt: '2026-12-09T10:13:00Z',
+          updatedAt: '2026-12-09T10:13:00Z',
+        })
+      );
+
+      // Staff clarification request & patient reply (patient cannot tamper priority)
+      await assertSucceeds(
+        updateDoc(doc(recep, 'patientComplaints', 'cmp-42-1'), {
+          status: 'Waiting for Patient',
+          patientResponses: [
+            {
+              id: 'resp-1',
+              createdAt: '2026-12-09T10:14:00Z',
+              authorType: 'Staff',
+              authorDisplayName: 'Receptionist Desk',
+              message: 'Did you check in at Counter 1?',
+              kind: 'clarification_request',
+            },
+          ],
+          updatedAt: '2026-12-09T10:14:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(pat1, 'patientComplaints', 'cmp-42-1'), {
+          priority: 'Urgent',
+          patientResponses: [],
+          updatedAt: '2026-12-09T10:15:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(pat1, 'patientComplaints', 'cmp-42-1'), {
+          status: 'In Progress',
+          patientResponses: [
+            {
+              id: 'resp-1',
+              createdAt: '2026-12-09T10:14:00Z',
+              authorType: 'Staff',
+              authorDisplayName: 'Receptionist Desk',
+              message: 'Did you check in at Counter 1?',
+              kind: 'clarification_request',
+            },
+            {
+              id: 'resp-2',
+              createdAt: '2026-12-09T10:15:00Z',
+              authorType: 'Patient',
+              authorDisplayName: TEST_USERS.patient1.name,
+              message: 'Yes, checked in at 9:45 AM.',
+              kind: 'clarification_reply',
+            },
+          ],
+          statusHistory: [
+            ...validComplaint.statusHistory,
+            {
+              id: 'cmph-2',
+              timestamp: '2026-12-09T10:15:00Z',
+              previousStatus: 'Waiting for Patient',
+              newStatus: 'In Progress',
+              actorUid: TEST_USERS.patient1.uid,
+              actorName: TEST_USERS.patient1.name,
+              actorRole: 'Patient',
+              action: 'Patient Clarification Provided',
+              summary: 'Patient replied.',
+            },
+          ],
+          updatedAt: '2026-12-09T10:15:00Z',
+        })
+      );
+
+      // Resolution requires resolutionSummary >= 5 chars; patient can then reopen with reopenCount + 1
+      await assertFails(
+        updateDoc(doc(recep, 'patientComplaints', 'cmp-42-1'), {
+          status: 'Resolved',
+          updatedAt: '2026-12-09T10:16:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(recep, 'patientComplaints', 'cmp-42-1'), {
+          status: 'Resolved',
+          resolutionSummary: 'Token call display calibrated with reception team.',
+          resolvedAt: '2026-12-09T10:16:00Z',
+          resolvedByUid: TEST_USERS.receptionist.uid,
+          resolvedByName: 'Anita Desk',
+          updatedAt: '2026-12-09T10:16:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(pat1, 'patientComplaints', 'cmp-42-1'), {
+          status: 'Reopened',
+          reopenCount: 0, // must increment
+          updatedAt: '2026-12-09T10:17:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(pat1, 'patientComplaints', 'cmp-42-1'), {
+          status: 'Reopened',
+          reopenCount: 1,
+          updatedAt: '2026-12-09T10:17:00Z',
+        })
+      );
+
+      // 4. Delete denied across all Phase 42 collections even for Admin
+      await assertFails(deleteDoc(doc(admin, 'feedbackConfig', 'default')));
+      await assertFails(deleteDoc(doc(admin, 'complaintCategories', 'ccat-waiting')));
+      await assertFails(deleteDoc(doc(admin, 'complaintEscalationPolicies', 'cexc-medium')));
+      await assertFails(deleteDoc(doc(admin, 'patientFeedback', 'fb-42-1')));
+      await assertFails(deleteDoc(doc(admin, 'patientComplaints', 'cmp-42-1')));
+      await assertFails(deleteDoc(doc(admin, 'complaintInternalNotes', 'cnote-42-1')));
+
+      // 5. Privacy-safe service_quality notifications for verified active patients
+      await assertSucceeds(
+        setDoc(doc(pat1, 'notifications', 'notif-sq-p1'), {
+          title: 'Complaint Submitted',
+          message: 'Your complaint CMP-2026-4201 has been logged.',
+          type: 'complaint_submitted',
+          category: 'service_quality',
+          recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+          recipientUid: TEST_USERS.patient1.uid,
+          readByUids: [],
+          createdByUid: TEST_USERS.patient1.uid,
+          createdAt: '2026-12-09T10:18:00Z',
+        })
+      );
+      await assertFails(
+        setDoc(doc(pat1, 'notifications', 'notif-sq-cross'), {
+          title: 'Tamper Notice',
+          message: 'Cross-patient notification attempt.',
+          type: 'complaint_resolved',
+          category: 'service_quality',
+          recipientRoles: [],
+          recipientUid: TEST_USERS.patient2.uid,
+          readByUids: [],
+          createdByUid: TEST_USERS.patient1.uid,
+          createdAt: '2026-12-09T10:18:00Z',
+        })
+      );
+      await assertSucceeds(getDoc(doc(pat1, 'notifications', 'notif-sq-p1')));
+    });
+  });
+
+  describe('O. Phase 43: Medical Certificates & Clinical Document Issuance Security Rules', () => {
+    const adminCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+    const doctorCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+    const recepCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.receptionist.uid, {
+          email: TEST_USERS.receptionist.email,
+          email_verified: true,
+        })
+      );
+    const patient1Ctx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient1.uid, {
+          email: TEST_USERS.patient1.email,
+          email_verified: true,
+        })
+      );
+
+    it('enforces Admin-only templates, Doctor-only certificate issuance/approval/revocation, and patient isolation', async () => {
+      const admin = adminCtx();
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const pat1 = patient1Ctx();
+
+      // 1. Certificate templates: Admin creates, others denied write
+      await assertSucceeds(
+        setDoc(doc(admin, 'certificateTemplates', 'cert-tpl-test'), {
+          id: 'cert-tpl-test',
+          certificateType: 'Medical Certificate',
+          title: 'Test Template',
+          description: 'Valid description for testing template rules.',
+          active: true,
+        })
+      );
+      await assertFails(
+        setDoc(doc(doctor, 'certificateTemplates', 'cert-tpl-doc-try'), {
+          id: 'cert-tpl-doc-try',
+          certificateType: 'Medical Certificate',
+          title: 'Doctor Template',
+          description: 'Doctor attempt.',
+          active: true,
+        })
+      );
+
+      // Seed consultation for certificate tests
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'consultations', 'cons-43-1'), {
+          id: 'cons-43-1',
+          patientId: TEST_USERS.patient1.patientDocId,
+          patientName: TEST_USERS.patient1.name,
+          doctorId: TEST_DOCTORS.sharma.id,
+          doctorName: TEST_DOCTORS.sharma.name,
+          date: '2026-07-01',
+          diagnosis: 'Checkup',
+          branchId: 'branch-main',
+        });
+      });
+
+      const validCert = {
+        id: 'cert-43-1',
+        certificateReference: 'CERT-2026-999X1Y2',
+        verificationCode: 'X1Y2Z3',
+        versionNumber: 1,
+        certificateType: 'Medical Certificate',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        consultationId: 'cons-43-1',
+        branchId: 'branch-main',
+        clinicName: 'SmartCare Clinic',
+        doctorUid: TEST_USERS.doctor.uid,
+        doctorName: TEST_USERS.doctor.name,
+        status: 'Draft',
+        issueDate: '2026-07-01',
+        clinicalStatements: 'Patient attended clinical examination and is advised outpatient care.',
+        history: [
+          {
+            id: 'h-1',
+            timestamp: '2026-07-01T10:00:00Z',
+            action: 'Draft Created',
+            newStatus: 'Draft',
+            actorUid: TEST_USERS.doctor.uid,
+            actorName: TEST_USERS.doctor.name,
+            actorRole: 'Doctor',
+            summary: 'Created draft.',
+          },
+        ],
+        createdAt: '2026-07-01T10:00:00Z',
+        createdByUid: TEST_USERS.doctor.uid,
+      };
+
+      // 2. Doctor creates draft successfully; Receptionist denied create
+      await assertFails(
+        setDoc(doc(recep, 'medicalCertificates', 'cert-43-recep'), {
+          ...validCert,
+          id: 'cert-43-recep',
+        })
+      );
+      await assertSucceeds(
+        setDoc(doc(doctor, 'medicalCertificates', 'cert-43-1'), validCert)
+      );
+
+      // 3. Patient cannot read draft
+      await assertFails(getDoc(doc(pat1, 'medicalCertificates', 'cert-43-1')));
+
+      // 4. Issue certificate
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'medicalCertificates', 'cert-43-1'), {
+          status: 'Issued',
+          issuedAt: '2026-07-01T10:05:00Z',
+          issuedByUid: TEST_USERS.doctor.uid,
+          issuedByName: TEST_USERS.doctor.name,
+          documentId: 'doc-43-1',
+          storageObjectKey: 'path/to/doc.pdf',
+          pdfSha256: 'f'.repeat(64),
+          updatedAt: '2026-07-01T10:05:00Z',
+        })
+      );
+
+      // Patient can now read issued certificate
+      await assertSucceeds(getDoc(doc(pat1, 'medicalCertificates', 'cert-43-1')));
+
+      // 5. Verification collection test: signed in user can get verification doc, list is denied
+      await assertSucceeds(
+        setDoc(doc(doctor, 'certificateVerifications', 'CERT-2026-999X1Y2'), {
+          id: 'CERT-2026-999X1Y2',
+          certificateReference: 'CERT-2026-999X1Y2',
+          verificationCodeHash: 'e'.repeat(64),
+          validityStatus: 'Valid',
+          revoked: false,
+          certificateType: 'Medical Certificate',
+          clinicName: 'SmartCare Clinic',
+          branchId: 'branch-main',
+          issueDate: '2026-07-01',
+          issuedByUid: TEST_USERS.doctor.uid,
+          updatedAt: '2026-07-01T10:05:00Z',
+        })
+      );
+      await assertSucceeds(getDoc(doc(pat1, 'certificateVerifications', 'CERT-2026-999X1Y2')));
+    });
   });
 });
+
+
 
 

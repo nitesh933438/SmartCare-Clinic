@@ -24,12 +24,14 @@ import {
   ClipboardPlus,
   FlaskConical,
   Scan,
+  Syringe,
 } from 'lucide-react';
 import { computeDiagnosticOrderTotalsPaise } from '../../lib/laboratory';
 import {
   computeImagingOrderTotalsPaise,
   validateImagingOrderForBilling,
 } from '../../lib/radiology';
+import { buildVaccinationBillingPayload } from '../../lib/vaccinations';
 
 interface NewBillingModalProps {
   isOpen: boolean;
@@ -53,6 +55,8 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
     dispensings,
     diagnosticOrders,
     imagingOrders,
+    vaccinationRecords,
+    vaccineCatalogue,
     invoices,
     doctors,
     branches,
@@ -98,6 +102,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const [serviceFee, setServiceFee] = useState<number>(850);
   const [selectedDiagOrderId, setSelectedDiagOrderId] = useState<string>('');
   const [selectedImagingOrderId, setSelectedImagingOrderId] = useState<string>('');
+  const [selectedVaccinationId, setSelectedVaccinationId] = useState<string>('');
 
   const getBranchUsableStock = (medicineId: string, branchId: string = billingBranchId): number => {
     const medBatches = medicineBatches.filter((b) => b.medicineId === medicineId);
@@ -162,6 +167,7 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const isImagingOnlyFlow = billingType === 'imaging_only';
   const isConsultPlusImagingFlow = billingType === 'consultation_plus_imaging';
   const isImagingOrderFlow = isImagingOnlyFlow || isConsultPlusImagingFlow;
+  const isVaccinationFlow = billingType === 'vaccination_service';
   const isServiceFlow = billingType === 'procedure_service' || billingType === 'other_income';
   const showDoctorFields =
     billingType === 'both' || billingType === 'consultation_only' || isConsultPlusImagingFlow;
@@ -201,6 +207,34 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
       resolveRecordBranchId(selectedImagingOrder.performingBranchId) !== billingBranchId &&
       resolveRecordBranchId(selectedImagingOrder.orderingBranchId) !== billingBranchId
   );
+
+  const unbilledVaccinations = vaccinationRecords.filter(
+    (v) =>
+      v.status !== 'Cancelled' &&
+      v.billingStatus !== 'Billed' &&
+      v.billingStatus !== 'Waived' &&
+      (isWalkIn || !currentPatient ? true : v.patientId === currentPatient.id)
+  );
+  const selectedVaccination =
+    vaccinationRecords.find((v) => v.id === selectedVaccinationId) || null;
+  const vacBillingPayload = useMemoVaccinationPayload(
+    selectedVaccination,
+    vaccineCatalogue
+  );
+  function useMemoVaccinationPayload(
+    rec: typeof selectedVaccination,
+    cat: typeof vaccineCatalogue
+  ) {
+    if (!rec) return null;
+    try {
+      return buildVaccinationBillingPayload({
+        record: rec,
+        catalogueItem: cat.find((c) => c.id === rec.catalogueItemId) || null,
+      });
+    } catch {
+      return null;
+    }
+  }
 
   const handleAddItem = (medicineId: string) => {
     setError(null);
@@ -275,12 +309,19 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
   const servicePaise = isServiceFlow ? Math.max(0, toPaise(serviceFee)) : 0;
   const diagSubtotalPaise = isDiagnosticOrderFlow && diagTotals ? diagTotals.subtotalPaise : 0;
   const imgSubtotalPaise = isImagingOrderFlow && imgTotals ? imgTotals.subtotalPaise : 0;
+  const vacSubtotalPaise =
+    isVaccinationFlow && vacBillingPayload ? vacBillingPayload.totalAmountPaise : 0;
   const medsSubtotalPaise = showMedicineFields
     ? items.reduce((sum, item) => sum + toPaise(item.total), 0)
     : 0;
 
   const subtotalPaise =
-    consultPaise + servicePaise + diagSubtotalPaise + imgSubtotalPaise + medsSubtotalPaise;
+    consultPaise +
+    servicePaise +
+    diagSubtotalPaise +
+    imgSubtotalPaise +
+    vacSubtotalPaise +
+    medsSubtotalPaise;
   const medsTaxPaise = showMedicineFields
     ? items.reduce(
         (sum, item) => sum + Math.round((toPaise(item.total) * (item.taxPercent ?? 0)) / 100),
@@ -333,6 +374,17 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
       });
       if (!imgValidation.valid) {
         setError(imgValidation.reason || 'Imaging order cannot be billed.');
+        return;
+      }
+    }
+
+    if (isVaccinationFlow) {
+      if (!selectedVaccination || !vacBillingPayload) {
+        setError('Please select an unbilled vaccination record to invoice.');
+        return;
+      }
+      if (isWalkIn) {
+        setError('Vaccination invoices must be linked to the scheduled registered patient.');
         return;
       }
     }
@@ -395,6 +447,8 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
         ? 'consultation_plus_imaging'
         : isImagingOnlyFlow
         ? 'imaging_only'
+        : isVaccinationFlow
+        ? 'vaccination_service'
         : isServiceFlow && serviceCategory === 'Other Clinic Income'
         ? 'other_income'
         : isServiceFlow
@@ -412,13 +466,19 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
           ? selectedDiagOrder?.doctorName
           : isImagingOnlyFlow
           ? selectedImagingOrder?.doctorName
+          : isVaccinationFlow
+          ? selectedVaccination?.doctorName || selectedVaccination?.authorizedByDoctorName
           : showDoctorFields || isServiceFlow
           ? doctorName
           : undefined,
-        consultationFee: fromPaise(consultPaise),
+        consultationFee: isVaccinationFlow && vacBillingPayload
+          ? vacBillingPayload.administrationChargeInr
+          : fromPaise(consultPaise),
         serviceCategory:
           isDiagnosticOrderFlow || isImagingOrderFlow
             ? 'Diagnostic/Service Charges'
+            : isVaccinationFlow
+            ? 'Procedures'
             : isServiceFlow
             ? serviceCategory
             : undefined,
@@ -427,6 +487,8 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
             ? diagTotals.description
             : isImagingOrderFlow && imgTotals
             ? imgTotals.description
+            : isVaccinationFlow && vacBillingPayload
+            ? vacBillingPayload.lineSummary
             : isServiceFlow
             ? serviceDescription.trim()
             : undefined,
@@ -435,6 +497,8 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
             ? diagTotals.subtotal
             : isImagingOrderFlow && imgTotals
             ? imgTotals.subtotal
+            : isVaccinationFlow && vacBillingPayload
+            ? vacBillingPayload.vaccineChargeInr
             : isServiceFlow
             ? fromPaise(servicePaise)
             : undefined,
@@ -460,6 +524,10 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
           isDiagnosticOrderFlow && selectedDiagOrder ? selectedDiagOrder.id : undefined,
         imagingOrderId:
           isImagingOrderFlow && selectedImagingOrder ? selectedImagingOrder.id : undefined,
+        vaccinationRecordId:
+          isVaccinationFlow && selectedVaccination ? selectedVaccination.id : undefined,
+        idempotencyKey:
+          isVaccinationFlow && vacBillingPayload ? vacBillingPayload.idempotencyKey : undefined,
         allowCrossBranch: isAdmin ? allowCrossBranch : false,
       });
 
@@ -633,6 +701,25 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                   <span>Procedures</span>
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">ECG, Dressing, Fees</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsWalkIn(false);
+                  setBillingType('vaccination_service');
+                }}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  isVaccinationFlow
+                    ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/30 text-teal-900 dark:text-teal-200 ring-1 ring-teal-600'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-semibold text-xs">
+                  <Syringe className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span>Vaccination</span>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">Vaccine + Admin</p>
               </button>
             </div>
           </div>
@@ -991,6 +1078,48 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
             </div>
           )}
 
+          {/* 3E. Linked Vaccination Record Selector */}
+          {isVaccinationFlow && (
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Select Unbilled Vaccination Record *
+                </label>
+                <select
+                  value={selectedVaccinationId}
+                  onChange={(e) => {
+                    const vId = e.target.value;
+                    setSelectedVaccinationId(vId);
+                    const rec = vaccinationRecords.find((v) => v.id === vId);
+                    if (rec) {
+                      setIsWalkIn(false);
+                      setSelectedPatientId(rec.patientId);
+                      setBillingBranchId(resolveRecordBranchId(rec.branchId));
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  <option value="">Select vaccination dose...</option>
+                  {unbilledVaccinations.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.vaccinationNumber} · {v.patientName} · {v.vaccineName} (Dose {v.doseNumber}/{v.totalDosesInSeries}) · ₹{(v.billingAmountPaise / 100).toFixed(2)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {selectedVaccination && vacBillingPayload && (
+                <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px] space-y-1">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    {vacBillingPayload.lineSummary}
+                  </div>
+                  <div className="text-slate-500">
+                    Vaccine Fee: ₹{vacBillingPayload.vaccineChargeInr.toFixed(2)} · Administration Fee: ₹{vacBillingPayload.administrationChargeInr.toFixed(2)}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 3B. Procedure / Diagnostic / Other Service Fields */}
           {isServiceFlow && (
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1228,6 +1357,12 @@ export const NewBillingModal: React.FC<NewBillingModalProps> = ({
                 <div className="flex justify-between text-slate-500">
                   <span>Radiology &amp; Imaging:</span>
                   <span className="tabular-nums">₹{fromPaise(imgSubtotalPaise).toFixed(2)}</span>
+                </div>
+              )}
+              {isVaccinationFlow && vacBillingPayload && (
+                <div className="flex justify-between text-slate-500">
+                  <span>Vaccination &amp; Administration:</span>
+                  <span className="tabular-nums">₹{fromPaise(vacSubtotalPaise).toFixed(2)}</span>
                 </div>
               )}
               {isServiceFlow && (

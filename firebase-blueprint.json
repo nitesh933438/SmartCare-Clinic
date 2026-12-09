@@ -169,7 +169,7 @@
         "invoiceNumber": { "type": "string", "maxLength": 64 },
         "date": { "type": "string", "maxLength": 32 },
         "time": { "type": "string", "maxLength": 32 },
-        "type": { "type": "string", "enum": ["medicine_only", "consultation_only", "both", "procedure_service", "other_income", "diagnostic_only", "imaging_only", "consultation_plus_imaging"] },
+        "type": { "type": "string", "enum": ["medicine_only", "consultation_only", "both", "procedure_service", "other_income", "diagnostic_only", "imaging_only", "consultation_plus_imaging", "vaccination_service"] },
         "patientId": { "type": "string", "maxLength": 64 },
         "patientName": { "type": "string", "maxLength": 128 },
         "patientPhone": { "type": "string", "maxLength": 32 },
@@ -195,6 +195,7 @@
         "dispensingId": { "type": "string", "maxLength": 128 },
         "diagnosticOrderId": { "type": "string", "maxLength": 128 },
         "imagingOrderId": { "type": "string", "maxLength": 128 },
+        "vaccinationRecordId": { "type": "string", "maxLength": 128 },
         "idempotencyKey": { "type": "string", "maxLength": 128 },
         "returnedQtyByItem": { "type": "object" },
         "branchId": { "type": "string", "maxLength": 64 }
@@ -1752,6 +1753,309 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "carePlanNumber", "patientId", "patientName", "consultationId", "doctorId", "doctorName", "branchId", "department", "creationDate", "plannedReviewDate", "status", "objectives", "careInstructions", "lifestyleGuidance", "progressUpdates", "versionHistory", "createdAt", "createdByUid", "createdByName", "updatedAt"]
+    },
+    "VaccineCatalogueItem": {
+      "title": "VaccineCatalogueItem",
+      "description": "Doctor-approved clinic vaccine catalogue entry with series metadata, storage guidance, and integer paise fees",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 1024 },
+        "manufacturer": { "type": "string", "maxLength": 128 },
+        "targetDisease": { "type": "string", "maxLength": 128 },
+        "totalDosesInSeries": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "recommendedIntervalDays": { "type": "integer", "minimum": 0 },
+        "minAgeDays": { "type": "integer", "minimum": 0 },
+        "maxAgeDays": { "type": "integer", "minimum": 0 },
+        "eligibilityNotes": { "type": "string", "maxLength": 1024 },
+        "storageTemperatureGuidance": { "type": "string", "maxLength": 256 },
+        "routeOfAdministration": { "type": "string", "enum": ["Intramuscular", "Subcutaneous", "Intradermal", "Oral", "Intranasal"] },
+        "standardSite": { "type": "string", "maxLength": 128 },
+        "linkedMedicineId": { "type": "string", "maxLength": 128 },
+        "vaccineChargePaise": { "type": "integer", "minimum": 0 },
+        "administrationChargePaise": { "type": "integer", "minimum": 0 },
+        "billingAmountPaise": { "type": "integer", "minimum": 0 },
+        "doctorApproved": { "type": "boolean" },
+        "reviewedByDoctorUid": { "type": "string", "maxLength": 128 },
+        "reviewedByDoctorName": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "manufacturer", "targetDisease", "totalDosesInSeries", "routeOfAdministration", "standardSite", "storageTemperatureGuidance", "billingAmountPaise", "active"]
+    },
+    "VaccinationRecord": {
+      "title": "VaccinationRecord",
+      "description": "Patient immunization record tracking scheduling, consent grant/withdrawal, safety checklist, FEFO batch administration, next-dose recommendations, and billing",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "vaccinationNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "patientPhone": { "type": "string", "maxLength": 32 },
+        "catalogueItemId": { "type": "string", "maxLength": 128 },
+        "vaccineName": { "type": "string", "maxLength": 128 },
+        "targetDisease": { "type": "string", "maxLength": 128 },
+        "doseNumber": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "totalDosesInSeries": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "scheduledDateTime": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Scheduled", "Confirmed", "Administered", "Missed", "Cancelled"] },
+        "doctorId": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "linkedAppointmentId": { "type": "string", "maxLength": 128 },
+        "medicineId": { "type": "string", "maxLength": 128 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "batchNumber": { "type": "string", "maxLength": 64 },
+        "batchExpiryDate": { "type": "string", "maxLength": 32 },
+        "manufacturer": { "type": "string", "maxLength": 128 },
+        "administeredAt": { "type": "string", "maxLength": 64 },
+        "administeredByUid": { "type": "string", "maxLength": 128 },
+        "administeredByName": { "type": "string", "maxLength": 128 },
+        "administeredByRole": { "type": "string", "maxLength": 64 },
+        "administrationSite": { "type": "string", "maxLength": 128 },
+        "route": { "type": "string", "enum": ["Intramuscular", "Subcutaneous", "Intradermal", "Oral", "Intranasal"] },
+        "doseVolumeMl": { "type": "string", "maxLength": 32 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "authorizedByDoctorUid": { "type": "string", "maxLength": 128 },
+        "authorizedByDoctorName": { "type": "string", "maxLength": 128 },
+        "authorizedAt": { "type": "string", "maxLength": 64 },
+        "consentRequired": { "type": "boolean" },
+        "consentObtained": { "type": "boolean" },
+        "consentWithdrawn": { "type": "boolean" },
+        "consentObtainedAt": { "type": "string", "maxLength": 64 },
+        "consentWithdrawnAt": { "type": "string", "maxLength": 64 },
+        "consentId": { "type": "string", "maxLength": 128 },
+        "consentAcknowledgedBy": { "type": "string", "maxLength": 128 },
+        "consentRelationship": { "type": "string", "enum": ["Self", "Parent", "Guardian"] },
+        "consentHistory": { "type": "array" },
+        "safetyChecklist": { "type": "array" },
+        "screeningObservations": { "type": "string", "maxLength": 1024 },
+        "clinicalNotes": { "type": "string", "maxLength": 1024 },
+        "nextDoseRecommended": { "type": "boolean" },
+        "nextDoseNumber": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "nextDoseRecommendedDate": { "type": "string", "maxLength": 32 },
+        "nextDoseDoctorNotes": { "type": "string", "maxLength": 1024 },
+        "vaccineChargePaise": { "type": "integer", "minimum": 0 },
+        "administrationChargePaise": { "type": "integer", "minimum": 0 },
+        "billingAmountPaise": { "type": "integer", "minimum": 0 },
+        "billingStatus": { "type": "string", "enum": ["Unbilled", "Billed", "Waived", "Cancelled", "Refunded"] },
+        "billedInvoiceId": { "type": "string", "maxLength": 128 },
+        "billedInvoiceNumber": { "type": "string", "maxLength": 64 },
+        "cancellationReason": { "type": "string", "maxLength": 512 },
+        "amendmentHistory": { "type": "array" },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "releasedToPatient": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "vaccinationNumber", "patientId", "patientName", "catalogueItemId", "vaccineName", "targetDisease", "doseNumber", "totalDosesInSeries", "scheduledDateTime", "status", "branchId", "consentRequired", "consentObtained", "safetyChecklist", "billingAmountPaise", "billingStatus", "releasedToPatient", "createdAt", "createdByUid", "createdByName", "updatedAt"]
+    },
+    "FeedbackConfig": {
+      "title": "FeedbackConfig",
+      "description": "Admin-managed patient feedback rating scale, comment, throttling, and retention governance configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["default"] },
+        "ratingScaleMin": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "ratingScaleMax": { "type": "integer", "minimum": 3, "maximum": 10 },
+        "allowOptionalComments": { "type": "boolean" },
+        "maxCommentLength": { "type": "integer", "minimum": 50, "maximum": 2000 },
+        "throttleWindowMinutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
+        "maxSubmissionsPerWindow": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "retentionPolicyDays": { "type": "integer", "minimum": 30, "maximum": 3650 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "ratingScaleMin", "ratingScaleMax", "allowOptionalComments", "maxCommentLength", "throttleWindowMinutes", "maxSubmissionsPerWindow", "retentionPolicyDays", "updatedAt"]
+    },
+    "ComplaintCategoryConfig": {
+      "title": "ComplaintCategoryConfig",
+      "description": "Admin-configured patient complaint category definitions and default priorities",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 512 },
+        "defaultPriority": { "type": "string", "enum": ["Low", "Medium", "High", "Urgent"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "name", "description", "defaultPriority", "active", "updatedAt"]
+    },
+    "ComplaintEscalationPolicy": {
+      "title": "ComplaintEscalationPolicy",
+      "description": "Admin-configured SLA response, resolution windows, and auto-escalation role rules per complaint priority",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Urgent"] },
+        "slaResponseHours": { "type": "number", "minimum": 1, "maximum": 720 },
+        "slaResolutionHours": { "type": "number", "minimum": 1, "maximum": 2160 },
+        "autoEscalateToRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "priority", "slaResponseHours", "slaResolutionHours", "autoEscalateToRole", "active", "updatedAt"]
+    },
+    "PatientFeedbackRecord": {
+      "title": "PatientFeedbackRecord",
+      "description": "Patient-owned experience ratings and optional comments across appointments, waiting times, reception, pharmacy, and clinic visits",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "feedbackNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "appointmentId": { "type": "string", "maxLength": 128 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "ratingScaleMax": { "type": "integer", "minimum": 3, "maximum": 10 },
+        "overallRating": { "type": "number", "minimum": 1, "maximum": 10 },
+        "aspectRatings": { "type": "object" },
+        "comments": { "type": "string", "maxLength": 2000 },
+        "submissionDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Submitted", "Reviewed", "Correction Enabled", "Archived"] },
+        "correctionEnabled": { "type": "boolean" },
+        "correctionEnabledByUid": { "type": "string", "maxLength": 128 },
+        "correctionEnabledByName": { "type": "string", "maxLength": 128 },
+        "correctionEnabledReason": { "type": "string", "maxLength": 512 },
+        "correctionEnabledAt": { "type": "string", "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "feedbackNumber", "patientId", "patientUid", "branchId", "ratingScaleMax", "overallRating", "aspectRatings", "submissionDate", "status", "createdAt", "updatedAt"]
+    },
+    "PatientComplaintRecord": {
+      "title": "PatientComplaintRecord",
+      "description": "Patient complaint lifecycle record tracking assignment, SLA, escalations, patient-visible responses, and resolution history without exposing staff internal notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "complaintNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "relatedServiceType": { "type": "string", "enum": ["Appointment", "Reception", "Pharmacy", "Billing", "Laboratory", "General"] },
+        "relatedAppointmentId": { "type": "string", "maxLength": 128 },
+        "relatedReferenceId": { "type": "string", "maxLength": 128 },
+        "submissionDate": { "type": "string", "maxLength": 32 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Urgent"] },
+        "status": { "type": "string", "enum": ["Submitted", "Under Review", "Assigned", "In Progress", "Waiting for Patient", "Resolved", "Closed", "Reopened"] },
+        "slaDueAt": { "type": "string", "maxLength": 64 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 128 },
+        "assignedToRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "assignedAt": { "type": "string", "maxLength": 64 },
+        "escalated": { "type": "boolean" },
+        "escalatedAt": { "type": "string", "maxLength": 64 },
+        "escalatedReason": { "type": "string", "maxLength": 512 },
+        "escalatedByUid": { "type": "string", "maxLength": 128 },
+        "resolutionSummary": { "type": "string", "maxLength": 2000 },
+        "resolvedAt": { "type": "string", "maxLength": 64 },
+        "resolvedByUid": { "type": "string", "maxLength": 128 },
+        "resolvedByName": { "type": "string", "maxLength": 128 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "reopenCount": { "type": "integer", "minimum": 0 },
+        "retentionUntil": { "type": "string", "maxLength": 64 },
+        "internalNotes": { "type": "array" },
+        "patientResponses": { "type": "array" },
+        "statusHistory": { "type": "array" },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "complaintNumber", "patientId", "patientUid", "branchId", "categoryId", "categoryName", "description", "submissionDate", "priority", "status", "reopenCount", "internalNotes", "patientResponses", "statusHistory", "createdAt", "updatedAt"]
+    },
+    "ComplaintInternalNoteRecord": {
+      "title": "ComplaintInternalNoteRecord",
+      "description": "Strictly staff-only internal investigation notes isolated from patient-readable complaint documents",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "complaintId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 128 },
+        "authorRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "note": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["id", "complaintId", "branchId", "createdAt", "authorUid", "authorName", "authorRole", "note"]
+    },
+    "CertificateTemplateConfig": {
+      "title": "CertificateTemplateConfig",
+      "description": "Configurable certificate templates and guidelines",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "certificateType": { "type": "string" },
+        "title": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 512 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "certificateType", "title", "active"]
+    },
+    "MedicalCertificateRecord": {
+      "title": "MedicalCertificateRecord",
+      "description": "Doctor-authorized medical certificates and clinical document records",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "certificateReference": { "type": "string", "maxLength": 64 },
+        "verificationCode": { "type": "string", "maxLength": 32 },
+        "versionNumber": { "type": "number" },
+        "certificateType": { "type": "string" },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 128 },
+        "consultationId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "clinicName": { "type": "string", "maxLength": 128 },
+        "doctorUid": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Draft", "Pending Doctor Approval", "Approved", "Issued", "Revoked"] },
+        "issueDate": { "type": "string", "maxLength": 32 },
+        "clinicalStatements": { "type": "string", "maxLength": 2000 },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "certificateReference", "verificationCode", "versionNumber", "certificateType", "patientId", "patientName", "branchId", "doctorUid", "doctorName", "status", "issueDate", "clinicalStatements", "history"]
+    },
+    "CertificateVerificationRecord": {
+      "title": "CertificateVerificationRecord",
+      "description": "Zero-PII verification lookup records keyed by reference ID",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "certificateReference": { "type": "string", "maxLength": 64 },
+        "verificationCodeHash": { "type": "string", "maxLength": 128 },
+        "validityStatus": { "type": "string", "enum": ["Valid", "Revoked", "Superseded"] },
+        "revoked": { "type": "boolean" },
+        "certificateType": { "type": "string" },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "issueDate": { "type": "string", "maxLength": 32 },
+        "issuedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "certificateReference", "verificationCodeHash", "validityStatus", "revoked", "certificateType", "branchId", "issueDate", "issuedByUid"]
     }
   },
   "firestore": {
@@ -2026,6 +2330,50 @@
     "/clinicalCarePlans/{planId}": {
       "schema": { "$ref": "#/entities/ClinicalCarePlan" },
       "description": "Doctor-authorized longitudinal care plans with treatment objectives, self-care guidance, and progress tracking"
+    },
+    "/vaccineCatalogue/{itemId}": {
+      "schema": { "$ref": "#/entities/VaccineCatalogueItem" },
+      "description": "Doctor-approved vaccine catalogue configurations, series parameters, cold-chain guidance, and split integer-paise fees"
+    },
+    "/vaccinationRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/VaccinationRecord" },
+      "description": "Patient vaccination scheduling, informed consent history, pre-admin safety checklists, FEFO batch deductions, next-dose recommendations, and portal-safe isolation"
+    },
+    "/feedbackConfig/{configId}": {
+      "schema": { "$ref": "#/entities/FeedbackConfig" },
+      "description": "Admin-managed patient feedback rating scale, throttling, and retention governance settings"
+    },
+    "/complaintCategories/{categoryId}": {
+      "schema": { "$ref": "#/entities/ComplaintCategoryConfig" },
+      "description": "Configurable patient complaint categories and default SLA priorities"
+    },
+    "/complaintEscalationPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/ComplaintEscalationPolicy" },
+      "description": "Priority-level SLA response/resolution targets and auto-escalation policies"
+    },
+    "/patientFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/PatientFeedbackRecord" },
+      "description": "Patient-owned feedback submissions with duplicate-submission locking and Admin-only correction workflow"
+    },
+    "/patientComplaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/PatientComplaintRecord" },
+      "description": "Patient complaints with lifecycle status history and patient-visible clarifications/resolutions (internal notes isolated out)"
+    },
+    "/complaintInternalNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/ComplaintInternalNoteRecord" },
+      "description": "Staff-only internal complaint investigation notes (patients and Accountant denied)"
+    },
+    "/certificateTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/CertificateTemplateConfig" },
+      "description": "Admin-configured medical certificate templates and guidance guidelines"
+    },
+    "/medicalCertificates/{certificateId}": {
+      "schema": { "$ref": "#/entities/MedicalCertificateRecord" },
+      "description": "Doctor-authorized medical certificates, sick leave records, versioned replacements, and revocations"
+    },
+    "/certificateVerifications/{referenceId}": {
+      "schema": { "$ref": "#/entities/CertificateVerificationRecord" },
+      "description": "Zero-PII rate-limited verification records keyed by certificate reference"
     }
   }
 }

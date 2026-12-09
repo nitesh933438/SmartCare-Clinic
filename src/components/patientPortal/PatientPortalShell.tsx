@@ -5,17 +5,23 @@ import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   Appointment,
+  ComplaintPriority,
+  ComplaintRelatedServiceType,
   ConsentChannel,
   ConsentPurpose,
   ConsentStatus,
   Consultation,
   CorrectionField,
   DiagnosticResultRecord,
+  FeedbackExperienceAspect,
   ImagingReportRecord,
   Invoice,
+  MedicalCertificateRecord,
+  CertificateVerificationView,
   PatientCommunicationPreferences,
   PatientPortalNavTab,
 } from '../../types/clinic';
+import { FEEDBACK_ASPECT_LABELS } from '../../lib/serviceQuality';
 import {
   computeDoctorAvailableSlots,
   detectUrlCrossPatientSpoof,
@@ -32,6 +38,7 @@ import { PrescriptionPrintModal } from '../consultations/PrescriptionPrintModal'
 import { DiagnosticReportPrintModal } from '../laboratory/DiagnosticReportPrintModal';
 import { ImagingReportPrintModal } from '../radiology/ImagingReportPrintModal';
 import { InvoiceModal } from '../billing/InvoiceModal';
+import { CertificatePrintModal } from '../certificates/CertificatePrintModal';
 import { useNetwork } from '../../context/NetworkContext';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { NetworkStatusBanner, NetworkStatusPill } from '../pwa/NetworkStatusIndicator';
@@ -79,6 +86,11 @@ import {
   Share2,
   Target,
   Check,
+  Syringe,
+  Star,
+  MessageSquareWarning,
+  RotateCcw,
+  Award,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -89,10 +101,13 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'lab_reports', label: 'Lab Reports', icon: FlaskConical },
   { id: 'radiology', label: 'Radiology & Imaging', icon: Scan },
   { id: 'procedures', label: 'Procedures & Surgery', icon: Scissors },
+  { id: 'vaccinations', label: 'Vaccinations', icon: Syringe },
   { id: 'care_plans', label: 'Care Plans', icon: HeartPulse },
   { id: 'referrals', label: 'Specialist Referrals', icon: Share2 },
   { id: 'documents', label: 'Documents', icon: FolderOpen },
+  { id: 'certificates', label: 'Medical Certificates', icon: Award },
   { id: 'billing', label: 'Invoices & Payments', icon: Receipt },
+  { id: 'feedback_complaints', label: 'Feedback & Complaints', icon: Star },
   { id: 'profile', label: 'Profile & Corrections', icon: User },
   { id: 'notifications', label: 'Notifications', icon: Bell },
 ];
@@ -139,9 +154,22 @@ export const PatientPortalShell: React.FC = () => {
     patientScopedCarePlans,
     patientScopedProcedures,
     procedureCatalogue,
+    patientScopedVaccinations,
+    vaccineCatalogue,
+    feedbackConfig,
+    complaintCategories,
+    patientScopedFeedback,
+    patientScopedComplaints,
+    submitPatientFeedback,
+    submitPatientComplaint,
+    submitPatientComplaintClarification,
+    reopenPatientComplaint,
     documentStorageStatus,
     downloadPatientDocument,
     recordDocumentViewEvent,
+    patientScopedCertificates,
+    downloadCertificatePdf,
+    verifyCertificateReference,
     updatePatientCommunicationPreferences,
     recordPatientConsentChange,
     formatDate,
@@ -205,6 +233,14 @@ export const PatientPortalShell: React.FC = () => {
   // Correction request state
   const [corrField, setCorrField] = useState<CorrectionField>('allergies');
   const [corrValue, setCorrValue] = useState('');
+
+  // Certificate portal state
+  const [portalPrintCert, setPortalPrintCert] = useState<MedicalCertificateRecord | null>(null);
+  const [portalVerifyRef, setPortalVerifyRef] = useState('');
+  const [portalVerifyCode, setPortalVerifyCode] = useState('');
+  const [portalVerifyResult, setPortalVerifyResult] = useState<CertificateVerificationView | null>(null);
+  const [portalVerifyBusy, setPortalVerifyBusy] = useState(false);
+  const [portalVerifyError, setPortalVerifyError] = useState<string | null>(null);
   const [corrReason, setCorrReason] = useState('');
   const [corrBusy, setCorrBusy] = useState(false);
   const [corrNotice, setCorrNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -226,6 +262,49 @@ export const PatientPortalShell: React.FC = () => {
   // Phase 30: Patient Portal documents download state
   const [docDownloadBusyId, setDocDownloadBusyId] = useState<string | null>(null);
   const [docDownloadNotice, setDocDownloadNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Phase 42: Feedback & Complaints portal state
+  const [qualityTab, setQualityTab] = useState<'feedback' | 'complaints'>('feedback');
+  const [fbAppointmentId, setFbAppointmentId] = useState<string>('');
+  const [fbInvoiceId, setFbInvoiceId] = useState<string>('');
+  const [fbAspects, setFbAspects] = useState<Partial<Record<FeedbackExperienceAspect, number>>>({});
+  const [fbComments, setFbComments] = useState<string>('');
+  const [fbSubmitting, setFbSubmitting] = useState<boolean>(false);
+  const [fbNotice, setFbNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const activeComplaintCategories = useMemo(
+    () => complaintCategories.filter((c) => c.active),
+    [complaintCategories]
+  );
+  const [cmpCategoryId, setCmpCategoryId] = useState<string>('');
+  const [cmpPriority, setCmpPriority] = useState<ComplaintPriority>('Medium');
+  const [cmpServiceType, setCmpServiceType] = useState<ComplaintRelatedServiceType>('General');
+  const [cmpAppointmentId, setCmpAppointmentId] = useState<string>('');
+  const [cmpReferenceId, setCmpReferenceId] = useState<string>('');
+  const [cmpDescription, setCmpDescription] = useState<string>('');
+  const [cmpSubmitting, setCmpSubmitting] = useState<boolean>(false);
+  const [cmpNotice, setCmpNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [clarificationDrafts, setClarificationDrafts] = useState<Record<string, string>>({});
+  const [reopenDrafts, setReopenDrafts] = useState<Record<string, string>>({});
+  const [cmpBusyId, setCmpBusyId] = useState<string | null>(null);
+
+  const scaleOptions = useMemo(() => {
+    const out: number[] = [];
+    for (let i = feedbackConfig.ratingScaleMin; i <= feedbackConfig.ratingScaleMax; i++) {
+      out.push(i);
+    }
+    return out;
+  }, [feedbackConfig.ratingScaleMin, feedbackConfig.ratingScaleMax]);
+
+  const existingFeedbackForSelectedAppt = useMemo(
+    () =>
+      fbAppointmentId
+        ? patientScopedFeedback.find(
+            (f) => f.appointmentId === fbAppointmentId && f.status !== 'Archived'
+          ) || null
+        : null,
+    [fbAppointmentId, patientScopedFeedback]
+  );
 
   // Sync contact inputs when patient record loads
   useEffect(() => {
@@ -1854,6 +1933,140 @@ export const PatientPortalShell: React.FC = () => {
             </div>
           )}
 
+          {/* VACCINATIONS TAB (Phase 41) */}
+          {activeTab === 'vaccinations' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Syringe className="w-4 h-4 text-teal-600" />
+                      <span>Immunization &amp; Vaccination Records ({patientScopedVaccinations.length})</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Verified immunization dose schedule, administered vaccine batch references, informed consent records, and doctor-recommended next dose follow-ups.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {patientScopedVaccinations.map((vac) => {
+                  const catItem = vaccineCatalogue.find((c) => c.id === vac.catalogueItemId);
+                  return (
+                    <div
+                      key={vac.id}
+                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-mono text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                            {vac.vaccinationNumber} · Dose {vac.doseNumber} of {vac.totalDosesInSeries}
+                          </span>
+                          <h3 className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">
+                            {vac.vaccineName}
+                          </h3>
+                          <div className="text-[11px] text-slate-500">
+                            {vac.targetDisease}
+                            {vac.doctorName ? ` · Dr. ${vac.doctorName}` : ''}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${
+                            vac.status === 'Administered'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                              : vac.status === 'Confirmed'
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300'
+                              : vac.status === 'Missed'
+                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                              : 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300'
+                          }`}
+                        >
+                          {vac.status}
+                        </span>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-1 text-[11px]">
+                        <div className="flex items-center gap-1.5 text-slate-800 dark:text-slate-200 font-medium">
+                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>
+                            {vac.status === 'Administered' && vac.administeredAt
+                              ? `Administered on ${formatDateTime(vac.administeredAt)}`
+                              : `Scheduled for ${formatDateTime(vac.scheduledDateTime)}`}
+                          </span>
+                        </div>
+                        {catItem?.manufacturer && (
+                          <div className="text-slate-500">
+                            Manufacturer: {vac.manufacturer || catItem.manufacturer}
+                          </div>
+                        )}
+                      </div>
+
+                      {vac.status === 'Administered' && (
+                        <div className="p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/40 space-y-1 text-[11px]">
+                          <div className="font-semibold text-emerald-900 dark:text-emerald-200">
+                            Immunization Verification Details
+                          </div>
+                          <div className="font-mono text-slate-700 dark:text-slate-300">
+                            Lot/Batch: {vac.batchNumber || '—'} · Exp: {vac.batchExpiryDate || '—'}
+                          </div>
+                          <div className="text-slate-600 dark:text-slate-300">
+                            Site &amp; Route: {vac.administrationSite || '—'} ({vac.route || '—'})
+                          </div>
+                          {vac.authorizedByDoctorName && (
+                            <div className="text-slate-600 dark:text-slate-300">
+                              Authorized By: {vac.authorizedByDoctorName}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                        <span className="text-slate-600 dark:text-slate-400 font-medium">
+                          Informed Consent:
+                        </span>
+                        {vac.consentWithdrawn ? (
+                          <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                            Withdrawn
+                          </span>
+                        ) : vac.consentObtained ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Recorded ({vac.consentAcknowledgedBy || 'On file'})
+                          </span>
+                        ) : (
+                          <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                            Pending Consent at Clinic
+                          </span>
+                        )}
+                      </div>
+
+                      {vac.nextDoseRecommended && vac.nextDoseRecommendedDate && (
+                        <div className="p-3 rounded-lg bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-800 space-y-1 text-[11px]">
+                          <div className="font-semibold text-teal-900 dark:text-teal-200">
+                            Doctor Recommended Dose {vac.nextDoseNumber}:{' '}
+                            {formatDate(vac.nextDoseRecommendedDate)}
+                          </div>
+                          {vac.nextDoseDoctorNotes && (
+                            <div className="text-slate-600 dark:text-slate-300">
+                              {vac.nextDoseDoctorNotes}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {patientScopedVaccinations.length === 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
+                  No released immunization or vaccination records available for your profile.
+                </div>
+              )}
+            </div>
+          )}
+
           {/* CARE PLANS TAB (Phase 39) */}
           {activeTab === 'care_plans' && (
             <div className="space-y-4">
@@ -2224,6 +2437,167 @@ export const PatientPortalShell: React.FC = () => {
                   No doctor-approved medical documents have been shared to your portal yet.
                 </div>
               )}
+            </div>
+          )}
+
+          {/* MEDICAL CERTIFICATES TAB (Phase 43) */}
+          {activeTab === 'certificates' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Award className="w-4 h-4 text-teal-600" />
+                      <span>My Medical Certificates &amp; Clinical Documents ({patientScopedCertificates.length})</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Doctor-authorized issued and revoked certificates linked to your patient record. You can view, print preview, or download SHA-256 verified PDF copies.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {patientScopedCertificates.map((cert) => (
+                  <div
+                    key={cert.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs flex flex-col justify-between"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-mono text-[11px] text-teal-600 dark:text-teal-400 font-semibold">
+                            {cert.certificateReference}
+                          </span>
+                          <h3 className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">
+                            {cert.customDocumentTitle || cert.certificateType}
+                          </h3>
+                          <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                            Issued: {cert.issueDate} · Dr. {cert.doctorName}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                            cert.status === 'Issued'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                          }`}
+                        >
+                          {cert.status}
+                        </span>
+                      </div>
+
+                      <p className="text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-lg line-clamp-3">
+                        {cert.clinicalStatements}
+                      </p>
+
+                      <div className="text-[11px] text-slate-500 font-mono">
+                        Verification Code: <strong className="text-slate-800 dark:text-slate-200">{cert.verificationCode}</strong>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setPortalPrintCert(cert)}
+                        className="flex-1 py-2 px-3 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-teal-600" />
+                        <span>Print Preview</span>
+                      </button>
+                      {cert.status === 'Issued' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const result = await downloadCertificatePdf(cert.id);
+                              const copyBytes = new Uint8Array(result.bytes.byteLength);
+                              copyBytes.set(result.bytes);
+                              const blob = new Blob([copyBytes], { type: result.mimeType });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = result.filename;
+                              document.body.appendChild(a);
+                              a.click();
+                              a.remove();
+                              URL.revokeObjectURL(url);
+                            } catch (err: any) {
+                              alert(err?.message || 'Failed to download certificate PDF.');
+                            }
+                          }}
+                          className="flex-1 py-2 px-3 rounded-lg bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download PDF</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {patientScopedCertificates.length === 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-500">
+                  No medical certificates have been issued to your patient profile yet.
+                </div>
+              )}
+
+              {/* Reference Verification Quick Widget */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  Verify Any Certificate Reference
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={portalVerifyRef}
+                    onChange={(e) => setPortalVerifyRef(e.target.value)}
+                    placeholder="CERT-2026-XXXX"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono uppercase"
+                  />
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={portalVerifyCode}
+                    onChange={(e) => setPortalVerifyCode(e.target.value.toUpperCase())}
+                    placeholder="Verification Code"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono uppercase"
+                  />
+                  <button
+                    type="button"
+                    disabled={portalVerifyBusy}
+                    onClick={async () => {
+                      setPortalVerifyError(null);
+                      setPortalVerifyResult(null);
+                      setPortalVerifyBusy(true);
+                      try {
+                        const res = await verifyCertificateReference({
+                          certificateReference: portalVerifyRef,
+                          verificationCode: portalVerifyCode,
+                        });
+                        setPortalVerifyResult(res);
+                      } catch (err: any) {
+                        setPortalVerifyError(err?.message || 'Verification failed.');
+                      } finally {
+                        setPortalVerifyBusy(false);
+                      }
+                    }}
+                    className="px-4 py-1.5 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-lg text-xs cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    {portalVerifyBusy && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Verify Code</span>
+                  </button>
+                </div>
+                {portalVerifyError && <div className="text-xs text-rose-600">{portalVerifyError}</div>}
+                {portalVerifyResult && (
+                  <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs space-y-1 font-mono">
+                    <div>Status: <strong>{portalVerifyResult.validityStatus}</strong></div>
+                    <div>Reference: {portalVerifyResult.certificateReference} · {portalVerifyResult.certificateType}</div>
+                    <div>Clinic: {portalVerifyResult.clinicName} · {portalVerifyResult.branchName}</div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -2619,6 +2993,585 @@ export const PatientPortalShell: React.FC = () => {
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* FEEDBACK & COMPLAINTS TAB (PHASE 42) */}
+          {activeTab === 'feedback_complaints' && (
+            <div className="space-y-4">
+              {/* Sub-tab toggle */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setQualityTab('feedback')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      qualityTab === 'feedback'
+                        ? 'bg-slate-900 text-white dark:bg-teal-600'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Star className="w-3.5 h-3.5" />
+                    <span>Service Feedback ({patientScopedFeedback.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQualityTab('complaints')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      qualityTab === 'complaints'
+                        ? 'bg-slate-900 text-white dark:bg-teal-600'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <MessageSquareWarning className="w-3.5 h-3.5" />
+                    <span>Complaints &amp; Support ({patientScopedComplaints.length})</span>
+                  </button>
+                </div>
+                <span className="text-[11px] text-slate-500 px-2">
+                  No unnecessary medical details required · Privacy isolated
+                </span>
+              </div>
+
+              {/* FEEDBACK SUB-VIEW */}
+              {qualityTab === 'feedback' && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setFbSubmitting(true);
+                      setFbNotice(null);
+                      try {
+                        const created = await submitPatientFeedback({
+                          appointmentId: fbAppointmentId || undefined,
+                          invoiceId: fbInvoiceId || undefined,
+                          aspectRatings: fbAspects,
+                          comments: fbComments,
+                        });
+                        setFbAspects({});
+                        setFbComments('');
+                        setFbAppointmentId('');
+                        setFbInvoiceId('');
+                        setFbNotice({
+                          type: 'ok',
+                          text: `Thank you! Feedback ${created.feedbackNumber} (${created.overallRating}/${created.ratingScaleMax}) recorded.`,
+                        });
+                      } catch (err: any) {
+                        setFbNotice({
+                          type: 'err',
+                          text: err?.message || 'Unable to submit feedback.',
+                        });
+                      } finally {
+                        setFbSubmitting(false);
+                      }
+                    }}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 text-xs"
+                  >
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Share Clinic Service Feedback
+                      </h2>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Rate on a {feedbackConfig.ratingScaleMin} to {feedbackConfig.ratingScaleMax}{' '}
+                        scale. Your feedback helps improve scheduling, waiting room, reception, and pharmacy service.
+                      </p>
+                    </div>
+
+                    {fbNotice && (
+                      <div
+                        className={`p-2.5 rounded-lg border ${
+                          fbNotice.type === 'ok'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {fbNotice.text}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block font-medium mb-1">
+                          Appointment (Optional)
+                        </label>
+                        <select
+                          value={fbAppointmentId}
+                          onChange={(e) => setFbAppointmentId(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        >
+                          <option value="">General Clinic Visit</option>
+                          {patientScopedAppointments.map((apt) => (
+                            <option key={apt.id} value={apt.id}>
+                              {formatDate(apt.date)} · {apt.doctorName} ({apt.status})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-medium mb-1">
+                          Invoice Ref (Optional)
+                        </label>
+                        <select
+                          value={fbInvoiceId}
+                          onChange={(e) => setFbInvoiceId(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        >
+                          <option value="">None</option>
+                          {patientScopedInvoices.map((inv) => (
+                            <option key={inv.id} value={inv.id}>
+                              {inv.invoiceNumber} ({formatDate(inv.date)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {existingFeedbackForSelectedAppt && (
+                      <div
+                        className={`p-2.5 rounded-lg border text-[11px] ${
+                          existingFeedbackForSelectedAppt.correctionEnabled
+                            ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {existingFeedbackForSelectedAppt.correctionEnabled
+                          ? `Correction workflow enabled by Admin for ${existingFeedbackForSelectedAppt.feedbackNumber}. You may submit an updated rating.`
+                          : `Feedback (${existingFeedbackForSelectedAppt.feedbackNumber}) has already been recorded for this appointment. Contact clinic administration if a correction is needed.`}
+                      </div>
+                    )}
+
+                    <div className="space-y-3">
+                      {(Object.keys(FEEDBACK_ASPECT_LABELS) as FeedbackExperienceAspect[]).map(
+                        (aspect) => {
+                          const selectedVal = fbAspects[aspect];
+                          return (
+                            <div
+                              key={aspect}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-1.5 border-b border-slate-100 dark:border-slate-800"
+                            >
+                              <span className="font-medium text-slate-800 dark:text-slate-200">
+                                {FEEDBACK_ASPECT_LABELS[aspect]}
+                                {aspect === 'overall_experience' ? ' *' : ''}
+                              </span>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {scaleOptions.map((val) => (
+                                  <button
+                                    key={val}
+                                    type="button"
+                                    onClick={() =>
+                                      setFbAspects((prev) => ({ ...prev, [aspect]: val }))
+                                    }
+                                    className={`w-7 h-7 rounded-md border font-mono text-[11px] tabular-nums cursor-pointer transition-colors ${
+                                      selectedVal === val
+                                        ? 'bg-teal-600 border-teal-600 text-white font-bold'
+                                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-teal-500'
+                                    }`}
+                                  >
+                                    {val}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        }
+                      )}
+                    </div>
+
+                    {feedbackConfig.allowOptionalComments && (
+                      <div>
+                        <label className="block font-medium mb-1">
+                          Written Comments (Optional, max {feedbackConfig.maxCommentLength} chars)
+                        </label>
+                        <textarea
+                          rows={3}
+                          maxLength={feedbackConfig.maxCommentLength}
+                          value={fbComments}
+                          onChange={(e) => setFbComments(e.target.value)}
+                          placeholder="Share non-clinical experience feedback (wait time, desk courtesy, pharmacy turnaround)..."
+                          className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        />
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={
+                        isLiveOffline ||
+                        fbSubmitting ||
+                        !fbAspects.overall_experience ||
+                        Boolean(
+                          existingFeedbackForSelectedAppt &&
+                            !existingFeedbackForSelectedAppt.correctionEnabled
+                        )
+                      }
+                      className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{fbSubmitting ? 'Submitting...' : 'Submit Feedback'}</span>
+                    </button>
+                  </form>
+
+                  {/* Submitted Feedback History */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Your Submitted Feedback ({patientScopedFeedback.length})
+                    </h3>
+                    {patientScopedFeedback.length === 0 ? (
+                      <div className="py-10 text-center text-slate-500">
+                        You have not submitted service feedback yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {patientScopedFeedback.map((fb) => (
+                          <div key={fb.id} className="py-3 space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                                {fb.feedbackNumber} · {fb.overallRating}/{fb.ratingScaleMax}
+                              </span>
+                              <span className="text-[11px] font-mono text-slate-500">
+                                {formatDate(fb.submissionDate)} · {fb.status}
+                              </span>
+                            </div>
+                            {fb.comments && (
+                              <p className="text-slate-600 dark:text-slate-300">{fb.comments}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* COMPLAINTS SUB-VIEW */}
+              {qualityTab === 'complaints' && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setCmpSubmitting(true);
+                      setCmpNotice(null);
+                      const chosenCat = cmpCategoryId || activeComplaintCategories[0]?.id || '';
+                      try {
+                        const created = await submitPatientComplaint({
+                          categoryId: chosenCat,
+                          priority: cmpPriority,
+                          relatedServiceType: cmpServiceType,
+                          relatedAppointmentId: cmpAppointmentId || undefined,
+                          relatedReferenceId: cmpReferenceId || undefined,
+                          description: cmpDescription,
+                        });
+                        setCmpDescription('');
+                        setCmpReferenceId('');
+                        setCmpAppointmentId('');
+                        setCmpNotice({
+                          type: 'ok',
+                          text: `Complaint ${created.complaintNumber} registered under "${created.categoryName}".`,
+                        });
+                      } catch (err: any) {
+                        setCmpNotice({
+                          type: 'err',
+                          text: err?.message || 'Unable to submit complaint.',
+                        });
+                      } finally {
+                        setCmpSubmitting(false);
+                      }
+                    }}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3.5 text-xs"
+                  >
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                        Submit a Service Complaint
+                      </h2>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Track status updates, respond to clinic clarification questions, and view resolution details.
+                      </p>
+                    </div>
+
+                    {cmpNotice && (
+                      <div
+                        className={`p-2.5 rounded-lg border ${
+                          cmpNotice.type === 'ok'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {cmpNotice.text}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block font-medium mb-1">Complaint Category *</label>
+                        <select
+                          value={cmpCategoryId || activeComplaintCategories[0]?.id || ''}
+                          onChange={(e) => {
+                            setCmpCategoryId(e.target.value);
+                            const cat = activeComplaintCategories.find(
+                              (c) => c.id === e.target.value
+                            );
+                            if (cat) setCmpPriority(cat.defaultPriority);
+                          }}
+                          required
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        >
+                          {activeComplaintCategories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-medium mb-1">Urgency / Priority</label>
+                        <select
+                          value={cmpPriority}
+                          onChange={(e) => setCmpPriority(e.target.value as ComplaintPriority)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        >
+                          <option value="Low">Low</option>
+                          <option value="Medium">Medium</option>
+                          <option value="High">High</option>
+                          <option value="Urgent">Urgent</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-medium mb-1">Service Area</label>
+                        <select
+                          value={cmpServiceType}
+                          onChange={(e) =>
+                            setCmpServiceType(e.target.value as ComplaintRelatedServiceType)
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        >
+                          <option value="General">General</option>
+                          <option value="Appointment">Appointment</option>
+                          <option value="Reception">Reception</option>
+                          <option value="Pharmacy">Pharmacy</option>
+                          <option value="Billing">Billing</option>
+                          <option value="Laboratory">Laboratory</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-medium mb-1">
+                          Related Appointment (Optional)
+                        </label>
+                        <select
+                          value={cmpAppointmentId}
+                          onChange={(e) => setCmpAppointmentId(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        >
+                          <option value="">None</option>
+                          {patientScopedAppointments.map((apt) => (
+                            <option key={apt.id} value={apt.id}>
+                              {formatDate(apt.date)} · {apt.doctorName}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-medium mb-1">
+                        Description * (10–1500 chars; avoid sensitive medical history)
+                      </label>
+                      <textarea
+                        rows={4}
+                        required
+                        minLength={10}
+                        maxLength={1500}
+                        value={cmpDescription}
+                        onChange={(e) => setCmpDescription(e.target.value)}
+                        placeholder="Describe what happened, date/counter location, and how our team can assist..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isLiveOffline || cmpSubmitting || cmpDescription.trim().length < 10}
+                      className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{cmpSubmitting ? 'Submitting...' : 'Submit Complaint'}</span>
+                    </button>
+                  </form>
+
+                  {/* Patient Complaint Tracker (Zero Internal Staff Notes) */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Your Complaints &amp; Resolution Progress ({patientScopedComplaints.length})
+                    </h3>
+                    {patientScopedComplaints.length === 0 ? (
+                      <div className="py-10 text-center text-slate-500">
+                        No complaints registered under your account.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {patientScopedComplaints.map((cmp) => {
+                          const canReply = cmp.status !== 'Resolved' && cmp.status !== 'Closed';
+                          const canReopen = cmp.status === 'Resolved' || cmp.status === 'Closed';
+                          return (
+                            <div
+                              key={cmp.id}
+                              className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
+                                  {cmp.complaintNumber} · {cmp.categoryName}
+                                </div>
+                                <span className="font-mono text-[11px] font-semibold text-teal-700 dark:text-teal-400">
+                                  {cmp.status} ({cmp.priority})
+                                </span>
+                              </div>
+                              <p className="text-slate-700 dark:text-slate-300">{cmp.description}</p>
+                              <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                Submitted: {formatDate(cmp.submissionDate)}
+                                {cmp.assignedToName ? ` · Desk: ${cmp.assignedToRole || 'Clinic Team'}` : ''}
+                              </div>
+
+                              {/* Patient-visible responses only */}
+                              {cmp.patientResponses.length > 0 && (
+                                <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                  {cmp.patientResponses.map((resp) => (
+                                    <div
+                                      key={resp.id}
+                                      className="p-2 rounded bg-slate-50 dark:bg-slate-800/60 text-[11px]"
+                                    >
+                                      <div className="flex justify-between text-slate-500 mb-0.5">
+                                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                          {resp.authorDisplayName}
+                                        </span>
+                                        <span className="font-mono tabular-nums">
+                                          {formatDateTime(resp.createdAt)}
+                                        </span>
+                                      </div>
+                                      <p className="text-slate-700 dark:text-slate-200">
+                                        {resp.message}
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {cmp.resolutionSummary && (
+                                <div className="p-2.5 rounded bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-900 dark:text-emerald-200">
+                                  <strong>Resolution:</strong> {cmp.resolutionSummary}
+                                </div>
+                              )}
+
+                              {canReply && (
+                                <div className="flex gap-2 pt-1">
+                                  <input
+                                    type="text"
+                                    value={clarificationDrafts[cmp.id] || ''}
+                                    onChange={(e) =>
+                                      setClarificationDrafts((prev) => ({
+                                        ...prev,
+                                        [cmp.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder={
+                                      cmp.status === 'Waiting for Patient'
+                                        ? 'Reply to clinic clarification question...'
+                                        : 'Add clarification details...'
+                                    }
+                                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      isLiveOffline ||
+                                      cmpBusyId === cmp.id ||
+                                      (clarificationDrafts[cmp.id] || '').trim().length < 3
+                                    }
+                                    onClick={async () => {
+                                      setCmpBusyId(cmp.id);
+                                      try {
+                                        await submitPatientComplaintClarification({
+                                          complaintId: cmp.id,
+                                          message: clarificationDrafts[cmp.id] || '',
+                                        });
+                                        setClarificationDrafts((prev) => ({
+                                          ...prev,
+                                          [cmp.id]: '',
+                                        }));
+                                        setCmpNotice({
+                                          type: 'ok',
+                                          text: `Clarification added to ${cmp.complaintNumber}.`,
+                                        });
+                                      } catch (err: any) {
+                                        setCmpNotice({
+                                          type: 'err',
+                                          text: err?.message || 'Unable to submit reply.',
+                                        });
+                                      } finally {
+                                        setCmpBusyId(null);
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    Reply
+                                  </button>
+                                </div>
+                              )}
+
+                              {canReopen && (
+                                <div className="flex gap-2 pt-1">
+                                  <input
+                                    type="text"
+                                    value={reopenDrafts[cmp.id] || ''}
+                                    onChange={(e) =>
+                                      setReopenDrafts((prev) => ({
+                                        ...prev,
+                                        [cmp.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Reason to reopen resolved/closed complaint..."
+                                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      isLiveOffline ||
+                                      cmpBusyId === cmp.id ||
+                                      (reopenDrafts[cmp.id] || '').trim().length < 5
+                                    }
+                                    onClick={async () => {
+                                      setCmpBusyId(cmp.id);
+                                      try {
+                                        await reopenPatientComplaint({
+                                          complaintId: cmp.id,
+                                          reason: reopenDrafts[cmp.id] || '',
+                                        });
+                                        setReopenDrafts((prev) => ({ ...prev, [cmp.id]: '' }));
+                                        setCmpNotice({
+                                          type: 'ok',
+                                          text: `Complaint ${cmp.complaintNumber} reopened.`,
+                                        });
+                                      } catch (err: any) {
+                                        setCmpNotice({
+                                          type: 'err',
+                                          text: err?.message || 'Unable to reopen complaint.',
+                                        });
+                                      } finally {
+                                        setCmpBusyId(null);
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Reopen</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -3340,6 +4293,13 @@ export const PatientPortalShell: React.FC = () => {
         invoice={selectedInvoice}
         isOpen={!!selectedInvoice}
         onClose={() => setSelectedInvoice(null)}
+      />
+
+      {/* Read-only Printable A4 Certificate Modal */}
+      <CertificatePrintModal
+        certificate={portalPrintCert}
+        isOpen={!!portalPrintCert}
+        onClose={() => setPortalPrintCert(null)}
       />
     </div>
   );

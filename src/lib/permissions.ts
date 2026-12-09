@@ -52,6 +52,9 @@ export const CLINIC_MODULES: Array<{
   { id: 'carePlans', label: 'Clinical Care Plans', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'procedures', label: 'Clinical Procedures', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'vaccinations', label: 'Vaccination & Immunization', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'serviceQuality', label: 'Feedback & Service Quality', supportedActions: ['view', 'create', 'edit', 'approve', 'export', 'manage'] },
+  { id: 'medicalCertificates', label: 'Medical Certificates', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'externalRecords', label: 'External Records & History', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -103,6 +106,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     carePlans: allPerms(),
     procedures: allPerms(),
     vaccinations: allPerms(),
+    serviceQuality: allPerms(),
+    medicalCertificates: perms({ view: true, export: true, manage: true }),
+    externalRecords: perms({ view: true, export: true, manage: true }),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -127,6 +133,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     carePlans: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
     procedures: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
     vaccinations: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
+    serviceQuality: perms({ view: true, edit: true, approve: true }),
+    medicalCertificates: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
+    externalRecords: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -151,6 +160,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     carePlans: perms({ view: true, edit: true }),
     procedures: perms({ view: true, create: true, edit: true }),
     vaccinations: perms({ view: true, create: true, edit: true }),
+    serviceQuality: perms({ view: true, create: true, edit: true }),
+    medicalCertificates: perms({ view: true }),
+    externalRecords: perms({ view: true, create: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -175,6 +187,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     carePlans: perms({ view: true }),
     procedures: perms({ view: true }),
     vaccinations: perms({ view: true, edit: true }),
+    serviceQuality: perms({ view: true, edit: true }),
+    medicalCertificates: emptySet(),
+    externalRecords: emptySet(),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -199,6 +214,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     carePlans: perms({ view: true }),
     procedures: perms({ view: false }),
     vaccinations: perms({ view: false }),
+    serviceQuality: perms({ view: true }),
+    medicalCertificates: emptySet(),
+    externalRecords: emptySet(),
   },
 };
 

@@ -26,6 +26,7 @@ export const InventoryPage: React.FC = () => {
     lowStockMedicines,
     expiringMedicines,
     transferBranchStock,
+    toggleBatchRecallOrQuarantine,
     getClinicToday,
   } = useData();
 
@@ -48,6 +49,12 @@ export const InventoryPage: React.FC = () => {
   const [transferBusy, setTransferBusy] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [transferSuccess, setTransferSuccess] = useState<string | null>(null);
+
+  // Batch recall/quarantine safety modal state
+  const [safetyTargetId, setSafetyTargetId] = useState<string | null>(null);
+  const [safetyMode, setSafetyMode] = useState<'recall' | 'quarantine' | 'clear'>('recall');
+  const [safetyReason, setSafetyReason] = useState('');
+  const [safetyBusy, setSafetyBusy] = useState(false);
 
   const visibleBatches = medicineBatches.filter((b) => {
     if (branchFilter !== 'all' && resolveRecordBranchId(b.branchId) !== branchFilter) return false;
@@ -253,6 +260,7 @@ export const InventoryPage: React.FC = () => {
                 <th className="py-3 px-4 text-right">Sell (₹)</th>
                 <th className="py-3 px-4 text-center">Available Stock</th>
                 <th className="py-3 px-4 text-right">Lot Valuation</th>
+                {canTransfer && <th className="py-3 px-4 text-right">Safety Flag</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -309,6 +317,48 @@ export const InventoryPage: React.FC = () => {
                     <td className="py-3 px-4 font-mono text-right font-semibold tabular-nums text-teal-600 dark:text-teal-400 whitespace-nowrap">
                       ₹{lotValuation.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
+                    {canTransfer && (
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {batch.recalled || batch.quarantined ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSafetyTargetId(batch.id);
+                              setSafetyMode('clear');
+                              setSafetyReason('');
+                            }}
+                            className="px-2 py-1 rounded border border-emerald-300 text-emerald-700 hover:bg-emerald-50 text-[10px] font-semibold cursor-pointer"
+                          >
+                            Clear Flag
+                          </button>
+                        ) : (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSafetyTargetId(batch.id);
+                                setSafetyMode('recall');
+                                setSafetyReason('');
+                              }}
+                              className="px-2 py-1 rounded border border-rose-300 text-rose-700 hover:bg-rose-50 text-[10px] font-semibold cursor-pointer"
+                            >
+                              Recall
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSafetyTargetId(batch.id);
+                                setSafetyMode('quarantine');
+                                setSafetyReason('');
+                              }}
+                              className="px-2 py-1 rounded border border-amber-300 text-amber-700 hover:bg-amber-50 text-[10px] font-semibold cursor-pointer"
+                            >
+                              Quarantine
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -508,6 +558,90 @@ export const InventoryPage: React.FC = () => {
                 className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-semibold cursor-pointer disabled:opacity-50"
               >
                 {transferBusy ? 'Transferring...' : 'Execute Atomic Transfer'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {safetyTargetId && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (safetyBusy) return;
+              setSafetyBusy(true);
+              try {
+                const updated = await toggleBatchRecallOrQuarantine({
+                  batchId: safetyTargetId,
+                  recalled: safetyMode === 'recall',
+                  quarantined: safetyMode === 'quarantine',
+                  recallReason: safetyMode === 'clear' ? '' : safetyReason,
+                });
+                setSafetyTargetId(null);
+                setSafetyReason('');
+                setTransferSuccess(
+                  `Batch ${updated.batchNumber} safety flag updated (${
+                    updated.recalled ? 'Recalled' : updated.quarantined ? 'Quarantined' : 'Cleared'
+                  }).`
+                );
+              } catch (err: any) {
+                setTransferError(err?.message || 'Unable to update batch safety status.');
+              } finally {
+                setSafetyBusy(false);
+              }
+            }}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden text-xs"
+          >
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {safetyMode === 'clear'
+                  ? 'Clear Batch Safety Flag'
+                  : safetyMode === 'recall'
+                  ? 'Flag Batch Recall'
+                  : 'Quarantine Batch Lot'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSafetyTargetId(null)}
+                className="text-slate-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-3">
+              {safetyMode !== 'clear' ? (
+                <div>
+                  <label className="block font-semibold mb-1">Safety Reason *</label>
+                  <input
+                    type="text"
+                    required
+                    value={safetyReason}
+                    onChange={(e) => setSafetyReason(e.target.value)}
+                    placeholder="e.g. Cold-chain excursion or supplier recall notice"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+              ) : (
+                <p className="text-slate-600 dark:text-slate-300">
+                  Clear recall and quarantine restrictions for this inventory batch?
+                </p>
+              )}
+            </div>
+            <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900/90 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSafetyTargetId(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={safetyBusy}
+                className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-semibold cursor-pointer"
+              >
+                Confirm
               </button>
             </div>
           </form>
