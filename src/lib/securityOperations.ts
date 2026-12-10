@@ -153,14 +153,14 @@ export function assertNoSensitiveSecretsInSecurityText(
  */
 export function redactSensitiveSecurityData<T>(input: T): T {
   if (typeof input === 'string') {
-    let sanitized = input;
+    let sanitized: string = input;
     // Redact passwords and tokens
     sanitized = sanitized.replace(/(password|passwd|secret|token)\s*[:=]\s*[^\s,]+/gi, '$1=[REDACTED]');
     // Mask full IPv4 addresses
     sanitized = sanitized.replace(/\b(\d{1,3}\.\d{1,3}\.)\d{1,3}\.\d{1,3}\b/g, '$1*.*');
     // Redact bearer tokens
     sanitized = sanitized.replace(/bearer\s+[a-z0-9._-]+/gi, 'Bearer [REDACTED_TOKEN]');
-    return sanitized as unknown as T;
+    return sanitized as any;
   }
   if (Array.isArray(input)) {
     return input.map((item) => redactSensitiveSecurityData(item)) as unknown as T;
@@ -563,7 +563,7 @@ export function createStaffAccessReviewCycle(
   const id = `rev_cycle_${Date.now()}_${rand}`;
 
   const eligibleStaff = staffList.filter((s) => {
-    if (s.status === 'rejected') return false;
+    if (s.status === 'Inactive') return false;
     if (branchId === 'all') return true;
     return s.branchId === branchId || (s.branchIds && s.branchIds.includes(branchId));
   });

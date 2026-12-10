@@ -122,6 +122,28 @@ service cloud.firestore {
       );
     }
 
+    function isPrivacyAuthorizedStaff() {
+      return isStaffUser() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          'privacyAuthorized' in staffUserDoc() &&
+          staffUserDoc().privacyAuthorized == true)
+      );
+    }
+
+    function canViewPrivacyModuleStaff() {
+      return isPrivacyAuthorizedStaff() || isDoctorRoleOnly() || hasRole('Receptionist');
+    }
+
+    function isRecoveryAuthorizedStaff() {
+      return isStaffUser() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          'recoveryAuthorized' in staffUserDoc() &&
+          staffUserDoc().recoveryAuthorized == true)
+      );
+    }
+
     function canReadClinicalLabResults() {
       return isNonAccountantStaff() && (
         isAdmin() ||
@@ -740,7 +762,8 @@ service cloud.firestore {
           'procedures', 'vaccinations', 'service_quality', 'medical_certificates',
           'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa',
           'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control',
-          'quality_management', 'legal_documents', 'procurement'
+          'quality_management', 'legal_documents', 'procurement', 'it_infrastructure',
+          'security', 'data_privacy'
         ] &&
         data.recipientRoles is list && data.recipientRoles.size() <= 5 &&
         data.readByUids is list && data.readByUids.size() <= 200 &&
@@ -780,7 +803,12 @@ service cloud.firestore {
         data.patientDocId is string &&
         (!('patientCode' in data) || (data.patientCode is string)) &&
         data.patientName is string &&
-        data.purpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls'] &&
+        data.purpose in [
+          'appointment_followup_reminders', 'prescription_billing_notices',
+          'general_clinic_announcements', 'recall_outreach_calls',
+          'patient_portal_access', 'telemedicine_participation',
+          'external_record_sharing', 'medical_document_sharing'
+        ] &&
         data.channel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk'] &&
         data.status in ['Granted', 'Withdrawn'] &&
         (!('grantedAt' in data) || (data.grantedAt is string)) &&
@@ -800,7 +828,12 @@ service cloud.firestore {
         data.patientDocId is string &&
         (!('patientCode' in data) || (data.patientCode is string)) &&
         data.patientName is string &&
-        data.purpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls'] &&
+        data.purpose in [
+          'appointment_followup_reminders', 'prescription_billing_notices',
+          'general_clinic_announcements', 'recall_outreach_calls',
+          'patient_portal_access', 'telemedicine_participation',
+          'external_record_sharing', 'medical_document_sharing'
+        ] &&
         data.channel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk'] &&
         data.action in ['Granted', 'Withdrawn'] &&
         data.previousStatus in ['Not Recorded', 'Granted', 'Withdrawn'] &&
@@ -2249,7 +2282,7 @@ service cloud.firestore {
       ) || (
         isVerifiedActivePatient() &&
         resource.data.recipientUid == request.auth.uid &&
-        resource.data.category in ['appointments', 'finance', 'patient_portal', 'laboratory', 'radiology', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care']
+        resource.data.category in ['appointments', 'finance', 'patient_portal', 'laboratory', 'radiology', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'data_privacy']
       );
       allow create: if (
         isStaffUser() && isValidId(notificationId) && isValidNotification(incoming()) &&
@@ -2264,6 +2297,9 @@ service cloud.firestore {
            !('recipientUid' in incoming())) ||
           (incoming().category == 'service_quality' &&
            incoming().type in ['feedback_submitted', 'complaint_submitted', 'complaint_clarification_submitted', 'complaint_reopened'] &&
+           (!('recipientUid' in incoming()) || incoming().recipientUid == request.auth.uid)) ||
+          (incoming().category == 'data_privacy' &&
+           incoming().type in ['privacy_consent_updated', 'privacy_consent_withdrawn', 'privacy_data_request_submitted'] &&
            (!('recipientUid' in incoming()) || incoming().recipientUid == request.auth.uid))
         )
       );
@@ -6669,6 +6705,455 @@ service cloud.firestore {
         isValidId(reviewCycleId) &&
         incoming().id == existing().id &&
         incoming().cycleCode == existing().cycleCode;
+      allow delete: if false;
+    }
+
+    // Phase 71: Clinic Data Privacy, Patient Consent & Data Protection Management
+    function isValidPatientPrivacyPreferences(data) {
+      return data.id is string &&
+        data.patientUid is string &&
+        data.patientDocId is string &&
+        data.branchId is string &&
+        data.currentVersion is int && data.currentVersion >= 1 &&
+        data.effectiveDate is string &&
+        data.source is string &&
+        data.communicationChannels is map &&
+        data.portalFeatures is map &&
+        data.externalProviderSharing is bool &&
+        data.accountSecurityAlertsLocked == true &&
+        data.updatedAt is string &&
+        data.updatedByUid is string &&
+        data.updatedByName is string &&
+        data.updatedByRole is string &&
+        data.history is list && data.history.size() >= 1 && data.history.size() <= 200;
+    }
+
+    function isValidPatientDataRequest(data) {
+      return data.id is string &&
+        data.requestCode is string &&
+        data.patientUid is string &&
+        data.patientDocId is string &&
+        data.patientLabel is string &&
+        data.branchId is string &&
+        data.requestType in ['record_copy', 'demographic_correction', 'data_categories_review', 'clinical_correction_clarification', 'restriction_or_deletion'] &&
+        data.requestedCategories is list &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1000 &&
+        data.status in ['Submitted', 'Identity Verification Pending', 'Under Review', 'Approved', 'Partially Approved', 'Rejected', 'Fulfilled', 'Closed'] &&
+        data.identityVerificationStatus in ['Pending Verification', 'Verified In-Person', 'Verified Portal Session', 'Verification Failed'] &&
+        data.submittedAt is string &&
+        data.targetDeadlineDate is string &&
+        data.decisionHistory is list && data.decisionHistory.size() >= 1 && data.decisionHistory.size() <= 100 &&
+        data.updatedAt is string;
+    }
+
+    function isValidDataDisclosure(data) {
+      return data.id is string &&
+        data.disclosureCode is string &&
+        data.patientDocId is string &&
+        data.branchId is string &&
+        data.dataCategoriesShared is list && data.dataCategoriesShared.size() >= 1 &&
+        data.disclosurePurpose is string &&
+        data.authorizedRequesterName is string &&
+        data.recipientCategory is string &&
+        data.recipientLabel is string &&
+        data.consentOrLegalBasisRef is string && data.consentOrLegalBasisRef.size() >= 2 &&
+        (!('privateFileKey' in data) || (data.privateFileKey is string && !data.privateFileKey.matches('^https?://.*'))) &&
+        data.approvalStatus in ['Pending Approval', 'Approved', 'Rejected', 'Disclosed', 'Cancelled'] &&
+        data.responsibleStaffUid is string &&
+        data.responsibleStaffName is string &&
+        data.history is list && data.history.size() >= 1 && data.history.size() <= 100 &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidDataRetentionPolicy(data) {
+      return data.id is string &&
+        data.policyCode is string &&
+        data.policyName is string &&
+        data.recordCategory is string &&
+        data.branchId is string &&
+        data.retentionPeriodDays is int && data.retentionPeriodDays >= 1 &&
+        data.legalReviewStatus in ['Pending Qualified Legal Review', 'Reviewed - Clinic Legal Counsel', 'Needs Review'] &&
+        data.effectiveDate is string &&
+        data.nextReviewDate is string &&
+        data.noAutoDeletionNotice == true &&
+        data.currentVersion is int && data.currentVersion >= 1 &&
+        data.versionHistory is list && data.versionHistory.size() >= 1 &&
+        data.createdAt is string &&
+        data.updatedAt is string &&
+        data.updatedByUid is string;
+    }
+
+    function isValidRetentionHold(data) {
+      return data.id is string &&
+        data.holdCode is string &&
+        data.branchId is string &&
+        data.recordCategory is string &&
+        data.targetRecordId is string &&
+        data.holdType in ['Legal Hold', 'Clinical Hold', 'Audit Hold'] &&
+        data.status in ['Active', 'Released'] &&
+        data.reason is string && data.reason.size() >= 5 &&
+        data.placedByUid is string &&
+        data.placedAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidRetentionReviewDecision(data) {
+      return data.id is string &&
+        data.reviewCode is string &&
+        data.policyId is string &&
+        data.recordCategory is string &&
+        data.targetRecordId is string &&
+        data.branchId is string &&
+        data.outcome in ['Retain Active', 'Archive (Non-Destructive)', 'Hold Applied', 'Deferred Pending Legal Counsel'] &&
+        data.rationale is string && data.rationale.size() >= 5 &&
+        data.reviewedByUid is string &&
+        data.reviewedAt is string;
+    }
+
+    function isValidPrivacyIncident(data) {
+      return data.id is string &&
+        data.incidentCode is string &&
+        data.title is string && data.title.size() >= 5 &&
+        data.category in ['Suspected Unauthorized Disclosure', 'Accidental Exposure', 'Wrong Recipient or Branch', 'Lost or Improperly Handled Document', 'Unauthorized Patient Record Access', 'Privacy Account Compromise'] &&
+        data.severity in ['low', 'medium', 'high', 'critical'] &&
+        data.status in ['Reported', 'Triaged', 'Containment Active', 'Investigating', 'Resolved', 'Closed'] &&
+        data.branchId is string &&
+        data.safeSummary is string && data.safeSummary.size() >= 10 &&
+        data.affectedRecordRefs is list &&
+        data.discoveryTimestamp is string &&
+        data.reportingTimestamp is string &&
+        data.reportedByUid is string &&
+        data.containmentActions is list &&
+        data.investigationNotes is list &&
+        data.correctiveActions is list &&
+        data.noAutoRegulatoryNotificationNotice == true &&
+        data.statusHistory is list && data.statusHistory.size() >= 1 &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    match /patientPrivacyPreferences/{uid} {
+      allow get: if (canViewPrivacyModuleStaff() && staffCanAccessRecordBranch(existing().branchId)) ||
+        (isVerifiedActivePatient() && request.auth.uid == uid);
+      allow list: if canViewPrivacyModuleStaff();
+      allow create: if isValidId(uid) &&
+        isValidPatientPrivacyPreferences(incoming()) &&
+        incoming().patientUid == uid &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().currentVersion == 1 &&
+        incoming().history.size() == 1 && (
+          (isVerifiedActivePatient() && request.auth.uid == uid && incoming().updatedByRole == 'Patient') ||
+          (canViewPrivacyModuleStaff() && staffCanAccessRecordBranch(incoming().branchId) && incoming().updatedByRole == userRole() && incoming().externalProviderSharing == false)
+        );
+      allow update: if isValidId(uid) &&
+        isValidPatientPrivacyPreferences(incoming()) &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().patientDocId == existing().patientDocId &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().currentVersion > existing().currentVersion &&
+        incoming().history.size() > existing().history.size() && (
+          (isVerifiedActivePatient() && request.auth.uid == uid && incoming().updatedByRole == 'Patient') ||
+          (canViewPrivacyModuleStaff() && staffCanAccessRecordBranch(existing().branchId) && incoming().updatedByRole == userRole() && (!incoming().externalProviderSharing || existing().externalProviderSharing))
+        );
+      allow delete: if false;
+    }
+
+    match /patientDataRequests/{requestId} {
+      allow get: if (canViewPrivacyModuleStaff() && staffCanAccessRecordBranch(existing().branchId)) ||
+        (isVerifiedActivePatient() && existing().patientUid == request.auth.uid);
+      allow list: if canViewPrivacyModuleStaff() ||
+        (isVerifiedActivePatient() && resource.data.patientUid == request.auth.uid);
+      allow create: if isValidId(requestId) &&
+        isValidPatientDataRequest(incoming()) &&
+        incoming().id == requestId && (
+          (isVerifiedActivePatient() && incoming().patientUid == request.auth.uid && incoming().patientDocId == ownPatientDocId() && incoming().status == 'Submitted') ||
+          (canViewPrivacyModuleStaff() && staffCanAccessRecordBranch(incoming().branchId) && incoming().status in ['Submitted', 'Identity Verification Pending'])
+        );
+      allow update: if isValidId(requestId) &&
+        isValidPatientDataRequest(incoming()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        incoming().id == existing().id &&
+        incoming().requestCode == existing().requestCode &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().patientDocId == existing().patientDocId &&
+        incoming().decisionHistory.size() >= existing().decisionHistory.size() && (
+          isPrivacyAuthorizedStaff() ||
+          (isDoctorRoleOnly() && existing().requestType == 'clinical_correction_clarification') ||
+          (hasRole('Receptionist') && incoming().status in ['Identity Verification Pending', 'Under Review', 'Rejected'])
+        );
+      allow delete: if false;
+    }
+
+    match /dataDisclosures/{disclosureId} {
+      allow read: if (canViewPrivacyModuleStaff() && staffCanAccessRecordBranch(existing().branchId)) ||
+        (isVerifiedActivePatient() && 'patientUid' in existing() && existing().patientUid == request.auth.uid && existing().approvalStatus == 'Disclosed');
+      allow create: if isValidId(disclosureId) &&
+        canViewPrivacyModuleStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidDataDisclosure(incoming()) &&
+        incoming().id == disclosureId &&
+        incoming().responsibleStaffUid == request.auth.uid &&
+        incoming().approvalStatus == 'Pending Approval';
+      allow update: if isValidId(disclosureId) &&
+        isPrivacyAuthorizedStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidDataDisclosure(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().disclosureCode == existing().disclosureCode &&
+        incoming().patientDocId == existing().patientDocId &&
+        incoming().history.size() >= existing().history.size();
+      allow delete: if false;
+    }
+
+    match /dataRetentionPolicies/{policyId} {
+      allow read: if canViewPrivacyModuleStaff() && (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId));
+      allow create: if isValidId(policyId) &&
+        isPrivacyAuthorizedStaff() &&
+        (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId)) &&
+        isValidDataRetentionPolicy(incoming()) &&
+        incoming().id == policyId &&
+        incoming().updatedByUid == request.auth.uid;
+      allow update: if isValidId(policyId) &&
+        isPrivacyAuthorizedStaff() &&
+        (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) &&
+        isValidDataRetentionPolicy(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().policyCode == existing().policyCode &&
+        incoming().currentVersion > existing().currentVersion &&
+        incoming().versionHistory.size() > existing().versionHistory.size() &&
+        incoming().updatedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /retentionHolds/{holdId} {
+      allow read: if canViewPrivacyModuleStaff() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(holdId) &&
+        (isPrivacyAuthorizedStaff() || (isDoctorRoleOnly() && incoming().holdType == 'Clinical Hold')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidRetentionHold(incoming()) &&
+        incoming().id == holdId &&
+        incoming().placedByUid == request.auth.uid &&
+        incoming().status == 'Active';
+      allow update: if isValidId(holdId) &&
+        isPrivacyAuthorizedStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidRetentionHold(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().holdCode == existing().holdCode &&
+        incoming().placedByUid == existing().placedByUid &&
+        incoming().status == 'Released';
+      allow delete: if false;
+    }
+
+    match /retentionReviewDecisions/{decisionId} {
+      allow read: if canViewPrivacyModuleStaff() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(decisionId) &&
+        isPrivacyAuthorizedStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidRetentionReviewDecision(incoming()) &&
+        incoming().id == decisionId &&
+        incoming().reviewedByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /privacyIncidents/{incidentId} {
+      allow read: if (isPrivacyAuthorizedStaff() || (isStaffUser() && existing().reportedByUid == request.auth.uid)) &&
+        staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(incidentId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidPrivacyIncident(incoming()) &&
+        incoming().id == incidentId &&
+        incoming().reportedByUid == request.auth.uid &&
+        incoming().status == 'Reported';
+      allow update: if isValidId(incidentId) &&
+        isPrivacyAuthorizedStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidPrivacyIncident(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().incidentCode == existing().incidentCode &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().statusHistory.size() >= existing().statusHistory.size();
+      allow delete: if false;
+    }
+
+    // Phase 73: Business Continuity, Disaster Recovery & Backup Governance
+    // Note: Patients have ZERO access; staff non-Admin cannot read raw backupJobs or execute backup/restore/approval mutations.
+    function isValidBackupPolicyConfig(data) {
+      return data.id is string &&
+        data.policyCode is string &&
+        data.policyName is string && data.policyName.size() >= 3 && data.policyName.size() <= 160 &&
+        data.branchScope is string &&
+        data.frequency in ['Daily', 'Weekly', 'Monthly', 'On-Demand Only'] &&
+        data.schedulingMode == 'Manual / Application-Triggered Only' &&
+        data.autoSchedulerAvailable == false &&
+        data.eligibleCategories is list && data.eligibleCategories.size() >= 1 &&
+        data.retentionDays is int && data.retentionDays >= 1 && data.retentionDays <= 3650 &&
+        data.enabled is bool &&
+        data.responsibleAdminUid is string &&
+        data.currentVersion is int && data.currentVersion >= 1 &&
+        data.versionHistory is list && data.versionHistory.size() >= 1 && data.versionHistory.size() <= 100 &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidBackupExecutionJob(data) {
+      return data.id is string &&
+        data.jobCode is string &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 6 &&
+        data.branchScope is string &&
+        data.status in ['Pending', 'Running', 'Completed', 'Failed', 'Cancelled'] &&
+        data.startedAt is string &&
+        data.format in ['JSON', 'CSV'] &&
+        data.categories is list && data.categories.size() >= 1 &&
+        data.totalRecords is int && data.totalRecords >= 0 &&
+        data.byteSize is int && data.byteSize >= 0 &&
+        data.encryptionImplemented == false &&
+        (!('fileReference' in data) || (data.fileReference is string && !data.fileReference.matches('^https?://.*'))) &&
+        data.initiatedByUid is string &&
+        data.integrityStatus in ['Pending Verification', 'Verified', 'Tampered / Corrupted', 'Missing / Unverified'] &&
+        data.verificationHistory is list && data.verificationHistory.size() <= 100 &&
+        data.retentionDays is int && data.retentionDays >= 1 &&
+        data.expiresAt is string &&
+        data.lifecycleStatus in ['Active', 'Nearing Expiry', 'Expired - Pending Review', 'Legal / Clinical Hold', 'Archival Approved', 'Archived'] &&
+        data.lifecycleHistory is list && data.lifecycleHistory.size() >= 1 && data.lifecycleHistory.size() <= 100 &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidDrPlan(data) {
+      return data.id is string &&
+        data.planCode is string &&
+        data.planName is string && data.planName.size() >= 4 && data.planName.size() <= 160 &&
+        data.branchId is string &&
+        data.version is int && data.version >= 1 &&
+        data.status in ['Draft', 'Pending Approval', 'Approved', 'Needs Review', 'Archived'] &&
+        data.rpoMinutes is int && data.rpoMinutes >= 1 &&
+        data.rtoMinutes is int && data.rtoMinutes >= 1 &&
+        data.targetsArePlanningEstimatesNotice == true &&
+        data.versionHistory is list && data.versionHistory.size() >= 1 && data.versionHistory.size() <= 100 &&
+        data.createdByUid is string &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidRecoveryDrill(data) {
+      return data.id is string &&
+        data.drillCode is string &&
+        data.branchId is string &&
+        data.backupId is string &&
+        (!('fileReference' in data) || (data.fileReference is string && !data.fileReference.matches('^https?://.*'))) &&
+        data.isolatedDrillOnly == true &&
+        data.noProductionOverwriteNotice == true &&
+        data.integrityVerifiedBeforeDrill == true &&
+        data.executedByUid is string &&
+        data.status in ['Planned', 'Pre-Check Verified', 'Approved for Drill', 'Completed - Passed', 'Completed - Issues Found', 'Rejected / Aborted'] &&
+        data.auditHistory is list && data.auditHistory.size() >= 1 && data.auditHistory.size() <= 100 &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidContinuityIncident(data) {
+      return data.id is string &&
+        data.incidentCode is string &&
+        data.title is string && data.title.size() >= 5 && data.title.size() <= 160 &&
+        data.incidentType in ['Application Outage', 'Data Access Disruption', 'Backup Failure', 'Storage Unavailability', 'Network or Infrastructure Disruption', 'Branch Operational Interruption'] &&
+        data.severity in ['low', 'medium', 'high', 'critical'] &&
+        data.status in ['Reported', 'Triaged', 'Recovery Active', 'Monitoring', 'Resolved', 'Closed'] &&
+        data.branchId is string &&
+        data.safeImpactSummary is string && data.safeImpactSummary.size() >= 10 && data.safeImpactSummary.size() <= 1000 &&
+        data.reportedByUid is string &&
+        data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 100 &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    match /backupPolicies/{policyId} {
+      allow read: if isAdmin();
+      allow create: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidBackupPolicyConfig(incoming()) &&
+        incoming().id == policyId;
+      allow update: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidBackupPolicyConfig(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().policyCode == existing().policyCode &&
+        incoming().versionHistory.size() >= existing().versionHistory.size();
+      allow delete: if false;
+    }
+
+    match /backupJobs/{jobId} {
+      allow read: if isAdmin();
+      allow create: if isValidId(jobId) &&
+        isAdmin() &&
+        isValidBackupExecutionJob(incoming()) &&
+        incoming().id == jobId &&
+        incoming().initiatedByUid == request.auth.uid;
+      allow update: if isValidId(jobId) &&
+        isAdmin() &&
+        isValidBackupExecutionJob(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().jobCode == existing().jobCode &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().verificationHistory.size() >= existing().verificationHistory.size() &&
+        incoming().lifecycleHistory.size() >= existing().lifecycleHistory.size();
+      allow delete: if false; // Never auto-delete backup job governance history
+    }
+
+    match /drPlans/{planId} {
+      allow read: if isStaffUser() && (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId));
+      allow create: if isValidId(planId) &&
+        isAdmin() &&
+        isValidDrPlan(incoming()) &&
+        incoming().id == planId &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(planId) &&
+        isAdmin() &&
+        isValidDrPlan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().planCode == existing().planCode &&
+        incoming().versionHistory.size() >= existing().versionHistory.size();
+      allow delete: if false;
+    }
+
+    match /recoveryDrills/{drillId} {
+      allow read: if isRecoveryAuthorizedStaff() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(drillId) &&
+        isRecoveryAuthorizedStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidRecoveryDrill(incoming()) &&
+        incoming().id == drillId &&
+        incoming().executedByUid == request.auth.uid &&
+        incoming().status == 'Pre-Check Verified';
+      allow update: if isValidId(drillId) &&
+        isAdmin() &&
+        isValidRecoveryDrill(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().drillCode == existing().drillCode &&
+        incoming().auditHistory.size() >= existing().auditHistory.size();
+      allow delete: if false;
+    }
+
+    match /continuityIncidents/{incidentId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(incidentId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidContinuityIncident(incoming()) &&
+        incoming().id == incidentId &&
+        incoming().reportedByUid == request.auth.uid &&
+        incoming().status == 'Reported';
+      allow update: if isValidId(incidentId) &&
+        isRecoveryAuthorizedStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidContinuityIncident(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().incidentCode == existing().incidentCode &&
+        incoming().reportedByUid == existing().reportedByUid &&
+        incoming().statusHistory.size() >= existing().statusHistory.size() &&
+        (incoming().status != 'Closed' || isAdmin());
       allow delete: if false;
     }
   }

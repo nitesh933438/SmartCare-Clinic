@@ -16,6 +16,8 @@ export interface UserProfile {
   labAuthorized?: boolean;
   clinicalAuditorAuthorized?: boolean;
   itAuthorized?: boolean;
+  privacyAuthorized?: boolean;
+  recoveryAuthorized?: boolean;
   auditScopeBranchIds?: string[];
   createdAt: string;
   lastLogin?: string;
@@ -38,6 +40,8 @@ export interface AuthUser {
   labAuthorized?: boolean;
   clinicalAuditorAuthorized?: boolean;
   itAuthorized?: boolean;
+  privacyAuthorized?: boolean;
+  recoveryAuthorized?: boolean;
   auditScopeBranchIds?: string[];
 }
 
@@ -1008,6 +1012,8 @@ export interface StaffMember {
   labAuthorized?: boolean;
   clinicalAuditorAuthorized?: boolean;
   itAuthorized?: boolean;
+  privacyAuthorized?: boolean;
+  recoveryAuthorized?: boolean;
   auditScopeBranchIds?: string[];
   employmentCategory?: EmploymentCategory;
   employmentSubStatus?: 'Confirmed' | 'Probation' | 'Notice Period' | 'Separated';
@@ -1090,7 +1096,10 @@ export type ClinicModuleId =
   | 'financialOperations'
   | 'hrPayroll'
   | 'itInfrastructure'
-  | 'securityOperations';
+  | 'securityOperations'
+  | 'dataPrivacy'
+  | 'businessIntelligence'
+  | 'businessContinuity';
 
 export type PermissionAction =
   | 'view'
@@ -1437,7 +1446,24 @@ export type NotificationType =
   | 'security_incident_assigned'
   | 'security_incident_status_updated'
   | 'staff_access_review_initiated'
-  | 'staff_access_review_completed';
+  | 'staff_access_review_completed'
+  | 'privacy_consent_updated'
+  | 'privacy_consent_withdrawn'
+  | 'privacy_data_request_submitted'
+  | 'privacy_data_request_updated'
+  | 'privacy_disclosure_requested'
+  | 'privacy_disclosure_approved'
+  | 'privacy_retention_review_due'
+  | 'privacy_incident_reported'
+  | 'privacy_incident_updated'
+  | 'backup_job_completed'
+  | 'backup_job_failed'
+  | 'backup_verification_failed'
+  | 'backup_retention_review_due'
+  | 'dr_plan_review_due'
+  | 'recovery_drill_completed'
+  | 'continuity_incident_reported'
+  | 'continuity_incident_updated';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1468,7 +1494,9 @@ export type NotificationCategory =
   | 'legal_documents'
   | 'procurement'
   | 'it_infrastructure'
-  | 'security';
+  | 'security'
+  | 'data_privacy'
+  | 'business_continuity';
 
 export interface AppNotification {
   id: string;
@@ -1716,6 +1744,7 @@ export type PatientPortalNavTab =
   | 'allergies_adr'
   | 'chronic_care'
   | 'safety_notices'
+  | 'privacy_rights'
   | 'profile'
   | 'notifications';
 
@@ -1927,11 +1956,22 @@ export type ConsentPurpose =
   | 'appointment_followup_reminders'
   | 'prescription_billing_notices'
   | 'general_clinic_announcements'
-  | 'recall_outreach_calls';
+  | 'recall_outreach_calls'
+  | 'patient_portal_access'
+  | 'telemedicine_participation'
+  | 'external_record_sharing'
+  | 'medical_document_sharing';
 
 export type ConsentChannel = 'In-App Portal' | 'Phone Outreach' | 'In-Person Desk';
 
 export type ConsentStatus = 'Granted' | 'Withdrawn';
+
+export type PrivacyPreferenceUpdateSource =
+  | 'Patient Portal'
+  | 'Reception Desk'
+  | 'Clinic Admin'
+  | 'Doctor Consultation'
+  | 'Phone Verification';
 
 export interface PatientConsentRecord {
   id: string;
@@ -1950,6 +1990,12 @@ export interface PatientConsentRecord {
   responsibleActorType: 'Patient' | 'Staff';
   responsibleRole?: StaffRole;
   notes?: string;
+  version?: number;
+  source?: PrivacyPreferenceUpdateSource;
+  effectiveDate?: string;
+  withdrawalReason?: string;
+  doesNotBlockEmergencyCare?: boolean;
+  legalRetentionUnaffected?: boolean;
 }
 
 export interface PatientConsentHistoryEntry {
@@ -1970,6 +2016,10 @@ export interface PatientConsentHistoryEntry {
   responsibleActorType: 'Patient' | 'Staff';
   responsibleRole?: StaffRole;
   notes?: string;
+  version?: number;
+  source?: PrivacyPreferenceUpdateSource;
+  effectiveDate?: string;
+  withdrawalReason?: string;
 }
 
 export type CommunicationHistoryCategory =
@@ -8809,6 +8859,7 @@ export interface StaffAccessReviewItem {
     itAuthorized?: boolean;
     labAuthorized?: boolean;
     clinicalAuditorAuthorized?: boolean;
+    privacyAuthorized?: boolean;
   };
   currentAccountStatus: string;
   reviewDecision: StaffAccessReviewStatus;
@@ -8854,3 +8905,1230 @@ export interface SecurityOperationsDashboardSummary {
   pendingAccessReviewsCount: number;
   recentPermissionChangesCount: number;
 }
+
+// --- Phase 71: Clinic Data Privacy, Patient Consent & Data Protection Management ---
+
+export interface PatientPrivacyPreferenceVersion {
+  version: number;
+  effectiveDate: string;
+  recordedAt: string;
+  actorUid: string;
+  actorName: string;
+  actorType: 'Patient' | 'Staff';
+  actorRole?: StaffRole;
+  source: PrivacyPreferenceUpdateSource;
+  reason?: string;
+  communicationChannels: {
+    inAppPortal: boolean;
+    smsUpdates: boolean;
+    emailUpdates: boolean;
+    phoneOutreach: boolean;
+  };
+  portalFeatures: {
+    digitalLabReports: boolean;
+    telemedicineEnabled: boolean;
+    patientFeedbackEnabled: boolean;
+    appointmentHistoryExport: boolean;
+  };
+  externalProviderSharing: boolean;
+}
+
+export interface PatientPrivacyPreferences {
+  id: string;
+  patientUid: string;
+  patientDocId: string;
+  patientCode?: string;
+  branchId: string;
+  currentVersion: number;
+  effectiveDate: string;
+  source: PrivacyPreferenceUpdateSource;
+  reason?: string;
+  communicationChannels: {
+    inAppPortal: boolean;
+    smsUpdates: boolean;
+    emailUpdates: boolean;
+    phoneOutreach: boolean;
+  };
+  portalFeatures: {
+    digitalLabReports: boolean;
+    telemedicineEnabled: boolean;
+    patientFeedbackEnabled: boolean;
+    appointmentHistoryExport: boolean;
+  };
+  externalProviderSharing: boolean;
+  accountSecurityAlertsLocked: true;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedByRole: 'Patient' | StaffRole;
+  history: PatientPrivacyPreferenceVersion[];
+}
+
+export type PatientDataRequestType =
+  | 'record_copy'
+  | 'demographic_correction'
+  | 'data_categories_review'
+  | 'clinical_correction_clarification'
+  | 'restriction_or_deletion';
+
+export type PatientDataRequestStatus =
+  | 'Submitted'
+  | 'Identity Verification Pending'
+  | 'Under Review'
+  | 'Approved'
+  | 'Partially Approved'
+  | 'Rejected'
+  | 'Fulfilled'
+  | 'Closed';
+
+export type IdentityVerificationStatus =
+  | 'Pending Verification'
+  | 'Verified In-Person'
+  | 'Verified Portal Session'
+  | 'Verification Failed';
+
+export interface DataRequestDecisionHistoryEntry {
+  id: string;
+  timestamp: string;
+  previousStatus: 'New' | PatientDataRequestStatus;
+  newStatus: PatientDataRequestStatus;
+  actorUid: string;
+  actorName: string;
+  actorRole: 'Patient' | StaffRole;
+  note: string;
+  identityVerificationStatus?: IdentityVerificationStatus;
+}
+
+export interface PatientDataAccessRequest {
+  id: string;
+  requestCode: string; // DAR-2026-0001
+  patientUid: string;
+  patientDocId: string;
+  patientCode?: string;
+  patientLabel: string;
+  branchId: string;
+  requestType: PatientDataRequestType;
+  requestedCategories: string[];
+  description: string;
+  status: PatientDataRequestStatus;
+  identityVerificationStatus: IdentityVerificationStatus;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  submittedAt: string;
+  targetDeadlineDate: string;
+  reviewNotes?: string;
+  decisionReason?: string;
+  requiresDoctorClinicalAmendment?: boolean;
+  doctorAmendmentRefId?: string;
+  fulfillmentReference?: string;
+  fulfilledAt?: string;
+  fulfilledByUid?: string;
+  fulfilledByName?: string;
+  decisionHistory: DataRequestDecisionHistoryEntry[];
+  updatedAt: string;
+}
+
+export type DisclosurePurpose =
+  | 'Patient Access Request'
+  | 'External Specialist Referral'
+  | 'Insurance / TPA Claim (With Consent)'
+  | 'Diagnostic / Lab Continuity'
+  | 'Legal / Regulatory Subpoena'
+  | 'Emergency Continuity of Care';
+
+export type DisclosureRecipientCategory =
+  | 'Patient'
+  | 'Authorized Representative'
+  | 'External Clinic / Hospital'
+  | 'Diagnostic Laboratory'
+  | 'Insurer / TPA'
+  | 'Public Health / Legal Authority';
+
+export type DisclosureApprovalStatus =
+  | 'Pending Approval'
+  | 'Approved'
+  | 'Rejected'
+  | 'Disclosed'
+  | 'Cancelled';
+
+export interface DisclosureAuditEntry {
+  id: string;
+  timestamp: string;
+  status: DisclosureApprovalStatus;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  note: string;
+}
+
+export interface DataExportDisclosureRecord {
+  id: string;
+  disclosureCode: string; // DSC-2026-0001
+  patientDocId: string;
+  patientCode?: string;
+  patientUid?: string;
+  branchId: string;
+  dataCategoriesShared: string[];
+  disclosurePurpose: DisclosurePurpose;
+  authorizedRequesterName: string;
+  authorizedRequesterUid?: string;
+  recipientCategory: DisclosureRecipientCategory;
+  recipientLabel: string;
+  consentOrLegalBasisRef: string;
+  linkedDataRequestId?: string;
+  privateFileKey?: string;
+  approvalStatus: DisclosureApprovalStatus;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  disclosedAt?: string;
+  responsibleStaffUid: string;
+  responsibleStaffName: string;
+  notes?: string;
+  history: DisclosureAuditEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RetentionRecordCategory =
+  | 'Consultations & Clinical Notes'
+  | 'Prescriptions & Pharmacy'
+  | 'Lab & Diagnostic Reports'
+  | 'Billing & Financial Invoices'
+  | 'Patient Consent & Privacy Logs'
+  | 'External Medical Records'
+  | 'Security & Audit Logs';
+
+export type RetentionLegalReviewStatus =
+  | 'Pending Qualified Legal Review'
+  | 'Reviewed - Clinic Legal Counsel'
+  | 'Needs Review';
+
+export interface RetentionPolicyVersionEntry {
+  version: number;
+  retentionPeriodDays: number;
+  legalReviewStatus: RetentionLegalReviewStatus;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  changeReason: string;
+}
+
+export interface DataRetentionPolicyRecord {
+  id: string;
+  policyCode: string; // RET-POL-001
+  policyName: string;
+  recordCategory: RetentionRecordCategory;
+  branchId: string; // 'all' or branch ID
+  retentionPeriodDays: number;
+  legalReviewStatus: RetentionLegalReviewStatus;
+  effectiveDate: string;
+  nextReviewDate: string;
+  noAutoDeletionNotice: true;
+  notes?: string;
+  currentVersion: number;
+  versionHistory: RetentionPolicyVersionEntry[];
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+}
+
+export type RetentionHoldType = 'Legal Hold' | 'Clinical Hold' | 'Audit Hold';
+export type RetentionHoldStatus = 'Active' | 'Released';
+
+export interface RetentionHoldRecord {
+  id: string;
+  holdCode: string; // HLD-2026-0001
+  branchId: string;
+  recordCategory: RetentionRecordCategory;
+  targetRecordId: string;
+  patientDocId?: string;
+  patientCode?: string;
+  holdType: RetentionHoldType;
+  status: RetentionHoldStatus;
+  reason: string;
+  placedByUid: string;
+  placedByName: string;
+  placedAt: string;
+  releasedByUid?: string;
+  releasedByName?: string;
+  releasedAt?: string;
+  releaseReason?: string;
+  updatedAt: string;
+}
+
+export type RetentionReviewOutcome =
+  | 'Retain Active'
+  | 'Archive (Non-Destructive)'
+  | 'Hold Applied'
+  | 'Deferred Pending Legal Counsel';
+
+export interface RetentionReviewDecisionRecord {
+  id: string;
+  reviewCode: string; // RRV-2026-0001
+  policyId: string;
+  policyName: string;
+  recordCategory: RetentionRecordCategory;
+  targetRecordId: string;
+  patientDocId?: string;
+  branchId: string;
+  outcome: RetentionReviewOutcome;
+  rationale: string;
+  reviewedByUid: string;
+  reviewedByName: string;
+  reviewedAt: string;
+  blockedByHoldId?: string;
+}
+
+export type PrivacyIncidentCategory =
+  | 'Suspected Unauthorized Disclosure'
+  | 'Accidental Exposure'
+  | 'Wrong Recipient or Branch'
+  | 'Lost or Improperly Handled Document'
+  | 'Unauthorized Patient Record Access'
+  | 'Privacy Account Compromise';
+
+export type PrivacyIncidentSeverity = 'low' | 'medium' | 'high' | 'critical';
+
+export type PrivacyIncidentStatus =
+  | 'Reported'
+  | 'Triaged'
+  | 'Containment Active'
+  | 'Investigating'
+  | 'Resolved'
+  | 'Closed';
+
+export interface PrivacyIncidentHistoryEntry {
+  id: string;
+  status: PrivacyIncidentStatus;
+  changedByUid: string;
+  changedByName: string;
+  changedAt: string;
+  note?: string;
+}
+
+export interface PrivacyIncidentNote {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  createdAt: string;
+  note: string;
+}
+
+export interface PrivacyIncidentRecord {
+  id: string;
+  incidentCode: string; // PRV-INC-2026-0001
+  title: string;
+  category: PrivacyIncidentCategory;
+  severity: PrivacyIncidentSeverity;
+  status: PrivacyIncidentStatus;
+  branchId: string;
+  safeSummary: string;
+  affectedRecordRefs: string[];
+  discoveryTimestamp: string;
+  reportingTimestamp: string;
+  reportedByUid: string;
+  reportedByName: string;
+  assignedPrivacyReviewerUid?: string;
+  assignedPrivacyReviewerName?: string;
+  linkedSecurityIncidentId?: string;
+  containmentActions: string[];
+  investigationNotes: PrivacyIncidentNote[];
+  correctiveActions: string[];
+  noAutoRegulatoryNotificationNotice: true;
+  closureSummary?: string;
+  closedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  statusHistory: PrivacyIncidentHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DataPrivacyDashboardSummary {
+  branchScope: string;
+  consentsRequiringReviewCount: number;
+  activeGrantedConsentsCount: number;
+  withdrawnConsentsCount: number;
+  pendingDataRequestsCount: number;
+  overdueDataRequestsCount: number;
+  pendingDisclosureApprovalsCount: number;
+  totalDisclosuresCount: number;
+  retentionPoliciesPendingLegalReviewCount: number;
+  activeRetentionHoldsCount: number;
+  retentionReviewsDueCount: number;
+  openPrivacyIncidentsCount: number;
+  highOrCriticalPrivacyIncidentsCount: number;
+}
+
+// ============================================================================
+// Phase 72: Clinic Business Intelligence, Advanced Analytics & Decision Support
+// ============================================================================
+
+export type BiDomainId =
+  | 'executive'
+  | 'financial'
+  | 'pharmacy'
+  | 'operations'
+  | 'hrWorkforce'
+  | 'quality'
+  | 'branchComparison'
+  | 'reportBuilder';
+
+export type BiTrendInterval = 'daily' | 'weekly' | 'monthly';
+
+export interface BiActorContext {
+  uid?: string;
+  id?: string;
+  name?: string;
+  role?: StaffRole | 'Patient';
+  branchId?: string;
+  branchIds?: string[];
+  status?: AccountStatus;
+  employmentStatus?: EmploymentStatus;
+  isPatientSession?: boolean;
+}
+
+export interface BiDateRangeResult {
+  startDate: string;
+  endDate: string;
+  daysCount: number;
+  clampedToMaxRange: boolean;
+  label: string;
+}
+
+export interface BiQueryScope {
+  startDate: string;
+  endDate: string;
+  interval: BiTrendInterval;
+  branchScope: string; // 'ALL' (resolved to authorized branches) or specific branchId
+  todayStr?: string;
+}
+
+export interface BiDataset {
+  branches: ClinicBranch[];
+  patients: Patient[];
+  appointments: Appointment[];
+  consultations: Consultation[];
+  invoices: Invoice[];
+  payments: PaymentRecord[];
+  refunds: BillingRefund[];
+  expenses: Expense[];
+  suppliers: Supplier[];
+  purchaseOrders: PurchaseOrder[];
+  purchaseReceipts: PurchaseReceipt[];
+  purchaseInvoices: PurchaseInvoice[];
+  supplierPayments: SupplierPayment[];
+  medicines: Medicine[];
+  medicineBatches: MedicineBatch[];
+  dispensingRecords: DispensingRecord[];
+  cashRegisterSessions?: CashRegisterSession[];
+  financialAdjustments?: FinancialAdjustmentRecord[];
+  staff?: StaffMember[];
+  attendanceRecords?: StaffAttendanceRecord[];
+  leaveRequests?: StaffLeaveRequest[];
+  dutySchedules?: StaffDutySchedule[];
+  payrollRuns?: PayrollRunRecord[];
+  salaryPayments?: SalaryPayment[];
+  workflowTasks?: ClinicWorkflowTask[];
+  followUps?: FollowUpRecommendation[];
+  diagnosticOrders?: DiagnosticOrder[];
+  diagnosticResults?: DiagnosticResultRecord[];
+  diagnosticQcRecords?: DiagnosticQcRecord[];
+  imagingOrders?: ImagingOrder[];
+  imagingReports?: ImagingReportRecord[];
+  patientFeedback?: PatientFeedbackRecord[];
+  patientComplaints?: PatientComplaintRecord[];
+  qualityIndicators?: QualityIndicatorConfig[];
+  qualityIndicatorResults?: QualityIndicatorResultSnapshot[];
+  clinicalSafetyObservations?: ClinicalSafetyObservationRecord[];
+  safetyInvestigations?: SafetyInvestigationCase[];
+  emergencyIncidents?: EmergencyIncidentRecord[];
+  ipcIncidents?: InfectionControlIncidentRecord[];
+  ipcHandHygieneObservations?: HandHygieneObservationRecord[];
+  ipcAudits?: InfectionControlAuditRecord[];
+  maintenanceRequests?: MaintenanceRequestRecord[];
+  workOrders?: WorkOrderRecord[];
+  wasteCollections?: WasteCollectionRecord[];
+  wasteExceptions?: WasteComplianceExceptionRecord[];
+  clinicResources?: ClinicResource[];
+  resourceBookings?: ResourceBooking[];
+}
+
+export interface ExecutiveBiSummary {
+  scope: {
+    startDate: string;
+    endDate: string;
+    clampedToMaxRange: boolean;
+    authorizedBranchIds: string[];
+    selectedBranchIds: string[];
+  };
+  readOnlyConsolidatedNotice: true;
+  noAiClinicalDecisionNotice: true;
+  zeroPatientPiiNotice: true;
+  financialAccessRestricted: boolean;
+  // Clinical & Appointment aggregates
+  visitsAndConsultationsCount: number;
+  uniquePatientsSeenCount: number;
+  appointmentBookingsCount: number;
+  appointmentCompletedCount: number;
+  appointmentCancellationsCount: number;
+  appointmentNoShowsCount: number;
+  newPatientRegistrationsCount: number;
+  // Pharmacy & Lab/Radiology volumes
+  pharmacySalesPaise: number | null;
+  pharmacyUnitsDispensed: number;
+  labOrdersCount: number;
+  labResultsVerifiedCount: number;
+  radiologyOrdersCount: number;
+  radiologyReportsVerifiedCount: number;
+  // Financial & Accounting aggregates (null when actor lacks financial view)
+  consultationBilledPaise: number | null;
+  serviceBilledPaise: number | null;
+  totalBilledPaise: number | null;
+  grossCollectedPaise: number | null;
+  approvedRefundsPaise: number | null;
+  netCollectedPaise: number | null;
+  patientReceivablesPaise: number | null;
+  supplierPayablesPaise: number | null;
+  approvedOpexPaise: number | null;
+  pendingOpexPaise: number | null;
+  cashSessionsCount: number | null;
+  cashNetVariancePaise: number | null;
+  flaggedCashVarianceCount: number | null;
+  notProfitStatementNotice: true;
+  // Staff, Quality & Operations aggregates
+  activeStaffCount: number;
+  attendanceLogsCount: number;
+  pendingLeaveRequestsCount: number;
+  feedbackSubmissionsCount: number;
+  averageFeedbackRating: number | null;
+  qualityTargetsMetPct: number | null;
+  openOperationalTasksCount: number;
+  unresolvedIncidentsCount: number;
+  incompleteSignals: string[];
+}
+
+export interface FinancialBiTrendPoint {
+  bucketKey: string;
+  label: string;
+  billedPaise: number;
+  grossCollectedPaise: number;
+  approvedRefundsPaise: number;
+  netCollectedPaise: number;
+  approvedOpexPaise: number;
+  cashVariancePaise: number;
+}
+
+export interface FinancialBranchBreakdownRow {
+  branchId: string;
+  branchName: string;
+  billedPaise: number;
+  grossCollectedPaise: number;
+  approvedRefundsPaise: number;
+  netCollectedPaise: number;
+  patientReceivablesPaise: number;
+  approvedOpexPaise: number;
+  cashVariancePaise: number;
+}
+
+export interface FinancialPerformanceBiAnalytics {
+  scope: {
+    startDate: string;
+    endDate: string;
+    interval: BiTrendInterval;
+    selectedBranchIds: string[];
+  };
+  isProfitStatement: false;
+  accountingBasisDisclaimer: string;
+  payrollCostIncluded: boolean;
+  grossBilledPaise: number;
+  grossCollectedPaise: number;
+  approvedRefundsPaise: number;
+  netCollectedPaise: number;
+  patientReceivablesPaise: number;
+  supplierPayablesPaise: number;
+  supplierPaymentsPaise: number;
+  approvedOpexPaise: number;
+  pendingOpexPaise: number;
+  paidPayrollPaise: number | null;
+  trends: FinancialBiTrendPoint[];
+  branchBreakdown: FinancialBranchBreakdownRow[];
+  serviceCategoryBreakdown: Array<{
+    category: string;
+    collectedPaise: number;
+    percent: number;
+  }>;
+  paymentMethodDistribution: Array<{
+    mode: string;
+    collectedPaise: number;
+    percent: number;
+  }>;
+  expenseCategoryBreakdown: Array<{
+    category: string;
+    amountPaise: number;
+    percent: number;
+  }>;
+  cashReconciliationSummary: {
+    sessionsCount: number;
+    openSessionsCount: number;
+    closedSessionsCount: number;
+    surplusPaise: number;
+    shortagePaise: number;
+    netVariancePaise: number;
+    flaggedVarianceCount: number;
+  };
+  refundsAndAdjustmentsSummary: {
+    approvedRefundsCount: number;
+    approvedRefundsPaise: number;
+    pendingRefundsCount: number;
+    adjustmentsCount: number;
+    adjustmentsNetDeltaPaise: number;
+  };
+  incompleteSignals: string[];
+}
+
+export interface PharmacySkuMovementItem {
+  medicineId: string;
+  medicineName: string;
+  category: string;
+  soldUnits: number;
+  soldValuePaise: number;
+  currentStockUnits: number;
+  reorderLevel: number;
+  stockValuationCostPaise: number;
+}
+
+export interface PharmacyBranchInventorySummary {
+  branchId: string;
+  branchName: string;
+  activeSkusCount: number;
+  totalUnitsOnHand: number;
+  stockValuationCostPaise: number;
+  stockValuationMrpPaise: number;
+  lowStockCount: number;
+  expiring30DaysCount: number;
+  expiring90DaysCount: number;
+  expiredBatchesCount: number;
+  quarantinedOrRecalledCount: number;
+  salesValuePaise: number;
+  soldUnitsCount: number;
+}
+
+export interface PharmacyInventoryBiAnalytics {
+  scope: {
+    startDate: string;
+    endDate: string;
+    interval: BiTrendInterval;
+    selectedBranchIds: string[];
+  };
+  readOnlyNotice: true;
+  clinicalSubstitutionGenerated: false;
+  totalSoldUnits: number;
+  totalSalesValuePaise: number;
+  totalPurchasedUnits: number;
+  totalPurchasedCostPaise: number;
+  totalStockUnitsOnHand: number;
+  stockValuationCostPaise: number;
+  stockValuationMrpPaise: number;
+  lowStockSkusCount: number;
+  expiring30DaysBatchesCount: number;
+  expiring90DaysBatchesCount: number;
+  expiredBatchesCount: number;
+  quarantinedOrRecalledBatchesCount: number;
+  salesTrend: Array<{
+    bucketKey: string;
+    label: string;
+    salesValuePaise: number;
+    soldUnits: number;
+  }>;
+  fastMovingSkus: PharmacySkuMovementItem[];
+  slowMovingSkus: PharmacySkuMovementItem[];
+  supplierProcurementSummary: Array<{
+    supplierId: string;
+    supplierName: string;
+    purchaseOrdersCount: number;
+    orderedCostPaise: number;
+    receivedUnits: number;
+    paidPaise: number;
+  }>;
+  branchComparisons: PharmacyBranchInventorySummary[];
+  incompleteSignals: string[];
+}
+
+export interface ClinicalOpsBiAnalytics {
+  scope: {
+    startDate: string;
+    endDate: string;
+    selectedBranchIds: string[];
+  };
+  zeroPatientPiiNotice: true;
+  noClinicalDecisionNotice: true;
+  totalAppointmentsCount: number;
+  completedAppointmentsCount: number;
+  scheduledOrCheckedInCount: number;
+  cancelledAppointmentsCount: number;
+  noShowAppointmentsCount: number;
+  utilizationRatePct: number;
+  cancellationRatePct: number;
+  noShowRatePct: number;
+  waitTimeAvailable: boolean;
+  waitTimeSampleCount: number;
+  averageWaitMinutes: number | null;
+  medianWaitMinutes: number | null;
+  waitTimeUnavailableReason?: string;
+  consultationsCount: number;
+  queueBreakdown: {
+    scheduledCount: number;
+    checkedInWaitingCount: number;
+    inConsultationCount: number;
+    completedCount: number;
+  };
+  doctorWorkload: Array<{
+    doctorName: string;
+    appointmentsCount: number;
+    consultationsCount: number;
+    completedAppointmentsCount: number;
+  }>;
+  departmentWorkload: Array<{
+    department: string;
+    appointmentsCount: number;
+    completedCount: number;
+    cancelledOrNoShowCount: number;
+  }>;
+  resourceUtilization: {
+    tracked: boolean;
+    totalResources: number;
+    activeBookingsCount: number;
+    completedBookingsCount: number;
+    unavailableReason?: string;
+  };
+  followUpSummary: {
+    totalRecommended: number;
+    scheduledCount: number;
+    completedCount: number;
+    overdueCount: number;
+    completionRatePct: number;
+  };
+  incompleteSignals: string[];
+}
+
+export interface HrWorkforceBiAnalytics {
+  scope: {
+    startDate: string;
+    endDate: string;
+    selectedBranchIds: string[];
+  };
+  payrollCostAuthorized: boolean;
+  compensationPrivacyNotice: string;
+  totalActiveStaff: number;
+  attendanceSummary: {
+    totalRecords: number;
+    presentCount: number;
+    lateCount: number;
+    halfDayCount: number;
+    absentCount: number;
+    onLeaveCount: number;
+    presentOrLateRatePct: number;
+  };
+  attendanceTrend: Array<{
+    date: string;
+    presentCount: number;
+    lateCount: number;
+    absentOrLeaveCount: number;
+  }>;
+  leaveSummary: {
+    totalRequests: number;
+    pendingCount: number;
+    approvedCount: number;
+    rejectedCount: number;
+    byType: Array<{ leaveType: string; count: number }>;
+  };
+  dutyWorkloadByDepartment: Array<{
+    department: string;
+    staffCount: number;
+    scheduledShiftsCount: number;
+  }>;
+  overtimeTracked: boolean;
+  overtimeTotalMinutes: number | null;
+  overtimeUnavailableNotice: string;
+  pendingHrActions: {
+    pendingLeaveApprovals: number;
+    draftPayrollRuns: number;
+    underReviewPayrollRuns: number;
+  };
+  totalPaidPayrollPaise: number | null;
+  payrollByBranch: Array<{
+    branchId: string;
+    branchName: string;
+    runsCount: number;
+    netPayablePaise: number;
+    paidPaise: number;
+  }>;
+  payrollByDepartment: Array<{
+    department: string;
+    runsCount: number;
+    netPayablePaise: number;
+    paidPaise: number;
+  }>;
+  incompleteSignals: string[];
+}
+
+export interface QualityExperienceBiAnalytics {
+  scope: {
+    startDate: string;
+    endDate: string;
+    selectedBranchIds: string[];
+  };
+  zeroPatientPiiNotice: true;
+  feedback: {
+    totalCount: number;
+    averageOverallRating: number | null;
+    ratingScaleMax: number;
+  };
+  complaints: {
+    totalCount: number;
+    openCount: number;
+    resolvedOrClosedCount: number;
+    escalatedCount: number;
+    highOrUrgentCount: number;
+  };
+  qualityIndicators: {
+    activeIndicatorsCount: number;
+    snapshotsInRangeCount: number;
+    targetsMetCount: number;
+    targetsMissedCount: number;
+    targetMetPct: number | null;
+  };
+  safetyAndIncidents: {
+    clinicalSafetyOpenCount: number;
+    clinicalSafetyTotalCount: number;
+    safetyInvestigationsOpenCount: number;
+    safetyInvestigationsTotalCount: number;
+    emergencyIncidentsOpenCount: number;
+    emergencyIncidentsTotalCount: number;
+  };
+  infectionControl: {
+    ipcIncidentsOpenCount: number;
+    ipcIncidentsTotalCount: number;
+    handHygieneObservationsCount: number;
+    handHygieneCompliancePct: number | null;
+    ipcAuditsCount: number;
+  };
+  maintenanceAndWaste: {
+    openMaintenanceRequestsCount: number;
+    openWorkOrdersCount: number;
+    wasteCollectionsCount: number;
+    openWasteExceptionsCount: number;
+  };
+  diagnosticQuality: {
+    qcRecordsCount: number;
+    qcPassedCount: number;
+    qcFailedOrBlockedCount: number;
+  };
+  incompleteSignals: string[];
+}
+
+export interface BranchComparisonRow {
+  branchId: string;
+  branchName: string;
+  branchCode: string;
+  active: boolean;
+  // Financial (null when unauthorized)
+  billedPaise: number | null;
+  netCollectedPaise: number | null;
+  approvedOpexPaise: number | null;
+  patientReceivablesPaise: number | null;
+  // Operations
+  appointmentsCount: number;
+  completedAppointmentsCount: number;
+  consultationsCount: number;
+  // Pharmacy (null when unauthorized)
+  pharmacySalesPaise: number | null;
+  dispensedUnitsCount: number | null;
+  stockValuationCostPaise: number | null;
+  // Workforce & Quality
+  activeStaffCount: number;
+  unresolvedIncidentsCount: number;
+  openTasksCount: number;
+  averageFeedbackRating: number | null;
+}
+
+export interface PaginatedBiRows<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalRows: number;
+  totalPages: number;
+}
+
+export interface ControlledBiReportSpec {
+  domain: Exclude<BiDomainId, 'reportBuilder'>;
+  startDate: string;
+  endDate: string;
+  interval?: BiTrendInterval;
+  branchScope: string;
+  selectedColumns?: string[];
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ControlledBiReportResult {
+  domain: Exclude<BiDomainId, 'reportBuilder'>;
+  title: string;
+  subtitle: string;
+  generatedAtIso: string;
+  filterMetadata: {
+    startDate: string;
+    endDate: string;
+    interval: BiTrendInterval;
+    branchScopeLabel: string;
+    authorizedBranchIds: string[];
+    clampedToMaxRange: boolean;
+    truncatedExportRows: boolean;
+  };
+  headers: string[];
+  allRows: string[][];
+  paginated: PaginatedBiRows<string[]>;
+  summaryNotes: string[];
+  zeroPatientPiiVerified: true;
+  accessDenied: boolean;
+  deniedReason?: string;
+}
+
+// --- Phase 73: Clinic Business Continuity, Disaster Recovery & Backup Automation Management ---
+
+export type BackupPolicyFrequency = 'Daily' | 'Weekly' | 'Monthly' | 'On-Demand Only';
+export type BackupSchedulingMode = 'Manual / Application-Triggered Only';
+
+export interface BackupPolicyConfig {
+  id: string;
+  policyCode: string;
+  policyName: string;
+  branchScope: string; // 'all' or specific branchId
+  frequency: BackupPolicyFrequency;
+  schedulingMode: BackupSchedulingMode;
+  autoSchedulerAvailable: false;
+  eligibleCategories: BackupCategory[];
+  retentionDays: number;
+  enabled: boolean;
+  lastSuccessfulBackupId?: string;
+  lastSuccessfulBackupAt?: string;
+  nextPlannedBackupDueAt?: string; // Planning reminder window only, NOT server cron
+  responsibleAdminUid: string;
+  responsibleAdminName: string;
+  notes?: string;
+  currentVersion: number;
+  versionHistory: Array<{
+    version: number;
+    updatedAt: string;
+    updatedByUid: string;
+    updatedByName: string;
+    changeReason: string;
+    frequency: BackupPolicyFrequency;
+    retentionDays: number;
+    enabled: boolean;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BackupJobExecutionStatus = 'Pending' | 'Running' | 'Completed' | 'Failed' | 'Cancelled';
+export type BackupIntegrityStatus = 'Pending Verification' | 'Verified' | 'Tampered / Corrupted' | 'Missing / Unverified';
+export type BackupLifecycleStatus = 'Active' | 'Nearing Expiry' | 'Expired - Pending Review' | 'Legal / Clinical Hold' | 'Archival Approved' | 'Archived';
+
+export interface BackupVerificationAuditEntry {
+  id: string;
+  verifiedAt: string;
+  verifiedByUid: string;
+  verifiedByName: string;
+  integrityStatus: BackupIntegrityStatus;
+  checksumMatched: boolean;
+  expectedSha256?: string;
+  computedSha256?: string;
+  expectedRecordCount: number;
+  verifiedRecordCount: number;
+  expectedFileCount: number;
+  verifiedFileCount: number;
+  encryptionImplemented: false;
+  integrityNote: string;
+  findings: string[];
+}
+
+export interface BackupLifecycleHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: 'Created' | 'Hold Placed' | 'Hold Released' | 'Archival Requested' | 'Archival Approved' | 'Archived' | 'Retention Reviewed';
+  previousLifecycleStatus: BackupLifecycleStatus;
+  newLifecycleStatus: BackupLifecycleStatus;
+  actorUid: string;
+  actorName: string;
+  notes: string;
+}
+
+export interface BackupExecutionJobRecord {
+  id: string;
+  jobCode: string;
+  policyId?: string;
+  policyCode?: string;
+  idempotencyKey: string;
+  branchScope: string;
+  status: BackupJobExecutionStatus;
+  startedAt: string;
+  completedAt?: string;
+  backupId?: string;
+  fileReference?: string; // Private internal storage key / filename only; NO http/https URLs
+  format: BackupFileFormat;
+  categories: BackupCategory[];
+  totalRecords: number;
+  byteSize: number;
+  checksumSha256?: string;
+  encryptionImplemented: false;
+  encryptionNotice: string;
+  initiatedByUid: string;
+  initiatedByName: string;
+  failureReason?: string;
+  integrityStatus: BackupIntegrityStatus;
+  verificationHistory: BackupVerificationAuditEntry[];
+  retentionDays: number;
+  expiresAt: string;
+  lifecycleStatus: BackupLifecycleStatus;
+  holdReason?: string;
+  holdPlacedByUid?: string;
+  holdPlacedByName?: string;
+  archivalApprovedByUid?: string;
+  archivalApprovedByName?: string;
+  archivalApprovedAt?: string;
+  lifecycleHistory: BackupLifecycleHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DrPlanStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Needs Review' | 'Archived';
+export type DrCriticalityTier = 'Critical (Tier 1)' | 'Essential (Tier 2)' | 'Standard (Tier 3)';
+
+export interface DrSystemDependency {
+  id: string;
+  systemName: string;
+  linkedAssetCategory?: string;
+  criticality: DrCriticalityTier;
+  dependencies: string[];
+  recoveryPriorityOrder: number;
+}
+
+export interface DrProcedureStep {
+  stepNumber: number;
+  title: string;
+  responsibleRole: string;
+  estimatedMinutes: number;
+  instructions: string;
+}
+
+export interface DrEscalationContact {
+  roleTitle: string;
+  contactName: string;
+  internalRef: string;
+}
+
+export interface DrPlanVersionEntry {
+  version: number;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  changeSummary: string;
+  status: DrPlanStatus;
+  rpoMinutes: number;
+  rtoMinutes: number;
+}
+
+export interface DisasterRecoveryPlanRecord {
+  id: string;
+  planCode: string;
+  planName: string;
+  branchId: string;
+  version: number;
+  status: DrPlanStatus;
+  criticalSystems: DrSystemDependency[];
+  rpoMinutes: number; // Planning target only, not a guarantee
+  rtoMinutes: number; // Planning target only, not a guarantee
+  targetsArePlanningEstimatesNotice: true;
+  responsibleRoles: string[];
+  escalationContacts: DrEscalationContact[];
+  procedureSteps: DrProcedureStep[];
+  lastReviewedAt: string;
+  nextReviewDueAt: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  versionHistory: DrPlanVersionEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RecoveryDrillStatus = 'Planned' | 'Pre-Check Verified' | 'Approved for Drill' | 'Completed - Passed' | 'Completed - Issues Found' | 'Rejected / Aborted';
+
+export interface RecoveryChecklistItem {
+  id: string;
+  label: string;
+  checked: boolean;
+  checkedByName?: string;
+  checkedAt?: string;
+}
+
+export interface RecoveryDrillAuditEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  previousStatus: string;
+  newStatus: RecoveryDrillStatus;
+  actorUid: string;
+  actorName: string;
+  notes: string;
+}
+
+export interface RecoveryDrillRecord {
+  id: string;
+  drillCode: string;
+  branchId: string;
+  planId?: string;
+  planCode?: string;
+  backupJobId?: string;
+  backupId: string;
+  fileReference?: string;
+  isolatedDrillOnly: true;
+  noProductionOverwriteNotice: true;
+  integrityVerifiedBeforeDrill: boolean;
+  validationChecksumMatched: boolean;
+  affectedCategoriesPreview: Array<{
+    category: string;
+    createCount: number;
+    updateCount: number;
+    skipCount: number;
+  }>;
+  preRecoveryChecklist: RecoveryChecklistItem[];
+  postRecoveryChecklist: RecoveryChecklistItem[];
+  reviewerUid?: string;
+  reviewerName?: string;
+  reviewedAt?: string;
+  executedByUid: string;
+  executedByName: string;
+  startedAt: string;
+  completedAt?: string;
+  actualRecoveryTimeMinutes?: number; // Recorded ONLY when an isolated drill actually completed
+  actualDataLossWindowMinutes?: number; // Measured from backup timestamp vs drill target when actually tested
+  status: RecoveryDrillStatus;
+  outcomeSummary?: string;
+  findings?: string[];
+  auditHistory: RecoveryDrillAuditEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ContinuityIncidentType =
+  | 'Application Outage'
+  | 'Data Access Disruption'
+  | 'Backup Failure'
+  | 'Storage Unavailability'
+  | 'Network or Infrastructure Disruption'
+  | 'Branch Operational Interruption';
+
+export type ContinuityIncidentSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type ContinuityIncidentStatus =
+  | 'Reported'
+  | 'Triaged'
+  | 'Recovery Active'
+  | 'Monitoring'
+  | 'Resolved'
+  | 'Closed';
+
+export interface ContinuityIncidentStatusEntry {
+  id: string;
+  timestamp: string;
+  previousStatus: string;
+  newStatus: ContinuityIncidentStatus;
+  actorUid: string;
+  actorName: string;
+  note: string;
+}
+
+export interface ContinuityIncidentRecord {
+  id: string;
+  incidentCode: string;
+  title: string;
+  incidentType: ContinuityIncidentType;
+  severity: ContinuityIncidentSeverity;
+  status: ContinuityIncidentStatus;
+  branchId: string;
+  startedAt: string;
+  resolvedAt?: string;
+  assignedOwnerUid?: string;
+  assignedOwnerName?: string;
+  reportedByUid: string;
+  reportedByName: string;
+  safeImpactSummary: string; // Zero patient PII or clinical details
+  linkedSecurityIncidentId?: string; // Coordination link with Phase 70 without merging domains
+  linkedDrPlanId?: string;
+  responseActions: string[];
+  recoveryProgressNotes: string[];
+  resolutionReviewNotes?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  statusHistory: ContinuityIncidentStatusEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BusinessContinuityDashboardSummary {
+  branchScope: string;
+  latestSuccessfulBackup: {
+    jobId: string;
+    backupId: string;
+    completedAt: string;
+    integrityStatus: BackupIntegrityStatus;
+    totalRecords: number;
+    byteSize: number;
+  } | null;
+  failedOrPendingJobsCount: number;
+  verifiedBackupsCount: number;
+  unverifiedOrFailedBackupsCount: number;
+  backupsNearingExpiryCount: number;
+  expiredBackupsPendingReviewCount: number;
+  activeHoldsCount: number;
+  activePoliciesCount: number;
+  overduePolicyRemindersCount: number;
+  totalPlansCount: number;
+  approvedPlansCount: number;
+  plansNeedingReviewCount: number;
+  openIncidentsCount: number;
+  criticalOrHighIncidentsCount: number;
+  recentDrillsCount: number;
+  passedDrillsCount: number;
+  branchReadinessRows: Array<{
+    branchId: string;
+    latestBackupAt: string | null;
+    hasApprovedDrPlan: boolean;
+    rpoTargetMinutes: number | null;
+    rtoTargetMinutes: number | null;
+    lastDrillRtoMinutes: number | null;
+    lastDrillRpoMinutes: number | null;
+    lastDrillAt: string | null;
+    lastDrillStatus: RecoveryDrillStatus | null;
+    openIncidentsCount: number;
+    readinessLabel: 'Ready (Verified Drill)' | 'Planned Only (No Verified Drill)' | 'Needs Attention';
+  }>;
+  disclosures: {
+    schedulingNotice: string;
+    integrityNotEncryptionNotice: string;
+    drillIsolationNotice: string;
+  };
+}
+
+
+

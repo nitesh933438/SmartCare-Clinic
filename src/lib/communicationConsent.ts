@@ -11,6 +11,7 @@ import {
   PatientCommunicationPreferences,
   PatientConsentHistoryEntry,
   PatientConsentRecord,
+  PrivacyPreferenceUpdateSource,
   StaffRole,
 } from '../types/clinic';
 import { sanitizeNotificationText } from './notifications';
@@ -48,6 +49,34 @@ export const CONSENT_PURPOSE_CATALOG: Array<{
     description:
       'Allow clinic reception or care team to contact you by phone regarding unbooked doctor-recommended follow-ups.',
     defaultChannel: 'Phone Outreach',
+  },
+  {
+    purpose: 'patient_portal_access',
+    title: 'Patient Portal Digital Record Access',
+    description:
+      'Explicit patient consent to access verified appointments, approved prescriptions, lab reports, and billing summaries in the portal.',
+    defaultChannel: 'In-App Portal',
+  },
+  {
+    purpose: 'telemedicine_participation',
+    title: 'Telemedicine & Virtual Consultation Participation',
+    description:
+      'Explicit consent to participate in scheduled virtual consultations and digital care check-ins when booked.',
+    defaultChannel: 'In-App Portal',
+  },
+  {
+    purpose: 'external_record_sharing',
+    title: 'External Specialist & Provider Record Sharing',
+    description:
+      'Optional consent allowing authorized clinic staff to share clinical summaries with designated external specialists or facilities.',
+    defaultChannel: 'In-Person Desk',
+  },
+  {
+    purpose: 'medical_document_sharing',
+    title: 'Medical Document & Certificate Digital Sharing',
+    description:
+      'Explicit consent for controlled digital release or portal download of approved certificates and clinical documents.',
+    defaultChannel: 'In-App Portal',
   },
 ];
 
@@ -199,6 +228,9 @@ export function prepareConsentChange(params: {
   actorType: 'Patient' | 'Staff';
   actorRole?: StaffRole;
   notes?: string;
+  source?: PrivacyPreferenceUpdateSource;
+  effectiveDate?: string;
+  withdrawalReason?: string;
   nowIso?: string;
   historyIdSuffix?: string;
 }): {
@@ -219,6 +251,9 @@ export function prepareConsentChange(params: {
     actorType,
     actorRole,
     notes,
+    source,
+    effectiveDate,
+    withdrawalReason,
   } = params;
 
   if (!patientUid || !patientDocId) {
@@ -255,6 +290,11 @@ export function prepareConsentChange(params: {
     ? existingRecord.status
     : 'Not Recorded';
   const cleanNotes = (notes || '').trim().slice(0, 256);
+  const cleanWithdrawalReason = (withdrawalReason || '').trim().slice(0, 256);
+  const nextVersion = (existingRecord?.version || 0) + 1;
+  const resolvedSource: PrivacyPreferenceUpdateSource =
+    source || (actorType === 'Patient' ? 'Patient Portal' : 'Reception Desk');
+  const resolvedEffectiveDate = effectiveDate || nowIso.slice(0, 10);
 
   const record: PatientConsentRecord = {
     id: consentId,
@@ -279,6 +319,14 @@ export function prepareConsentChange(params: {
     responsibleActorType: actorType,
     ...(actorRole ? { responsibleRole: actorRole } : {}),
     ...(cleanNotes ? { notes: cleanNotes } : {}),
+    version: nextVersion,
+    source: resolvedSource,
+    effectiveDate: resolvedEffectiveDate,
+    ...(action === 'Withdrawn' && cleanWithdrawalReason
+      ? { withdrawalReason: cleanWithdrawalReason }
+      : {}),
+    doesNotBlockEmergencyCare: true,
+    legalRetentionUnaffected: true,
   };
 
   const historyEntry: PatientConsentHistoryEntry = {
@@ -299,6 +347,12 @@ export function prepareConsentChange(params: {
     responsibleActorType: actorType,
     ...(actorRole ? { responsibleRole: actorRole } : {}),
     ...(cleanNotes ? { notes: cleanNotes } : {}),
+    version: nextVersion,
+    source: resolvedSource,
+    effectiveDate: resolvedEffectiveDate,
+    ...(action === 'Withdrawn' && cleanWithdrawalReason
+      ? { withdrawalReason: cleanWithdrawalReason }
+      : {}),
   };
 
   return { record, historyEntry };

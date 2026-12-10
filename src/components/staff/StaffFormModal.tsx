@@ -52,6 +52,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
   const [labAuthorized, setLabAuthorized] = useState(false);
   const [clinicalAuditorAuthorized, setClinicalAuditorAuthorized] = useState(false);
   const [itAuthorized, setItAuthorized] = useState(false);
+  const [privacyAuthorized, setPrivacyAuthorized] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,6 +82,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       setLabAuthorized(Boolean(initialStaff.labAuthorized));
       setClinicalAuditorAuthorized(Boolean(initialStaff.clinicalAuditorAuthorized));
       setItAuthorized(Boolean(initialStaff.itAuthorized));
+      setPrivacyAuthorized(Boolean(initialStaff.privacyAuthorized));
     } else {
       setEmployeeId('');
       setName('');
@@ -100,6 +102,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       setLabAuthorized(false);
       setClinicalAuditorAuthorized(false);
       setItAuthorized(false);
+      setPrivacyAuthorized(false);
     }
     setError(null);
   }, [initialStaff, isOpen, branches, departments]);
@@ -169,6 +172,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
           labAuthorized,
           clinicalAuditorAuthorized,
           itAuthorized,
+          privacyAuthorized,
         },
         initialStaff?.id
       );
@@ -519,6 +523,24 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
                   </span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     Grants branch-scoped IT asset registration, device assignment/return, and IT support ticket handling. Does not grant Admin-only policy configuration, asset disposal, or unmasked license verification.
+                  </span>
+                </div>
+              </label>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={privacyAuthorized}
+                  onChange={(e) => setPrivacyAuthorized(e.target.checked)}
+                  className="mt-0.5 rounded text-teal-600"
+                />
+                <div>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                    Authorized Privacy Reviewer &amp; Data Protection Officer Delegate
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Grants branch-scoped review of patient data access requests, controlled disclosure approvals, retention holds, and confidential privacy incident investigation notes.
                   </span>
                 </div>
               </label>

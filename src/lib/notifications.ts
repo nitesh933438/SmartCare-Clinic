@@ -218,14 +218,31 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'security_incident_status_updated', label: 'Security Incident Status Updated', category: 'security' },
   { type: 'staff_access_review_initiated', label: 'Staff Access Review Initiated', category: 'security' },
   { type: 'staff_access_review_completed', label: 'Staff Access Review Completed', category: 'security' },
+  { type: 'privacy_consent_updated', label: 'Patient Consent Updated', category: 'data_privacy' },
+  { type: 'privacy_consent_withdrawn', label: 'Patient Consent Withdrawn', category: 'data_privacy' },
+  { type: 'privacy_data_request_submitted', label: 'Patient Data Request Submitted', category: 'data_privacy' },
+  { type: 'privacy_data_request_updated', label: 'Patient Data Request Updated', category: 'data_privacy' },
+  { type: 'privacy_disclosure_requested', label: 'Data Disclosure Approval Pending', category: 'data_privacy' },
+  { type: 'privacy_disclosure_approved', label: 'Data Disclosure Approved', category: 'data_privacy' },
+  { type: 'privacy_retention_review_due', label: 'Data Retention Review Due', category: 'data_privacy' },
+  { type: 'privacy_incident_reported', label: 'Privacy Incident Reported', category: 'data_privacy' },
+  { type: 'privacy_incident_updated', label: 'Privacy Incident Status Updated', category: 'data_privacy' },
+  { type: 'backup_job_completed', label: 'Manual Clinic Backup Completed', category: 'business_continuity' },
+  { type: 'backup_job_failed', label: 'Clinic Backup Job Failed', category: 'business_continuity' },
+  { type: 'backup_verification_failed', label: 'Backup Integrity Verification Failed', category: 'business_continuity' },
+  { type: 'backup_retention_review_due', label: 'Backup Retention Review Due', category: 'business_continuity' },
+  { type: 'dr_plan_review_due', label: 'Disaster Recovery Plan Review Due', category: 'business_continuity' },
+  { type: 'recovery_drill_completed', label: 'Isolated Recovery Drill Completed', category: 'business_continuity' },
+  { type: 'continuity_incident_reported', label: 'Business Continuity Incident Reported', category: 'business_continuity' },
+  { type: 'continuity_incident_updated', label: 'Continuity Incident Status Updated', category: 'business_continuity' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure'],
-  Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity'],
+  Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [
@@ -287,6 +304,9 @@ export function getAuthorizedRolesForNotification(
     legal_documents: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
     procurement: ['Admin', 'Accountant', 'Pharmacist'],
     it_infrastructure: ['Admin'],
+    security: ['Admin'],
+    data_privacy: ['Admin', 'Doctor', 'Receptionist'],
+    business_continuity: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -1051,6 +1071,8 @@ export function buildItInfrastructureNotification(params: {
       params.dedupKey ||
       `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
   });
+}
+
 export function buildSecurityNotification(params: {
   type:
     | 'security_event_flagged'
@@ -1100,10 +1122,144 @@ export function buildSecurityNotification(params: {
     relatedRecordId: params.recordId,
     actionModule: 'securityOperations',
     createdByUid: params.createdByUid,
-    priority:
-      params.priority ||
+    priority: (params.priority ||
       (params.type === 'suspicious_activity_detected' ||
       params.type === 'security_incident_created'
+        ? 'high'
+        : 'normal')) as 'normal' | 'high' | undefined,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function buildDataPrivacyNotification(params: {
+  type:
+    | 'privacy_consent_updated'
+    | 'privacy_consent_withdrawn'
+    | 'privacy_data_request_submitted'
+    | 'privacy_data_request_updated'
+    | 'privacy_disclosure_requested'
+    | 'privacy_disclosure_approved'
+    | 'privacy_retention_review_due'
+    | 'privacy_incident_reported'
+    | 'privacy_incident_updated';
+  referenceCode: string;
+  recordId: string;
+  branchId?: string;
+  recipientUid?: string;
+  recipientPatientId?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const detail = params.details ? `: ${sanitizeNotificationText(params.details, 80)}` : '';
+  const titles: Record<typeof params.type, string> = {
+    privacy_consent_updated: `Consent Preference Updated (${params.referenceCode})`,
+    privacy_consent_withdrawn: `Consent Withdrawn (${params.referenceCode})`,
+    privacy_data_request_submitted: `Data Access Request Submitted (${params.referenceCode})`,
+    privacy_data_request_updated: `Data Access Request Updated (${params.referenceCode})`,
+    privacy_disclosure_requested: `Data Disclosure Approval Required (${params.referenceCode})`,
+    privacy_disclosure_approved: `Data Disclosure Decision Recorded (${params.referenceCode})`,
+    privacy_retention_review_due: `Retention Governance Review Due (${params.referenceCode})`,
+    privacy_incident_reported: `Privacy Incident Reported (${params.referenceCode})`,
+    privacy_incident_updated: `Privacy Incident Updated (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    privacy_consent_updated: `Privacy consent change recorded for ${params.referenceCode}${detail}.`,
+    privacy_consent_withdrawn: `Consent withdrawal recorded for ${params.referenceCode}${detail}. Essential clinical care remains unaffected.`,
+    privacy_data_request_submitted: `Patient data access request ${params.referenceCode} submitted in branch ${params.branchId || 'branch-main'}${detail}.`,
+    privacy_data_request_updated: `Patient data access request ${params.referenceCode} status updated${detail}.`,
+    privacy_disclosure_requested: `External data disclosure ${params.referenceCode} requires authorized privacy approval${detail}.`,
+    privacy_disclosure_approved: `Data disclosure ${params.referenceCode} approval status updated${detail}.`,
+    privacy_retention_review_due: `Retention policy review ${params.referenceCode} requires authorized review${detail}.`,
+    privacy_incident_reported: `Privacy incident ${params.referenceCode} logged in branch ${params.branchId || 'branch-main'}${detail}.`,
+    privacy_incident_updated: `Privacy incident ${params.referenceCode} updated${detail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientPatientId: params.recipientPatientId,
+    recipientRoles: params.recipientRoles ?? ['Admin'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'data_privacy',
+    relatedRecordId: params.recordId,
+    actionModule: 'dataPrivacy',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'privacy_incident_reported' ||
+      params.type === 'privacy_consent_withdrawn' ||
+      params.type === 'privacy_disclosure_requested'
+        ? 'high'
+        : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function buildBusinessContinuityNotification(params: {
+  type:
+    | 'backup_job_completed'
+    | 'backup_job_failed'
+    | 'backup_verification_failed'
+    | 'backup_retention_review_due'
+    | 'dr_plan_review_due'
+    | 'recovery_drill_completed'
+    | 'continuity_incident_reported'
+    | 'continuity_incident_updated';
+  referenceCode: string;
+  recordId: string;
+  branchId?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const detail = params.details ? `: ${sanitizeNotificationText(params.details, 80)}` : '';
+  const titles: Record<typeof params.type, string> = {
+    backup_job_completed: `Manual Backup Completed (${params.referenceCode})`,
+    backup_job_failed: `Backup Job Failed (${params.referenceCode})`,
+    backup_verification_failed: `Backup Integrity Check Failed (${params.referenceCode})`,
+    backup_retention_review_due: `Backup Retention Review Due (${params.referenceCode})`,
+    dr_plan_review_due: `DR Plan Review Due (${params.referenceCode})`,
+    recovery_drill_completed: `Isolated Recovery Drill Logged (${params.referenceCode})`,
+    continuity_incident_reported: `Continuity Incident Reported (${params.referenceCode})`,
+    continuity_incident_updated: `Continuity Incident Updated (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    backup_job_completed: `Manual sanitized backup ${params.referenceCode} verified via SHA-256 checksum (unencrypted JSON/CSV).`,
+    backup_job_failed: `Backup execution ${params.referenceCode} failed and requires Admin review${detail}.`,
+    backup_verification_failed: `Integrity verification flagged issue on ${params.referenceCode}${detail}. Do not use for recovery.`,
+    backup_retention_review_due: `Backup ${params.referenceCode} is nearing expiry or expired and awaiting Admin retention review${detail}.`,
+    dr_plan_review_due: `Disaster Recovery Plan ${params.referenceCode} requires periodic review/approval in branch ${params.branchId || 'branch-main'}${detail}.`,
+    recovery_drill_completed: `Non-destructive isolated recovery verification ${params.referenceCode} completed in branch ${params.branchId || 'branch-main'}${detail}.`,
+    continuity_incident_reported: `Business continuity disruption ${params.referenceCode} logged in branch ${params.branchId || 'branch-main'}${detail}.`,
+    continuity_incident_updated: `Continuity incident ${params.referenceCode} updated${detail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'business_continuity',
+    relatedRecordId: params.recordId,
+    actionModule: 'businessContinuity',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'backup_job_failed' ||
+      params.type === 'backup_verification_failed' ||
+      params.type === 'continuity_incident_reported'
         ? 'high'
         : 'normal'),
     dedupKey:

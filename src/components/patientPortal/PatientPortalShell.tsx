@@ -24,7 +24,9 @@ import {
   CertificateVerificationView,
   MonitoringMeasurementType,
   PatientCommunicationPreferences,
+  PatientDataRequestType,
   PatientPortalNavTab,
+  PatientPrivacyPreferences,
 } from '../../types/clinic';
 import { FEEDBACK_ASPECT_LABELS } from '../../lib/serviceQuality';
 import {
@@ -38,6 +40,12 @@ import {
   getPatientConsentStatus,
   normalizePatientCommunicationPreferences,
 } from '../../lib/communicationConsent';
+import {
+  DATA_PRIVACY_DISCLOSURE,
+  DATA_REQUEST_TYPE_CATALOG,
+  createDefaultPatientPrivacyPreferences,
+  evaluateCareContinuityOnConsentWithdrawal,
+} from '../../lib/dataPrivacy';
 import { PatientPortalFollowUpView } from '../../lib/followUpCare';
 import { PrescriptionPrintModal } from '../consultations/PrescriptionPrintModal';
 import { DiagnosticReportPrintModal } from '../laboratory/DiagnosticReportPrintModal';
@@ -124,6 +132,7 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'certificates', label: 'Medical Certificates', icon: Award },
   { id: 'billing', label: 'Invoices & Payments', icon: Receipt },
   { id: 'feedback_complaints', label: 'Feedback & Complaints', icon: Star },
+  { id: 'privacy_rights', label: 'Privacy & Data Rights', icon: ShieldCheck },
   { id: 'profile', label: 'Profile & Corrections', icon: User },
   { id: 'notifications', label: 'Notifications', icon: Bell },
 ];
@@ -188,6 +197,12 @@ export const PatientPortalShell: React.FC = () => {
     verifyCertificateReference,
     updatePatientCommunicationPreferences,
     recordPatientConsentChange,
+    myPatientPrivacyPreferences,
+    savePatientPrivacyPrefs,
+    patientScopedDataRequests,
+    submitPatientDataAccessRequest,
+    patientScopedDisclosures,
+    recordPatientPurposeConsent,
     patientScopedAllergies,
     patientScopedAdrs,
     createPatientAllergy,
@@ -284,7 +299,41 @@ export const PatientPortalShell: React.FC = () => {
     prescription_billing_notices: 'In-App Portal',
     general_clinic_announcements: 'In-App Portal',
     recall_outreach_calls: 'Phone Outreach',
+    patient_portal_access: 'In-App Portal',
+    telemedicine_participation: 'In-App Portal',
+    external_record_sharing: 'In-App Portal',
+    medical_document_sharing: 'In-App Portal',
   });
+
+  // Phase 71: Privacy & Data Rights portal state
+  const [privPrefChannels, setPrivPrefChannels] = useState<
+    PatientPrivacyPreferences['communicationChannels']
+  >({
+    inAppPortal: true,
+    smsUpdates: false,
+    emailUpdates: false,
+    phoneOutreach: false,
+  });
+  const [privPrefFeatures, setPrivPrefFeatures] = useState<
+    PatientPrivacyPreferences['portalFeatures']
+  >({
+    digitalLabReports: true,
+    telemedicineEnabled: false,
+    patientFeedbackEnabled: true,
+    appointmentHistoryExport: true,
+  });
+  const [privExternalSharing, setPrivExternalSharing] = useState(false);
+  const [privEffectiveDate, setPrivEffectiveDate] = useState(() => getClinicToday());
+  const [privPrefReason, setPrivPrefReason] = useState('');
+  const [privPrefBusy, setPrivPrefBusy] = useState(false);
+  const [privPrefNotice, setPrivPrefNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+  const [darType, setDarType] = useState<PatientDataRequestType>('record_copy');
+  const [darCategories, setDarCategories] = useState('Consultations, Lab Reports');
+  const [darDesc, setDarDesc] = useState('');
+  const [darBusy, setDarBusy] = useState(false);
+  const [darNotice, setDarNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Phase 30: Patient Portal documents download state
   const [docDownloadBusyId, setDocDownloadBusyId] = useState<string | null>(null);
@@ -449,6 +498,40 @@ export const PatientPortalShell: React.FC = () => {
   ]);
 
   const ownPatientUid = patientAccount?.uid || '';
+
+  const effectivePrivacyPrefs = useMemo(
+    () =>
+      myPatientPrivacyPreferences ||
+      createDefaultPatientPrivacyPreferences({
+        patientUid: ownPatientUid || 'patient-self',
+        patientDocId: myPatientRecord?.id || patientAccount?.linkedPatientDocId || 'pat-self',
+        patientCode: myPatientRecord?.patientId || patientAccount?.linkedPatientId,
+        branchId: myPatientRecord?.branchId || 'branch-main',
+        actorName: myPatientRecord?.name || patientAccount?.name || 'Patient',
+      }),
+    [
+      myPatientPrivacyPreferences,
+      ownPatientUid,
+      myPatientRecord?.id,
+      myPatientRecord?.patientId,
+      myPatientRecord?.branchId,
+      myPatientRecord?.name,
+      patientAccount?.linkedPatientDocId,
+      patientAccount?.linkedPatientId,
+      patientAccount?.name,
+    ]
+  );
+
+  useEffect(() => {
+    setPrivPrefChannels({ ...effectivePrivacyPrefs.communicationChannels });
+    setPrivPrefFeatures({ ...effectivePrivacyPrefs.portalFeatures });
+    setPrivExternalSharing(effectivePrivacyPrefs.externalProviderSharing);
+  }, [
+    effectivePrivacyPrefs.currentVersion,
+    effectivePrivacyPrefs.externalProviderSharing,
+    effectivePrivacyPrefs.communicationChannels,
+    effectivePrivacyPrefs.portalFeatures,
+  ]);
 
   const effectiveCommPrefs = useMemo(
     () =>
@@ -4596,6 +4679,533 @@ export const PatientPortalShell: React.FC = () => {
             </div>
           )}
 
+          {/* PRIVACY PREFERENCES, PURPOSE CONSENTS & DATA RIGHTS TAB (PHASE 71) */}
+          {activeTab === 'privacy_rights' && (
+            <div className="space-y-5">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-semibold text-slate-900 dark:text-white">
+                    Your Clinic Privacy Preferences &amp; Data Rights
+                  </div>
+                  <p>
+                    {DATA_PRIVACY_DISCLOSURE.complianceBoundary} Withdrawing optional portal, announcement, or external sharing consent never blocks emergency care or legally retained clinical documentation.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Centralized Privacy Preferences */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!myPatientRecord) {
+                      setPrivPrefNotice({
+                        type: 'err',
+                        text: 'Verified linked patient record required to update preferences.',
+                      });
+                      return;
+                    }
+                    setPrivPrefBusy(true);
+                    setPrivPrefNotice(null);
+                    try {
+                      const saved = await savePatientPrivacyPrefs({
+                        patientUid: ownPatientUid,
+                        patientDocId: myPatientRecord.id,
+                        patientCode: myPatientRecord.patientId,
+                        branchId: myPatientRecord.branchId || 'branch-main',
+                        source: 'Patient Portal',
+                        effectiveDate: privEffectiveDate,
+                        reason:
+                          privPrefReason.trim() || 'Patient self-service privacy preference update',
+                        communicationChannels: privPrefChannels,
+                        portalFeatures: privPrefFeatures,
+                        externalProviderSharing: privExternalSharing,
+                      });
+                      setPrivPrefReason('');
+                      setPrivPrefNotice({
+                        type: 'ok',
+                        text: `Saved centralized privacy preferences (Version ${saved.currentVersion}).`,
+                      });
+                    } catch (err: any) {
+                      setPrivPrefNotice({
+                        type: 'err',
+                        text: err?.message || 'Unable to save privacy preferences.',
+                      });
+                    } finally {
+                      setPrivPrefBusy(false);
+                    }
+                  }}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <SlidersHorizontal className="w-4 h-4 text-teal-600" />
+                        <span>Centralized Privacy Preferences</span>
+                      </h2>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Version v{effectivePrivacyPrefs.currentVersion} · Last updated {formatDateTime(effectivePrivacyPrefs.updatedAt)}
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-mono">
+                      {effectivePrivacyPrefs.source}
+                    </span>
+                  </div>
+
+                  {privPrefNotice && (
+                    <div
+                      className={`p-2.5 rounded-lg border ${
+                        privPrefNotice.type === 'ok'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {privPrefNotice.text}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="font-semibold text-slate-900 dark:text-white">
+                      Permitted Communication Channels
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          ['inAppPortal', 'In-App Portal'],
+                          ['smsUpdates', 'SMS Updates'],
+                          ['emailUpdates', 'Email Updates'],
+                          ['phoneOutreach', 'Phone Outreach'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <label
+                          key={key}
+                          className="flex items-center gap-2 p-2 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={privPrefChannels[key]}
+                            disabled={isLiveOffline || privPrefBusy}
+                            onChange={(e) =>
+                              setPrivPrefChannels((prev) => ({ ...prev, [key]: e.target.checked }))
+                            }
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="font-semibold text-slate-900 dark:text-white">
+                      Optional Portal &amp; Sharing Features
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          ['digitalLabReports', 'Digital Lab Viewing'],
+                          ['telemedicineEnabled', 'Telemedicine Participation'],
+                          ['patientFeedbackEnabled', 'Feedback Surveys'],
+                          ['appointmentHistoryExport', 'Self Visit Summary Export'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <label
+                          key={key}
+                          className="flex items-center gap-2 p-2 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={privPrefFeatures[key]}
+                            disabled={isLiveOffline || privPrefBusy}
+                            onChange={(e) =>
+                              setPrivPrefFeatures((prev) => ({ ...prev, [key]: e.target.checked }))
+                            }
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={privExternalSharing}
+                        disabled={isLiveOffline || privPrefBusy}
+                        onChange={(e) => setPrivExternalSharing(e.target.checked)}
+                      />
+                      <span>
+                        <span className="font-semibold block text-slate-900 dark:text-white">
+                          External Specialist / Provider Sharing Opt-In
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          Only you can enable this preference. Clinic staff cannot silently turn this on for you.
+                        </span>
+                      </span>
+                    </label>
+
+                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                        <span>Account Security &amp; Access Alerts</span>
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                        Always Locked On
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block font-semibold mb-1">Effective Date</label>
+                      <input
+                        type="date"
+                        value={privEffectiveDate}
+                        onChange={(e) => setPrivEffectiveDate(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Update Reason (Optional)</label>
+                      <input
+                        type="text"
+                        value={privPrefReason}
+                        onChange={(e) => setPrivPrefReason(e.target.value)}
+                        placeholder="Reason for change..."
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLiveOffline || privPrefBusy}
+                    className="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {privPrefBusy ? 'Saving Version...' : 'Save Centralized Privacy Preferences'}
+                  </button>
+
+                  {effectivePrivacyPrefs.history.length > 0 && (
+                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                      <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <History className="w-3.5 h-3.5 text-teal-600" />
+                        <span>Preference History ({effectivePrivacyPrefs.history.length})</span>
+                      </div>
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                        {[...effectivePrivacyPrefs.history].reverse().map((v) => (
+                          <div
+                            key={v.version}
+                            className="p-2 rounded bg-slate-50 dark:bg-slate-800/60 text-[11px]"
+                          >
+                            <div className="flex justify-between font-semibold">
+                              <span>
+                                v{v.version} · {v.source}
+                              </span>
+                              <span className="font-mono text-slate-400">
+                                {formatDateTime(v.recordedAt)}
+                              </span>
+                            </div>
+                            <div className="text-slate-500">{v.reason}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </form>
+
+                {/* Submit Patient Data Access Request */}
+                <div className="space-y-5">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!myPatientRecord) {
+                        setDarNotice({
+                          type: 'err',
+                          text: 'Linked patient profile required to submit a request.',
+                        });
+                        return;
+                      }
+                      setDarBusy(true);
+                      setDarNotice(null);
+                      try {
+                        const created = await submitPatientDataAccessRequest({
+                          patientUid: ownPatientUid,
+                          patientDocId: myPatientRecord.id,
+                          patientCode: myPatientRecord.patientId,
+                          patientLabel: `Patient ${myPatientRecord.patientId}`,
+                          branchId: myPatientRecord.branchId || 'branch-main',
+                          requestType: darType,
+                          requestedCategories: darCategories
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                          description: darDesc,
+                        });
+                        setDarDesc('');
+                        setDarNotice({
+                          type: 'ok',
+                          text: `Submitted request ${created.requestCode} (Target review by ${formatDate(created.targetDeadlineDate)}).`,
+                        });
+                      } catch (err: any) {
+                        setDarNotice({
+                          type: 'err',
+                          text: err?.message || 'Unable to submit data access request.',
+                        });
+                      } finally {
+                        setDarBusy(false);
+                      }
+                    }}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3.5 text-xs"
+                  >
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <FileCheck2 className="w-4 h-4 text-teal-600" />
+                        <span>Submit Data Access or Correction Request</span>
+                      </h2>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Duplicate open requests of the same type are prevented automatically. Clinical clarifications require Doctor addendum review.
+                      </p>
+                    </div>
+
+                    {darNotice && (
+                      <div
+                        className={`p-2.5 rounded-lg border ${
+                          darNotice.type === 'ok'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {darNotice.text}
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block font-semibold mb-1">Request Type</label>
+                      <select
+                        value={darType}
+                        onChange={(e) => setDarType(e.target.value as PatientDataRequestType)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      >
+                        {DATA_REQUEST_TYPE_CATALOG.map((item) => (
+                          <option key={item.type} value={item.type}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {DATA_REQUEST_TYPE_CATALOG.find((t) => t.type === darType)?.description}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold mb-1">Data Categories</label>
+                      <input
+                        type="text"
+                        value={darCategories}
+                        onChange={(e) => setDarCategories(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold mb-1">Request Details *</label>
+                      <textarea
+                        required
+                        rows={3}
+                        value={darDesc}
+                        onChange={(e) => setDarDesc(e.target.value)}
+                        placeholder="Describe your request clearly (minimum 10 characters)..."
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isLiveOffline || darBusy}
+                      className="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {darBusy ? 'Submitting...' : 'Submit Privacy Request'}
+                    </button>
+                  </form>
+
+                  {/* My Requests & Disclosures */}
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Your Privacy Requests ({patientScopedDataRequests.length})
+                    </h3>
+                    {patientScopedDataRequests.length === 0 ? (
+                      <div className="text-slate-500 py-4 text-center">
+                        No data access or correction requests submitted yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {patientScopedDataRequests.map((req) => (
+                          <div key={req.id} className="py-2.5 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                {req.requestCode}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold">
+                                {req.status}
+                              </span>
+                            </div>
+                            <div className="text-slate-600 dark:text-slate-300">
+                              {DATA_REQUEST_TYPE_CATALOG.find((t) => t.type === req.requestType)?.label} · SLA Target: {formatDate(req.targetDeadlineDate)}
+                            </div>
+                            {req.decisionReason && (
+                              <div className="text-[11px] text-slate-500">
+                                Decision note: {req.decisionReason}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <h4 className="font-bold text-slate-900 dark:text-white">
+                        Controlled Disclosures Involving Your Record ({patientScopedDisclosures.length})
+                      </h4>
+                      {patientScopedDisclosures.length === 0 ? (
+                        <div className="text-slate-500 text-[11px]">
+                          No external disclosures recorded for your profile.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {patientScopedDisclosures.map((d) => (
+                            <div
+                              key={d.id}
+                              className="p-2 rounded bg-slate-50 dark:bg-slate-800/60 text-[11px]"
+                            >
+                              <div className="flex justify-between font-semibold">
+                                <span>
+                                  {d.disclosureCode} · {d.recipientLabel}
+                                </span>
+                                <span>{d.approvalStatus}</span>
+                              </div>
+                              <div className="text-slate-500">
+                                Purpose: {d.disclosurePurpose} · Basis: {d.consentOrLegalBasisRef}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Purpose-Based Unbundled Consents */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Purpose-Based Consent Registry ({CONSENT_PURPOSE_CATALOG.length} Unbundled Purposes)
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Each purpose is independent and never preselected. Care continuity and emergency treatment are never blocked when optional consent is withdrawn.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {CONSENT_PURPOSE_CATALOG.map((item) => {
+                    const existing = ownConsents.find((c) => c.purpose === item.purpose);
+                    const status: ConsentStatus | 'Not Recorded' = existing
+                      ? existing.status
+                      : 'Not Recorded';
+                    const ch = consentChannels[item.purpose] || existing?.channel || item.defaultChannel;
+                    const careImpact = evaluateCareContinuityOnConsentWithdrawal(item.purpose);
+                    return (
+                      <div
+                        key={item.purpose}
+                        className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              {item.title}
+                            </div>
+                            <div className="text-[11px] text-slate-500">{item.description}</div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold shrink-0">
+                            {status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {status === 'Withdrawn'
+                            ? `${careImpact.affectedOptionalFeature} (emergency care unaffected)`
+                            : existing
+                              ? `Version v${existing.version || 1} · ${existing.channel}`
+                              : 'Not recorded yet'}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                          <select
+                            value={ch}
+                            disabled={isLiveOffline}
+                            onChange={(e) =>
+                              setConsentChannels((prev) => ({
+                                ...prev,
+                                [item.purpose]: e.target.value as ConsentChannel,
+                              }))
+                            }
+                            className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px]"
+                          >
+                            <option value="In-App Portal">In-App Portal</option>
+                            <option value="Phone Outreach">Phone Outreach</option>
+                            <option value="In-Person Desk">In-Person Desk</option>
+                          </select>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isLiveOffline || status === 'Granted'}
+                              onClick={() =>
+                                myPatientRecord &&
+                                void recordPatientPurposeConsent({
+                                  patientUid: ownPatientUid,
+                                  patientDocId: myPatientRecord.id,
+                                  patientCode: myPatientRecord.patientId,
+                                  patientName: myPatientRecord.name,
+                                  purpose: item.purpose,
+                                  channel: ch,
+                                  action: 'Granted',
+                                  source: 'Patient Portal',
+                                })
+                              }
+                              className="px-2.5 py-1 rounded bg-teal-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-45"
+                            >
+                              Grant
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isLiveOffline || status === 'Withdrawn'}
+                              onClick={() =>
+                                myPatientRecord &&
+                                void recordPatientPurposeConsent({
+                                  patientUid: ownPatientUid,
+                                  patientDocId: myPatientRecord.id,
+                                  patientCode: myPatientRecord.patientId,
+                                  patientName: myPatientRecord.name,
+                                  purpose: item.purpose,
+                                  channel: ch,
+                                  action: 'Withdrawn',
+                                  source: 'Patient Portal',
+                                  withdrawalReason: 'Patient opted out via Patient Portal',
+                                })
+                              }
+                              className="px-2.5 py-1 rounded border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-semibold cursor-pointer disabled:opacity-45"
+                            >
+                              Withdraw
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* NOTIFICATIONS, PREFERENCES & CONSENT TAB */}
           {activeTab === 'notifications' && (
             <div className="space-y-4">
@@ -4786,13 +5396,22 @@ export const PatientPortalShell: React.FC = () => {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {/* Category Notification Preferences */}
                   <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
-                    <div>
-                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                        In-App Notification Preferences
-                      </h2>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Enable or disable optional in-app portal notification categories. Changes take effect immediately.
-                      </p>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                          In-App Notification Preferences
+                        </h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          Enable or disable optional in-app portal notification categories. Changes take effect immediately.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('privacy_rights')}
+                        className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline shrink-0 cursor-pointer"
+                      >
+                        Privacy &amp; Data Rights &rarr;
+                      </button>
                     </div>
 
                     {prefNotice && (

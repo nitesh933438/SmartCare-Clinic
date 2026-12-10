@@ -45,6 +45,8 @@ import {
   Landmark,
   Briefcase,
   Server,
+  TrendingUp,
+  HardDriveDownload,
 } from 'lucide-react';
 
 export type NavModule =
@@ -67,6 +69,7 @@ export type NavModule =
   | 'suppliers'
   | 'expenses'
   | 'reports'
+  | 'businessIntelligence'
   | 'serviceQuality'
   | 'medicalCertificates'
   | 'externalRecords'
@@ -87,6 +90,9 @@ export type NavModule =
   | 'itInfrastructure'
   | 'staffRoles'
   | 'auditLogs'
+  | 'securityOperations'
+  | 'dataPrivacy'
+  | 'businessContinuity'
   | 'settings';
 
 interface SidebarProps {
@@ -132,6 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'suppliers', label: t.nav.suppliers, icon: Truck },
     { id: 'expenses', label: t.nav.expenses, icon: Wallet },
     { id: 'reports', label: t.nav.reports, icon: BarChart3 },
+    { id: 'businessIntelligence', label: t.nav.businessIntelligence, icon: TrendingUp },
     { id: 'serviceQuality', label: t.nav.serviceQuality, icon: Award },
     { id: 'medicalCertificates', label: t.nav.medicalCertificates, icon: FileCheck },
     { id: 'externalRecords', label: t.nav.externalRecords, icon: FolderInput },
@@ -151,6 +158,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'hrPayroll', label: t.nav.hrPayroll, icon: Briefcase },
     { id: 'itInfrastructure', label: t.nav.itInfrastructure, icon: Server },
     { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
+    { id: 'securityOperations', label: t.nav.securityOperations, icon: ShieldAlert },
+    { id: 'dataPrivacy', label: t.nav.dataPrivacy, icon: ShieldCheck },
+    { id: 'businessContinuity', label: t.nav.businessContinuity, icon: HardDriveDownload },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];

@@ -207,6 +207,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         labAuthorized: profile.labAuthorized,
         clinicalAuditorAuthorized: profile.clinicalAuditorAuthorized,
         itAuthorized: profile.itAuthorized,
+        privacyAuthorized: profile.privacyAuthorized,
+        recoveryAuthorized: profile.recoveryAuthorized,
         auditScopeBranchIds: profile.auditScopeBranchIds,
       };
 
@@ -723,6 +725,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       labAuthorized: foundUser.labAuthorized,
       clinicalAuditorAuthorized: foundUser.clinicalAuditorAuthorized,
       itAuthorized: foundUser.itAuthorized,
+      privacyAuthorized: foundUser.privacyAuthorized,
+      recoveryAuthorized: foundUser.recoveryAuthorized,
       auditScopeBranchIds: foundUser.auditScopeBranchIds,
       createdAt: new Date().toISOString(),
     });
@@ -825,6 +829,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       labAuthorized: user.labAuthorized,
       clinicalAuditorAuthorized: user.clinicalAuditorAuthorized,
       itAuthorized: user.itAuthorized,
+      privacyAuthorized: user.privacyAuthorized,
+      recoveryAuthorized: user.recoveryAuthorized,
       auditScopeBranchIds: user.auditScopeBranchIds,
       createdAt: new Date().toISOString(),
     });

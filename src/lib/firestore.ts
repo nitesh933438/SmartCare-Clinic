@@ -187,6 +187,21 @@ import {
   ItSupportTicketRecord,
   ItDeviceAssignmentRecord,
   ItReminderDispatchLog,
+  SecurityEventRecord,
+  SecurityIncidentRecord,
+  StaffAccessReviewCycleRecord,
+  PatientPrivacyPreferences,
+  PatientDataAccessRequest,
+  DataExportDisclosureRecord,
+  DataRetentionPolicyRecord,
+  RetentionHoldRecord,
+  RetentionReviewDecisionRecord,
+  PrivacyIncidentRecord,
+  BackupPolicyConfig,
+  BackupExecutionJobRecord,
+  DisasterRecoveryPlanRecord,
+  RecoveryDrillRecord,
+  ContinuityIncidentRecord,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -413,6 +428,20 @@ export async function updateStaffItAuthorization(
   if (!db || !uid) return false;
   try {
     await updateDoc(doc(db, 'users', uid), { itAuthorized: Boolean(itAuthorized) });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+    return false;
+  }
+}
+
+export async function updateStaffPrivacyAuthorization(
+  uid: string,
+  privacyAuthorized: boolean
+): Promise<boolean> {
+  if (!db || !uid) return false;
+  try {
+    await updateDoc(doc(db, 'users', uid), { privacyAuthorized: Boolean(privacyAuthorized) });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
@@ -814,6 +843,55 @@ export async function queryAnalyticsWindowFromFirestore(
       purchases: [],
       supplierPayments: [],
     };
+  }
+}
+
+export async function fetchBoundedBiCollectionSlice<T extends { id?: string }>(params: {
+  collectionName: string;
+  dateField?: string;
+  startDate?: string;
+  endDate?: string;
+  branchId?: string;
+  pageSize?: number;
+  cursorDoc?: QueryDocumentSnapshot<DocumentData> | null;
+}): Promise<{
+  items: T[];
+  nextCursor: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}> {
+  if (!db) return { items: [], nextCursor: null, hasMore: false };
+  const safeLimit = Math.min(250, Math.max(1, Math.floor(params.pageSize || 50)));
+  const constraints: QueryConstraint[] = [];
+
+  if (params.branchId && params.branchId !== 'ALL') {
+    constraints.push(where('branchId', '==', params.branchId));
+  }
+  if (params.dateField && params.startDate) {
+    constraints.push(where(params.dateField, '>=', params.startDate));
+  }
+  if (params.dateField && params.endDate) {
+    constraints.push(where(params.dateField, '<=', params.endDate));
+  }
+  if (params.dateField) {
+    constraints.push(orderBy(params.dateField, 'desc'));
+  }
+  if (params.cursorDoc) {
+    constraints.push(startAfter(params.cursorDoc));
+  }
+  constraints.push(limit(safeLimit + 1));
+
+  try {
+    const snap = await getDocs(query(collection(db, params.collectionName), ...constraints));
+    const hasMore = snap.docs.length > safeLimit;
+    const pageDocs = hasMore ? snap.docs.slice(0, safeLimit) : snap.docs;
+    return {
+      items: pageDocs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as T),
+      nextCursor: hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+      hasMore,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `bi/${params.collectionName}`);
+    return { items: [], nextCursor: null, hasMore: false };
   }
 }
 
@@ -1413,6 +1491,9 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   communicationPreferences: PatientCommunicationPreferences;
   consents: PatientConsentRecord[];
   consentHistory: PatientConsentHistoryEntry[];
+  privacyPreferences: PatientPrivacyPreferences | null;
+  dataRequests: PatientDataAccessRequest[];
+  disclosures: DataExportDisclosureRecord[];
   documents: PatientDocumentRecord[];
   labResults: DiagnosticResultRecord[];
   imagingAppointments: ImagingAppointment[];
@@ -1453,6 +1534,9 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       communicationPreferences: emptyPrefs,
       consents: [],
       consentHistory: [],
+      privacyPreferences: null,
+      dataRequests: [],
+      disclosures: [],
       documents: [],
       labResults: [],
       imagingAppointments: [],
@@ -1513,6 +1597,9 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     selfMeasurements,
     safetyObservationsRaw,
     dischargeSummaries,
+    privacyPrefsSnap,
+    dataRequests,
+    disclosures,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch(() => null),
     safeQuery<Appointment>('appointments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
@@ -1618,6 +1705,16 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       where('status', '==', 'Approved'),
       limit(100),
     ]),
+    getDoc(doc(db, 'patientPrivacyPreferences', uid)).catch(() => null),
+    safeQuery<PatientDataAccessRequest>('patientDataRequests', [
+      where('patientUid', '==', uid),
+      limit(50),
+    ]),
+    safeQuery<DataExportDisclosureRecord>('dataDisclosures', [
+      where('patientUid', '==', uid),
+      where('approvalStatus', '==', 'Disclosed'),
+      limit(50),
+    ]),
   ]);
 
   const rawPrefs = prefsSnap && prefsSnap.exists() ? (prefsSnap.data() as PatientCommunicationPreferences) : undefined;
@@ -1642,6 +1739,12 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     communicationPreferences,
     consents,
     consentHistory,
+    privacyPreferences:
+      privacyPrefsSnap && privacyPrefsSnap.exists()
+        ? (privacyPrefsSnap.data() as PatientPrivacyPreferences)
+        : null,
+    dataRequests,
+    disclosures,
     documents,
     labResults,
     imagingAppointments,
@@ -6939,5 +7042,621 @@ export async function recordItReminderDispatchAtomicInFirestore(
     return 'failed';
   }
 }
+
+export async function saveSecurityEventInFirestore(event: SecurityEventRecord): Promise<boolean> {
+  if (!db || !event.id) return false;
+  try {
+    const ref = doc(db, 'securityEvents', event.id);
+    await setDoc(ref, stripUndefinedFields(event));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `securityEvents/${event.id}`);
+    return false;
+  }
+}
+
+export async function listSecurityEventsFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<SecurityEventRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 500;
+    const constraints: QueryConstraint[] = [orderBy('timestamp', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'securityEvents'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as SecurityEventRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'securityEvents');
+    return [];
+  }
+}
+
+export async function saveSecurityIncidentInFirestore(incident: SecurityIncidentRecord): Promise<boolean> {
+  if (!db || !incident.id) return false;
+  try {
+    const ref = doc(db, 'securityIncidents', incident.id);
+    await setDoc(ref, stripUndefinedFields(incident));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `securityIncidents/${incident.id}`);
+    return false;
+  }
+}
+
+export async function listSecurityIncidentsFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<SecurityIncidentRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 200;
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'securityIncidents'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as SecurityIncidentRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'securityIncidents');
+    return [];
+  }
+}
+
+export async function saveStaffAccessReviewCycleInFirestore(cycle: StaffAccessReviewCycleRecord): Promise<boolean> {
+  if (!db || !cycle.id) return false;
+  try {
+    const ref = doc(db, 'staffAccessReviews', cycle.id);
+    await setDoc(ref, stripUndefinedFields(cycle));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffAccessReviews/${cycle.id}`);
+    return false;
+  }
+}
+
+export async function listStaffAccessReviewCyclesFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<StaffAccessReviewCycleRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 100;
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'staffAccessReviews'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffAccessReviewCycleRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffAccessReviews');
+    return [];
+  }
+}
+
+// ============================================================================
+// PHASE 71: DATA PRIVACY, PATIENT CONSENT & DATA PROTECTION MANAGEMENT
+// ============================================================================
+
+export async function savePatientPrivacyPreferencesInFirestore(
+  prefs: PatientPrivacyPreferences
+): Promise<boolean> {
+  if (!db || !prefs.patientUid) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'patientPrivacyPreferences', prefs.patientUid);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as PatientPrivacyPreferences;
+        if (prefs.currentVersion <= (existing.currentVersion || 0)) {
+          throw new Error('Stale privacy preference version detected; please refresh and retry.');
+        }
+        if ((prefs.history?.length || 0) <= (existing.history?.length || 0)) {
+          throw new Error('Privacy preference history must remain strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(prefs));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientPrivacyPreferences/${prefs.patientUid}`);
+    return false;
+  }
+}
+
+export async function listPatientPrivacyPreferencesFromFirestore(
+  maxRecords: number = 250
+): Promise<PatientPrivacyPreferences[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'patientPrivacyPreferences'), limit(maxRecords));
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientPrivacyPreferences
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientPrivacyPreferences');
+    return [];
+  }
+}
+
+export async function savePatientDataRequestAtomicInFirestore(
+  request: PatientDataAccessRequest
+): Promise<boolean> {
+  if (!db || !request.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'patientDataRequests', request.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as PatientDataAccessRequest;
+        if ((request.decisionHistory?.length || 0) < (existing.decisionHistory?.length || 0)) {
+          throw new Error('Data access request decision history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(request));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientDataRequests/${request.id}`);
+    return false;
+  }
+}
+
+export async function listPatientDataRequestsFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<PatientDataAccessRequest[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 250;
+    const constraints: QueryConstraint[] = [orderBy('submittedAt', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'patientDataRequests'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientDataAccessRequest
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientDataRequests');
+    return [];
+  }
+}
+
+export async function saveDataDisclosureAtomicInFirestore(
+  disclosure: DataExportDisclosureRecord
+): Promise<boolean> {
+  if (!db || !disclosure.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'dataDisclosures', disclosure.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as DataExportDisclosureRecord;
+        if ((disclosure.history?.length || 0) < (existing.history?.length || 0)) {
+          throw new Error('Disclosure register audit history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(disclosure));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `dataDisclosures/${disclosure.id}`);
+    return false;
+  }
+}
+
+export async function listDataDisclosuresFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<DataExportDisclosureRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 250;
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'dataDisclosures'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as DataExportDisclosureRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'dataDisclosures');
+    return [];
+  }
+}
+
+export async function saveRetentionPolicyAtomicInFirestore(
+  policy: DataRetentionPolicyRecord
+): Promise<boolean> {
+  if (!db || !policy.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'dataRetentionPolicies', policy.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as DataRetentionPolicyRecord;
+        if (policy.currentVersion <= (existing.currentVersion || 0)) {
+          throw new Error('Retention policy version must increase monotonically.');
+        }
+        if ((policy.versionHistory?.length || 0) <= (existing.versionHistory?.length || 0)) {
+          throw new Error('Retention policy version history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(policy));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `dataRetentionPolicies/${policy.id}`);
+    return false;
+  }
+}
+
+export async function listRetentionPoliciesFromFirestore(
+  maxRecords: number = 100
+): Promise<DataRetentionPolicyRecord[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'dataRetentionPolicies'), limit(maxRecords));
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as DataRetentionPolicyRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'dataRetentionPolicies');
+    return [];
+  }
+}
+
+export async function saveRetentionHoldInFirestore(hold: RetentionHoldRecord): Promise<boolean> {
+  if (!db || !hold.id) return false;
+  try {
+    await setDoc(doc(db, 'retentionHolds', hold.id), stripUndefinedFields(hold));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `retentionHolds/${hold.id}`);
+    return false;
+  }
+}
+
+export async function listRetentionHoldsFromFirestore(
+  maxRecords: number = 200
+): Promise<RetentionHoldRecord[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'retentionHolds'), limit(maxRecords));
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as RetentionHoldRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'retentionHolds');
+    return [];
+  }
+}
+
+export async function recordRetentionReviewDecisionInFirestore(
+  decision: RetentionReviewDecisionRecord
+): Promise<boolean> {
+  if (!db || !decision.id) return false;
+  try {
+    await setDoc(doc(db, 'retentionReviewDecisions', decision.id), stripUndefinedFields(decision));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `retentionReviewDecisions/${decision.id}`);
+    return false;
+  }
+}
+
+export async function listRetentionReviewDecisionsFromFirestore(
+  maxRecords: number = 200
+): Promise<RetentionReviewDecisionRecord[]> {
+  if (!db) return [];
+  try {
+    const q = query(
+      collection(db, 'retentionReviewDecisions'),
+      orderBy('reviewedAt', 'desc'),
+      limit(maxRecords)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as RetentionReviewDecisionRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'retentionReviewDecisions');
+    return [];
+  }
+}
+
+export async function savePrivacyIncidentAtomicInFirestore(
+  incident: PrivacyIncidentRecord
+): Promise<boolean> {
+  if (!db || !incident.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'privacyIncidents', incident.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as PrivacyIncidentRecord;
+        if ((incident.statusHistory?.length || 0) < (existing.statusHistory?.length || 0)) {
+          throw new Error('Privacy incident status history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(incident));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `privacyIncidents/${incident.id}`);
+    return false;
+  }
+}
+
+export async function listPrivacyIncidentsFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<PrivacyIncidentRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 200;
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'privacyIncidents'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PrivacyIncidentRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'privacyIncidents');
+    return [];
+  }
+}
+
+// ============================================================================
+// PHASE 73: BUSINESS CONTINUITY, DISASTER RECOVERY & BACKUP MANAGEMENT
+// ============================================================================
+
+export async function saveBackupPolicyAtomicInFirestore(
+  policy: BackupPolicyConfig
+): Promise<boolean> {
+  if (!db || !policy.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'backupPolicies', policy.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as BackupPolicyConfig;
+        if ((policy.versionHistory?.length || 0) < (existing.versionHistory?.length || 0)) {
+          throw new Error('Backup policy version history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(policy));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `backupPolicies/${policy.id}`);
+    return false;
+  }
+}
+
+export async function listBackupPoliciesFromFirestore(
+  maxRecords: number = 100
+): Promise<BackupPolicyConfig[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'backupPolicies'), limit(maxRecords));
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as BackupPolicyConfig
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'backupPolicies');
+    return [];
+  }
+}
+
+export async function saveBackupExecutionJobAtomicInFirestore(
+  job: BackupExecutionJobRecord
+): Promise<boolean> {
+  if (!db || !job.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'backupJobs', job.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as BackupExecutionJobRecord;
+        if ((job.verificationHistory?.length || 0) < (existing.verificationHistory?.length || 0)) {
+          throw new Error('Backup verification history is strictly append-only.');
+        }
+        if ((job.lifecycleHistory?.length || 0) < (existing.lifecycleHistory?.length || 0)) {
+          throw new Error('Backup lifecycle history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(job));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `backupJobs/${job.id}`);
+    return false;
+  }
+}
+
+export async function listBackupExecutionJobsFromFirestore(params?: {
+  branchScope?: string;
+  maxRecords?: number;
+}): Promise<BackupExecutionJobRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 200;
+    const constraints: QueryConstraint[] = [orderBy('startedAt', 'desc'), limit(lim)];
+    if (params?.branchScope && params.branchScope !== 'all') {
+      constraints.unshift(where('branchScope', '==', params.branchScope));
+    }
+    const q = query(collection(db, 'backupJobs'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as BackupExecutionJobRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'backupJobs');
+    return [];
+  }
+}
+
+export async function saveDrPlanAtomicInFirestore(
+  plan: DisasterRecoveryPlanRecord
+): Promise<boolean> {
+  if (!db || !plan.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'drPlans', plan.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as DisasterRecoveryPlanRecord;
+        if (plan.version < (existing.version || 1)) {
+          throw new Error('DR plan version cannot move backwards.');
+        }
+        if ((plan.versionHistory?.length || 0) < (existing.versionHistory?.length || 0)) {
+          throw new Error('DR plan version history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(plan));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `drPlans/${plan.id}`);
+    return false;
+  }
+}
+
+export async function listDrPlansFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<DisasterRecoveryPlanRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 100;
+    const constraints: QueryConstraint[] = [orderBy('updatedAt', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'drPlans'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as DisasterRecoveryPlanRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'drPlans');
+    return [];
+  }
+}
+
+export async function saveRecoveryDrillAtomicInFirestore(
+  drill: RecoveryDrillRecord
+): Promise<boolean> {
+  if (!db || !drill.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'recoveryDrills', drill.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as RecoveryDrillRecord;
+        if ((drill.auditHistory?.length || 0) < (existing.auditHistory?.length || 0)) {
+          throw new Error('Recovery drill audit history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(drill));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `recoveryDrills/${drill.id}`);
+    return false;
+  }
+}
+
+export async function listRecoveryDrillsFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<RecoveryDrillRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 150;
+    const constraints: QueryConstraint[] = [orderBy('startedAt', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'recoveryDrills'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as RecoveryDrillRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'recoveryDrills');
+    return [];
+  }
+}
+
+export async function saveContinuityIncidentAtomicInFirestore(
+  incident: ContinuityIncidentRecord
+): Promise<boolean> {
+  if (!db || !incident.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'continuityIncidents', incident.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as ContinuityIncidentRecord;
+        if ((incident.statusHistory?.length || 0) < (existing.statusHistory?.length || 0)) {
+          throw new Error('Continuity incident status history is strictly append-only.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(incident));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `continuityIncidents/${incident.id}`);
+    return false;
+  }
+}
+
+export async function listContinuityIncidentsFromFirestore(params?: {
+  branchId?: string;
+  maxRecords?: number;
+}): Promise<ContinuityIncidentRecord[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 200;
+    const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc'), limit(lim)];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.unshift(where('branchId', '==', params.branchId));
+    }
+    const q = query(collection(db, 'continuityIncidents'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ContinuityIncidentRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'continuityIncidents');
+    return [];
+  }
+}
+
+
 
 

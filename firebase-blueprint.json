@@ -20,6 +20,8 @@
         "phone": { "type": "string", "maxLength": 32 },
         "labAuthorized": { "type": "boolean" },
         "clinicalAuditorAuthorized": { "type": "boolean" },
+        "itAuthorized": { "type": "boolean" },
+        "privacyAuthorized": { "type": "boolean" },
         "auditScopeBranchIds": { "type": "array" }
       },
       "required": ["uid", "name", "email", "role", "status"]
@@ -528,6 +530,8 @@
         "departmentIds": { "type": "array" },
         "labAuthorized": { "type": "boolean" },
         "clinicalAuditorAuthorized": { "type": "boolean" },
+        "itAuthorized": { "type": "boolean" },
+        "privacyAuthorized": { "type": "boolean" },
         "auditScopeBranchIds": { "type": "array" },
         "createdAt": { "type": "string", "maxLength": 32 },
         "updatedAt": { "type": "string", "maxLength": 32 }
@@ -650,7 +654,7 @@
         "title": { "type": "string", "maxLength": 128 },
         "message": { "type": "string", "maxLength": 256 },
         "type": { "type": "string", "maxLength": 64 },
-        "category": { "type": "string", "enum": ["appointments", "inventory", "finance", "approvals", "admin", "patient_portal", "laboratory", "radiology", "telemedicine", "referrals", "care_plans", "procedures", "vaccinations", "service_quality", "medical_certificates", "external_records", "clinical_safety", "chronic_care", "clinical_qa"] },
+        "category": { "type": "string", "enum": ["appointments", "inventory", "finance", "approvals", "admin", "patient_portal", "laboratory", "radiology", "telemedicine", "referrals", "care_plans", "procedures", "vaccinations", "service_quality", "medical_certificates", "external_records", "clinical_safety", "chronic_care", "clinical_qa", "tasks", "maintenance", "biomedical_waste", "emergency_safety", "infection_control", "quality_management", "legal_documents", "procurement", "it_infrastructure", "security", "data_privacy"] },
         "relatedRecordId": { "type": "string", "maxLength": 128 },
         "actionModule": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "maxLength": 64 },
@@ -1049,7 +1053,7 @@
         "patientDocId": { "type": "string", "maxLength": 128 },
         "patientCode": { "type": "string", "maxLength": 64 },
         "patientName": { "type": "string", "maxLength": 128 },
-        "purpose": { "type": "string", "enum": ["appointment_followup_reminders", "prescription_billing_notices", "general_clinic_announcements", "recall_outreach_calls"] },
+        "purpose": { "type": "string", "enum": ["appointment_followup_reminders", "prescription_billing_notices", "general_clinic_announcements", "recall_outreach_calls", "patient_portal_access", "telemedicine_participation", "external_record_sharing", "medical_document_sharing"] },
         "channel": { "type": "string", "enum": ["In-App Portal", "Phone Outreach", "In-Person Desk"] },
         "status": { "type": "string", "enum": ["Granted", "Withdrawn"] },
         "grantedAt": { "type": "string", "maxLength": 64 },
@@ -1059,7 +1063,13 @@
         "responsibleName": { "type": "string", "maxLength": 128 },
         "responsibleActorType": { "type": "string", "enum": ["Patient", "Staff"] },
         "responsibleRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
-        "notes": { "type": "string", "maxLength": 256 }
+        "notes": { "type": "string", "maxLength": 256 },
+        "version": { "type": "integer", "minimum": 1 },
+        "source": { "type": "string", "maxLength": 64 },
+        "effectiveDate": { "type": "string", "maxLength": 32 },
+        "withdrawalReason": { "type": "string", "maxLength": 256 },
+        "doesNotBlockEmergencyCare": { "type": "boolean" },
+        "legalRetentionUnaffected": { "type": "boolean" }
       },
       "required": ["id", "patientUid", "patientDocId", "patientName", "purpose", "channel", "status", "updatedAt", "responsibleUid", "responsibleName", "responsibleActorType"]
     },
@@ -1074,7 +1084,7 @@
         "patientDocId": { "type": "string", "maxLength": 128 },
         "patientCode": { "type": "string", "maxLength": 64 },
         "patientName": { "type": "string", "maxLength": 128 },
-        "purpose": { "type": "string", "enum": ["appointment_followup_reminders", "prescription_billing_notices", "general_clinic_announcements", "recall_outreach_calls"] },
+        "purpose": { "type": "string", "enum": ["appointment_followup_reminders", "prescription_billing_notices", "general_clinic_announcements", "recall_outreach_calls", "patient_portal_access", "telemedicine_participation", "external_record_sharing", "medical_document_sharing"] },
         "channel": { "type": "string", "enum": ["In-App Portal", "Phone Outreach", "In-Person Desk"] },
         "action": { "type": "string", "enum": ["Granted", "Withdrawn"] },
         "previousStatus": { "type": "string", "enum": ["Not Recorded", "Granted", "Withdrawn"] },
@@ -1084,7 +1094,11 @@
         "responsibleName": { "type": "string", "maxLength": 128 },
         "responsibleActorType": { "type": "string", "enum": ["Patient", "Staff"] },
         "responsibleRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
-        "notes": { "type": "string", "maxLength": 256 }
+        "notes": { "type": "string", "maxLength": 256 },
+        "version": { "type": "integer", "minimum": 1 },
+        "source": { "type": "string", "maxLength": 64 },
+        "effectiveDate": { "type": "string", "maxLength": 32 },
+        "withdrawalReason": { "type": "string", "maxLength": 256 }
       },
       "required": ["id", "consentId", "patientUid", "patientDocId", "patientName", "purpose", "channel", "action", "previousStatus", "newStatus", "timestamp", "responsibleUid", "responsibleName", "responsibleActorType"]
     },
@@ -4120,6 +4134,282 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "cycleCode", "title", "period", "branchId", "initiatedByUid", "initiatedByName", "status", "totalStaffCount", "reviewedCount", "items", "createdAt", "updatedAt"]
+    },
+    "PatientPrivacyPreferences": {
+      "title": "PatientPrivacyPreferences",
+      "description": "Centralized patient privacy preferences with append-only version history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientDocId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "currentVersion": { "type": "integer", "minimum": 1 },
+        "effectiveDate": { "type": "string", "maxLength": 32 },
+        "source": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 256 },
+        "communicationChannels": { "type": "object" },
+        "portalFeatures": { "type": "object" },
+        "externalProviderSharing": { "type": "boolean" },
+        "accountSecurityAlertsLocked": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 },
+        "updatedByRole": { "type": "string", "maxLength": 32 },
+        "history": { "type": "array" }
+      },
+      "required": ["id", "patientUid", "patientDocId", "branchId", "currentVersion", "effectiveDate", "source", "externalProviderSharing", "updatedAt", "updatedByUid", "history"]
+    },
+    "PatientDataAccessRequest": {
+      "title": "PatientDataAccessRequest",
+      "description": "Controlled patient data access, correction, and restriction workflow with verification and append-only decision history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "requestCode": { "type": "string", "maxLength": 64 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientDocId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientLabel": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "requestType": { "type": "string", "enum": ["record_copy", "demographic_correction", "data_categories_review", "clinical_correction_clarification", "restriction_or_deletion"] },
+        "requestedCategories": { "type": "array" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Submitted", "Identity Verification Pending", "Under Review", "Approved", "Partially Approved", "Rejected", "Fulfilled", "Closed"] },
+        "identityVerificationStatus": { "type": "string", "enum": ["Pending Verification", "Verified In-Person", "Verified Portal Session", "Verification Failed"] },
+        "submittedAt": { "type": "string", "maxLength": 64 },
+        "targetDeadlineDate": { "type": "string", "maxLength": 32 },
+        "decisionHistory": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "requestCode", "patientUid", "patientDocId", "branchId", "requestType", "status", "identityVerificationStatus", "submittedAt", "targetDeadlineDate", "decisionHistory", "updatedAt"]
+    },
+    "DataExportDisclosureRecord": {
+      "title": "DataExportDisclosureRecord",
+      "description": "Controlled data export and external disclosure register referencing private storage keys and documented legal/consent basis",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "disclosureCode": { "type": "string", "maxLength": 64 },
+        "patientDocId": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "dataCategoriesShared": { "type": "array" },
+        "disclosurePurpose": { "type": "string", "maxLength": 128 },
+        "authorizedRequesterName": { "type": "string", "maxLength": 128 },
+        "recipientCategory": { "type": "string", "maxLength": 128 },
+        "recipientLabel": { "type": "string", "maxLength": 128 },
+        "consentOrLegalBasisRef": { "type": "string", "maxLength": 128 },
+        "privateFileKey": { "type": "string", "maxLength": 256 },
+        "approvalStatus": { "type": "string", "enum": ["Pending Approval", "Approved", "Rejected", "Disclosed", "Cancelled"] },
+        "responsibleStaffUid": { "type": "string", "maxLength": 128 },
+        "responsibleStaffName": { "type": "string", "maxLength": 128 },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "disclosureCode", "patientDocId", "branchId", "dataCategoriesShared", "disclosurePurpose", "authorizedRequesterName", "recipientCategory", "recipientLabel", "consentOrLegalBasisRef", "approvalStatus", "responsibleStaffUid", "history", "createdAt", "updatedAt"]
+    },
+    "DataRetentionPolicyRecord": {
+      "title": "DataRetentionPolicyRecord",
+      "description": "Configurable clinic retention governance policies (pending qualified legal review; no auto-deletion)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "policyCode": { "type": "string", "maxLength": 64 },
+        "policyName": { "type": "string", "maxLength": 128 },
+        "recordCategory": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "retentionPeriodDays": { "type": "integer", "minimum": 1 },
+        "legalReviewStatus": { "type": "string", "enum": ["Pending Qualified Legal Review", "Reviewed - Clinic Legal Counsel", "Needs Review"] },
+        "effectiveDate": { "type": "string", "maxLength": 32 },
+        "nextReviewDate": { "type": "string", "maxLength": 32 },
+        "noAutoDeletionNotice": { "type": "boolean" },
+        "currentVersion": { "type": "integer", "minimum": 1 },
+        "versionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "policyCode", "policyName", "recordCategory", "branchId", "retentionPeriodDays", "legalReviewStatus", "effectiveDate", "nextReviewDate", "noAutoDeletionNotice", "currentVersion", "versionHistory", "createdAt", "updatedAt", "updatedByUid"]
+    },
+    "RetentionHoldRecord": {
+      "title": "RetentionHoldRecord",
+      "description": "Legal, clinical, or audit holds preventing record disposition",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "holdCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "recordCategory": { "type": "string", "maxLength": 128 },
+        "targetRecordId": { "type": "string", "maxLength": 128 },
+        "holdType": { "type": "string", "enum": ["Legal Hold", "Clinical Hold", "Audit Hold"] },
+        "status": { "type": "string", "enum": ["Active", "Released"] },
+        "reason": { "type": "string", "maxLength": 500 },
+        "placedByUid": { "type": "string", "maxLength": 128 },
+        "placedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "holdCode", "branchId", "recordCategory", "targetRecordId", "holdType", "status", "reason", "placedByUid", "placedAt", "updatedAt"]
+    },
+    "RetentionReviewDecisionRecord": {
+      "title": "RetentionReviewDecisionRecord",
+      "description": "Append-only authorized manual retention review decisions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "reviewCode": { "type": "string", "maxLength": 64 },
+        "policyId": { "type": "string", "maxLength": 128 },
+        "recordCategory": { "type": "string", "maxLength": 128 },
+        "targetRecordId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "outcome": { "type": "string", "enum": ["Retain Active", "Archive (Non-Destructive)", "Hold Applied", "Deferred Pending Legal Counsel"] },
+        "rationale": { "type": "string", "maxLength": 500 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "reviewCode", "policyId", "recordCategory", "targetRecordId", "branchId", "outcome", "rationale", "reviewedByUid", "reviewedAt"]
+    },
+    "PrivacyIncidentRecord": {
+      "title": "PrivacyIncidentRecord",
+      "description": "Internal privacy incident tracking, containment, investigation notes, and CAPA (no automatic regulatory notices)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "incidentCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["Suspected Unauthorized Disclosure", "Accidental Exposure", "Wrong Recipient or Branch", "Lost or Improperly Handled Document", "Unauthorized Patient Record Access", "Privacy Account Compromise"] },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["Reported", "Triaged", "Containment Active", "Investigating", "Resolved", "Closed"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "safeSummary": { "type": "string", "maxLength": 512 },
+        "affectedRecordRefs": { "type": "array" },
+        "discoveryTimestamp": { "type": "string", "maxLength": 64 },
+        "reportingTimestamp": { "type": "string", "maxLength": 64 },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "containmentActions": { "type": "array" },
+        "investigationNotes": { "type": "array" },
+        "correctiveActions": { "type": "array" },
+        "noAutoRegulatoryNotificationNotice": { "type": "boolean" },
+        "statusHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "incidentCode", "title", "category", "severity", "status", "branchId", "safeSummary", "discoveryTimestamp", "reportingTimestamp", "reportedByUid", "noAutoRegulatoryNotificationNotice", "statusHistory", "createdAt", "updatedAt"]
+    },
+    "BackupPolicyConfig": {
+      "title": "BackupPolicyConfig",
+      "description": "Manual/application-triggered backup policy reminder configuration (no automated server cron on Spark Free Tier)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "policyCode": { "type": "string", "maxLength": 64 },
+        "policyName": { "type": "string", "maxLength": 160 },
+        "branchScope": { "type": "string", "maxLength": 64 },
+        "frequency": { "type": "string", "enum": ["Daily", "Weekly", "Monthly", "On-Demand Only"] },
+        "schedulingMode": { "type": "string", "enum": ["Manual / Application-Triggered Only"] },
+        "autoSchedulerAvailable": { "type": "boolean" },
+        "eligibleCategories": { "type": "array" },
+        "retentionDays": { "type": "integer", "minimum": 1, "maximum": 3650 },
+        "enabled": { "type": "boolean" },
+        "responsibleAdminUid": { "type": "string", "maxLength": 128 },
+        "currentVersion": { "type": "integer", "minimum": 1 },
+        "versionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "policyCode", "policyName", "branchScope", "frequency", "schedulingMode", "autoSchedulerAvailable", "eligibleCategories", "retentionDays", "enabled", "responsibleAdminUid", "currentVersion", "versionHistory", "createdAt", "updatedAt"]
+    },
+    "BackupExecutionJobRecord": {
+      "title": "BackupExecutionJobRecord",
+      "description": "Controlled backup execution, SHA-256 verification history, and retention lifecycle governance metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "jobCode": { "type": "string", "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "branchScope": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Pending", "Running", "Completed", "Failed", "Cancelled"] },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "format": { "type": "string", "enum": ["JSON", "CSV"] },
+        "categories": { "type": "array" },
+        "totalRecords": { "type": "integer", "minimum": 0 },
+        "byteSize": { "type": "integer", "minimum": 0 },
+        "encryptionImplemented": { "type": "boolean" },
+        "initiatedByUid": { "type": "string", "maxLength": 128 },
+        "integrityStatus": { "type": "string", "enum": ["Pending Verification", "Verified", "Tampered / Corrupted", "Missing / Unverified"] },
+        "verificationHistory": { "type": "array" },
+        "retentionDays": { "type": "integer", "minimum": 1 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "lifecycleStatus": { "type": "string", "enum": ["Active", "Nearing Expiry", "Expired - Pending Review", "Legal / Clinical Hold", "Archival Approved", "Archived"] },
+        "lifecycleHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "jobCode", "idempotencyKey", "branchScope", "status", "startedAt", "format", "categories", "totalRecords", "byteSize", "encryptionImplemented", "initiatedByUid", "integrityStatus", "verificationHistory", "retentionDays", "expiresAt", "lifecycleStatus", "lifecycleHistory", "createdAt", "updatedAt"]
+    },
+    "DisasterRecoveryPlanRecord": {
+      "title": "DisasterRecoveryPlanRecord",
+      "description": "Versioned branch Disaster Recovery Plan with configurable RPO/RTO planning targets",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "planCode": { "type": "string", "maxLength": 64 },
+        "planName": { "type": "string", "maxLength": 160 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "version": { "type": "integer", "minimum": 1 },
+        "status": { "type": "string", "enum": ["Draft", "Pending Approval", "Approved", "Needs Review", "Archived"] },
+        "rpoMinutes": { "type": "integer", "minimum": 1 },
+        "rtoMinutes": { "type": "integer", "minimum": 1 },
+        "targetsArePlanningEstimatesNotice": { "type": "boolean" },
+        "versionHistory": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "planCode", "planName", "branchId", "version", "status", "rpoMinutes", "rtoMinutes", "targetsArePlanningEstimatesNotice", "versionHistory", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "RecoveryDrillRecord": {
+      "title": "RecoveryDrillRecord",
+      "description": "Isolated non-destructive recovery verification and restore drill record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "drillCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "backupId": { "type": "string", "maxLength": 128 },
+        "isolatedDrillOnly": { "type": "boolean" },
+        "noProductionOverwriteNotice": { "type": "boolean" },
+        "integrityVerifiedBeforeDrill": { "type": "boolean" },
+        "executedByUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Planned", "Pre-Check Verified", "Approved for Drill", "Completed - Passed", "Completed - Issues Found", "Rejected / Aborted"] },
+        "auditHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "drillCode", "branchId", "backupId", "isolatedDrillOnly", "noProductionOverwriteNotice", "integrityVerifiedBeforeDrill", "executedByUid", "status", "auditHistory", "createdAt", "updatedAt"]
+    },
+    "ContinuityIncidentRecord": {
+      "title": "ContinuityIncidentRecord",
+      "description": "Sanitized clinic business continuity outage & disruption incident record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "incidentCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "incidentType": { "type": "string", "enum": ["Application Outage", "Data Access Disruption", "Backup Failure", "Storage Unavailability", "Network or Infrastructure Disruption", "Branch Operational Interruption"] },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["Reported", "Triaged", "Recovery Active", "Monitoring", "Resolved", "Closed"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "safeImpactSummary": { "type": "string", "maxLength": 1000 },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "statusHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "incidentCode", "title", "incidentType", "severity", "status", "branchId", "safeImpactSummary", "reportedByUid", "statusHistory", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -4747,6 +5037,54 @@
     "/staffAccessReviews/{reviewCycleId}": {
       "schema": { "$ref": "#/entities/StaffAccessReviewCycleRecord" },
       "description": "Periodic staff access and role authorization review cycles with immutable decision history"
+    },
+    "/patientPrivacyPreferences/{uid}": {
+      "schema": { "$ref": "#/entities/PatientPrivacyPreferences" },
+      "description": "Versioned centralized patient privacy preferences linked to permanent patient profile"
+    },
+    "/patientDataRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PatientDataAccessRequest" },
+      "description": "Controlled patient data access, demographic/clinical clarification, and restriction requests"
+    },
+    "/dataDisclosures/{disclosureId}": {
+      "schema": { "$ref": "#/entities/DataExportDisclosureRecord" },
+      "description": "Approval-gated patient data export and external disclosure register"
+    },
+    "/dataRetentionPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/DataRetentionPolicyRecord" },
+      "description": "Configurable clinic retention policies with version history (no auto-deletion)"
+    },
+    "/retentionHolds/{holdId}": {
+      "schema": { "$ref": "#/entities/RetentionHoldRecord" },
+      "description": "Active legal, clinical, or audit holds protecting records from disposition"
+    },
+    "/retentionReviewDecisions/{decisionId}": {
+      "schema": { "$ref": "#/entities/RetentionReviewDecisionRecord" },
+      "description": "Append-only authorized manual retention review decisions"
+    },
+    "/privacyIncidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/PrivacyIncidentRecord" },
+      "description": "Internal privacy incident reporting, containment, CAPA, and restricted investigation logs"
+    },
+    "/backupPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/BackupPolicyConfig" },
+      "description": "Manual/application-triggered backup policy reminder settings (Spark Free Tier)"
+    },
+    "/backupJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/BackupExecutionJobRecord" },
+      "description": "Controlled backup execution, SHA-256 verification audit trail, and retention lifecycle history"
+    },
+    "/drPlans/{planId}": {
+      "schema": { "$ref": "#/entities/DisasterRecoveryPlanRecord" },
+      "description": "Versioned Disaster Recovery Plans with branch scope and target RPO/RTO estimates"
+    },
+    "/recoveryDrills/{drillId}": {
+      "schema": { "$ref": "#/entities/RecoveryDrillRecord" },
+      "description": "Isolated non-destructive recovery verification and drill records"
+    },
+    "/continuityIncidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/ContinuityIncidentRecord" },
+      "description": "Sanitized operational business continuity incident register"
     }
   }
 }

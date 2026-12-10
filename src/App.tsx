@@ -90,6 +90,11 @@ const ExpensesPage = lazy(() =>
 const ReportsPage = lazy(() =>
   import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
 );
+const BusinessIntelligencePage = lazy(() =>
+  import('./pages/BusinessIntelligencePage').then((m) => ({
+    default: m.BusinessIntelligencePage,
+  }))
+);
 const ServiceQualityPage = lazy(() =>
   import('./pages/ServiceQualityPage').then((m) => ({ default: m.ServiceQualityPage }))
 );
@@ -146,6 +151,17 @@ const StaffPage = lazy(() =>
 );
 const AuditLogsPage = lazy(() =>
   import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))
+);
+const SecurityOperationsPage = lazy(() =>
+  import('./pages/SecurityOperationsPage').then((m) => ({ default: m.SecurityOperationsPage }))
+);
+const DataPrivacyPage = lazy(() =>
+  import('./pages/DataPrivacyPage').then((m) => ({ default: m.DataPrivacyPage }))
+);
+const BusinessContinuityPage = lazy(() =>
+  import('./pages/BusinessContinuityPage').then((m) => ({
+    default: m.BusinessContinuityPage,
+  }))
 );
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -421,6 +437,8 @@ const ClinicPortal: React.FC = () => {
         return <ExpensesPage />;
       case 'reports':
         return <ReportsPage />;
+      case 'businessIntelligence':
+        return <BusinessIntelligencePage />;
       case 'serviceQuality':
         return <ServiceQualityPage />;
       case 'medicalCertificates':
@@ -459,6 +477,12 @@ const ClinicPortal: React.FC = () => {
         return <StaffPage />;
       case 'auditLogs':
         return <AuditLogsPage />;
+      case 'securityOperations':
+        return <SecurityOperationsPage />;
+      case 'dataPrivacy':
+        return <DataPrivacyPage />;
+      case 'businessContinuity':
+        return <BusinessContinuityPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:

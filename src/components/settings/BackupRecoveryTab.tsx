@@ -250,6 +250,9 @@ export const BackupRecoveryTab: React.FC = () => {
               <li>
                 <strong>R2 Attachment Files Excluded from JSON/CSV:</strong> Patient document metadata (<code>patientDocuments</code> + SHA-256 checksums + R2 object keys) is included, while raw binary attachment files in Cloudflare R2 must be backed up separately at the R2 bucket level.
               </li>
+              <li>
+                <strong>Governance, Retention Holds &amp; DR Drills:</strong> Policy definitions, retention holds, versioned Disaster Recovery Plans, isolated recovery drills, and continuity incidents are managed in the <strong>Business Continuity &amp; Recovery</strong> workspace.
+              </li>
             </ul>
           </div>
         </div>

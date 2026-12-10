@@ -378,6 +378,57 @@ import {
   PayrollCorrectionRecord,
   EmployeePayslipRecord,
   HrPayrollDashboardSummary,
+  SecurityEventRecord,
+  SuspiciousActivityDetection,
+  SecurityIncidentRecord,
+  SecurityIncidentCategory,
+  SecurityIncidentSeverity,
+  SecurityIncidentStatus,
+  StaffAccessReviewCycleRecord,
+  StaffAccessReviewStatus,
+  PrivacyPreferenceUpdateSource,
+  PatientPrivacyPreferenceVersion,
+  PatientPrivacyPreferences,
+  PatientDataRequestType,
+  PatientDataRequestStatus,
+  IdentityVerificationStatus,
+  DataRequestDecisionHistoryEntry,
+  PatientDataAccessRequest,
+  DisclosurePurpose,
+  DisclosureRecipientCategory,
+  DisclosureApprovalStatus,
+  DisclosureAuditEntry,
+  DataExportDisclosureRecord,
+  RetentionRecordCategory,
+  RetentionLegalReviewStatus,
+  RetentionPolicyVersionEntry,
+  DataRetentionPolicyRecord,
+  RetentionHoldType,
+  RetentionHoldStatus,
+  RetentionHoldRecord,
+  RetentionReviewOutcome,
+  RetentionReviewDecisionRecord,
+  PrivacyIncidentCategory,
+  PrivacyIncidentSeverity,
+  PrivacyIncidentStatus,
+  PrivacyIncidentHistoryEntry,
+  PrivacyIncidentNote,
+  PrivacyIncidentRecord,
+  DataPrivacyDashboardSummary,
+  BackupPolicyFrequency,
+  BackupPolicyConfig,
+  BackupExecutionJobRecord,
+  DrCriticalityTier,
+  DrEscalationContact,
+  DrProcedureStep,
+  DisasterRecoveryPlanRecord,
+  RecoveryChecklistItem,
+  RecoveryDrillRecord,
+  ContinuityIncidentType,
+  ContinuityIncidentSeverity,
+  ContinuityIncidentStatus,
+  ContinuityIncidentRecord,
+  BusinessContinuityDashboardSummary,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -508,6 +559,21 @@ import {
   INITIAL_IT_DEVICE_ASSIGNMENTS,
   INITIAL_IT_SUPPORT_TICKETS,
   INITIAL_IT_REMINDER_LOGS,
+  INITIAL_SECURITY_EVENTS,
+  INITIAL_SECURITY_INCIDENTS,
+  INITIAL_STAFF_ACCESS_REVIEWS,
+  INITIAL_PATIENT_PRIVACY_PREFERENCES,
+  INITIAL_PATIENT_DATA_REQUESTS,
+  INITIAL_DATA_DISCLOSURES,
+  INITIAL_RETENTION_POLICIES,
+  INITIAL_RETENTION_HOLDS,
+  INITIAL_RETENTION_REVIEW_DECISIONS,
+  INITIAL_PRIVACY_INCIDENTS,
+  INITIAL_BACKUP_POLICIES,
+  INITIAL_BACKUP_EXECUTION_JOBS,
+  INITIAL_DR_PLANS,
+  INITIAL_RECOVERY_DRILLS,
+  INITIAL_CONTINUITY_INCIDENTS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -844,8 +910,100 @@ import {
   listItReminderDispatchesFromFirestore,
   recordItReminderDispatchAtomicInFirestore,
   updateStaffItAuthorization,
+  saveSecurityEventInFirestore,
+  listSecurityEventsFromFirestore,
+  saveSecurityIncidentInFirestore,
+  listSecurityIncidentsFromFirestore,
+  saveStaffAccessReviewCycleInFirestore,
+  listStaffAccessReviewCyclesFromFirestore,
+  updateStaffPrivacyAuthorization,
+  savePatientPrivacyPreferencesInFirestore,
+  listPatientPrivacyPreferencesFromFirestore,
+  savePatientDataRequestAtomicInFirestore,
+  listPatientDataRequestsFromFirestore,
+  saveDataDisclosureAtomicInFirestore,
+  listDataDisclosuresFromFirestore,
+  saveRetentionPolicyAtomicInFirestore,
+  listRetentionPoliciesFromFirestore,
+  saveRetentionHoldInFirestore,
+  listRetentionHoldsFromFirestore,
+  recordRetentionReviewDecisionInFirestore,
+  listRetentionReviewDecisionsFromFirestore,
+  savePrivacyIncidentAtomicInFirestore,
+  listPrivacyIncidentsFromFirestore,
+  saveBackupPolicyAtomicInFirestore,
+  listBackupPoliciesFromFirestore,
+  saveBackupExecutionJobAtomicInFirestore,
+  listBackupExecutionJobsFromFirestore,
+  saveDrPlanAtomicInFirestore,
+  listDrPlansFromFirestore,
+  saveRecoveryDrillAtomicInFirestore,
+  listRecoveryDrillsFromFirestore,
+  saveContinuityIncidentAtomicInFirestore,
+  listContinuityIncidentsFromFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
+import {
+  ContinuityActorContext,
+  assertNoPiiOrSecretsInContinuityText,
+  canStaffViewContinuityBranch,
+  computeNextPlannedReminderIso,
+  createOrUpdateBackupPolicy,
+  initiateControlledBackupJob,
+  executeManualBackupJobWithBundle,
+  failControlledBackupJob,
+  cancelControlledBackupJob,
+  verifyBackupJobIntegrity,
+  placeBackupLegalOrClinicalHold,
+  releaseBackupLegalOrClinicalHold,
+  approveBackupArchivalOrRetirement,
+  createOrUpdateDisasterRecoveryPlan,
+  approveDisasterRecoveryPlan,
+  initiateIsolatedRecoveryDrill,
+  approveRecoveryDrill,
+  executeAndVerifyIsolatedRecoveryDrill,
+  reportContinuityIncident,
+  transitionContinuityIncident,
+  projectBackupJobForActor,
+  computeBusinessContinuityDashboard,
+} from '../lib/businessContinuity';
+import {
+  PrivacyActorContext,
+  canViewPrivacyModule,
+  isPrivacyAuthorizedStaff,
+  canActorAccessPrivacyBranch,
+  sanitizePrivacyAuditPayload,
+  createDefaultPatientPrivacyPreferences,
+  updatePatientPrivacyPreferences,
+  recordPurposeBasedConsentDecision,
+  createPatientDataAccessRequest,
+  verifyPatientDataRequestIdentity,
+  transitionPatientDataRequest,
+  createDataExportDisclosure,
+  decideDataExportDisclosure,
+  saveVersionedRetentionPolicy,
+  placeRetentionHold,
+  releaseRetentionHold,
+  recordRetentionReviewDecision,
+  reportPrivacyIncident,
+  transitionPrivacyIncidentStatus,
+  addPrivacyIncidentInvestigationNote,
+  projectPrivacyIncidentForActor,
+  computeDataPrivacyDashboardSummary,
+} from '../lib/dataPrivacy';
+import {
+  SecurityActorContext,
+  createSecurityEventRecord,
+  detectSuspiciousActivity,
+  createSecurityIncident,
+  transitionSecurityIncidentStatus,
+  addSecurityIncidentInvestigationNote,
+  createStaffAccessReviewCycle,
+  recordStaffAccessReviewDecision,
+  finalizeStaffAccessReviewCycle,
+  computeSecurityDashboardSummary,
+  projectSecurityIncidentForActor,
+} from '../lib/securityOperations';
 import {
   ItActorContext,
   maskLicenseKey,
@@ -975,6 +1133,8 @@ import {
   buildProcurementNotification,
   buildFinancialOperationNotification,
   buildHrPayrollNotification,
+  buildDataPrivacyNotification,
+  buildBusinessContinuityNotification,
 } from '../lib/notifications';
 import {
   buildSafeLegalDocumentStorageKey,
@@ -2229,6 +2389,9 @@ interface DataContextType {
     purpose: ConsentPurpose;
     channel: ConsentChannel;
     action: ConsentStatus;
+    source?: PrivacyPreferenceUpdateSource;
+    effectiveDate?: string;
+    withdrawalReason?: string;
     notes?: string;
   }) => Promise<{ record: PatientConsentRecord; historyEntry: PatientConsentHistoryEntry }>;
   sendPatientAnnouncement: (params: {
@@ -4628,6 +4791,323 @@ interface DataContextType {
   transferItDevice: (params: { assignmentId: string; newStaffId?: string; newStaffName: string; newBranchId: string; newDepartment: string; reason: string }) => Promise<void>;
   runItExpiryReminders: (branchId: string) => Promise<number>;
   getItDashboardMetrics: (branchId?: string) => ItInfrastructureDashboardSummary;
+  // Phase 70: Clinic Security Operations, Access Monitoring & Incident Management
+  securityEvents: SecurityEventRecord[];
+  suspiciousDetections: SuspiciousActivityDetection[];
+  securityIncidents: SecurityIncidentRecord[];
+  staffAccessReviews: StaffAccessReviewCycleRecord[];
+  logSecurityEvent: (params: Parameters<typeof createSecurityEventRecord>[0]) => Promise<SecurityEventRecord>;
+  createNewSecurityIncident: (
+    params: {
+      title: string;
+      category: SecurityIncidentCategory;
+      severity: SecurityIncidentSeverity;
+      branchId?: string;
+      description: string;
+      assignedOwnerUid?: string;
+      assignedOwnerName?: string;
+      linkedEventIds?: string[];
+      linkedDetectionId?: string;
+      containmentSummary?: string;
+      correctiveActions?: string[];
+    },
+    actor: SecurityActorContext
+  ) => Promise<SecurityIncidentRecord>;
+  updateSecurityIncidentStatus: (
+    incidentId: string,
+    newStatus: SecurityIncidentStatus,
+    actor: SecurityActorContext,
+    note?: string,
+    containmentSummary?: string,
+    newCorrectiveActions?: string[]
+  ) => Promise<SecurityIncidentRecord>;
+  addSecurityIncidentNote: (
+    incidentId: string,
+    actor: SecurityActorContext,
+    noteText: string
+  ) => Promise<SecurityIncidentRecord>;
+  initStaffAccessReview: (
+    staffList: StaffMember[],
+    branchId: string,
+    period: string,
+    actor: SecurityActorContext,
+    title?: string
+  ) => Promise<StaffAccessReviewCycleRecord>;
+  updateStaffAccessReviewItem: (
+    cycleId: string,
+    staffUid: string,
+    decision: StaffAccessReviewStatus,
+    actor: SecurityActorContext,
+    notes?: string,
+    actionRequiredDetails?: string
+  ) => Promise<StaffAccessReviewCycleRecord>;
+  finalizeAccessReviewCycle: (
+    cycle: StaffAccessReviewCycleRecord,
+    actor: SecurityActorContext
+  ) => StaffAccessReviewCycleRecord;
+  // Phase 71: Data Privacy, Patient Consent & Data Protection Management
+  patientPrivacyPreferencesList: PatientPrivacyPreferences[];
+  myPatientPrivacyPreferences: PatientPrivacyPreferences | null;
+  patientDataRequests: PatientDataAccessRequest[];
+  patientScopedDataRequests: PatientDataAccessRequest[];
+  dataDisclosures: DataExportDisclosureRecord[];
+  patientScopedDisclosures: DataExportDisclosureRecord[];
+  retentionPolicies: DataRetentionPolicyRecord[];
+  retentionHolds: RetentionHoldRecord[];
+  retentionReviewDecisions: RetentionReviewDecisionRecord[];
+  privacyIncidents: PrivacyIncidentRecord[];
+  getPrivacyDashboardSummary: (branchId?: string) => DataPrivacyDashboardSummary;
+  savePatientPrivacyPrefs: (params: {
+    patientUid: string;
+    patientDocId: string;
+    patientCode?: string;
+    branchId?: string;
+    source?: PrivacyPreferenceUpdateSource;
+    effectiveDate?: string;
+    reason?: string;
+    communicationChannels?: Partial<PatientPrivacyPreferences['communicationChannels']>;
+    portalFeatures?: Partial<PatientPrivacyPreferences['portalFeatures']>;
+    externalProviderSharing?: boolean;
+  }) => Promise<PatientPrivacyPreferences>;
+  recordPatientPurposeConsent: (params: {
+    patientUid: string;
+    patientDocId: string;
+    patientCode?: string;
+    patientName: string;
+    purpose: ConsentPurpose;
+    channel: ConsentChannel;
+    action: ConsentStatus;
+    source?: PrivacyPreferenceUpdateSource;
+    effectiveDate?: string;
+    withdrawalReason?: string;
+    notes?: string;
+  }) => Promise<{ record: PatientConsentRecord; historyEntry: PatientConsentHistoryEntry }>;
+  submitPatientDataAccessRequest: (params: {
+    patientUid?: string;
+    patientDocId?: string;
+    patientCode?: string;
+    patientLabel?: string;
+    branchId?: string;
+    requestType: PatientDataRequestType;
+    requestedCategories: string[];
+    description: string;
+  }) => Promise<PatientDataAccessRequest>;
+  verifyDataRequestIdentity: (params: {
+    requestId: string;
+    verificationStatus: IdentityVerificationStatus;
+    note?: string;
+  }) => Promise<PatientDataAccessRequest>;
+  reviewPatientDataAccessRequest: (params: {
+    requestId: string;
+    newStatus: PatientDataRequestStatus;
+    reviewNotes?: string;
+    decisionReason?: string;
+    assignedReviewerUid?: string;
+    assignedReviewerName?: string;
+    doctorAmendmentRefId?: string;
+    fulfillmentReference?: string;
+  }) => Promise<PatientDataAccessRequest>;
+  registerDataDisclosure: (params: {
+    patientDocId: string;
+    patientCode?: string;
+    patientUid?: string;
+    branchId?: string;
+    dataCategoriesShared: string[];
+    disclosurePurpose: DisclosurePurpose;
+    authorizedRequesterName: string;
+    authorizedRequesterUid?: string;
+    recipientCategory: DisclosureRecipientCategory;
+    recipientLabel: string;
+    consentOrLegalBasisRef: string;
+    linkedDataRequestId?: string;
+    privateFileKey?: string;
+    notes?: string;
+  }) => Promise<DataExportDisclosureRecord>;
+  decideDataDisclosure: (params: {
+    disclosureId: string;
+    nextStatus: DisclosureApprovalStatus;
+    note?: string;
+    privateFileKey?: string;
+  }) => Promise<DataExportDisclosureRecord>;
+  saveDataRetentionPolicy: (params: {
+    existingPolicyId?: string;
+    policyName: string;
+    recordCategory: RetentionRecordCategory;
+    branchId?: string;
+    retentionPeriodDays: number;
+    legalReviewStatus?: RetentionLegalReviewStatus;
+    effectiveDate?: string;
+    nextReviewDate?: string;
+    changeReason: string;
+    notes?: string;
+  }) => Promise<DataRetentionPolicyRecord>;
+  createRetentionHold: (params: {
+    branchId?: string;
+    recordCategory: RetentionRecordCategory;
+    targetRecordId: string;
+    patientDocId?: string;
+    patientCode?: string;
+    holdType: RetentionHoldType;
+    reason: string;
+  }) => Promise<RetentionHoldRecord>;
+  releaseExistingRetentionHold: (params: {
+    holdId: string;
+    releaseReason: string;
+  }) => Promise<RetentionHoldRecord>;
+  logRetentionReviewDecision: (params: {
+    policyId: string;
+    targetRecordId: string;
+    patientDocId?: string;
+    branchId?: string;
+    outcome: RetentionReviewOutcome;
+    rationale: string;
+  }) => Promise<RetentionReviewDecisionRecord>;
+  reportNewPrivacyIncident: (params: {
+    title: string;
+    category: PrivacyIncidentCategory;
+    severity: PrivacyIncidentSeverity;
+    branchId?: string;
+    safeSummary: string;
+    affectedRecordRefs: string[];
+    discoveryTimestamp: string;
+    linkedSecurityIncidentId?: string;
+  }) => Promise<PrivacyIncidentRecord>;
+  updatePrivacyIncidentStatus: (params: {
+    incidentId: string;
+    newStatus: PrivacyIncidentStatus;
+    note?: string;
+    assignedPrivacyReviewerUid?: string;
+    assignedPrivacyReviewerName?: string;
+    newContainmentAction?: string;
+    newCorrectiveAction?: string;
+    closureSummary?: string;
+  }) => Promise<PrivacyIncidentRecord>;
+  addPrivacyIncidentNote: (params: {
+    incidentId: string;
+    noteText: string;
+  }) => Promise<PrivacyIncidentRecord>;
+
+  // Phase 73: Business Continuity, Disaster Recovery & Backup Governance
+  backupPolicies: BackupPolicyConfig[];
+  backupExecutionJobs: BackupExecutionJobRecord[];
+  drPlans: DisasterRecoveryPlanRecord[];
+  recoveryDrills: RecoveryDrillRecord[];
+  continuityIncidents: ContinuityIncidentRecord[];
+  getContinuityDashboardSummary: (branchScope?: string) => BusinessContinuityDashboardSummary;
+  saveBackupPolicy: (params: {
+    existingPolicyId?: string;
+    policyName: string;
+    branchScope: string;
+    frequency: BackupPolicyFrequency;
+    eligibleCategories: BackupCategory[];
+    retentionDays: number;
+    enabled: boolean;
+    notes?: string;
+    changeReason: string;
+  }) => Promise<BackupPolicyConfig>;
+  runManualPolicyBackup: (params: {
+    policyId?: string;
+    branchScope: string;
+    categories: BackupCategory[];
+    format: BackupFileFormat;
+    retentionDays?: number;
+    idempotencyKey?: string;
+    onProgress?: (label: string, completed: number, total: number) => void;
+  }) => Promise<{
+    job: BackupExecutionJobRecord;
+    content: string;
+    filename: string;
+  }>;
+  markBackupJobFailed: (params: {
+    jobId: string;
+    failureReason: string;
+  }) => Promise<BackupExecutionJobRecord>;
+  cancelBackupJob: (params: {
+    jobId: string;
+    reason: string;
+  }) => Promise<BackupExecutionJobRecord>;
+  verifyStoredBackupJobIntegrity: (params: {
+    jobId: string;
+    payloadJsonString?: string;
+    expectedFileCount?: number;
+    verifiedFileCount?: number;
+  }) => Promise<BackupExecutionJobRecord>;
+  placeBackupHold: (params: {
+    jobId: string;
+    holdReason: string;
+  }) => Promise<BackupExecutionJobRecord>;
+  releaseBackupHold: (params: {
+    jobId: string;
+    releaseNotes: string;
+  }) => Promise<BackupExecutionJobRecord>;
+  approveBackupJobArchival: (params: {
+    jobId: string;
+    approvalNotes: string;
+  }) => Promise<BackupExecutionJobRecord>;
+  saveDisasterRecoveryPlan: (params: {
+    existingPlanId?: string;
+    planName: string;
+    branchId: string;
+    criticalSystems: Array<{
+      id?: string;
+      systemName: string;
+      linkedAssetCategory?: string;
+      criticality: DrCriticalityTier;
+      dependencies: string[];
+      recoveryPriorityOrder: number;
+    }>;
+    rpoMinutes: number;
+    rtoMinutes: number;
+    responsibleRoles: string[];
+    escalationContacts: DrEscalationContact[];
+    procedureSteps: DrProcedureStep[];
+    nextReviewDueAt: string;
+    changeSummary: string;
+  }) => Promise<DisasterRecoveryPlanRecord>;
+  approveDrPlan: (params: {
+    planId: string;
+    approvalNote?: string;
+  }) => Promise<DisasterRecoveryPlanRecord>;
+  stageIsolatedRecoveryDrill: (params: {
+    branchId: string;
+    planId?: string;
+    backupJobId?: string;
+    backupJsonPayload?: string;
+    preChecklist?: RecoveryChecklistItem[];
+  }) => Promise<RecoveryDrillRecord>;
+  approveIsolatedRecoveryDrill: (params: {
+    drillId: string;
+    reviewerNotes?: string;
+  }) => Promise<RecoveryDrillRecord>;
+  runAndCompleteRecoveryDrill: (params: {
+    drillId: string;
+    measuredRecoveryTimeMinutes: number;
+    measuredDataLossWindowMinutes: number;
+    postChecklist?: RecoveryChecklistItem[];
+    outcomeSummary?: string;
+  }) => Promise<RecoveryDrillRecord>;
+  createContinuityIncident: (params: {
+    title: string;
+    incidentType: ContinuityIncidentType;
+    severity: ContinuityIncidentSeverity;
+    branchId: string;
+    startedAt?: string;
+    assignedOwnerUid?: string;
+    assignedOwnerName?: string;
+    safeImpactSummary: string;
+    linkedSecurityIncidentId?: string;
+    linkedDrPlanId?: string;
+    responseActions?: string[];
+  }) => Promise<ContinuityIncidentRecord>;
+  updateContinuityIncidentStatus: (params: {
+    incidentId: string;
+    newStatus: ContinuityIncidentStatus;
+    note: string;
+    assignedOwnerUid?: string;
+    assignedOwnerName?: string;
+    addResponseAction?: string;
+    resolutionReviewNotes?: string;
+  }) => Promise<ContinuityIncidentRecord>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -5657,6 +6137,325 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return itReminderDispatchesRaw;
   }, [itReminderDispatchesRaw, currentUser, isPatientSession]);
 
+  // Phase 70: Security Operations States
+  const [securityEventsRaw, setSecurityEventsRaw] = useState<SecurityEventRecord[]>(INITIAL_SECURITY_EVENTS);
+  const [securityIncidentsRaw, setSecurityIncidentsRaw] = useState<SecurityIncidentRecord[]>(INITIAL_SECURITY_INCIDENTS);
+  const [staffAccessReviewsRaw, setStaffAccessReviewsRaw] = useState<StaffAccessReviewCycleRecord[]>(INITIAL_STAFF_ACCESS_REVIEWS);
+
+  const securityEvents = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return securityEventsRaw
+      .filter((ev) => !ev.branchId || canStaffAccessBranch(currentUser, resolveRecordBranchId(ev.branchId)))
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }, [securityEventsRaw, currentUser, isPatientSession]);
+
+  const suspiciousDetections = useMemo(() => {
+    return detectSuspiciousActivity(securityEvents);
+  }, [securityEvents]);
+
+  const securityIncidents = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    const actorCtx: SecurityActorContext = {
+      uid: currentUser.uid || currentUser.id || 'system',
+      name: currentUser.name || 'Staff',
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+    };
+    return securityIncidentsRaw
+      .filter((inc) => !inc.branchId || canStaffAccessBranch(currentUser, resolveRecordBranchId(inc.branchId)))
+      .map((inc) => projectSecurityIncidentForActor(inc, actorCtx))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [securityIncidentsRaw, currentUser, isPatientSession]);
+
+  const staffAccessReviews = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return staffAccessReviewsRaw
+      .filter((r) => r.branchId === 'all' || canStaffAccessBranch(currentUser, resolveRecordBranchId(r.branchId)))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [staffAccessReviewsRaw, currentUser, isPatientSession]);
+
+  // Phase 71: Data Privacy, Patient Consent & Data Protection State
+  const [patientPrivacyPreferencesRaw, setPatientPrivacyPreferencesRaw] = useState<
+    PatientPrivacyPreferences[]
+  >(INITIAL_PATIENT_PRIVACY_PREFERENCES);
+  const [myPatientPrivacyPreferencesState, setMyPatientPrivacyPreferencesState] =
+    useState<PatientPrivacyPreferences | null>(null);
+  const [patientDataRequestsRaw, setPatientDataRequestsRaw] = useState<PatientDataAccessRequest[]>(
+    INITIAL_PATIENT_DATA_REQUESTS
+  );
+  const [patientScopedDataRequestsRaw, setPatientScopedDataRequestsRaw] = useState<
+    PatientDataAccessRequest[]
+  >([]);
+  const [dataDisclosuresRaw, setDataDisclosuresRaw] = useState<DataExportDisclosureRecord[]>(
+    INITIAL_DATA_DISCLOSURES
+  );
+  const [patientScopedDisclosuresRaw, setPatientScopedDisclosuresRaw] = useState<
+    DataExportDisclosureRecord[]
+  >([]);
+  const [retentionPoliciesRaw, setRetentionPoliciesRaw] = useState<DataRetentionPolicyRecord[]>(
+    INITIAL_RETENTION_POLICIES
+  );
+  const [retentionHoldsRaw, setRetentionHoldsRaw] = useState<RetentionHoldRecord[]>(
+    INITIAL_RETENTION_HOLDS
+  );
+  const [retentionReviewDecisionsRaw, setRetentionReviewDecisionsRaw] = useState<
+    RetentionReviewDecisionRecord[]
+  >(INITIAL_RETENTION_REVIEW_DECISIONS);
+  const [privacyIncidentsRaw, setPrivacyIncidentsRaw] = useState<PrivacyIncidentRecord[]>(
+    INITIAL_PRIVACY_INCIDENTS
+  );
+  const [backupPoliciesRaw, setBackupPoliciesRaw] = useState<BackupPolicyConfig[]>(
+    INITIAL_BACKUP_POLICIES
+  );
+  const [backupExecutionJobsRaw, setBackupExecutionJobsRaw] = useState<BackupExecutionJobRecord[]>(
+    INITIAL_BACKUP_EXECUTION_JOBS
+  );
+  const [drPlansRaw, setDrPlansRaw] = useState<DisasterRecoveryPlanRecord[]>(INITIAL_DR_PLANS);
+  const [recoveryDrillsRaw, setRecoveryDrillsRaw] = useState<RecoveryDrillRecord[]>(
+    INITIAL_RECOVERY_DRILLS
+  );
+  const [continuityIncidentsRaw, setContinuityIncidentsRaw] = useState<ContinuityIncidentRecord[]>(
+    INITIAL_CONTINUITY_INCIDENTS
+  );
+
+  const staffPrivacyActor = useMemo<PrivacyActorContext | null>(() => {
+    if (!currentUser || isPatientSession) return null;
+    return {
+      uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.uid || currentUser.id,
+      name: currentUser.name || 'Clinic Staff',
+      actorType: 'Staff',
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      privacyAuthorized: Boolean(currentUser.privacyAuthorized),
+    };
+  }, [currentUser, isPatientSession, firebaseUser, isDemoMode]);
+
+  const patientPrivacyPreferencesList = useMemo(() => {
+    if (!staffPrivacyActor || !canViewPrivacyModule(staffPrivacyActor)) return [];
+    return patientPrivacyPreferencesRaw
+      .filter((p) => canActorAccessPrivacyBranch(staffPrivacyActor, resolveRecordBranchId(p.branchId)))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [patientPrivacyPreferencesRaw, staffPrivacyActor]);
+
+  const myPatientPrivacyPreferences = useMemo(() => {
+    if (!isPatientSession) return null;
+    if (myPatientPrivacyPreferencesState) return myPatientPrivacyPreferencesState;
+    const uid = patientAccount?.uid || firebaseUser?.uid || '';
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    if (!uid || !pid) return null;
+    const found = patientPrivacyPreferencesRaw.find(
+      (p) => p.patientUid === uid || p.patientDocId === pid
+    );
+    return (
+      found ||
+      createDefaultPatientPrivacyPreferences({
+        patientUid: uid,
+        patientDocId: pid,
+        patientCode: myPatientRecord?.patientId || patientAccount?.linkedPatientId,
+        branchId: myPatientRecord?.branchId || 'branch-main',
+        actorName: patientAccount?.name || 'Patient Portal',
+      })
+    );
+  }, [
+    isPatientSession,
+    myPatientPrivacyPreferencesState,
+    patientAccount?.uid,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    patientAccount?.name,
+    firebaseUser?.uid,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    myPatientRecord?.branchId,
+    patientPrivacyPreferencesRaw,
+  ]);
+
+  const patientDataRequests = useMemo(() => {
+    if (!staffPrivacyActor || !canViewPrivacyModule(staffPrivacyActor)) return [];
+    return patientDataRequestsRaw
+      .filter((r) => canActorAccessPrivacyBranch(staffPrivacyActor, resolveRecordBranchId(r.branchId)))
+      .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+  }, [patientDataRequestsRaw, staffPrivacyActor]);
+
+  const patientScopedDataRequests = useMemo(() => {
+    if (!isPatientSession) return [];
+    const uid = patientAccount?.uid || firebaseUser?.uid || '';
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedDataRequestsRaw
+        : patientDataRequestsRaw;
+    return source
+      .filter((r) => r.patientUid === uid || (pid && r.patientDocId === pid))
+      .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+  }, [
+    isPatientSession,
+    patientAccount?.uid,
+    patientAccount?.linkedPatientDocId,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedDataRequestsRaw,
+    patientDataRequestsRaw,
+    myPatientRecord?.id,
+  ]);
+
+  const dataDisclosures = useMemo(() => {
+    if (!staffPrivacyActor || !canViewPrivacyModule(staffPrivacyActor)) return [];
+    return dataDisclosuresRaw
+      .filter((d) => canActorAccessPrivacyBranch(staffPrivacyActor, resolveRecordBranchId(d.branchId)))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [dataDisclosuresRaw, staffPrivacyActor]);
+
+  const patientScopedDisclosures = useMemo(() => {
+    if (!isPatientSession) return [];
+    const uid = patientAccount?.uid || firebaseUser?.uid || '';
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedDisclosuresRaw
+        : dataDisclosuresRaw;
+    return source
+      .filter((d) => d.patientUid === uid || (pid && d.patientDocId === pid))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [
+    isPatientSession,
+    patientAccount?.uid,
+    patientAccount?.linkedPatientDocId,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedDisclosuresRaw,
+    dataDisclosuresRaw,
+    myPatientRecord?.id,
+  ]);
+
+  const retentionPolicies = useMemo(() => {
+    if (!staffPrivacyActor || !canViewPrivacyModule(staffPrivacyActor)) return [];
+    return retentionPoliciesRaw
+      .filter((p) => p.branchId === 'all' || canActorAccessPrivacyBranch(staffPrivacyActor, resolveRecordBranchId(p.branchId)))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [retentionPoliciesRaw, staffPrivacyActor]);
+
+  const retentionHolds = useMemo(() => {
+    if (!staffPrivacyActor || !canViewPrivacyModule(staffPrivacyActor)) return [];
+    return retentionHoldsRaw
+      .filter((h) => canActorAccessPrivacyBranch(staffPrivacyActor, resolveRecordBranchId(h.branchId)))
+      .sort((a, b) => b.placedAt.localeCompare(a.placedAt));
+  }, [retentionHoldsRaw, staffPrivacyActor]);
+
+  const retentionReviewDecisions = useMemo(() => {
+    if (!staffPrivacyActor || !canViewPrivacyModule(staffPrivacyActor)) return [];
+    return retentionReviewDecisionsRaw
+      .filter((d) => canActorAccessPrivacyBranch(staffPrivacyActor, resolveRecordBranchId(d.branchId)))
+      .sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt));
+  }, [retentionReviewDecisionsRaw, staffPrivacyActor]);
+
+  const privacyIncidents = useMemo(() => {
+    if (!staffPrivacyActor) return [];
+    const canSeeAllInBranch = canViewPrivacyModule(staffPrivacyActor);
+    return privacyIncidentsRaw
+      .filter((inc) => {
+        if (!canActorAccessPrivacyBranch(staffPrivacyActor, resolveRecordBranchId(inc.branchId))) {
+          return false;
+        }
+        return canSeeAllInBranch || inc.reportedByUid === staffPrivacyActor.uid;
+      })
+      .map((inc) => projectPrivacyIncidentForActor(inc, staffPrivacyActor))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [privacyIncidentsRaw, staffPrivacyActor]);
+
+  const staffContinuityActor = useMemo<ContinuityActorContext | null>(() => {
+    if (!currentUser || isPatientSession) return null;
+    if (currentUser.status && currentUser.status !== 'active') return null;
+    return {
+      uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.uid || currentUser.id,
+      name: currentUser.name || 'Clinic Staff',
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      recoveryAuthorized: Boolean(currentUser.recoveryAuthorized),
+    };
+  }, [currentUser, isPatientSession, firebaseUser, isDemoMode]);
+
+  const backupPolicies = useMemo(() => {
+    if (!staffContinuityActor) return [];
+    return backupPoliciesRaw
+      .filter((p) => canStaffViewContinuityBranch(staffContinuityActor, p.branchScope))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [backupPoliciesRaw, staffContinuityActor]);
+
+  const backupExecutionJobs = useMemo(() => {
+    if (!staffContinuityActor) return [];
+    return backupExecutionJobsRaw
+      .filter((j) => canStaffViewContinuityBranch(staffContinuityActor, j.branchScope))
+      .map((j) => projectBackupJobForActor(j, staffContinuityActor))
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }, [backupExecutionJobsRaw, staffContinuityActor]);
+
+  const drPlans = useMemo(() => {
+    if (!staffContinuityActor) return [];
+    return drPlansRaw
+      .filter((p) => canStaffViewContinuityBranch(staffContinuityActor, p.branchId))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [drPlansRaw, staffContinuityActor]);
+
+  const recoveryDrills = useMemo(() => {
+    if (!staffContinuityActor) return [];
+    return recoveryDrillsRaw
+      .filter((d) => canStaffViewContinuityBranch(staffContinuityActor, d.branchId))
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }, [recoveryDrillsRaw, staffContinuityActor]);
+
+  const continuityIncidents = useMemo(() => {
+    if (!staffContinuityActor) return [];
+    return continuityIncidentsRaw
+      .filter((i) => canStaffViewContinuityBranch(staffContinuityActor, i.branchId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [continuityIncidentsRaw, staffContinuityActor]);
+
+  const getContinuityDashboardSummary = useCallback(
+    (branchScope?: string): BusinessContinuityDashboardSummary => {
+      return computeBusinessContinuityDashboard({
+        branchScope: branchScope || 'all',
+        branches,
+        policies: backupPolicies,
+        jobs: backupExecutionJobs,
+        drPlans,
+        drills: recoveryDrills,
+        incidents: continuityIncidents,
+      });
+    },
+    [branches, backupPolicies, backupExecutionJobs, drPlans, recoveryDrills, continuityIncidents]
+  );
+
+  const getPrivacyDashboardSummary = useCallback(
+    (branchId?: string): DataPrivacyDashboardSummary => {
+      return computeDataPrivacyDashboardSummary({
+        branchScope: branchId || 'all',
+        consents: patientConsents,
+        dataRequests: patientDataRequests,
+        disclosures: dataDisclosures,
+        retentionPolicies,
+        retentionHolds,
+        privacyIncidents,
+      });
+    },
+    [
+      patientConsents,
+      patientDataRequests,
+      dataDisclosures,
+      retentionPolicies,
+      retentionHolds,
+      privacyIncidents,
+    ]
+  );
+
   const compensationStructures = useMemo(() => {
     if (!currentUser || isPatientSession) return [];
     const actorCtx = {
@@ -6214,6 +7013,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 demoPatient.patientId
               )
             );
+            const initialDemoPrivacyPref = INITIAL_PATIENT_PRIVACY_PREFERENCES.find(
+              (p) => p.patientUid === demoUid || p.patientDocId === demoPatient.id
+            );
+            setMyPatientPrivacyPreferencesState(
+              initialDemoPrivacyPref ||
+                createDefaultPatientPrivacyPreferences({
+                  patientUid: demoUid,
+                  patientDocId: demoPatient.id,
+                  patientCode: demoPatient.patientId,
+                  branchId: demoPatient.branchId || 'branch-main',
+                  actorName: demoPatient.name,
+                })
+            );
+            setPatientPrivacyPreferencesRaw(INITIAL_PATIENT_PRIVACY_PREFERENCES);
+            setPatientDataRequestsRaw(INITIAL_PATIENT_DATA_REQUESTS);
+            setPatientScopedDataRequestsRaw(
+              INITIAL_PATIENT_DATA_REQUESTS.filter(
+                (r) => r.patientUid === demoUid || r.patientDocId === demoPatient.id
+              )
+            );
+            setDataDisclosuresRaw(INITIAL_DATA_DISCLOSURES);
+            setPatientScopedDisclosuresRaw(
+              INITIAL_DATA_DISCLOSURES.filter(
+                (d) => d.patientUid === demoUid || d.patientDocId === demoPatient.id
+              )
+            );
             setPatientConsents(
               INITIAL_PATIENT_CONSENTS.filter((c) => c.patientUid === demoUid)
             );
@@ -6379,6 +7204,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 setPatientScopedAllergiesRaw(scoped.allergies);
                 setPatientScopedAdrsRaw(scoped.adverseReactions);
                 setPatientScopedDischargeSummariesRaw(scoped.dischargeSummaries);
+                setMyPatientPrivacyPreferencesState(
+                  scoped.privacyPreferences ||
+                    createDefaultPatientPrivacyPreferences({
+                      patientUid: firebaseUser.uid,
+                      patientDocId: patientAccount.linkedPatientDocId,
+                      patientCode: patientAccount.linkedPatientId,
+                      branchId: scoped.patient?.branchId || 'branch-main',
+                      actorName: patientAccount.name,
+                    })
+                );
+                setPatientScopedDataRequestsRaw(scoped.dataRequests);
+                setPatientScopedDisclosuresRaw(scoped.disclosures);
               }
             } else {
               setMyPatientRecord(null);
@@ -6394,6 +7231,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   patientUid: firebaseUser.uid,
                 })
               );
+              setMyPatientPrivacyPreferencesState(null);
+              setPatientScopedDataRequestsRaw([]);
+              setPatientScopedDisclosuresRaw([]);
               setPatientConsents([]);
               setPatientConsentHistory([]);
               setCommunicationHistory([]);
@@ -6685,6 +7525,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPayrollRunsRaw(INITIAL_PAYROLL_RUNS);
       setPayrollCorrectionsRaw(INITIAL_PAYROLL_CORRECTIONS);
       setEmployeePayslipsRaw(INITIAL_EMPLOYEE_PAYSLIPS);
+      setPatientPrivacyPreferencesRaw(INITIAL_PATIENT_PRIVACY_PREFERENCES);
+      setPatientDataRequestsRaw(INITIAL_PATIENT_DATA_REQUESTS);
+      setDataDisclosuresRaw(INITIAL_DATA_DISCLOSURES);
+      setRetentionPoliciesRaw(INITIAL_RETENTION_POLICIES);
+      setRetentionHoldsRaw(INITIAL_RETENTION_HOLDS);
+      setRetentionReviewDecisionsRaw(INITIAL_RETENTION_REVIEW_DECISIONS);
+      setPrivacyIncidentsRaw(INITIAL_PRIVACY_INCIDENTS);
+      setBackupPoliciesRaw(INITIAL_BACKUP_POLICIES);
+      setBackupExecutionJobsRaw(INITIAL_BACKUP_EXECUTION_JOBS);
+      setDrPlansRaw(INITIAL_DR_PLANS);
+      setRecoveryDrillsRaw(INITIAL_RECOVERY_DRILLS);
+      setContinuityIncidentsRaw(INITIAL_CONTINUITY_INCIDENTS);
       return;
     }
 
@@ -6787,6 +7639,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPayrollRunsRaw([]);
       setPayrollCorrectionsRaw([]);
       setEmployeePayslipsRaw([]);
+      setPatientPrivacyPreferencesRaw([]);
+      setMyPatientPrivacyPreferencesState(null);
+      setPatientDataRequestsRaw([]);
+      setPatientScopedDataRequestsRaw([]);
+      setDataDisclosuresRaw([]);
+      setPatientScopedDisclosuresRaw([]);
+      setRetentionPoliciesRaw([]);
+      setRetentionHoldsRaw([]);
+      setRetentionReviewDecisionsRaw([]);
+      setPrivacyIncidentsRaw([]);
+      setBackupPoliciesRaw([]);
+      setBackupExecutionJobsRaw([]);
+      setDrPlansRaw([]);
+      setRecoveryDrillsRaw([]);
+      setContinuityIncidentsRaw([]);
 
       try {
         await testConnection();
@@ -7055,6 +7922,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remotePayrollRuns,
           remotePayrollCorrections,
           remoteEmployeePayslips,
+          remotePatientPrivacyPrefs,
+          remotePatientDataRequests,
+          remoteDataDisclosures,
+          remoteRetentionPolicies,
+          remoteRetentionHolds,
+          remoteRetentionReviewDecisions,
+          remotePrivacyIncidents,
+          remoteBackupPolicies,
+          remoteBackupJobs,
+          remoteDrPlans,
+          remoteRecoveryDrills,
+          remoteContinuityIncidents,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -7218,6 +8097,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             actorUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
             maxRecords: 400,
           }).catch(() => []),
+          role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+            ? listPatientPrivacyPreferencesFromFirestore(250).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+            ? listPatientDataRequestsFromFirestore({ maxRecords: 250 }).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+            ? listDataDisclosuresFromFirestore({ maxRecords: 250 }).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+            ? listRetentionPoliciesFromFirestore(100).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+            ? listRetentionHoldsFromFirestore(200).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+            ? listRetentionReviewDecisionsFromFirestore(200).catch(() => [])
+            : Promise.resolve([]),
+          listPrivacyIncidentsFromFirestore({ maxRecords: 200 }).catch(() => []),
+          role === 'Admin'
+            ? listBackupPoliciesFromFirestore(100).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin'
+            ? listBackupExecutionJobsFromFirestore({ maxRecords: 200 }).catch(() => [])
+            : Promise.resolve([]),
+          listDrPlansFromFirestore({ maxRecords: 100 }).catch(() => []),
+          listRecoveryDrillsFromFirestore({ maxRecords: 150 }).catch(() => []),
+          listContinuityIncidentsFromFirestore({ maxRecords: 200 }).catch(() => []),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -7418,6 +8325,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPayrollRunsRaw(remotePayrollRuns);
           setPayrollCorrectionsRaw(remotePayrollCorrections);
           setEmployeePayslipsRaw(remoteEmployeePayslips);
+          setPatientPrivacyPreferencesRaw(remotePatientPrivacyPrefs);
+          setPatientDataRequestsRaw(remotePatientDataRequests);
+          setDataDisclosuresRaw(remoteDataDisclosures);
+          setRetentionPoliciesRaw(remoteRetentionPolicies);
+          setRetentionHoldsRaw(remoteRetentionHolds);
+          setRetentionReviewDecisionsRaw(remoteRetentionReviewDecisions);
+          setPrivacyIncidentsRaw(remotePrivacyIncidents);
+          setBackupPoliciesRaw(remoteBackupPolicies);
+          setBackupExecutionJobsRaw(remoteBackupJobs);
+          setDrPlansRaw(remoteDrPlans);
+          setRecoveryDrillsRaw(remoteRecoveryDrills);
+          setContinuityIncidentsRaw(remoteContinuityIncidents);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -7846,6 +8765,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteQaCases,
         remoteAutomationRules,
         remoteWorkflowTasks,
+        remotePatientPrivacyPrefs,
+        remotePatientDataRequests,
+        remoteDataDisclosures,
+        remoteRetentionPolicies,
+        remoteRetentionHolds,
+        remoteRetentionReviewDecisions,
+        remotePrivacyIncidents,
+        remoteBackupPolicies,
+        remoteBackupJobs,
+        remoteDrPlans,
+        remoteRecoveryDrills,
+        remoteContinuityIncidents,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -7919,6 +8850,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           branchIds: currentUser?.branchIds,
           maxResults: 300,
         }).catch(() => []),
+        role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+          ? listPatientPrivacyPreferencesFromFirestore(250).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+          ? listPatientDataRequestsFromFirestore({ maxRecords: 250 }).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+          ? listDataDisclosuresFromFirestore({ maxRecords: 250 }).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+          ? listRetentionPoliciesFromFirestore(100).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+          ? listRetentionHoldsFromFirestore(200).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || Boolean(currentUser?.privacyAuthorized) || role === 'Doctor' || role === 'Receptionist'
+          ? listRetentionReviewDecisionsFromFirestore(200).catch(() => [])
+          : Promise.resolve([]),
+        listPrivacyIncidentsFromFirestore({ maxRecords: 200 }).catch(() => []),
+        role === 'Admin'
+          ? listBackupPoliciesFromFirestore(100).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin'
+          ? listBackupExecutionJobsFromFirestore({ maxRecords: 200 }).catch(() => [])
+          : Promise.resolve([]),
+        listDrPlansFromFirestore({ maxRecords: 100 }).catch(() => []),
+        listRecoveryDrillsFromFirestore({ maxRecords: 150 }).catch(() => []),
+        listContinuityIncidentsFromFirestore({ maxRecords: 200 }).catch(() => []),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -8051,6 +9010,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setQaChecklistTemplates(remoteQaTemplates);
       }
       setClinicalQaCases(remoteQaCases);
+      setPatientPrivacyPreferencesRaw(remotePatientPrivacyPrefs);
+      setPatientDataRequestsRaw(remotePatientDataRequests);
+      setDataDisclosuresRaw(remoteDataDisclosures);
+      setRetentionPoliciesRaw(remoteRetentionPolicies);
+      setRetentionHoldsRaw(remoteRetentionHolds);
+      setRetentionReviewDecisionsRaw(remoteRetentionReviewDecisions);
+      setPrivacyIncidentsRaw(remotePrivacyIncidents);
+      setBackupPoliciesRaw(remoteBackupPolicies);
+      setBackupExecutionJobsRaw(remoteBackupJobs);
+      setDrPlansRaw(remoteDrPlans);
+      setRecoveryDrillsRaw(remoteRecoveryDrills);
+      setContinuityIncidentsRaw(remoteContinuityIncidents);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -8463,6 +9434,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           nextAuditorAuth,
           updated.auditScopeBranchIds
         );
+      }
+    }
+
+    if (
+      updated.uid &&
+      updates.privacyAuthorized !== undefined &&
+      Boolean(updates.privacyAuthorized) !== Boolean(existing.privacyAuthorized)
+    ) {
+      const nextPrivacyAuth = Boolean(updates.privacyAuthorized);
+      setStaffUsers((prev) =>
+        prev.map((u) =>
+          u.uid === updated.uid ? { ...u, privacyAuthorized: nextPrivacyAuth } : u
+        )
+      );
+      if (firebaseUser && !isDemoMode) {
+        await updateStaffPrivacyAuthorization(updated.uid, nextPrivacyAuth);
       }
     }
 
@@ -27104,6 +28091,1902 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   }, [activeBranchId, clinicAssets, softwareLicensesRaw, itSupportTicketsRaw, itDeviceAssignmentsRaw, itGovernancePoliciesRaw]);
 
+  // Phase 70: Security Operations Callbacks
+  const logSecurityEvent: DataContextType['logSecurityEvent'] = useCallback(async (params) => {
+    const record = createSecurityEventRecord(params);
+    setSecurityEventsRaw((prev) => [record, ...prev]);
+    if (!isDemoMode && !isDemoPatient) {
+      void saveSecurityEventInFirestore(record);
+    }
+    return record;
+  }, [isDemoMode, isDemoPatient]);
+
+  const createNewSecurityIncident: DataContextType['createNewSecurityIncident'] = useCallback(async (params, actor) => {
+    assertOnlineForLiveWrite('create security incident');
+    const incident = createSecurityIncident(params, actor);
+    setSecurityIncidentsRaw((prev) => [incident, ...prev.filter((i) => i.id !== incident.id)]);
+    if (!isDemoMode && !isDemoPatient) {
+      await saveSecurityIncidentInFirestore(incident);
+    }
+    await logAction('SECURITY_INCIDENT_CREATED', 'securityOperations', `Logged security incident ${incident.incidentCode} (${incident.title})`, actor.name, { targetId: incident.id });
+    return incident;
+  }, [assertOnlineForLiveWrite, isDemoMode, isDemoPatient, logAction]);
+
+  const updateSecurityIncidentStatus: DataContextType['updateSecurityIncidentStatus'] = useCallback(async (incidentId, newStatus, actor, note, containmentSummary, newCorrectiveActions) => {
+    assertOnlineForLiveWrite('update security incident status');
+    const existing = securityIncidentsRaw.find((i) => i.id === incidentId);
+    if (!existing) throw new Error(`Incident ${incidentId} not found.`);
+    const updated = transitionSecurityIncidentStatus(existing, newStatus, actor, note, containmentSummary, newCorrectiveActions);
+    setSecurityIncidentsRaw((prev) => prev.map((i) => (i.id === incidentId ? updated : i)));
+    if (!isDemoMode && !isDemoPatient) {
+      await saveSecurityIncidentInFirestore(updated);
+    }
+    await logAction('SECURITY_INCIDENT_UPDATED', 'securityOperations', `Transitioned incident ${updated.incidentCode} to ${newStatus}`, actor.name, { targetId: updated.id });
+    return updated;
+  }, [securityIncidentsRaw, assertOnlineForLiveWrite, isDemoMode, isDemoPatient, logAction]);
+
+  const addSecurityIncidentNote: DataContextType['addSecurityIncidentNote'] = useCallback(async (incidentId, actor, noteText) => {
+    assertOnlineForLiveWrite('add security incident note');
+    const existing = securityIncidentsRaw.find((i) => i.id === incidentId);
+    if (!existing) throw new Error(`Incident ${incidentId} not found.`);
+    const updated = addSecurityIncidentInvestigationNote(existing, actor, noteText);
+    setSecurityIncidentsRaw((prev) => prev.map((i) => (i.id === incidentId ? updated : i)));
+    if (!isDemoMode && !isDemoPatient) {
+      await saveSecurityIncidentInFirestore(updated);
+    }
+    await logAction('SECURITY_INCIDENT_NOTE_ADDED', 'securityOperations', `Added investigation note to ${updated.incidentCode}`, actor.name, { targetId: updated.id });
+    return updated;
+  }, [securityIncidentsRaw, assertOnlineForLiveWrite, isDemoMode, isDemoPatient, logAction]);
+
+  const initStaffAccessReview: DataContextType['initStaffAccessReview'] = useCallback(async (staffList, branchId, period, actor, title) => {
+    assertOnlineForLiveWrite('initiate staff access review');
+    const cycle = createStaffAccessReviewCycle(staffList, branchId, period, actor, title);
+    setStaffAccessReviewsRaw((prev) => [cycle, ...prev.filter((r) => r.id !== cycle.id)]);
+    if (!isDemoMode && !isDemoPatient) {
+      await saveStaffAccessReviewCycleInFirestore(cycle);
+    }
+    await logAction('STAFF_ACCESS_REVIEW_INITIATED', 'securityOperations', `Initiated staff access review cycle ${cycle.cycleCode} for period ${period}`, actor.name, { targetId: cycle.id });
+    return cycle;
+  }, [assertOnlineForLiveWrite, isDemoMode, isDemoPatient, logAction]);
+
+  const updateStaffAccessReviewItem: DataContextType['updateStaffAccessReviewItem'] = useCallback(async (cycleId, staffUid, decision, actor, notes, actionRequiredDetails) => {
+    assertOnlineForLiveWrite('record staff access review decision');
+    const existing = staffAccessReviewsRaw.find((r) => r.id === cycleId);
+    if (!existing) throw new Error(`Review cycle ${cycleId} not found.`);
+    const updated = recordStaffAccessReviewDecision(existing, staffUid, decision, actor, notes, actionRequiredDetails);
+    setStaffAccessReviewsRaw((prev) => prev.map((r) => (r.id === cycleId ? updated : r)));
+    if (!isDemoMode && !isDemoPatient) {
+      await saveStaffAccessReviewCycleInFirestore(updated);
+    }
+    await logAction('STAFF_ACCESS_REVIEW_ITEM_UPDATED', 'securityOperations', `Updated review decision for ${staffUid} to ${decision}`, actor.name, { targetId: cycleId });
+    return updated;
+  }, [staffAccessReviewsRaw, assertOnlineForLiveWrite, isDemoMode, isDemoPatient, logAction]);
+
+  const finalizeAccessReviewCycle: DataContextType['finalizeAccessReviewCycle'] = useCallback((cycle, actor) => {
+    const finalized = finalizeStaffAccessReviewCycle(cycle, actor);
+    setStaffAccessReviewsRaw((prev) => prev.map((r) => (r.id === finalized.id ? finalized : r)));
+    if (!isDemoMode && !isDemoPatient) {
+      void saveStaffAccessReviewCycleInFirestore(finalized);
+    }
+    void logAction('STAFF_ACCESS_REVIEW_FINALIZED', 'securityOperations', `Finalized staff access review cycle ${finalized.cycleCode}`, actor.name, { targetId: finalized.id });
+    return finalized;
+  }, [isDemoMode, isDemoPatient, logAction]);
+
+  // Phase 71: Data Privacy, Patient Consent & Data Protection Callbacks
+  const buildCurrentPrivacyActor = useCallback((): PrivacyActorContext => {
+    if (isPatientSession && patientAccount) {
+      return {
+        uid: firebaseUser && !isDemoPatient ? firebaseUser.uid : patientAccount.uid,
+        name: patientAccount.name,
+        actorType: 'Patient',
+        status: 'active',
+        patientDocId: myPatientRecord?.id || patientAccount.linkedPatientDocId,
+        patientCode: myPatientRecord?.patientId || patientAccount.linkedPatientId,
+      };
+    }
+    if (!currentUser) {
+      throw new Error('Authentication required for privacy governance action.');
+    }
+    return {
+      uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.uid || currentUser.id,
+      name: currentUser.name || 'Clinic Staff',
+      actorType: 'Staff',
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      privacyAuthorized: Boolean(currentUser.privacyAuthorized),
+    };
+  }, [
+    isPatientSession,
+    patientAccount,
+    firebaseUser,
+    isDemoPatient,
+    isDemoMode,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    currentUser,
+  ]);
+
+  const dispatchPrivacySafeNotification = useCallback(
+    async (notif: AppNotification, forPatientPortal: boolean) => {
+      if (forPatientPortal) {
+        setPatientScopedNotifications((prev) =>
+          shouldSuppressDuplicateNotification(prev, notif) ? prev : [notif, ...prev]
+        );
+      } else {
+        setNotifications((prev) =>
+          shouldSuppressDuplicateNotification(prev, notif) ? prev : [notif, ...prev]
+        );
+      }
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await createNotificationInFirestore(notif).catch(() => {});
+      }
+    },
+    [firebaseUser, isDemoMode, isDemoPatient]
+  );
+
+  const savePatientPrivacyPrefs: DataContextType['savePatientPrivacyPrefs'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('update patient privacy preferences');
+      const actor = buildCurrentPrivacyActor();
+      const existing =
+        (isPatientSession ? myPatientPrivacyPreferences : null) ||
+        patientPrivacyPreferencesRaw.find(
+          (p) => p.patientUid === params.patientUid || p.patientDocId === params.patientDocId
+        ) ||
+        null;
+      const updated = updatePatientPrivacyPreferences({
+        existing,
+        patientUid: params.patientUid,
+        patientDocId: params.patientDocId,
+        patientCode: params.patientCode,
+        branchId: params.branchId || existing?.branchId || activeBranchId,
+        actor,
+        source:
+          params.source ||
+          (actor.actorType === 'Patient'
+            ? 'Patient Portal'
+            : actor.role === 'Admin'
+              ? 'Clinic Admin'
+              : actor.role === 'Doctor'
+                ? 'Doctor Consultation'
+                : 'Reception Desk'),
+        effectiveDate: params.effectiveDate,
+        reason: params.reason,
+        communicationChannels: params.communicationChannels,
+        portalFeatures: params.portalFeatures,
+        externalProviderSharing: params.externalProviderSharing,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await savePatientPrivacyPreferencesInFirestore(updated);
+        if (!ok) {
+          throw new Error('Failed to persist patient privacy preferences to Firestore.');
+        }
+      }
+
+      setPatientPrivacyPreferencesRaw((prev) => {
+        const idx = prev.findIndex((p) => p.patientUid === updated.patientUid);
+        return idx >= 0
+          ? prev.map((p) => (p.patientUid === updated.patientUid ? updated : p))
+          : [updated, ...prev];
+      });
+      if (isPatientSession) {
+        setMyPatientPrivacyPreferencesState(updated);
+      }
+
+      const safeAuditMeta = sanitizePrivacyAuditPayload({
+        version: updated.currentVersion,
+        source: updated.source,
+        externalProviderSharing: updated.externalProviderSharing,
+        effectiveDate: updated.effectiveDate,
+      });
+      if (actor.actorType === 'Patient' && firebaseUser && !isDemoPatient) {
+        await appendAuditLogInFirestore(
+          createAuditLogRecord({
+            actorUid: actor.uid,
+            staffId: 'PATIENT-PORTAL',
+            userName: actor.name,
+            userRole: 'Receptionist',
+            action: 'PATIENT_PRIVACY_PREFERENCES_UPDATED',
+            module: 'dataPrivacy',
+            targetId: updated.patientCode || updated.patientDocId,
+            metadata: safeAuditMeta,
+            details: `Updated centralized privacy preferences v${updated.currentVersion} (${updated.source}).`,
+          })
+        ).catch(() => {});
+      } else {
+        await logAction(
+          'PATIENT_PRIVACY_PREFERENCES_UPDATED',
+          'dataPrivacy',
+          `Updated centralized privacy preferences v${updated.currentVersion} (${updated.source})`,
+          actor.name,
+          { targetId: updated.patientCode || updated.patientDocId, metadata: safeAuditMeta }
+        );
+      }
+
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      isPatientSession,
+      myPatientPrivacyPreferences,
+      patientPrivacyPreferencesRaw,
+      activeBranchId,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const recordPatientPurposeConsent: DataContextType['recordPatientPurposeConsent'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('record purpose-based consent');
+      const actor = buildCurrentPrivacyActor();
+      const existing = patientConsents.find(
+        (c) => c.patientUid === params.patientUid && c.purpose === params.purpose
+      );
+      const result = recordPurposeBasedConsentDecision({
+        patientUid: params.patientUid,
+        patientDocId: params.patientDocId,
+        patientCode: params.patientCode,
+        patientName: params.patientName,
+        purpose: params.purpose,
+        channel: params.channel,
+        action: params.action,
+        existingRecord: existing,
+        actor,
+        source:
+          params.source ||
+          (actor.actorType === 'Patient'
+            ? 'Patient Portal'
+            : actor.role === 'Admin'
+              ? 'Clinic Admin'
+              : actor.role === 'Doctor'
+                ? 'Doctor Consultation'
+                : 'Reception Desk'),
+        effectiveDate: params.effectiveDate,
+        withdrawalReason: params.withdrawalReason,
+        notes: params.notes,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await savePatientConsentChangeInFirestore({
+          record: result.record,
+          historyEntry: result.historyEntry,
+        });
+        if (!ok) {
+          throw new Error('Failed to save purpose-based consent change to Firestore.');
+        }
+      }
+
+      setPatientConsents((prev) => {
+        const exists = prev.some((c) => c.id === result.record.id);
+        return exists
+          ? prev.map((c) => (c.id === result.record.id ? result.record : c))
+          : [result.record, ...prev];
+      });
+      setPatientConsentHistory((prev) => [result.historyEntry, ...prev]);
+
+      const safeMeta = sanitizePrivacyAuditPayload({
+        purpose: result.record.purpose,
+        status: result.record.status,
+        version: result.record.version,
+        source: result.record.source,
+      });
+      if (actor.actorType === 'Patient' && firebaseUser && !isDemoPatient) {
+        await appendAuditLogInFirestore(
+          createAuditLogRecord({
+            actorUid: actor.uid,
+            staffId: 'PATIENT-PORTAL',
+            userName: actor.name,
+            userRole: 'Receptionist',
+            action:
+              params.action === 'Granted'
+                ? 'PURPOSE_CONSENT_GRANTED'
+                : 'PURPOSE_CONSENT_WITHDRAWN',
+            module: 'dataPrivacy',
+            targetId: result.record.patientCode || result.record.patientDocId,
+            metadata: safeMeta,
+            details: `Purpose consent ${params.action} for ${params.purpose} (v${result.record.version || 1}).`,
+          })
+        ).catch(() => {});
+      } else {
+        await logAction(
+          params.action === 'Granted'
+            ? 'PURPOSE_CONSENT_GRANTED'
+            : 'PURPOSE_CONSENT_WITHDRAWN',
+          'dataPrivacy',
+          `Purpose consent ${params.action} for ${params.purpose} (v${result.record.version || 1})`,
+          actor.name,
+          { targetId: result.record.patientCode || result.record.patientDocId, metadata: safeMeta }
+        );
+      }
+
+      const notif = buildDataPrivacyNotification({
+        type: params.action === 'Withdrawn' ? 'privacy_consent_withdrawn' : 'privacy_consent_updated',
+        referenceCode: result.record.patientCode || result.record.patientDocId,
+        recordId: result.record.id,
+        recipientUid: actor.actorType === 'Staff' ? result.record.patientUid : undefined,
+        recipientPatientId: result.record.patientDocId,
+        recipientRoles: ['Admin', 'Receptionist'],
+        createdByUid: actor.uid,
+        details: params.purpose.replace(/_/g, ' '),
+      });
+      await dispatchPrivacySafeNotification(notif, actor.actorType === 'Staff');
+
+      return { record: result.record, historyEntry: result.historyEntry };
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      patientConsents,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+      dispatchPrivacySafeNotification,
+    ]
+  );
+
+  const submitPatientDataAccessRequest: DataContextType['submitPatientDataAccessRequest'] =
+    useCallback(
+      async (params) => {
+        assertOnlineForLiveWrite('submit data access request');
+        const actor = buildCurrentPrivacyActor();
+        const targetUid =
+          params.patientUid ||
+          (actor.actorType === 'Patient' ? actor.uid : undefined) ||
+          '';
+        const targetDocId =
+          params.patientDocId ||
+          (actor.actorType === 'Patient' ? actor.patientDocId : undefined) ||
+          '';
+        if (!targetUid || !targetDocId) {
+          throw new Error('Verified patient profile reference is required for data access requests.');
+        }
+        const existingPool =
+          actor.actorType === 'Patient' ? patientScopedDataRequests : patientDataRequestsRaw;
+        const created = createPatientDataAccessRequest({
+          patientUid: targetUid,
+          patientDocId: targetDocId,
+          patientCode: params.patientCode || actor.patientCode,
+          patientLabel:
+            params.patientLabel ||
+            params.patientCode ||
+            actor.patientCode ||
+            targetDocId,
+          branchId: params.branchId || myPatientRecord?.branchId || actor.branchId || activeBranchId,
+          requestType: params.requestType,
+          requestedCategories: params.requestedCategories,
+          description: params.description,
+          actor,
+          existingRequests: existingPool,
+        });
+
+        if (firebaseUser && !isDemoMode && !isDemoPatient) {
+          const ok = await savePatientDataRequestAtomicInFirestore(created);
+          if (!ok) throw new Error('Failed to save data access request to Firestore.');
+        }
+
+        setPatientDataRequestsRaw((prev) => [created, ...prev]);
+        setPatientScopedDataRequestsRaw((prev) => [created, ...prev]);
+
+        const safeMeta = sanitizePrivacyAuditPayload({
+          requestCode: created.requestCode,
+          requestType: created.requestType,
+          status: created.status,
+          branchId: created.branchId,
+        });
+        if (actor.actorType === 'Patient' && firebaseUser && !isDemoPatient) {
+          await appendAuditLogInFirestore(
+            createAuditLogRecord({
+              actorUid: actor.uid,
+              staffId: 'PATIENT-PORTAL',
+              userName: actor.name,
+              userRole: 'Receptionist',
+              action: 'DATA_ACCESS_REQUEST_SUBMITTED',
+              module: 'dataPrivacy',
+              targetId: created.requestCode,
+              metadata: safeMeta,
+              details: `Patient submitted data request ${created.requestCode} (${created.requestType}).`,
+            })
+          ).catch(() => {});
+        } else {
+          await logAction(
+            'DATA_ACCESS_REQUEST_SUBMITTED',
+            'dataPrivacy',
+            `Submitted patient data request ${created.requestCode} (${created.requestType})`,
+            actor.name,
+            { targetId: created.requestCode, metadata: safeMeta }
+          );
+        }
+
+        const notif = buildDataPrivacyNotification({
+          type: 'privacy_data_request_submitted',
+          referenceCode: created.requestCode,
+          recordId: created.id,
+          branchId: created.branchId,
+          recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+          createdByUid: actor.uid,
+          details: created.requestType.replace(/_/g, ' '),
+        });
+        await dispatchPrivacySafeNotification(notif, false);
+
+        return created;
+      },
+      [
+        assertOnlineForLiveWrite,
+        buildCurrentPrivacyActor,
+        patientScopedDataRequests,
+        patientDataRequestsRaw,
+        myPatientRecord?.branchId,
+        activeBranchId,
+        firebaseUser,
+        isDemoMode,
+        isDemoPatient,
+        logAction,
+        dispatchPrivacySafeNotification,
+      ]
+    );
+
+  const verifyDataRequestIdentity: DataContextType['verifyDataRequestIdentity'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('verify patient data request identity');
+      const actor = buildCurrentPrivacyActor();
+      const existing = patientDataRequestsRaw.find((r) => r.id === params.requestId);
+      if (!existing) throw new Error('Data access request not found.');
+      const updated = verifyPatientDataRequestIdentity({
+        request: existing,
+        verificationStatus: params.verificationStatus,
+        actor,
+        note: params.note,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await savePatientDataRequestAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to persist identity verification update.');
+      }
+
+      setPatientDataRequestsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      await logAction(
+        'DATA_REQUEST_IDENTITY_VERIFIED',
+        'dataPrivacy',
+        `Identity check on ${updated.requestCode} set to ${updated.identityVerificationStatus}`,
+        actor.name,
+        {
+          targetId: updated.requestCode,
+          metadata: sanitizePrivacyAuditPayload({
+            identityVerificationStatus: updated.identityVerificationStatus,
+            status: updated.status,
+          }),
+        }
+      );
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      patientDataRequestsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const reviewPatientDataAccessRequest: DataContextType['reviewPatientDataAccessRequest'] =
+    useCallback(
+      async (params) => {
+        assertOnlineForLiveWrite('review patient data access request');
+        const actor = buildCurrentPrivacyActor();
+        const existing = patientDataRequestsRaw.find((r) => r.id === params.requestId);
+        if (!existing) throw new Error('Data access request not found.');
+        const updated = transitionPatientDataRequest({
+          request: existing,
+          newStatus: params.newStatus,
+          actor,
+          reviewNotes: params.reviewNotes,
+          decisionReason: params.decisionReason,
+          assignedReviewerUid: params.assignedReviewerUid,
+          assignedReviewerName: params.assignedReviewerName,
+          doctorAmendmentRefId: params.doctorAmendmentRefId,
+          fulfillmentReference: params.fulfillmentReference,
+        });
+
+        if (firebaseUser && !isDemoMode && !isDemoPatient) {
+          const ok = await savePatientDataRequestAtomicInFirestore(updated);
+          if (!ok) throw new Error('Failed to persist data access request decision.');
+        }
+
+        setPatientDataRequestsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        await logAction(
+          'DATA_ACCESS_REQUEST_DECIDED',
+          'dataPrivacy',
+          `Data request ${updated.requestCode} transitioned to ${updated.status}`,
+          actor.name,
+          {
+            targetId: updated.requestCode,
+            metadata: sanitizePrivacyAuditPayload({
+              status: updated.status,
+              requestType: updated.requestType,
+            }),
+          }
+        );
+
+        const patientNotif = buildDataPrivacyNotification({
+          type: 'privacy_data_request_updated',
+          referenceCode: updated.requestCode,
+          recordId: updated.id,
+          branchId: updated.branchId,
+          recipientUid: updated.patientUid,
+          recipientPatientId: updated.patientDocId,
+          createdByUid: actor.uid,
+          details: updated.status,
+        });
+        await dispatchPrivacySafeNotification(patientNotif, false);
+
+        return updated;
+      },
+      [
+        assertOnlineForLiveWrite,
+        buildCurrentPrivacyActor,
+        patientDataRequestsRaw,
+        firebaseUser,
+        isDemoMode,
+        isDemoPatient,
+        logAction,
+        dispatchPrivacySafeNotification,
+      ]
+    );
+
+  const registerDataDisclosure: DataContextType['registerDataDisclosure'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('register data disclosure');
+      const actor = buildCurrentPrivacyActor();
+      const created = createDataExportDisclosure({
+        patientDocId: params.patientDocId,
+        patientCode: params.patientCode,
+        patientUid: params.patientUid,
+        branchId: params.branchId || actor.branchId || activeBranchId,
+        dataCategoriesShared: params.dataCategoriesShared,
+        disclosurePurpose: params.disclosurePurpose,
+        authorizedRequesterName: params.authorizedRequesterName,
+        authorizedRequesterUid: params.authorizedRequesterUid,
+        recipientCategory: params.recipientCategory,
+        recipientLabel: params.recipientLabel,
+        consentOrLegalBasisRef: params.consentOrLegalBasisRef,
+        linkedDataRequestId: params.linkedDataRequestId,
+        privateFileKey: params.privateFileKey,
+        notes: params.notes,
+        actor,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveDataDisclosureAtomicInFirestore(created);
+        if (!ok) throw new Error('Failed to save data disclosure entry.');
+      }
+
+      setDataDisclosuresRaw((prev) => [created, ...prev]);
+      await logAction(
+        'DATA_DISCLOSURE_REGISTERED',
+        'dataPrivacy',
+        `Registered controlled disclosure ${created.disclosureCode} (${created.disclosurePurpose}) pending approval`,
+        actor.name,
+        {
+          targetId: created.disclosureCode,
+          metadata: sanitizePrivacyAuditPayload({
+            recipientCategory: created.recipientCategory,
+            approvalStatus: created.approvalStatus,
+          }),
+        }
+      );
+
+      const notif = buildDataPrivacyNotification({
+        type: 'privacy_disclosure_requested',
+        referenceCode: created.disclosureCode,
+        recordId: created.id,
+        branchId: created.branchId,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+        details: created.disclosurePurpose,
+      });
+      await dispatchPrivacySafeNotification(notif, false);
+
+      return created;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      activeBranchId,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+      dispatchPrivacySafeNotification,
+    ]
+  );
+
+  const decideDataDisclosure: DataContextType['decideDataDisclosure'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('decide data disclosure');
+      const actor = buildCurrentPrivacyActor();
+      const existing = dataDisclosuresRaw.find((d) => d.id === params.disclosureId);
+      if (!existing) throw new Error('Disclosure record not found.');
+      const updated = decideDataExportDisclosure({
+        disclosure: existing,
+        nextStatus: params.nextStatus,
+        actor,
+        note: params.note,
+        privateFileKey: params.privateFileKey,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveDataDisclosureAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to update data disclosure record.');
+      }
+
+      setDataDisclosuresRaw((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+      await logAction(
+        'DATA_DISCLOSURE_DECIDED',
+        'dataPrivacy',
+        `Disclosure ${updated.disclosureCode} updated to ${updated.approvalStatus}`,
+        actor.name,
+        {
+          targetId: updated.disclosureCode,
+          metadata: sanitizePrivacyAuditPayload({ approvalStatus: updated.approvalStatus }),
+        }
+      );
+
+      const notif = buildDataPrivacyNotification({
+        type: 'privacy_disclosure_approved',
+        referenceCode: updated.disclosureCode,
+        recordId: updated.id,
+        branchId: updated.branchId,
+        recipientUid: updated.responsibleStaffUid,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+        details: updated.approvalStatus,
+      });
+      await dispatchPrivacySafeNotification(notif, false);
+
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      dataDisclosuresRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+      dispatchPrivacySafeNotification,
+    ]
+  );
+
+  const saveDataRetentionPolicy: DataContextType['saveDataRetentionPolicy'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('save retention governance policy');
+      const actor = buildCurrentPrivacyActor();
+      const existing = params.existingPolicyId
+        ? retentionPoliciesRaw.find((p) => p.id === params.existingPolicyId) || null
+        : null;
+      const saved = saveVersionedRetentionPolicy({
+        existing,
+        policyName: params.policyName,
+        recordCategory: params.recordCategory,
+        branchId: params.branchId || existing?.branchId || 'all',
+        retentionPeriodDays: params.retentionPeriodDays,
+        legalReviewStatus: params.legalReviewStatus,
+        effectiveDate: params.effectiveDate,
+        nextReviewDate: params.nextReviewDate,
+        changeReason: params.changeReason,
+        notes: params.notes,
+        actor,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveRetentionPolicyAtomicInFirestore(saved);
+        if (!ok) throw new Error('Failed to persist retention policy version.');
+      }
+
+      setRetentionPoliciesRaw((prev) => {
+        const exists = prev.some((p) => p.id === saved.id);
+        return exists ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev];
+      });
+      await logAction(
+        'RETENTION_POLICY_SAVED',
+        'dataPrivacy',
+        `Saved retention schedule ${saved.policyCode} v${saved.currentVersion} (${saved.legalReviewStatus})`,
+        actor.name,
+        {
+          targetId: saved.policyCode,
+          metadata: sanitizePrivacyAuditPayload({
+            version: saved.currentVersion,
+            retentionPeriodDays: saved.retentionPeriodDays,
+            legalReviewStatus: saved.legalReviewStatus,
+          }),
+        }
+      );
+      return saved;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      retentionPoliciesRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const createRetentionHold: DataContextType['createRetentionHold'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('place retention hold');
+      const actor = buildCurrentPrivacyActor();
+      const hold = placeRetentionHold({
+        branchId: params.branchId || actor.branchId || activeBranchId,
+        recordCategory: params.recordCategory,
+        targetRecordId: params.targetRecordId,
+        patientDocId: params.patientDocId,
+        patientCode: params.patientCode,
+        holdType: params.holdType,
+        reason: params.reason,
+        actor,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveRetentionHoldInFirestore(hold);
+        if (!ok) throw new Error('Failed to save retention hold.');
+      }
+
+      setRetentionHoldsRaw((prev) => [hold, ...prev]);
+      await logAction(
+        'RETENTION_HOLD_PLACED',
+        'dataPrivacy',
+        `Placed ${hold.holdType} (${hold.holdCode}) on ${hold.recordCategory}`,
+        actor.name,
+        {
+          targetId: hold.holdCode,
+          metadata: sanitizePrivacyAuditPayload({
+            holdType: hold.holdType,
+            recordCategory: hold.recordCategory,
+          }),
+        }
+      );
+      return hold;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      activeBranchId,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const releaseExistingRetentionHold: DataContextType['releaseExistingRetentionHold'] =
+    useCallback(
+      async (params) => {
+        assertOnlineForLiveWrite('release retention hold');
+        const actor = buildCurrentPrivacyActor();
+        const existing = retentionHoldsRaw.find((h) => h.id === params.holdId);
+        if (!existing) throw new Error('Retention hold not found.');
+        const released = releaseRetentionHold({
+          hold: existing,
+          releaseReason: params.releaseReason,
+          actor,
+        });
+
+        if (firebaseUser && !isDemoMode && !isDemoPatient) {
+          const ok = await saveRetentionHoldInFirestore(released);
+          if (!ok) throw new Error('Failed to release retention hold.');
+        }
+
+        setRetentionHoldsRaw((prev) => prev.map((h) => (h.id === released.id ? released : h)));
+        await logAction(
+          'RETENTION_HOLD_RELEASED',
+          'dataPrivacy',
+          `Released retention hold ${released.holdCode}`,
+          actor.name,
+          { targetId: released.holdCode }
+        );
+        return released;
+      },
+      [
+        assertOnlineForLiveWrite,
+        buildCurrentPrivacyActor,
+        retentionHoldsRaw,
+        firebaseUser,
+        isDemoMode,
+        isDemoPatient,
+        logAction,
+      ]
+    );
+
+  const logRetentionReviewDecision: DataContextType['logRetentionReviewDecision'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('record retention review decision');
+      const actor = buildCurrentPrivacyActor();
+      const policy = retentionPoliciesRaw.find((p) => p.id === params.policyId);
+      if (!policy) throw new Error('Retention policy not found.');
+      const decision = recordRetentionReviewDecision({
+        policy,
+        targetRecordId: params.targetRecordId,
+        patientDocId: params.patientDocId,
+        branchId: params.branchId || actor.branchId || activeBranchId,
+        outcome: params.outcome,
+        rationale: params.rationale,
+        activeHolds: retentionHoldsRaw,
+        actor,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await recordRetentionReviewDecisionInFirestore(decision);
+        if (!ok) throw new Error('Failed to save retention review decision.');
+      }
+
+      setRetentionReviewDecisionsRaw((prev) => [decision, ...prev]);
+      await logAction(
+        'RETENTION_REVIEW_LOGGED',
+        'dataPrivacy',
+        `Recorded manual retention decision ${decision.reviewCode}: ${decision.outcome}`,
+        actor.name,
+        { targetId: decision.reviewCode }
+      );
+      return decision;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      retentionPoliciesRaw,
+      retentionHoldsRaw,
+      activeBranchId,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const reportNewPrivacyIncident: DataContextType['reportNewPrivacyIncident'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('report privacy incident');
+      const actor = buildCurrentPrivacyActor();
+      const created = reportPrivacyIncident({
+        title: params.title,
+        category: params.category,
+        severity: params.severity,
+        branchId: params.branchId || actor.branchId || activeBranchId,
+        safeSummary: params.safeSummary,
+        affectedRecordRefs: params.affectedRecordRefs,
+        discoveryTimestamp: params.discoveryTimestamp,
+        linkedSecurityIncidentId: params.linkedSecurityIncidentId,
+        actor,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await savePrivacyIncidentAtomicInFirestore(created);
+        if (!ok) throw new Error('Failed to persist privacy incident.');
+      }
+
+      setPrivacyIncidentsRaw((prev) => [created, ...prev]);
+      await logAction(
+        'PRIVACY_INCIDENT_REPORTED',
+        'dataPrivacy',
+        `Reported privacy incident ${created.incidentCode} (${created.category}, severity=${created.severity})`,
+        actor.name,
+        {
+          targetId: created.incidentCode,
+          metadata: sanitizePrivacyAuditPayload({
+            severity: created.severity,
+            category: created.category,
+          }),
+        }
+      );
+
+      const notif = buildDataPrivacyNotification({
+        type: 'privacy_incident_reported',
+        referenceCode: created.incidentCode,
+        recordId: created.id,
+        branchId: created.branchId,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+        priority: created.severity === 'high' || created.severity === 'critical' ? 'high' : 'normal',
+        details: created.category,
+      });
+      await dispatchPrivacySafeNotification(notif, false);
+
+      return created;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      activeBranchId,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+      dispatchPrivacySafeNotification,
+    ]
+  );
+
+  const updatePrivacyIncidentStatus: DataContextType['updatePrivacyIncidentStatus'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('update privacy incident status');
+      const actor = buildCurrentPrivacyActor();
+      const existing = privacyIncidentsRaw.find((i) => i.id === params.incidentId);
+      if (!existing) throw new Error('Privacy incident not found.');
+      const updated = transitionPrivacyIncidentStatus({
+        incident: existing,
+        newStatus: params.newStatus,
+        actor,
+        note: params.note,
+        assignedPrivacyReviewerUid: params.assignedPrivacyReviewerUid,
+        assignedPrivacyReviewerName: params.assignedPrivacyReviewerName,
+        newContainmentAction: params.newContainmentAction,
+        newCorrectiveAction: params.newCorrectiveAction,
+        closureSummary: params.closureSummary,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await savePrivacyIncidentAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to update privacy incident.');
+      }
+
+      setPrivacyIncidentsRaw((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      await logAction(
+        'PRIVACY_INCIDENT_UPDATED',
+        'dataPrivacy',
+        `Updated privacy incident ${updated.incidentCode} to ${updated.status}`,
+        actor.name,
+        {
+          targetId: updated.incidentCode,
+          metadata: sanitizePrivacyAuditPayload({ status: updated.status }),
+        }
+      );
+
+      const notif = buildDataPrivacyNotification({
+        type: 'privacy_incident_updated',
+        referenceCode: updated.incidentCode,
+        recordId: updated.id,
+        branchId: updated.branchId,
+        recipientUid: updated.assignedPrivacyReviewerUid,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+        details: updated.status,
+      });
+      await dispatchPrivacySafeNotification(notif, false);
+
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      privacyIncidentsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+      dispatchPrivacySafeNotification,
+    ]
+  );
+
+  const addPrivacyIncidentNote: DataContextType['addPrivacyIncidentNote'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('add privacy investigation note');
+      const actor = buildCurrentPrivacyActor();
+      const existing = privacyIncidentsRaw.find((i) => i.id === params.incidentId);
+      if (!existing) throw new Error('Privacy incident not found.');
+      const updated = addPrivacyIncidentInvestigationNote({
+        incident: existing,
+        actor,
+        noteText: params.noteText,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await savePrivacyIncidentAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to save privacy investigation note.');
+      }
+
+      setPrivacyIncidentsRaw((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      await logAction(
+        'PRIVACY_INCIDENT_NOTE_ADDED',
+        'dataPrivacy',
+        `Added confidential privacy investigation note to ${updated.incidentCode}`,
+        actor.name,
+        { targetId: updated.incidentCode }
+      );
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentPrivacyActor,
+      privacyIncidentsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  // ============================================================================
+  // PHASE 73: BUSINESS CONTINUITY, DISASTER RECOVERY & BACKUP GOVERNANCE
+  // ============================================================================
+
+  const buildCurrentContinuityActor = useCallback((): ContinuityActorContext => {
+    if (isPatientSession || !currentUser) {
+      throw new Error('Access denied: active clinic staff session required for Business Continuity.');
+    }
+    if (currentUser.status && currentUser.status !== 'active') {
+      throw new Error('Access denied: inactive or suspended staff cannot manage continuity records.');
+    }
+    return {
+      uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.uid || currentUser.id,
+      name: currentUser.name || 'Clinic Admin',
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      recoveryAuthorized: Boolean(currentUser.recoveryAuthorized),
+    };
+  }, [isPatientSession, currentUser, firebaseUser, isDemoMode]);
+
+  const dispatchContinuityNotification = useCallback(
+    async (notif: AppNotification) => {
+      setNotifications((prev) =>
+        shouldSuppressDuplicateNotification(prev, notif) ? prev : [notif, ...prev]
+      );
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await createNotificationInFirestore(notif).catch(() => {});
+      }
+    },
+    [firebaseUser, isDemoMode, isDemoPatient]
+  );
+
+  const saveBackupPolicy: DataContextType['saveBackupPolicy'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('save backup policy');
+      const actor = buildCurrentContinuityActor();
+      const existing = params.existingPolicyId
+        ? backupPoliciesRaw.find((p) => p.id === params.existingPolicyId) || null
+        : null;
+      const saved = createOrUpdateBackupPolicy({
+        existing,
+        policyName: params.policyName,
+        branchScope: params.branchScope,
+        frequency: params.frequency,
+        eligibleCategories: params.eligibleCategories,
+        retentionDays: params.retentionDays,
+        enabled: params.enabled,
+        notes: params.notes,
+        changeReason: params.changeReason,
+        actor,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveBackupPolicyAtomicInFirestore(saved);
+        if (!ok) throw new Error('Failed to save backup policy to Firestore.');
+      }
+
+      setBackupPoliciesRaw((prev) =>
+        prev.some((p) => p.id === saved.id)
+          ? prev.map((p) => (p.id === saved.id ? saved : p))
+          : [saved, ...prev]
+      );
+
+      await logAction(
+        existing ? 'BACKUP_POLICY_UPDATED' : 'BACKUP_POLICY_CREATED',
+        'businessContinuity',
+        `${existing ? 'Updated' : 'Created'} manual backup policy ${saved.policyCode} (v${saved.currentVersion}, ${saved.frequency}, retention=${saved.retentionDays}d).`,
+        actor.name,
+        {
+          targetId: saved.policyCode,
+          metadata: {
+            frequency: saved.frequency,
+            retentionDays: saved.retentionDays,
+            schedulingMode: saved.schedulingMode,
+          },
+        }
+      );
+
+      return saved;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      backupPoliciesRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const runManualPolicyBackup: DataContextType['runManualPolicyBackup'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('execute manual clinic backup job');
+      const actor = buildCurrentContinuityActor();
+      const policy = params.policyId
+        ? backupPoliciesRaw.find((p) => p.id === params.policyId) || null
+        : null;
+
+      let activeJob = initiateControlledBackupJob({
+        existingJobs: backupExecutionJobsRaw,
+        policy,
+        branchScope: params.branchScope || policy?.branchScope || 'all',
+        categories: params.categories,
+        format: params.format,
+        retentionDays: params.retentionDays ?? policy?.retentionDays ?? 90,
+        idempotencyKey: params.idempotencyKey,
+        actor,
+      });
+
+      setBackupExecutionJobsRaw((prev) => [activeJob, ...prev]);
+
+      try {
+        const useLiveFirestore = Boolean(firebaseUser && !isDemoMode && !isDemoPatient);
+        let datasets: Partial<Record<BackupCategory, unknown[]>>;
+
+        if (useLiveFirestore) {
+          const paginated = await exportClinicCollectionsPaginatedFromFirestore({
+            categories: activeJob.categories,
+            adminUid: actor.uid,
+            onProgress: params.onProgress,
+          });
+          datasets = paginated.datasets;
+        } else {
+          params.onProgress?.('Demo Session Snapshot', 0, activeJob.categories.length);
+          datasets = buildBackupDatasets();
+          params.onProgress?.('Bundle Verification', activeJob.categories.length, activeJob.categories.length);
+        }
+
+        const { completedJob: jsonVerifiedJob, jsonString } =
+          await executeManualBackupJobWithBundle({
+            job: activeJob,
+            clinicId: CLINIC_ID,
+            timezone: clinicSettings.timezone,
+            datasets,
+            actor,
+          });
+
+        let finalContent = jsonString;
+        let finalJob = jsonVerifiedJob;
+        const dateStamp = getClinicToday();
+        const filename = `smartcare-${activeJob.jobCode.toLowerCase()}-${dateStamp}.${params.format.toLowerCase()}`;
+
+        if (params.format === 'CSV') {
+          const csv = convertDatasetsToCsv(activeJob.categories, datasets, {
+            backupId: jsonVerifiedJob.backupId || activeJob.jobCode,
+            exportedAt: jsonVerifiedJob.completedAt || new Date().toISOString(),
+            schemaVersion: BACKUP_SCHEMA_VERSION,
+          });
+          const csvSha = await computeSha256Hex(csv.csvString);
+          finalContent = csv.csvString;
+          finalJob = {
+            ...jsonVerifiedJob,
+            fileReference: `private-backups/${activeJob.branchScope}/${filename}`,
+            byteSize: new TextEncoder().encode(csv.csvString).length,
+            checksumSha256: csvSha,
+          };
+        }
+
+        if (useLiveFirestore) {
+          const ok = await saveBackupExecutionJobAtomicInFirestore(finalJob);
+          if (!ok) throw new Error('Failed to persist completed backup job record.');
+        }
+
+        setBackupExecutionJobsRaw((prev) =>
+          prev.map((j) => (j.id === finalJob.id ? finalJob : j))
+        );
+
+        // Update linked backup policy lastSuccessfulBackup tracking & next planned reminder window
+        if (policy) {
+          const completedIso = finalJob.completedAt || new Date().toISOString();
+          const updatedPolicy: BackupPolicyConfig = {
+            ...policy,
+            lastSuccessfulBackupId: finalJob.backupId || finalJob.jobCode,
+            lastSuccessfulBackupAt: completedIso,
+            nextPlannedBackupDueAt: policy.enabled
+              ? computeNextPlannedReminderIso(policy.frequency, completedIso)
+              : policy.nextPlannedBackupDueAt,
+            updatedAt: completedIso,
+          };
+          if (useLiveFirestore) {
+            await saveBackupPolicyAtomicInFirestore(updatedPolicy).catch(() => {});
+          }
+          setBackupPoliciesRaw((prev) =>
+            prev.map((p) => (p.id === updatedPolicy.id ? updatedPolicy : p))
+          );
+        }
+
+        // Keep existing Phase 11/31 BackupRecoveryTab history synchronized
+        const compatRecord = createBackupHistoryEntry({
+          backupId: finalJob.backupId || finalJob.jobCode,
+          categories: finalJob.categories,
+          format: finalJob.format,
+          initiatedByName: actor.name,
+          initiatedByUid: actor.uid,
+          status: 'Completed',
+          fileReference: finalJob.fileReference || filename,
+          verificationStatus: 'Verified Checksum',
+          checksumSha256: finalJob.checksumSha256 || '',
+          totalRecords: finalJob.totalRecords,
+          schemaVersion: BACKUP_SCHEMA_VERSION,
+          encryptionStatus: 'Unencrypted Plaintext (SHA-256 Tamper Checksum Verified)',
+          knownOmissions: DEFAULT_KNOWN_OMISSIONS,
+          warnings: [
+            'Manual/application-triggered backup (Spark Free Tier — no server cron scheduler).',
+          ],
+          notes: `Controlled manual backup job ${finalJob.jobCode} (${finalJob.byteSize} bytes).`,
+        });
+        setBackupHistory((prev) => [compatRecord, ...prev]);
+        if (useLiveFirestore) {
+          await appendBackupHistoryInFirestore(compatRecord).catch(() => {});
+        }
+
+        await logAction(
+          'MANUAL_BACKUP_JOB_COMPLETED',
+          'businessContinuity',
+          `Completed manual backup job ${finalJob.jobCode} (${finalJob.totalRecords} records, ${finalJob.byteSize} bytes, SHA-256 verified, unencrypted plaintext).`,
+          actor.name,
+          {
+            targetId: finalJob.jobCode,
+            metadata: {
+              branchScope: finalJob.branchScope,
+              format: finalJob.format,
+              totalRecords: finalJob.totalRecords,
+              byteSize: finalJob.byteSize,
+              encryptionImplemented: false,
+            },
+          }
+        );
+
+        await dispatchContinuityNotification(
+          buildBusinessContinuityNotification({
+            type: 'backup_job_completed',
+            referenceCode: finalJob.jobCode,
+            recordId: finalJob.id,
+            branchId: finalJob.branchScope,
+            recipientRoles: ['Admin'],
+            createdByUid: actor.uid,
+          })
+        );
+
+        return { job: finalJob, content: finalContent, filename };
+      } catch (err: any) {
+        let safeMsg = 'Manual backup execution failed.';
+        try {
+          safeMsg = assertNoPiiOrSecretsInContinuityText(
+            err?.message || safeMsg,
+            'Backup Failure'
+          );
+        } catch {
+          safeMsg = 'Manual backup execution encountered an error (details redacted).';
+        }
+        const failedJob = failControlledBackupJob({
+          job: activeJob,
+          failureReason: safeMsg,
+          actor,
+        });
+        setBackupExecutionJobsRaw((prev) =>
+          prev.map((j) => (j.id === failedJob.id ? failedJob : j))
+        );
+        if (firebaseUser && !isDemoMode && !isDemoPatient) {
+          await saveBackupExecutionJobAtomicInFirestore(failedJob).catch(() => {});
+        }
+        await dispatchContinuityNotification(
+          buildBusinessContinuityNotification({
+            type: 'backup_job_failed',
+            referenceCode: failedJob.jobCode,
+            recordId: failedJob.id,
+            branchId: failedJob.branchScope,
+            recipientRoles: ['Admin'],
+            createdByUid: actor.uid,
+            details: safeMsg,
+          })
+        );
+        throw err;
+      }
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      backupPoliciesRaw,
+      backupExecutionJobsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      buildBackupDatasets,
+      clinicSettings.timezone,
+      getClinicToday,
+      logAction,
+      dispatchContinuityNotification,
+    ]
+  );
+
+  const markBackupJobFailed: DataContextType['markBackupJobFailed'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('mark backup job failed');
+      const actor = buildCurrentContinuityActor();
+      const existing = backupExecutionJobsRaw.find((j) => j.id === params.jobId);
+      if (!existing) throw new Error('Backup job not found.');
+      const updated = failControlledBackupJob({
+        job: existing,
+        failureReason: params.failureReason,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveBackupExecutionJobAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to update backup job.');
+      }
+      setBackupExecutionJobsRaw((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
+      await logAction(
+        'BACKUP_JOB_FAILED',
+        'businessContinuity',
+        `Marked backup job ${updated.jobCode} as Failed: ${updated.failureReason}`,
+        actor.name,
+        { targetId: updated.jobCode }
+      );
+      await dispatchContinuityNotification(
+        buildBusinessContinuityNotification({
+          type: 'backup_job_failed',
+          referenceCode: updated.jobCode,
+          recordId: updated.id,
+          branchId: updated.branchScope,
+          recipientRoles: ['Admin'],
+          createdByUid: actor.uid,
+          details: updated.failureReason,
+        })
+      );
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      backupExecutionJobsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+      dispatchContinuityNotification,
+    ]
+  );
+
+  const cancelBackupJob: DataContextType['cancelBackupJob'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('cancel backup job');
+      const actor = buildCurrentContinuityActor();
+      const existing = backupExecutionJobsRaw.find((j) => j.id === params.jobId);
+      if (!existing) throw new Error('Backup job not found.');
+      const updated = cancelControlledBackupJob({
+        job: existing,
+        reason: params.reason,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveBackupExecutionJobAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to cancel backup job.');
+      }
+      setBackupExecutionJobsRaw((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
+      await logAction(
+        'BACKUP_JOB_CANCELLED',
+        'businessContinuity',
+        `Cancelled backup job ${updated.jobCode}`,
+        actor.name,
+        { targetId: updated.jobCode }
+      );
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      backupExecutionJobsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const verifyStoredBackupJobIntegrity: DataContextType['verifyStoredBackupJobIntegrity'] =
+    useCallback(
+      async (params) => {
+        assertOnlineForLiveWrite('verify backup integrity');
+        const actor = buildCurrentContinuityActor();
+        const existing = backupExecutionJobsRaw.find((j) => j.id === params.jobId);
+        if (!existing) throw new Error('Backup job not found.');
+
+        const { updatedJob, verificationEntry } = await verifyBackupJobIntegrity({
+          job: existing,
+          payloadJsonString: params.payloadJsonString,
+          expectedFileCount: params.expectedFileCount,
+          verifiedFileCount: params.verifiedFileCount,
+          actor,
+        });
+
+        if (firebaseUser && !isDemoMode && !isDemoPatient) {
+          const ok = await saveBackupExecutionJobAtomicInFirestore(updatedJob);
+          if (!ok) throw new Error('Failed to persist backup integrity check.');
+        }
+
+        setBackupExecutionJobsRaw((prev) =>
+          prev.map((j) => (j.id === updatedJob.id ? updatedJob : j))
+        );
+        await logAction(
+          'BACKUP_INTEGRITY_VERIFIED',
+          'businessContinuity',
+          `Verified backup ${updatedJob.jobCode}: ${verificationEntry.integrityStatus} (SHA-256 matched=${verificationEntry.checksumMatched}).`,
+          actor.name,
+          { targetId: updatedJob.jobCode }
+        );
+
+        if (verificationEntry.integrityStatus !== 'Verified') {
+          await dispatchContinuityNotification(
+            buildBusinessContinuityNotification({
+              type: 'backup_verification_failed',
+              referenceCode: updatedJob.jobCode,
+              recordId: updatedJob.id,
+              branchId: updatedJob.branchScope,
+              recipientRoles: ['Admin'],
+              createdByUid: actor.uid,
+              details: verificationEntry.integrityStatus,
+            })
+          );
+        }
+
+        return updatedJob;
+      },
+      [
+        assertOnlineForLiveWrite,
+        buildCurrentContinuityActor,
+        backupExecutionJobsRaw,
+        firebaseUser,
+        isDemoMode,
+        isDemoPatient,
+        logAction,
+        dispatchContinuityNotification,
+      ]
+    );
+
+  const placeBackupHold: DataContextType['placeBackupHold'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('place legal or clinical hold on backup');
+      const actor = buildCurrentContinuityActor();
+      const existing = backupExecutionJobsRaw.find((j) => j.id === params.jobId);
+      if (!existing) throw new Error('Backup job not found.');
+      const updated = placeBackupLegalOrClinicalHold({
+        job: existing,
+        holdReason: params.holdReason,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveBackupExecutionJobAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to place hold on backup.');
+      }
+      setBackupExecutionJobsRaw((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
+      await logAction(
+        'BACKUP_HOLD_PLACED',
+        'businessContinuity',
+        `Placed Legal/Clinical Hold on backup ${updated.jobCode}`,
+        actor.name,
+        { targetId: updated.jobCode }
+      );
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      backupExecutionJobsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const releaseBackupHold: DataContextType['releaseBackupHold'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('release hold on backup');
+      const actor = buildCurrentContinuityActor();
+      const existing = backupExecutionJobsRaw.find((j) => j.id === params.jobId);
+      if (!existing) throw new Error('Backup job not found.');
+      const updated = releaseBackupLegalOrClinicalHold({
+        job: existing,
+        releaseNotes: params.releaseNotes,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveBackupExecutionJobAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to release backup hold.');
+      }
+      setBackupExecutionJobsRaw((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
+      await logAction(
+        'BACKUP_HOLD_RELEASED',
+        'businessContinuity',
+        `Released Legal/Clinical Hold on backup ${updated.jobCode}`,
+        actor.name,
+        { targetId: updated.jobCode }
+      );
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      backupExecutionJobsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const approveBackupJobArchival: DataContextType['approveBackupJobArchival'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('approve backup archival');
+      const actor = buildCurrentContinuityActor();
+      const existing = backupExecutionJobsRaw.find((j) => j.id === params.jobId);
+      if (!existing) throw new Error('Backup job not found.');
+      const updated = approveBackupArchivalOrRetirement({
+        job: existing,
+        allJobs: backupExecutionJobsRaw,
+        approvalNotes: params.approvalNotes,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveBackupExecutionJobAtomicInFirestore(updated);
+        if (!ok) throw new Error('Failed to approve backup archival.');
+      }
+      setBackupExecutionJobsRaw((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
+      await logAction(
+        'BACKUP_ARCHIVAL_APPROVED',
+        'businessContinuity',
+        `Admin approved retention archival for backup ${updated.jobCode} (metadata retained).`,
+        actor.name,
+        { targetId: updated.jobCode }
+      );
+      return updated;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      backupExecutionJobsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const saveDisasterRecoveryPlan: DataContextType['saveDisasterRecoveryPlan'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('save disaster recovery plan');
+      const actor = buildCurrentContinuityActor();
+      const existing = params.existingPlanId
+        ? drPlansRaw.find((p) => p.id === params.existingPlanId) || null
+        : null;
+      const saved = createOrUpdateDisasterRecoveryPlan({
+        existing,
+        planName: params.planName,
+        branchId: params.branchId,
+        criticalSystems: params.criticalSystems,
+        rpoMinutes: params.rpoMinutes,
+        rtoMinutes: params.rtoMinutes,
+        responsibleRoles: params.responsibleRoles,
+        escalationContacts: params.escalationContacts,
+        procedureSteps: params.procedureSteps,
+        nextReviewDueAt: params.nextReviewDueAt,
+        changeSummary: params.changeSummary,
+        actor,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveDrPlanAtomicInFirestore(saved);
+        if (!ok) throw new Error('Failed to save Disaster Recovery Plan.');
+      }
+
+      setDrPlansRaw((prev) =>
+        prev.some((p) => p.id === saved.id)
+          ? prev.map((p) => (p.id === saved.id ? saved : p))
+          : [saved, ...prev]
+      );
+
+      await logAction(
+        existing ? 'DR_PLAN_REVISED' : 'DR_PLAN_CREATED',
+        'businessContinuity',
+        `${existing ? 'Revised' : 'Created'} DR plan ${saved.planCode} v${saved.version} for branch ${saved.branchId} (Target RPO=${saved.rpoMinutes}m, Target RTO=${saved.rtoMinutes}m).`,
+        actor.name,
+        { targetId: saved.planCode }
+      );
+
+      return saved;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      drPlansRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const approveDrPlan: DataContextType['approveDrPlan'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('approve disaster recovery plan');
+      const actor = buildCurrentContinuityActor();
+      const existing = drPlansRaw.find((p) => p.id === params.planId);
+      if (!existing) throw new Error('Disaster Recovery Plan not found.');
+      const approved = approveDisasterRecoveryPlan({
+        plan: existing,
+        approvalNote: params.approvalNote,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveDrPlanAtomicInFirestore(approved);
+        if (!ok) throw new Error('Failed to approve Disaster Recovery Plan.');
+      }
+      setDrPlansRaw((prev) => prev.map((p) => (p.id === approved.id ? approved : p)));
+      await logAction(
+        'DR_PLAN_APPROVED',
+        'businessContinuity',
+        `Approved DR plan ${approved.planCode} v${approved.version} for branch ${approved.branchId}.`,
+        actor.name,
+        { targetId: approved.planCode }
+      );
+      return approved;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      drPlansRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const stageIsolatedRecoveryDrill: DataContextType['stageIsolatedRecoveryDrill'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('stage isolated recovery verification drill');
+      const actor = buildCurrentContinuityActor();
+      const plan = params.planId ? drPlansRaw.find((p) => p.id === params.planId) || null : null;
+      const backupJob = params.backupJobId
+        ? backupExecutionJobsRaw.find((j) => j.id === params.backupJobId) || null
+        : null;
+
+      const staged = await initiateIsolatedRecoveryDrill({
+        branchId: params.branchId,
+        plan,
+        backupJob,
+        backupJsonPayload: params.backupJsonPayload,
+        preChecklist: params.preChecklist,
+        actor,
+      });
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveRecoveryDrillAtomicInFirestore(staged);
+        if (!ok) throw new Error('Failed to save staged recovery drill.');
+      }
+
+      setRecoveryDrillsRaw((prev) => [staged, ...prev]);
+      await logAction(
+        'RECOVERY_DRILL_STAGED',
+        'businessContinuity',
+        `Staged isolated dry-run recovery drill ${staged.drillCode} for branch ${staged.branchId} (zero production writes).`,
+        actor.name,
+        { targetId: staged.drillCode }
+      );
+      return staged;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      drPlansRaw,
+      backupExecutionJobsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const approveIsolatedRecoveryDrill: DataContextType['approveIsolatedRecoveryDrill'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('approve isolated recovery drill');
+      const actor = buildCurrentContinuityActor();
+      const existing = recoveryDrillsRaw.find((d) => d.id === params.drillId);
+      if (!existing) throw new Error('Recovery drill not found.');
+      const approved = approveRecoveryDrill({
+        drill: existing,
+        reviewerNotes: params.reviewerNotes,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveRecoveryDrillAtomicInFirestore(approved);
+        if (!ok) throw new Error('Failed to save recovery drill approval.');
+      }
+      setRecoveryDrillsRaw((prev) => prev.map((d) => (d.id === approved.id ? approved : d)));
+      await logAction(
+        'RECOVERY_DRILL_APPROVED',
+        'businessContinuity',
+        `Approved isolated recovery drill ${approved.drillCode} for execution.`,
+        actor.name,
+        { targetId: approved.drillCode }
+      );
+      return approved;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      recoveryDrillsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+    ]
+  );
+
+  const runAndCompleteRecoveryDrill: DataContextType['runAndCompleteRecoveryDrill'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('execute isolated recovery drill');
+      const actor = buildCurrentContinuityActor();
+      const existing = recoveryDrillsRaw.find((d) => d.id === params.drillId);
+      if (!existing) throw new Error('Recovery drill not found.');
+      const completed = await executeAndVerifyIsolatedRecoveryDrill({
+        drill: existing,
+        measuredRecoveryTimeMinutes: params.measuredRecoveryTimeMinutes,
+        measuredDataLossWindowMinutes: params.measuredDataLossWindowMinutes,
+        postChecklist: params.postChecklist,
+        outcomeSummary: params.outcomeSummary,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveRecoveryDrillAtomicInFirestore(completed);
+        if (!ok) throw new Error('Failed to save completed recovery drill.');
+      }
+      setRecoveryDrillsRaw((prev) => prev.map((d) => (d.id === completed.id ? completed : d)));
+      await logAction(
+        'RECOVERY_DRILL_COMPLETED',
+        'businessContinuity',
+        `Executed isolated recovery drill ${completed.drillCode} (${completed.status}; measured RTO=${completed.actualRecoveryTimeMinutes}m, RPO=${completed.actualDataLossWindowMinutes}m; zero prod writes).`,
+        actor.name,
+        { targetId: completed.drillCode }
+      );
+      await dispatchContinuityNotification(
+        buildBusinessContinuityNotification({
+          type: 'recovery_drill_completed',
+          referenceCode: completed.drillCode,
+          recordId: completed.id,
+          branchId: completed.branchId,
+          recipientRoles: ['Admin'],
+          createdByUid: actor.uid,
+          details: completed.status,
+        })
+      );
+      return completed;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      recoveryDrillsRaw,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+      dispatchContinuityNotification,
+    ]
+  );
+
+  const createContinuityIncident: DataContextType['createContinuityIncident'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('report business continuity incident');
+      const actor = buildCurrentContinuityActor();
+      const created = reportContinuityIncident({
+        ...params,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveContinuityIncidentAtomicInFirestore(created);
+        if (!ok) throw new Error('Failed to save continuity incident.');
+      }
+      setContinuityIncidentsRaw((prev) => [created, ...prev]);
+      await logAction(
+        'CONTINUITY_INCIDENT_REPORTED',
+        'businessContinuity',
+        `Reported business continuity incident ${created.incidentCode} (${created.incidentType}, severity=${created.severity}).`,
+        actor.name,
+        { targetId: created.incidentCode }
+      );
+      await dispatchContinuityNotification(
+        buildBusinessContinuityNotification({
+          type: 'continuity_incident_reported',
+          referenceCode: created.incidentCode,
+          recordId: created.id,
+          branchId: created.branchId,
+          recipientRoles: ['Admin'],
+          createdByUid: actor.uid,
+          details: `${created.incidentType} (${created.severity})`,
+        })
+      );
+      return created;
+    },
+    [
+      assertOnlineForLiveWrite,
+      buildCurrentContinuityActor,
+      firebaseUser,
+      isDemoMode,
+      isDemoPatient,
+      logAction,
+      dispatchContinuityNotification,
+    ]
+  );
+
+  const updateContinuityIncidentStatus: DataContextType['updateContinuityIncidentStatus'] =
+    useCallback(
+      async (params) => {
+        assertOnlineForLiveWrite('update continuity incident');
+        const actor = buildCurrentContinuityActor();
+        const existing = continuityIncidentsRaw.find((i) => i.id === params.incidentId);
+        if (!existing) throw new Error('Continuity incident not found.');
+        const updated = transitionContinuityIncident({
+          incident: existing,
+          newStatus: params.newStatus,
+          note: params.note,
+          assignedOwnerUid: params.assignedOwnerUid,
+          assignedOwnerName: params.assignedOwnerName,
+          addResponseAction: params.addResponseAction,
+          resolutionReviewNotes: params.resolutionReviewNotes,
+          actor,
+        });
+        if (firebaseUser && !isDemoMode && !isDemoPatient) {
+          const ok = await saveContinuityIncidentAtomicInFirestore(updated);
+          if (!ok) throw new Error('Failed to update continuity incident.');
+        }
+        setContinuityIncidentsRaw((prev) =>
+          prev.map((i) => (i.id === updated.id ? updated : i))
+        );
+        await logAction(
+          'CONTINUITY_INCIDENT_UPDATED',
+          'businessContinuity',
+          `Transitioned continuity incident ${updated.incidentCode} to ${updated.status}.`,
+          actor.name,
+          { targetId: updated.incidentCode }
+        );
+        await dispatchContinuityNotification(
+          buildBusinessContinuityNotification({
+            type: 'continuity_incident_updated',
+            referenceCode: updated.incidentCode,
+            recordId: updated.id,
+            branchId: updated.branchId,
+            recipientUid: updated.assignedOwnerUid,
+            recipientRoles: ['Admin'],
+            createdByUid: actor.uid,
+            details: updated.status,
+          })
+        );
+        return updated;
+      },
+      [
+        assertOnlineForLiveWrite,
+        buildCurrentContinuityActor,
+        continuityIncidentsRaw,
+        firebaseUser,
+        isDemoMode,
+        isDemoPatient,
+        logAction,
+        dispatchContinuityNotification,
+      ]
+    );
+
   const addConsultation = async (
     data: Omit<Consultation, 'id' | 'date'> & {
       idempotencyKey?: string;
@@ -28597,6 +31480,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPatientScopedReviewsRaw(scoped.chronicReviews);
           setPatientScopedMeasurementsRaw(scoped.selfMeasurements);
           setPatientScopedSafetyRaw(scoped.safetyNotices);
+          setMyPatientPrivacyPreferencesState(
+            scoped.privacyPreferences ||
+              createDefaultPatientPrivacyPreferences({
+                patientUid: firebaseUser.uid,
+                patientDocId: patientAccount.linkedPatientDocId,
+                patientCode: patientAccount.linkedPatientId,
+                branchId: scoped.patient?.branchId || 'branch-main',
+                actorName: patientAccount.name,
+              })
+          );
+          setPatientScopedDataRequestsRaw(scoped.dataRequests);
+          setPatientScopedDisclosuresRaw(scoped.disclosures);
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -30115,6 +33010,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       actorType: isPatientActor ? 'Patient' : 'Staff',
       actorRole: isPatientActor ? undefined : currentUser?.role,
       notes: params.notes,
+      source:
+        params.source ||
+        (isPatientActor
+          ? 'Patient Portal'
+          : currentUser?.role === 'Admin'
+            ? 'Clinic Admin'
+            : currentUser?.role === 'Doctor'
+              ? 'Doctor Consultation'
+              : 'Reception Desk'),
+      effectiveDate: params.effectiveDate,
+      withdrawalReason: params.withdrawalReason,
     });
 
     if (firebaseUser && !isDemoMode && !isDemoPatient) {
@@ -40018,6 +42924,63 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         transferItDevice,
         runItExpiryReminders,
         getItDashboardMetrics,
+        securityEvents,
+        suspiciousDetections,
+        securityIncidents,
+        staffAccessReviews,
+        logSecurityEvent,
+        createNewSecurityIncident,
+        updateSecurityIncidentStatus,
+        addSecurityIncidentNote,
+        initStaffAccessReview,
+        updateStaffAccessReviewItem,
+        finalizeAccessReviewCycle,
+        patientPrivacyPreferencesList,
+        myPatientPrivacyPreferences,
+        patientDataRequests,
+        patientScopedDataRequests,
+        dataDisclosures,
+        patientScopedDisclosures,
+        retentionPolicies,
+        retentionHolds,
+        retentionReviewDecisions,
+        privacyIncidents,
+        getPrivacyDashboardSummary,
+        savePatientPrivacyPrefs,
+        recordPatientPurposeConsent,
+        submitPatientDataAccessRequest,
+        verifyDataRequestIdentity,
+        reviewPatientDataAccessRequest,
+        registerDataDisclosure,
+        decideDataDisclosure,
+        saveDataRetentionPolicy,
+        createRetentionHold,
+        releaseExistingRetentionHold,
+        logRetentionReviewDecision,
+        reportNewPrivacyIncident,
+        updatePrivacyIncidentStatus,
+        addPrivacyIncidentNote,
+        backupPolicies,
+        backupExecutionJobs,
+        drPlans,
+        recoveryDrills,
+        continuityIncidents,
+        getContinuityDashboardSummary,
+        saveBackupPolicy,
+        runManualPolicyBackup,
+        markBackupJobFailed,
+        cancelBackupJob,
+        verifyStoredBackupJobIntegrity,
+        placeBackupHold,
+        releaseBackupHold,
+        approveBackupJobArchival,
+        saveDisasterRecoveryPlan,
+        approveDrPlan,
+        stageIsolatedRecoveryDrill,
+        approveIsolatedRecoveryDrill,
+        runAndCompleteRecoveryDrill,
+        createContinuityIncident,
+        updateContinuityIncidentStatus,
       }}
     >
       {children}

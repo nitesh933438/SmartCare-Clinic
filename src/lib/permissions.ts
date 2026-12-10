@@ -71,6 +71,9 @@ export const CLINIC_MODULES: Array<{
   { id: 'hrPayroll', label: 'HR, Payroll & Compensation', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'itInfrastructure', label: 'IT Infrastructure, Devices & Licenses', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'securityOperations', label: 'Security Operations & Incident Monitoring', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'dataPrivacy', label: 'Data Privacy, Consent & Protection', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'businessIntelligence', label: 'Business Intelligence & Analytics', supportedActions: ['view', 'export'] },
+  { id: 'businessContinuity', label: 'Business Continuity & Backup Recovery', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -141,6 +144,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     hrPayroll: allPerms(),
     itInfrastructure: allPerms(),
     securityOperations: allPerms(),
+    dataPrivacy: allPerms(),
+    businessIntelligence: perms({ view: true, export: true }),
+    businessContinuity: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -184,6 +190,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     hrPayroll: perms({ view: true }),
     itInfrastructure: perms({ view: true, create: true }),
     securityOperations: emptySet(),
+    dataPrivacy: perms({ view: true, create: true, edit: true }),
+    businessIntelligence: perms({ view: true, export: true }),
+    businessContinuity: perms({ view: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -227,6 +236,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     hrPayroll: perms({ view: true }),
     itInfrastructure: perms({ view: true, create: true }),
     securityOperations: emptySet(),
+    dataPrivacy: perms({ view: true, create: true }),
+    businessIntelligence: perms({ view: true }),
+    businessContinuity: perms({ view: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -270,6 +282,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     hrPayroll: perms({ view: true }),
     itInfrastructure: perms({ view: true, create: true }),
     securityOperations: emptySet(),
+    dataPrivacy: emptySet(),
+    businessIntelligence: perms({ view: true, export: true }),
+    businessContinuity: perms({ view: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -313,6 +328,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     hrPayroll: perms({ view: true, create: true, edit: true, approve: true, export: true }),
     itInfrastructure: perms({ view: true, create: true }),
     securityOperations: emptySet(),
+    dataPrivacy: emptySet(),
+    businessIntelligence: perms({ view: true, export: true }),
+    businessContinuity: perms({ view: true }),
   },
 };
 
