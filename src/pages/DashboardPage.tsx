@@ -77,6 +77,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     lowStockMedicines,
     canPerform,
     getClinicToday,
+    getDoctorWorkspaceSnapshot,
     formatCurrency,
     formatDate,
     isSyncing,
@@ -84,6 +85,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   } = useData();
 
   const todayStr = getClinicToday();
+
+  const doctorWorkspaceSummary = useMemo(() => {
+    if (!currentUser || currentUser.role !== 'Doctor') return null;
+    try {
+      return getDoctorWorkspaceSnapshot({
+        todayIso: todayStr,
+        selectedBranchId: activeBranchId,
+      });
+    } catch {
+      return null;
+    }
+  }, [currentUser, getDoctorWorkspaceSnapshot, todayStr, activeBranchId]);
   const safetyOperationalSummary = useMemo(
     () =>
       aggregateClinicalSafetyOperationalSummary({
@@ -683,6 +696,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           formatDate={formatDate}
           onNavigate={onNavigate}
           isLoading={isSyncing}
+          doctorWorkspaceSummary={doctorWorkspaceSummary}
         />
       )}
       {role === 'Receptionist' && (

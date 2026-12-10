@@ -81,12 +81,44 @@ export type AppointmentStatus =
   | 'Scheduled'
   | 'Checked In'
   | 'Waiting'
+  | 'Paused'
   | 'Called'
   | 'In Consultation'
   | 'Completed'
   | 'No Show'
   | 'Cancelled';
 export type AppointmentType = 'General Checkup' | 'Follow-up' | 'Emergency' | 'Vaccination' | 'Consultation';
+
+export type PortalBookingConfirmationStatus =
+  | 'Pending Clinic Confirmation'
+  | 'Confirmed'
+  | 'Declined';
+
+export interface PortalRescheduleRequest {
+  requestedDate: string;
+  requestedTime: string;
+  reason: string;
+  status: 'Pending Clinic Approval' | 'Approved' | 'Declined';
+  requestedAt: string;
+  reviewedAt?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewNotes?: string;
+}
+
+export interface QueueCorrectionAuditEntry {
+  id: string;
+  timestamp: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  previousStatus: AppointmentStatus;
+  nextStatus: AppointmentStatus;
+  reason: string;
+  isManualAdjustment: boolean;
+  previousRoomNumber?: string;
+  nextRoomNumber?: string;
+}
 
 export interface Appointment {
   id: string;
@@ -110,6 +142,7 @@ export interface Appointment {
   cancellationRequestedAt?: string;
   idempotencyKey?: string;
   durationMinutes?: number;
+  createdAt?: string;
   rescheduledAt?: string;
   rescheduleReason?: string;
   rescheduleKey?: string;
@@ -131,6 +164,22 @@ export interface Appointment {
   queueAdjustedByName?: string;
   noShowRecordedAt?: string;
   noShowRecordedByName?: string;
+  // Phase 75 Digital Front Desk & Patient Journey Extensions
+  confirmationStatus?: PortalBookingConfirmationStatus;
+  confirmedAt?: string;
+  confirmedByUid?: string;
+  confirmedByName?: string;
+  identityConfirmed?: boolean;
+  identityConfirmedAt?: string;
+  identityConfirmedByName?: string;
+  pausedAt?: string;
+  pausedByUid?: string;
+  pausedByName?: string;
+  pauseReason?: string;
+  consultationStartedAt?: string;
+  completedAt?: string;
+  rescheduleRequest?: PortalRescheduleRequest;
+  queueAuditTrail?: QueueCorrectionAuditEntry[];
 }
 
 export type PrescriptionApprovalStatus = 'Draft' | 'Approved';
@@ -161,6 +210,21 @@ export interface ClinicalRevisionSnapshot {
   previousPrescriptionStatus?: PrescriptionApprovalStatus;
   previousApprovedByName?: string;
   previousApprovedAt?: string;
+  previousExaminationNotes?: string;
+  previousTreatmentPlan?: string;
+  previousRxReviewStatus?: PrescriptionReviewStatus;
+  previousRxRejectionReason?: string;
+}
+
+export type PrescriptionReviewStatus = 'Pending Review' | 'Approved' | 'Rejected';
+
+export interface PrescriptionRejectionRecord {
+  rejected: boolean;
+  reason: string;
+  rejectedAt: string;
+  rejectedByUid: string;
+  rejectedByName: string;
+  revisionNumber: number;
 }
 
 export interface PatientVisit {
@@ -180,10 +244,14 @@ export interface PatientVisit {
     heightCm?: number;
   };
   chiefComplaints: string;
+  examinationNotes?: string;
   diagnosis: string;
+  treatmentPlan?: string;
   clinicalNotes: string;
   followUpDays: number;
   prescriptionStatus?: PrescriptionApprovalStatus;
+  rxReviewStatus?: PrescriptionReviewStatus;
+  rxRejection?: PrescriptionRejectionRecord;
   approvedAt?: string;
   approvedByUid?: string;
   approvedByName?: string;
@@ -193,6 +261,16 @@ export interface PatientVisit {
   updatedAt?: string;
   updatedByUid?: string;
   updatedByName?: string;
+  startedAt?: string;
+  completedAt?: string;
+  documentationStatus?: 'Draft' | 'Completed';
+  identityConfirmed?: boolean;
+  identityConfirmedAt?: string;
+  identityConfirmedByName?: string;
+  templateId?: string;
+  templateName?: string;
+  templateVersion?: number;
+  structuredSections?: Record<string, string>;
   revisionNumber?: number;
   revisionHistory?: ClinicalRevisionSnapshot[];
   idempotencyKey?: string;
@@ -1099,7 +1177,8 @@ export type ClinicModuleId =
   | 'securityOperations'
   | 'dataPrivacy'
   | 'businessIntelligence'
-  | 'businessContinuity';
+  | 'businessContinuity'
+  | 'crmEngagement';
 
 export type PermissionAction =
   | 'view'
@@ -1238,6 +1317,8 @@ export type NotificationType =
   | 'patient_waiting'
   | 'patient_walk_in'
   | 'queue_token_called'
+  | 'queue_token_paused'
+  | 'queue_token_resumed'
   | 'room_assigned'
   | 'patient_no_show'
   | 'follow_up_reminder'
@@ -5063,13 +5144,15 @@ export interface WaitingRoomDisplayToken {
   department: string;
   roomNumber?: string;
   calledAt?: string;
-  displayStatus: 'Serving Now' | 'Called' | 'Waiting' | 'In Consultation';
+  displayStatus: 'Serving Now' | 'Called' | 'Waiting' | 'Paused' | 'In Consultation';
+  maskedLabel?: string;
 }
 
 export interface ReceptionDashboardMetrics {
   expectedCount: number;
   arrivedCount: number;
   waitingCount: number;
+  pausedCount?: number;
   calledCount: number;
   inConsultationCount: number;
   walkInCount: number;
@@ -9357,6 +9440,7 @@ export interface BiDataset {
   wasteExceptions?: WasteComplianceExceptionRecord[];
   clinicResources?: ClinicResource[];
   resourceBookings?: ResourceBooking[];
+  visitClosures?: VisitClosureRecord[];
 }
 
 export interface ExecutiveBiSummary {
@@ -9614,6 +9698,7 @@ export interface ClinicalOpsBiAnalytics {
     overdueCount: number;
     completionRatePct: number;
   };
+  journeyAnalytics?: PatientJourneyAnalytics;
   incompleteSignals: string[];
 }
 
@@ -10130,5 +10215,654 @@ export interface BusinessContinuityDashboardSummary {
   };
 }
 
+// ============================================================================
+// PHASE 74: CLINIC CRM, PATIENT ENGAGEMENT & LOYALTY MANAGEMENT
+// ============================================================================
+
+export type PatientRelationshipStatus =
+  | 'Active'
+  | 'New / Recent'
+  | 'Loyal / Regular'
+  | 'Dormant'
+  | 'Consent Withdrawn / Opted Out';
+
+export interface CrmPatientOverview {
+  patientId: string;
+  patientDocId: string;
+  patientCode: string;
+  patientName: string;
+  phone: string;
+  branchId: string;
+  registrationDate: string;
+  lastVisitDate: string | null;
+  relationshipStatus: PatientRelationshipStatus;
+  upcomingAppointmentRef: {
+    id: string;
+    date: string;
+    time: string;
+    type: string;
+  } | null;
+  followUpStatus: {
+    id: string;
+    dueDate: string;
+    status: string;
+    overdue: boolean;
+  } | null;
+  consentStatus: 'Granted' | 'Withdrawn' | 'Not Recorded';
+  communicationChannelsAllowed: {
+    inApp: boolean;
+    phone: boolean;
+    desk: boolean;
+  };
+  feedbackFollowUpPending: boolean;
+  loyaltyPointsBalance: number;
+  lastEngagementDate: string | null;
+}
+
+export type CrmSegmentType =
+  | 'recently_registered'
+  | 'upcoming_appointments'
+  | 'scheduled_followup_due'
+  | 'unresolved_feedback'
+  | 'dormant_no_visit'
+  | 'incomplete_portal_onboarding';
+
+export interface CrmSegmentConfig {
+  id: string;
+  segmentCode: string;
+  name: string;
+  description: string;
+  type: CrmSegmentType;
+  daysThreshold?: number;
+  branchScope: string; // 'all' or branchId
+  isActive: boolean;
+  computedAudienceCount: number;
+  computedEligibleWithConsentCount: number;
+  lastComputedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CrmTemplateCategory =
+  | 'appointment_reminder'
+  | 'follow_up_reminder'
+  | 'clinic_announcement'
+  | 'general_health_info'
+  | 'feedback_request';
+
+export interface CrmTemplateVersionHistory {
+  version: number;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  bodyTemplate: string;
+  changeNotes: string;
+}
+
+export interface CrmMessageTemplate {
+  id: string;
+  templateCode: string;
+  title: string;
+  category: CrmTemplateCategory;
+  language: 'en' | 'hi';
+  subjectTemplate?: string;
+  bodyTemplate: string;
+  version: number;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  isActive: boolean;
+  versionHistory: CrmTemplateVersionHistory[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CrmCampaignStatus =
+  | 'Draft'
+  | 'Pending Approval'
+  | 'Approved'
+  | 'Cancelled'
+  | 'Completed';
+
+export type CrmCampaignChannel =
+  | 'Internal Clinic Task / In-Person Note'
+  | 'In-App Notification';
+
+export interface CrmCampaignExecutionSummary {
+  executedAt: string;
+  executedByUid: string;
+  executedByName: string;
+  tasksCreatedCount: number;
+  notificationsQueuedCount: number;
+  skippedDueToConsentCount: number;
+  notes: string;
+}
+
+export interface CrmCampaignRecord {
+  id: string;
+  campaignCode: string;
+  name: string;
+  purpose: string;
+  segmentId: string;
+  segmentName: string;
+  templateId: string;
+  templateTitle: string;
+  channel: CrmCampaignChannel;
+  status: CrmCampaignStatus;
+  branchScope: string;
+  targetAudienceCount: number;
+  eligibleConsentingAudienceCount: number;
+  draftedByUid: string;
+  draftedByName: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  approvalNotes?: string;
+  executionSummary?: CrmCampaignExecutionSummary;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CrmFollowUpOutcome =
+  | 'Pending Contact'
+  | 'Contacted - Confirmed'
+  | 'Contacted - Rescheduled'
+  | 'No Answer / Left Note'
+  | 'Unreachable'
+  | 'Patient Declined Outreach';
+
+export interface CrmContactAttempt {
+  id: string;
+  attemptedAt: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  channel: 'Phone Call' | 'In-Person Desk' | 'In-App Portal Note';
+  outcome: CrmFollowUpOutcome;
+  notes: string;
+}
+
+export type CrmEngagementTaskCategory =
+  | 'Appointment Reminder'
+  | 'Care Follow-Up'
+  | 'Feedback Follow-Up'
+  | 'General Outreach';
+
+export interface CrmEngagementTask {
+  id: string;
+  taskCode: string;
+  patientId: string;
+  patientName: string;
+  patientCode: string;
+  branchId: string;
+  category: CrmEngagementTaskCategory;
+  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  dueDate: string;
+  assignedStaffUid: string;
+  assignedStaffName: string;
+  assignedStaffRole: StaffRole;
+  status: 'Pending' | 'In Progress' | 'Completed' | 'Escalated' | 'Cancelled';
+  outcome: CrmFollowUpOutcome;
+  contactAttempts: CrmContactAttempt[];
+  linkedAppointmentId?: string;
+  linkedFollowUpId?: string;
+  linkedFeedbackId?: string;
+  linkedCampaignId?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LoyaltyProgramConfig {
+  enabled: boolean;
+  programName: string;
+  pointsPerCompletedVisit: number;
+  pointsRedemptionRate: number; // e.g. 1 point = 1 rupee discount
+  minimumPointsToRedeem: number;
+  expiryDays: number;
+  termsAndConditions: string;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+}
+
+export type LoyaltyLedgerEntryType = 'Earned' | 'Redeemed' | 'Adjusted' | 'Expired';
+
+export interface LoyaltyLedgerEntry {
+  id: string;
+  entryCode: string;
+  patientId: string;
+  patientName: string;
+  branchId: string;
+  type: LoyaltyLedgerEntryType;
+  pointsDelta: number; // integer (positive or negative)
+  balanceAfter: number; // integer >= 0
+  reason: string;
+  linkedVisitId?: string;
+  linkedInvoiceId?: string;
+  authorizedByUid: string;
+  authorizedByName: string;
+  authorizedByRole: StaffRole;
+  idempotencyKey?: string;
+  createdAt: string;
+}
+
+export interface PatientLoyaltySummary {
+  patientId: string;
+  currentBalance: number;
+  totalEarned: number;
+  totalRedeemed: number;
+  totalExpired: number;
+  lastActivityAt: string | null;
+}
+
+export interface CrmDashboardSummary {
+  branchScope: string;
+  totalPatientsCount: number;
+  activePatientsCount: number;
+  dormantPatientsCount: number;
+  upcomingAppointmentsCount: number;
+  pendingFollowUpsCount: number;
+  consentCoveragePercentage: number;
+  campaignsCount: {
+    draft: number;
+    pending: number;
+    approved: number;
+    completed: number;
+    cancelled: number;
+  };
+  openEngagementTasksCount: number;
+  loyaltyOverview: {
+    programEnabled: boolean;
+    totalActiveMembers: number;
+    totalPointsLiability: number;
+    totalPointsEarned: number;
+    totalPointsRedeemed: number;
+  };
+  feedbackFollowUpPendingCount: number;
+  disclosures: {
+    noExternalGatewayNotice: string;
+    antiClinicalMarketingNotice: string;
+    consentRequiredNotice: string;
+    nonClinicalLoyaltyNotice: string;
+  };
+}
+
+// ============================================================================
+// PHASE 75: PATIENT JOURNEY, DIGITAL FRONT DESK & PORTAL EXPERIENCE
+// ============================================================================
+
+export type PatientJourneyStageKey =
+  | 'appointment_booked'
+  | 'appointment_confirmed'
+  | 'patient_checked_in'
+  | 'waiting_in_queue'
+  | 'room_assigned'
+  | 'consultation_started'
+  | 'consultation_completed'
+  | 'billing_status'
+  | 'visit_closed'
+  | 'followup_scheduled';
+
+export type PatientJourneyStageStatus =
+  | 'Completed'
+  | 'In Progress'
+  | 'Pending'
+  | 'Paused'
+  | 'Cancelled'
+  | 'Unavailable';
+
+export interface PatientJourneyStage {
+  key: PatientJourneyStageKey;
+  label: string;
+  order: number;
+  status: PatientJourneyStageStatus;
+  timestamp: string | null;
+  timestampAvailable: boolean;
+  actorLabel?: string;
+  detail: string;
+  sourceRecordId?: string;
+}
+
+export interface PatientJourneyTimeline {
+  appointmentId: string;
+  visitId?: string;
+  patientId: string;
+  patientLabel: string;
+  branchId: string;
+  branchName: string;
+  tokenNumber: number;
+  doctorName: string;
+  department: string;
+  appointmentDate: string;
+  appointmentTime: string;
+  currentAppointmentStatus: AppointmentStatus;
+  bookingSource: NonNullable<Appointment['bookingSource']>;
+  confirmationStatus: PortalBookingConfirmationStatus;
+  stages: PatientJourneyStage[];
+  completedStagesCount: number;
+  totalStagesCount: number;
+  progressPercent: number;
+  waitingMinutesActual: number | null;
+  visitDurationMinutesActual: number | null;
+  clinicalDetailsVisible: boolean;
+  financialDetailsVisible: boolean;
+  pharmacyStatusLabel?: string;
+  billingStatusLabel?: string;
+  clinicalSummaryLabel?: string;
+  followUpStatusLabel?: string;
+  feedbackSubmitted: boolean;
+  feedbackEligible: boolean;
+}
+
+export type WaitingRoomDisplayMode = 'token_only' | 'token_and_masked_name';
+
+export interface WaitingRoomAnnouncement {
+  id: string;
+  branchId: string;
+  title: string;
+  message: string;
+  active: boolean;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+}
+
+export interface WaitingRoomDisplayConfig {
+  branchId: string;
+  displayMode: WaitingRoomDisplayMode;
+  showDepartment: boolean;
+  showRoomNumber: boolean;
+  announcements: WaitingRoomAnnouncement[];
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+}
+
+export type PatientInstructionCategory =
+  | 'Appointment Preparation'
+  | 'Arrival & Registration'
+  | 'Document Checklist'
+  | 'Follow-up Instructions'
+  | 'Visit Completion Guidance';
+
+export type PatientInstructionStatus = 'Draft' | 'Approved' | 'Published' | 'Archived';
+
+export interface PatientVisitInstruction {
+  id: string;
+  branchId: string;
+  title: string;
+  category: PatientInstructionCategory;
+  department?: string;
+  doctorName?: string;
+  appointmentType?: AppointmentType;
+  content: string;
+  checklistItems: string[];
+  status: PatientInstructionStatus;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  publishedAt?: string;
+  publishedByUid?: string;
+  publishedByName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VisitCoordinationItem {
+  appointmentId: string;
+  tokenNumber: number;
+  patientId: string;
+  patientName: string;
+  branchId: string;
+  branchCode: string;
+  doctorName: string;
+  department: string;
+  scheduledTime: string;
+  status: AppointmentStatus;
+  arrivalStatus?: Appointment['arrivalStatus'];
+  identityConfirmed: boolean;
+  isDelayed: boolean;
+  delayMinutes: number | null;
+  assignedRoomNumber?: string;
+  checkedInAt: string | null;
+  calledAt: string | null;
+  consultationStatus: 'Not Started' | 'In Progress' | 'Completed';
+  billingStatus: 'Settled' | 'Pending Payment' | 'No Invoice Yet' | 'Restricted';
+  visitClosed: boolean;
+  completedStagesCount: number;
+  totalStagesCount: number;
+  progressPercent: number;
+}
+
+export interface VisitCoordinationSummary {
+  branchScope: string;
+  date: string;
+  checkedInCount: number;
+  waitingCount: number;
+  pausedCount: number;
+  calledCount: number;
+  inConsultationCount: number;
+  delayedCount: number;
+  billingPendingCount: number;
+  visitClosedCount: number;
+  pendingPortalConfirmationsCount: number;
+  pendingRescheduleRequestsCount: number;
+  pendingCancellationRequestsCount: number;
+  items: VisitCoordinationItem[];
+}
+
+export interface PatientJourneyAnalytics {
+  scope: {
+    startDate: string;
+    endDate: string;
+    selectedBranchIds: string[];
+  };
+  zeroPatientPiiNotice: true;
+  totalAppointmentsCount: number;
+  checkedInCount: number;
+  appointmentToCheckInConversionPct: number;
+  averageWaitingMinutes: number | null;
+  waitingTimeSampleCount: number;
+  waitingTimeUnavailableCount: number;
+  waitingTimeNote: string;
+  consultationThroughputCount: number;
+  averageVisitCompletionMinutes: number | null;
+  visitCompletionSampleCount: number;
+  visitCompletionUnavailableCount: number;
+  visitCompletionNote: string;
+  cancelledCount: number;
+  cancellationRatePct: number;
+  noShowCount: number;
+  missedTokenNoShowRatePct: number;
+  portalBookingCount: number;
+  portalBookingUsagePct: number;
+  followUpRecommendedCount: number;
+  followUpScheduledOrCompletedCount: number;
+  followUpCompletionPct: number;
+  feedbackEligibleCount: number;
+  feedbackResponsesCount: number;
+  feedbackResponseRatePct: number;
+  missingDataSignals: string[];
+}
+
+// ============================================================================
+// PHASE 76: Doctor Productivity, Clinical Documentation & Consultation Workspace
+// ============================================================================
+
+export type ClinicalTemplateCategory =
+  | 'General consultation'
+  | 'Follow-up consultation'
+  | 'Preventive check-up'
+  | 'Chronic care review'
+  | 'Procedure-related documentation';
+
+export interface ClinicalDocumentationTemplateField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  required?: boolean;
+  sectionType: 'examination' | 'diagnosis_context' | 'treatment_plan' | 'follow_up' | 'procedure_notes';
+}
+
+export interface ClinicalDocumentationTemplateVersion {
+  version: number;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  changeNote: string;
+  fields: ClinicalDocumentationTemplateField[];
+  optionalSections: string[];
+}
+
+export interface ClinicalDocumentationTemplate {
+  id: string;
+  code: string;
+  name: string;
+  category: ClinicalTemplateCategory;
+  department?: string;
+  branchId?: string;
+  description: string;
+  fields: ClinicalDocumentationTemplateField[];
+  optionalSections: string[];
+  version: number;
+  versionHistory: ClinicalDocumentationTemplateVersion[];
+  active: boolean;
+  nonFabricatedNotice: true;
+  createdAt: string;
+  createdByUid: string;
+  createdByName: string;
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+}
+
+export interface ConsultationDraftBackup {
+  draftKey: string;
+  appointmentId?: string;
+  patientId: string;
+  branchId: string;
+  doctorUid: string;
+  doctorName: string;
+  baseConsultationId?: string;
+  baseRevisionNumber?: number;
+  baseUpdatedAt?: string;
+  vitals: Consultation['vitals'];
+  chiefComplaints: string;
+  examinationNotes: string;
+  diagnosis: string;
+  treatmentPlan: string;
+  clinicalNotes: string;
+  followUpDays: number;
+  templateId?: string;
+  templateVersion?: number;
+  structuredSections: Record<string, string>;
+  prescriptions: PrescriptionItem[];
+  identityConfirmed: boolean;
+  updatedAt: string;
+}
+
+export interface PharmacyAvailabilityHint {
+  medicineName: string;
+  matchedMedicineId?: string;
+  matchedMedicineName?: string;
+  availableStock: number;
+  status: 'In Stock' | 'Low Stock' | 'Out of Stock' | 'Not in Formulary';
+  unit?: string;
+}
+
+export interface DoctorPendingInvestigationItem {
+  id: string;
+  modality: 'Laboratory' | 'Radiology';
+  orderId: string;
+  orderNumber: string;
+  consultationId?: string;
+  patientId: string;
+  patientName: string;
+  branchId: string;
+  title: string;
+  verificationStatus: string;
+  isCritical: boolean;
+  criticalAcknowledged: boolean;
+  criticalAlertId?: string;
+  revisionCount: number;
+  recordedAt?: string;
+}
+
+export interface DoctorWorkspaceSummary {
+  doctorName: string;
+  branchScope: string;
+  date: string;
+  todaysAppointments: Appointment[];
+  awaitingConsultation: Appointment[];
+  inConsultation: Appointment[];
+  pendingDocumentation: Array<{
+    sourceType: 'consultation' | 'appointment';
+    id: string;
+    appointmentId?: string;
+    consultationId?: string;
+    patientId: string;
+    patientName: string;
+    branchId: string;
+    reason: string;
+    date: string;
+  }>;
+  draftPrescriptionsAwaitingReview: Consultation[];
+  pendingDiagnosticReviews: DoctorPendingInvestigationItem[];
+  dueFollowUps: FollowUpRecommendation[];
+  incompleteVisitClosures: Consultation[];
+  workloadSummary: {
+    todaysAppointmentsCount: number;
+    awaitingConsultationCount: number;
+    inConsultationCount: number;
+    pendingDocumentationCount: number;
+    draftRxReviewCount: number;
+    pendingResultReviewCount: number;
+    criticalAlertsPendingCount: number;
+    dueFollowUpsCount: number;
+    incompleteClosuresCount: number;
+  };
+}
+
+export interface DoctorConsultationContext {
+  patient: Patient;
+  currentAppointment?: Appointment | null;
+  currentConsultation?: Consultation | null;
+  historicalConsultations: Consultation[];
+  activeAllergies: PatientAllergyRecord[];
+  adverseDrugReactions: AdverseDrugReactionRecord[];
+  chronicConditions: ChronicConditionRecord[];
+  activeCarePlans: ClinicalCarePlanRecord[];
+  linkedFollowUps: FollowUpRecommendation[];
+  outstandingLabOrders: DiagnosticOrder[];
+  outstandingImagingOrders: ImagingOrder[];
+  visitClosure: VisitClosureRecord | null;
+  historicalSeparationNotice: string;
+}
+
+export interface DoctorProductivityMetrics {
+  doctorName: string;
+  branchScope: string;
+  startDate: string;
+  endDate: string;
+  consultationsCompleted: number;
+  documentationPending: number;
+  averageConsultationMinutes: number | null;
+  durationSampleCount: number;
+  durationUnavailableCount: number;
+  followUpTotalCount: number;
+  followUpCompletedOrScheduledCount: number;
+  followUpCompletionRatePct: number;
+  pendingResultReviewsCount: number;
+  workloadTrend: Array<{
+    date: string;
+    consultationsCount: number;
+    completedAppointmentsCount: number;
+  }>;
+  methodologyDisclaimer: string;
+}
 
 

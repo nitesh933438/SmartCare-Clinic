@@ -273,11 +273,22 @@ export function buildConsultationRevisionUpdate(params: {
   updates: {
     vitals?: Consultation['vitals'];
     chiefComplaints?: string;
+    examinationNotes?: string;
     diagnosis?: string;
+    treatmentPlan?: string;
     clinicalNotes?: string;
     followUpDays?: number;
     prescriptions?: PrescriptionItem[];
     prescriptionStatus?: PrescriptionApprovalStatus;
+    rxReviewStatus?: Consultation['rxReviewStatus'];
+    rxRejection?: Consultation['rxRejection'];
+    documentationStatus?: Consultation['documentationStatus'];
+    templateId?: string;
+    templateName?: string;
+    templateVersion?: number;
+    structuredSections?: Record<string, string>;
+    startedAt?: string;
+    completedAt?: string;
     allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
     allergyCheckSnapshot?: AllergyCheckResult;
   };
@@ -306,6 +317,10 @@ export function buildConsultationRevisionUpdate(params: {
     assertDoctorCanApprovePrescription(actor);
   }
 
+  const nextRxReviewStatus =
+    updates.rxReviewStatus ??
+    (nextStatus === 'Approved' ? 'Approved' : existing.rxReviewStatus || 'Pending Review');
+
   const prevRevisionNum = existing.revisionNumber ?? 1;
   const snapshot: ClinicalRevisionSnapshot = {
     revisionNumber: prevRevisionNum,
@@ -322,6 +337,16 @@ export function buildConsultationRevisionUpdate(params: {
     previousPrescriptionStatus: existing.prescriptionStatus || 'Draft',
     ...(existing.approvedByName ? { previousApprovedByName: existing.approvedByName } : {}),
     ...(existing.approvedAt ? { previousApprovedAt: existing.approvedAt } : {}),
+    ...(existing.examinationNotes !== undefined
+      ? { previousExaminationNotes: existing.examinationNotes }
+      : {}),
+    ...(existing.treatmentPlan !== undefined
+      ? { previousTreatmentPlan: existing.treatmentPlan }
+      : {}),
+    ...(existing.rxReviewStatus ? { previousRxReviewStatus: existing.rxReviewStatus } : {}),
+    ...(existing.rxRejection?.reason
+      ? { previousRxRejectionReason: existing.rxRejection.reason }
+      : {}),
   };
 
   const nextRevisionNum = prevRevisionNum + 1;
@@ -335,7 +360,17 @@ export function buildConsultationRevisionUpdate(params: {
       updates.chiefComplaints !== undefined
         ? updates.chiefComplaints.trim()
         : existing.chiefComplaints,
+    ...(updates.examinationNotes !== undefined
+      ? { examinationNotes: updates.examinationNotes.trim() }
+      : existing.examinationNotes !== undefined
+        ? { examinationNotes: existing.examinationNotes }
+        : {}),
     diagnosis: updates.diagnosis !== undefined ? updates.diagnosis.trim() : existing.diagnosis,
+    ...(updates.treatmentPlan !== undefined
+      ? { treatmentPlan: updates.treatmentPlan.trim() }
+      : existing.treatmentPlan !== undefined
+        ? { treatmentPlan: existing.treatmentPlan }
+        : {}),
     clinicalNotes:
       updates.clinicalNotes !== undefined ? updates.clinicalNotes.trim() : existing.clinicalNotes,
     followUpDays:
@@ -344,6 +379,49 @@ export function buildConsultationRevisionUpdate(params: {
       ? updates.prescriptions.map((p) => ({ ...p }))
       : existing.prescriptions,
     prescriptionStatus: nextStatus,
+    rxReviewStatus: nextRxReviewStatus,
+    ...(updates.rxRejection !== undefined
+      ? { rxRejection: updates.rxRejection }
+      : nextStatus === 'Approved'
+        ? { rxRejection: undefined }
+        : existing.rxRejection
+          ? { rxRejection: existing.rxRejection }
+          : {}),
+    ...(updates.documentationStatus !== undefined
+      ? { documentationStatus: updates.documentationStatus }
+      : existing.documentationStatus
+        ? { documentationStatus: existing.documentationStatus }
+        : {}),
+    ...(updates.templateId !== undefined
+      ? { templateId: updates.templateId }
+      : existing.templateId
+        ? { templateId: existing.templateId }
+        : {}),
+    ...(updates.templateName !== undefined
+      ? { templateName: updates.templateName }
+      : existing.templateName
+        ? { templateName: existing.templateName }
+        : {}),
+    ...(updates.templateVersion !== undefined
+      ? { templateVersion: updates.templateVersion }
+      : existing.templateVersion !== undefined
+        ? { templateVersion: existing.templateVersion }
+        : {}),
+    ...(updates.structuredSections !== undefined
+      ? { structuredSections: { ...updates.structuredSections } }
+      : existing.structuredSections
+        ? { structuredSections: existing.structuredSections }
+        : {}),
+    ...(updates.startedAt !== undefined
+      ? { startedAt: updates.startedAt }
+      : existing.startedAt
+        ? { startedAt: existing.startedAt }
+        : {}),
+    ...(updates.completedAt !== undefined
+      ? { completedAt: updates.completedAt }
+      : existing.completedAt
+        ? { completedAt: existing.completedAt }
+        : {}),
     ...(nextStatus === 'Approved'
       ? {
           approvedAt: nowIso,

@@ -51,6 +51,7 @@ import {
   Patient,
   PatientComplaintRecord,
   PatientFeedbackRecord,
+  PatientJourneyAnalytics,
   PaymentRecord,
   PayrollRunRecord,
   PharmacyBranchInventorySummary,
@@ -98,6 +99,7 @@ import {
   toPaise,
 } from './financeMath';
 import { canViewStaffCompensation } from './hrPayroll';
+import { computePatientJourneyAnalytics } from './patientJourney';
 import { hasModulePermission } from './permissions';
 import { buildReportCsvContent } from './reportExporter';
 
@@ -1568,6 +1570,18 @@ export function computeClinicalOpsBiAnalytics(params: {
   const completedFollowUps = followUps.filter((f) => f.status === 'Completed').length;
   const activeFollowUps = followUps.filter((f) => f.status !== 'Cancelled').length;
 
+  const journeyAnalytics: PatientJourneyAnalytics = computePatientJourneyAnalytics({
+    appointments: deduplicateBiRecords(dataset.appointments),
+    consultations: deduplicateBiRecords(dataset.consultations),
+    visitClosures: deduplicateBiRecords(dataset.visitClosures),
+    followUps: deduplicateBiRecords(dataset.followUps),
+    feedbacks: deduplicateBiRecords(dataset.patientFeedback),
+    branches: dataset.branches,
+    branchIds: branchResolution.selectedBranchIds,
+    startDate: range.startDate,
+    endDate: range.endDate,
+  });
+
   return {
     scope: {
       startDate: range.startDate,
@@ -1596,6 +1610,7 @@ export function computeClinicalOpsBiAnalytics(params: {
         (a) =>
           a.status === 'Checked In' ||
           a.status === 'Waiting' ||
+          a.status === 'Paused' ||
           a.status === 'Called'
       ).length,
       inConsultationCount: appointments.filter((a) => a.status === 'In Consultation').length,
@@ -1624,6 +1639,7 @@ export function computeClinicalOpsBiAnalytics(params: {
       overdueCount: followUps.filter((f) => f.status === 'Overdue').length,
       completionRatePct: pct(completedFollowUps, activeFollowUps),
     },
+    journeyAnalytics,
     incompleteSignals,
   };
 }
@@ -2472,6 +2488,11 @@ export function buildControlledBiReport(params: {
         ops.waitTimeAvailable
           ? `Wait-time sample: ${ops.waitTimeSampleCount} visits (avg ${ops.averageWaitMinutes} min, median ${ops.medianWaitMinutes} min).`
           : ops.waitTimeUnavailableReason || 'Wait-time unavailable.',
+        ...(ops.journeyAnalytics
+          ? [
+              `Journey metrics: Check-in conversion ${ops.journeyAnalytics.appointmentToCheckInConversionPct}%, Portal booking share ${ops.journeyAnalytics.portalBookingUsagePct}%, Feedback response ${ops.journeyAnalytics.feedbackResponseRatePct}%.`,
+            ]
+          : []),
         ...ops.incompleteSignals,
       ];
       break;

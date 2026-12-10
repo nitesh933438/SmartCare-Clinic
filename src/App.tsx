@@ -163,6 +163,11 @@ const BusinessContinuityPage = lazy(() =>
     default: m.BusinessContinuityPage,
   }))
 );
+const CrmEngagementPage = lazy(() =>
+  import('./pages/CrmEngagementPage').then((m) => ({
+    default: m.CrmEngagementPage,
+  }))
+);
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -483,6 +488,8 @@ const ClinicPortal: React.FC = () => {
         return <DataPrivacyPage />;
       case 'businessContinuity':
         return <BusinessContinuityPage />;
+      case 'crmEngagement':
+        return <CrmEngagementPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:

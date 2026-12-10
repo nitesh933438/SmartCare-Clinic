@@ -3,13 +3,16 @@ import { Appointment, ClinicBranch, Patient, ReceptionDashboardMetrics } from '.
 import { searchPatientsByAuthorizedIdentifiers } from '../../lib/receptionQueue';
 import { canStaffAccessBranch, resolveRecordBranchId } from '../../lib/branchIsolation';
 import {
+  CalendarClock,
   CheckCircle2,
+  Eye,
   Monitor,
   Play,
   Search,
   UserCheck,
   UserPlus,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { ReceptionActor } from '../../lib/receptionQueue';
 
@@ -28,6 +31,10 @@ interface ReceptionDeskSectionProps {
   onOpenWalkIn: (patientId?: string) => void;
   onCallNext: () => void;
   onOpenWaitingDisplay: () => void;
+  onConfirmPortalBooking?: (apt: Appointment, decision: 'Confirmed' | 'Declined') => Promise<void>;
+  onReviewReschedule?: (apt: Appointment, decision: 'Approved' | 'Declined') => Promise<void>;
+  onApproveCancellation?: (apt: Appointment) => Promise<void>;
+  onViewJourney?: (apt: Appointment) => void;
 }
 
 export const ReceptionDeskSection: React.FC<ReceptionDeskSectionProps> = ({
@@ -45,8 +52,33 @@ export const ReceptionDeskSection: React.FC<ReceptionDeskSectionProps> = ({
   onOpenWalkIn,
   onCallNext,
   onOpenWaitingDisplay,
+  onConfirmPortalBooking,
+  onReviewReschedule,
+  onApproveCancellation,
+  onViewJourney,
 }) => {
   const [lookupQuery, setLookupQuery] = useState('');
+
+  const portalTriageItems = useMemo(() => {
+    const visible = appointments.filter((apt) => {
+      const branchId = resolveRecordBranchId(apt.branchId);
+      if (selectedBranchFilter !== 'all' && branchId !== selectedBranchFilter) return false;
+      if (!canStaffAccessBranch(actor, branchId)) return false;
+      return apt.status !== 'Cancelled' && apt.status !== 'Completed';
+    });
+
+    const pendingConfirmations = visible.filter(
+      (a) =>
+        a.bookingSource === 'Patient Portal' &&
+        a.status === 'Scheduled' &&
+        (a.confirmationStatus === 'Pending Clinic Confirmation' || (!a.confirmationStatus && !a.confirmedAt))
+    );
+    const pendingReschedules = visible.filter(
+      (a) => a.rescheduleRequest?.status === 'Pending Clinic Approval'
+    );
+    const pendingCancellations = visible.filter((a) => Boolean(a.cancellationRequested));
+    return { pendingConfirmations, pendingReschedules, pendingCancellations };
+  }, [appointments, selectedBranchFilter, actor]);
 
   const lookupResults = useMemo(() => {
     const q = lookupQuery.trim();
@@ -79,7 +111,7 @@ export const ReceptionDeskSection: React.FC<ReceptionDeskSectionProps> = ({
         .filter(
           (a) =>
             a.date === todayIso &&
-            ['Scheduled', 'Checked In', 'Waiting', 'Called', 'In Consultation'].includes(a.status)
+            ['Scheduled', 'Checked In', 'Waiting', 'Paused', 'Called', 'In Consultation'].includes(a.status)
         )
         .map((a) => a.patientId)
     );
@@ -96,20 +128,26 @@ export const ReceptionDeskSection: React.FC<ReceptionDeskSectionProps> = ({
 
   const metricItems = [
     { label: 'Expected Today', value: metrics.expectedCount, tone: 'text-slate-900 dark:text-white' },
-    { label: 'Checked In / Arrived', value: metrics.arrivedCount, tone: 'text-teal-700 dark:text-teal-400' },
-    { label: 'Waiting Queue', value: metrics.waitingCount, tone: 'text-amber-700 dark:text-amber-400' },
+    { label: 'Checked In', value: metrics.arrivedCount, tone: 'text-teal-700 dark:text-teal-400' },
+    { label: 'Waiting', value: metrics.waitingCount, tone: 'text-amber-700 dark:text-amber-400' },
+    { label: 'Paused', value: metrics.pausedCount || 0, tone: 'text-orange-700 dark:text-orange-400' },
     { label: 'Called', value: metrics.calledCount, tone: 'text-indigo-700 dark:text-indigo-400' },
-    { label: 'In Consultation', value: metrics.inConsultationCount, tone: 'text-blue-700 dark:text-blue-400' },
+    { label: 'In Consult', value: metrics.inConsultationCount, tone: 'text-blue-700 dark:text-blue-400' },
     { label: 'Walk-ins', value: metrics.walkInCount, tone: 'text-cyan-700 dark:text-cyan-400' },
     { label: 'No Show', value: metrics.noShowCount, tone: 'text-rose-700 dark:text-rose-400' },
     { label: 'Completed', value: metrics.completedCount, tone: 'text-emerald-700 dark:text-emerald-400' },
     { label: 'Avg Wait', value: `${metrics.averageWaitMinutes}m`, tone: 'text-slate-900 dark:text-white' },
   ];
 
+  const hasPortalTriage =
+    portalTriageItems.pendingConfirmations.length > 0 ||
+    portalTriageItems.pendingReschedules.length > 0 ||
+    portalTriageItems.pendingCancellations.length > 0;
+
   return (
     <div className="space-y-4">
       {/* Zero-PII Aggregate Reception Metrics */}
-      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
         {metricItems.map((item) => (
           <div
             key={item.label}
@@ -124,6 +162,128 @@ export const ReceptionDeskSection: React.FC<ReceptionDeskSectionProps> = ({
           </div>
         ))}
       </div>
+
+      {/* Digital Front Desk: Pending Patient Portal Confirmations, Reschedules & Cancellations */}
+      {hasPortalTriage && canManageQueue && (
+        <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded-xl p-3.5 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between">
+            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <span>Digital Front Desk: Pending Patient Portal Requests</span>
+            </div>
+            <span className="text-[11px] text-slate-500 font-mono">
+              {portalTriageItems.pendingConfirmations.length} bookings · {portalTriageItems.pendingReschedules.length} reschedules · {portalTriageItems.pendingCancellations.length} cancellations
+            </span>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+            {portalTriageItems.pendingConfirmations.map((apt) => (
+              <div
+                key={`conf-${apt.id}`}
+                className="px-3 py-2 bg-amber-50/40 dark:bg-amber-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    Booking Confirmation: #{apt.tokenNumber} · {apt.patientName}
+                  </span>
+                  <span className="text-slate-500 ml-2">
+                    {apt.doctorName} · {apt.date} {apt.time}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onConfirmPortalBooking && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyAppointmentId === apt.id}
+                        onClick={() => onConfirmPortalBooking(apt, 'Confirmed')}
+                        className="px-2.5 py-1 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Confirm Booking
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAppointmentId === apt.id}
+                        onClick={() => onConfirmPortalBooking(apt, 'Declined')}
+                        className="px-2.5 py-1 rounded-md border border-rose-300 text-rose-700 hover:bg-rose-50 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Decline
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {portalTriageItems.pendingReschedules.map((apt) => (
+              <div
+                key={`resch-${apt.id}`}
+                className="px-3 py-2 bg-blue-50/40 dark:bg-blue-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    Reschedule Request: #{apt.tokenNumber} · {apt.patientName}
+                  </span>
+                  <span className="text-slate-500 ml-2">
+                    {apt.date} {apt.time} → {apt.rescheduleRequest?.requestedDate} {apt.rescheduleRequest?.requestedTime}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onReviewReschedule && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyAppointmentId === apt.id}
+                        onClick={() => onReviewReschedule(apt, 'Approved')}
+                        className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Approve Slot
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAppointmentId === apt.id}
+                        onClick={() => onReviewReschedule(apt, 'Declined')}
+                        className="px-2.5 py-1 rounded-md border border-slate-300 text-slate-700 dark:text-slate-300 hover:bg-slate-100 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Decline
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {portalTriageItems.pendingCancellations.map((apt) => (
+              <div
+                key={`cancel-${apt.id}`}
+                className="px-3 py-2 bg-rose-50/40 dark:bg-rose-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    Cancellation Requested: #{apt.tokenNumber} · {apt.patientName}
+                  </span>
+                  <span className="text-slate-500 ml-2">
+                    {apt.doctorName} · {apt.date} {apt.time}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onApproveCancellation && (
+                    <button
+                      type="button"
+                      disabled={busyAppointmentId === apt.id}
+                      onClick={() => onApproveCancellation(apt)}
+                      className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>Approve Cancellation</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Reception Desk Lookup & Primary Actions */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-3">
@@ -219,6 +379,16 @@ export const ReceptionDeskSection: React.FC<ReceptionDeskSectionProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                        {onViewJourney && (
+                          <button
+                            type="button"
+                            onClick={() => onViewJourney(apt)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-teal-600" />
+                            <span>Journey</span>
+                          </button>
+                        )}
                         {isScheduled ? (
                           <button
                             type="button"

@@ -97,6 +97,7 @@ export const BusinessIntelligencePage: React.FC = () => {
     wasteExceptions,
     consultationRooms,
     resourceBookings,
+    visitClosures,
     rolePermissions,
     clinicSettings,
     userPreferences,
@@ -255,6 +256,7 @@ export const BusinessIntelligencePage: React.FC = () => {
       wasteExceptions,
       clinicResources: consultationRooms,
       resourceBookings,
+      visitClosures,
     }),
     [
       branches,
@@ -304,6 +306,7 @@ export const BusinessIntelligencePage: React.FC = () => {
       wasteExceptions,
       consultationRooms,
       resourceBookings,
+      visitClosures,
     ]
   );
 
@@ -1097,6 +1100,61 @@ export const BusinessIntelligencePage: React.FC = () => {
               )}
             </div>
           </div>
+
+          {opsData.journeyAnalytics && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Patient Journey &amp; Front-Desk Funnel (Zero PII)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Computed from verified appointment, check-in, consultation, visit closure, follow-up, and feedback records.
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400">
+                  {opsData.journeyAnalytics.totalAppointmentsCount} total · {opsData.journeyAnalytics.checkedInCount} checked-in
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[11px] text-slate-500">Check-In Conversion</div>
+                  <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                    {opsData.journeyAnalytics.appointmentToCheckInConversionPct}%
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[11px] text-slate-500">Avg Visit Duration</div>
+                  <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                    {opsData.journeyAnalytics.averageVisitCompletionMinutes !== null
+                      ? `${opsData.journeyAnalytics.averageVisitCompletionMinutes} min`
+                      : 'Unavailable'}
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[11px] text-slate-500">Portal Bookings</div>
+                  <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                    {opsData.journeyAnalytics.portalBookingUsagePct}% ({opsData.journeyAnalytics.portalBookingCount})
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[11px] text-slate-500">Follow-up / Feedback %</div>
+                  <div className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                    {opsData.journeyAnalytics.followUpCompletionPct}% / {opsData.journeyAnalytics.feedbackResponseRatePct}%
+                  </div>
+                </div>
+              </div>
+
+              {opsData.journeyAnalytics.missingDataSignals.length > 0 && (
+                <div className="text-[11px] text-amber-700 dark:text-amber-300 space-y-0.5">
+                  {opsData.journeyAnalytics.missingDataSignals.map((sig, i) => (
+                    <div key={i}>• {sig}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <IncompleteSignalsPanel
             title={t.biAdvanced.incompleteSignalsTitle}

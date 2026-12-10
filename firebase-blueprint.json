@@ -69,8 +69,22 @@
         "chiefComplaints": { "type": "string", "maxLength": 512 },
         "diagnosis": { "type": "string", "maxLength": 256 },
         "clinicalNotes": { "type": "string", "maxLength": 1024 },
+        "examinationNotes": { "type": "string", "maxLength": 4000 },
+        "treatmentPlan": { "type": "string", "maxLength": 4000 },
         "followUpDays": { "type": "number" },
         "prescriptionStatus": { "type": "string", "enum": ["Draft", "Approved"] },
+        "rxReviewStatus": { "type": "string", "enum": ["Pending Review", "Approved", "Rejected"] },
+        "rxRejection": { "type": "object" },
+        "documentationStatus": { "type": "string", "enum": ["Draft", "Completed"] },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "templateName": { "type": "string", "maxLength": 160 },
+        "templateVersion": { "type": "number" },
+        "structuredSections": { "type": "object" },
+        "identityConfirmed": { "type": "boolean" },
+        "identityConfirmedAt": { "type": "string", "maxLength": 64 },
+        "identityConfirmedByName": { "type": "string", "maxLength": 128 },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
         "approvedAt": { "type": "string", "maxLength": 64 },
         "approvedByUid": { "type": "string", "maxLength": 128 },
         "approvedByName": { "type": "string", "maxLength": 128 },
@@ -105,6 +119,8 @@
         "instructions": { "type": "string", "maxLength": 512 },
         "followUpDays": { "type": "number" },
         "prescriptionStatus": { "type": "string", "enum": ["Draft", "Approved"] },
+        "rxReviewStatus": { "type": "string", "enum": ["Pending Review", "Approved", "Rejected"] },
+        "rxRejection": { "type": "object" },
         "approvedAt": { "type": "string", "maxLength": 64 },
         "approvedByUid": { "type": "string", "maxLength": 128 },
         "approvedByName": { "type": "string", "maxLength": 128 },
@@ -4410,6 +4426,78 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "incidentCode", "title", "incidentType", "severity", "status", "branchId", "safeImpactSummary", "reportedByUid", "statusHistory", "createdAt", "updatedAt"]
+    },
+    "WaitingRoomDisplayConfig": {
+      "title": "WaitingRoomDisplayConfig",
+      "description": "Admin-managed branch waiting room display privacy mode and sanitized clinic announcements",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string", "maxLength": 64 },
+        "displayMode": { "type": "string", "enum": ["token_only", "token_and_masked_name"] },
+        "showDepartment": { "type": "boolean" },
+        "showRoomNumber": { "type": "boolean" },
+        "announcements": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["branchId", "displayMode", "showDepartment", "showRoomNumber", "announcements", "updatedAt", "updatedByUid", "updatedByName"]
+    },
+    "PatientVisitInstruction": {
+      "title": "PatientVisitInstruction",
+      "description": "Controlled pre-visit preparation instructions drafted by staff and published only after Doctor or Admin approval",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Appointment Preparation", "Arrival & Registration", "Document Checklist", "Follow-up Instructions", "Visit Completion Guidance"] },
+        "department": { "type": "string", "maxLength": 128 },
+        "doctorName": { "type": "string", "maxLength": 128 },
+        "appointmentType": { "type": "string", "maxLength": 64 },
+        "content": { "type": "string", "maxLength": 2000 },
+        "checklistItems": { "type": "array" },
+        "status": { "type": "string", "enum": ["Draft", "Approved", "Published", "Archived"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "createdByRole": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 128 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "publishedByUid": { "type": "string", "maxLength": 128 },
+        "publishedByName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "branchId", "title", "category", "content", "checklistItems", "status", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "ClinicalDocumentationTemplate": {
+      "title": "ClinicalDocumentationTemplate",
+      "description": "Versioned, Admin-managed structured consultation documentation templates with blank prompts only (never pre-filling clinical findings)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["General consultation", "Follow-up consultation", "Preventive check-up", "Chronic care review", "Procedure-related documentation"] },
+        "department": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "fields": { "type": "array" },
+        "optionalSections": { "type": "array" },
+        "version": { "type": "number" },
+        "versionHistory": { "type": "array" },
+        "active": { "type": "boolean" },
+        "nonFabricatedNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "code", "name", "category", "description", "fields", "optionalSections", "version", "versionHistory", "active", "nonFabricatedNotice", "createdAt", "createdByUid", "createdByName", "updatedAt", "updatedByUid", "updatedByName"]
     }
   },
   "firestore": {
@@ -5085,6 +5173,18 @@
     "/continuityIncidents/{incidentId}": {
       "schema": { "$ref": "#/entities/ContinuityIncidentRecord" },
       "description": "Sanitized operational business continuity incident register"
+    },
+    "/waitingRoomDisplayConfigs/{branchId}": {
+      "schema": { "$ref": "#/entities/WaitingRoomDisplayConfig" },
+      "description": "Admin-managed waiting room display privacy settings and sanitized clinic announcements"
+    },
+    "/patientVisitInstructions/{instructionId}": {
+      "schema": { "$ref": "#/entities/PatientVisitInstruction" },
+      "description": "Controlled pre-visit preparation instructions visible to patients only when Published"
+    },
+    "/clinicalDocumentationTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/ClinicalDocumentationTemplate" },
+      "description": "Versioned Admin-managed clinical documentation templates providing structured blank consultation prompts"
     }
   }
 }

@@ -429,6 +429,34 @@ import {
   ContinuityIncidentStatus,
   ContinuityIncidentRecord,
   BusinessContinuityDashboardSummary,
+  CrmPatientOverview,
+  CrmSegmentConfig,
+  CrmMessageTemplate,
+  CrmCampaignRecord,
+  CrmEngagementTask,
+  LoyaltyProgramConfig,
+  LoyaltyLedgerEntry,
+  CrmDashboardSummary,
+  CrmTemplateCategory,
+  CrmCampaignChannel,
+  CrmEngagementTaskCategory,
+  CrmFollowUpOutcome,
+  PatientJourneyTimeline,
+  WaitingRoomDisplayConfig,
+  WaitingRoomDisplayMode,
+  PatientVisitInstruction,
+  PatientInstructionCategory,
+  VisitCoordinationSummary,
+  PatientJourneyAnalytics,
+  PortalBookingConfirmationStatus,
+  ClinicalTemplateCategory,
+  ClinicalDocumentationTemplateField,
+  ClinicalDocumentationTemplate,
+  PharmacyAvailabilityHint,
+  DoctorWorkspaceSummary,
+  DoctorConsultationContext,
+  DoctorProductivityMetrics,
+  PrescriptionItem,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -574,6 +602,12 @@ import {
   INITIAL_DR_PLANS,
   INITIAL_RECOVERY_DRILLS,
   INITIAL_CONTINUITY_INCIDENTS,
+  INITIAL_CRM_SEGMENTS,
+  INITIAL_CRM_TEMPLATES,
+  INITIAL_CRM_CAMPAIGNS,
+  INITIAL_CRM_TASKS,
+  INITIAL_LOYALTY_CONFIG,
+  INITIAL_LOYALTY_LEDGER,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -941,6 +975,14 @@ import {
   listRecoveryDrillsFromFirestore,
   saveContinuityIncidentAtomicInFirestore,
   listContinuityIncidentsFromFirestore,
+  savePatientVisitInstructionInFirestore,
+  listPatientVisitInstructionsFromFirestore,
+  saveWaitingRoomDisplayConfigInFirestore,
+  listWaitingRoomDisplayConfigsFromFirestore,
+  confirmPortalAppointmentInFirestore,
+  requestAppointmentRescheduleInFirestore,
+  saveClinicalDocumentationTemplateInFirestore,
+  listClinicalDocumentationTemplatesFromFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -967,6 +1009,31 @@ import {
   projectBackupJobForActor,
   computeBusinessContinuityDashboard,
 } from '../lib/businessContinuity';
+import {
+  CrmActorContext,
+  assertCrmViewAccess,
+  assertCrmAdminGovernance,
+  assertCrmOperationalAccess,
+  assertNoClinicalDetailsInCrmText,
+  buildPatientCrmOverview,
+  evaluatePatientSegment,
+  filterAudienceForConsent,
+  computeSegmentMetrics,
+  createOrUpdateMessageTemplate,
+  createCampaignDraft,
+  submitCampaignForApproval,
+  approveCampaign,
+  cancelCampaign,
+  executeApprovedCampaign,
+  createEngagementTask,
+  recordContactAttempt,
+  computePatientLoyaltySummary,
+  updateLoyaltyConfig,
+  awardVisitLoyaltyPoints,
+  redeemLoyaltyPoints,
+  adjustLoyaltyPointsManual,
+  computeCrmDashboardSummary,
+} from '../lib/crmEngagement';
 import {
   PrivacyActorContext,
   canViewPrivacyModule,
@@ -1638,6 +1705,35 @@ import {
   computeVisitClosureDashboardMetrics,
   buildPatientPortalVisitSummaries,
 } from '../lib/visitClosure';
+import {
+  JourneyActorContext,
+  INITIAL_PATIENT_VISIT_INSTRUCTIONS,
+  buildPatientJourneyTimeline,
+  createPatientVisitInstructionDraft,
+  approveAndPublishPatientInstruction,
+  archivePatientInstruction,
+  createDefaultWaitingRoomDisplayConfig,
+  updateWaitingRoomDisplayConfig,
+  addOrUpdateWaitingRoomAnnouncement,
+  buildPortalRescheduleRequest,
+  confirmPortalBookingByStaff,
+  buildVisitCoordinationBoard,
+  evaluatePostVisitFeedbackEligibility,
+  computePatientJourneyAnalytics,
+} from '../lib/patientJourney';
+import {
+  DEFAULT_CLINICAL_DOC_TEMPLATES,
+  DoctorWorkspaceActor,
+  buildDoctorWorkspaceSnapshot,
+  buildConsultationClinicalContext,
+  confirmConsultationPatientIdentity,
+  createClinicalDocTemplate,
+  updateClinicalDocTemplate,
+  detectConsultationRevisionConflict,
+  rejectDraftPrescriptionByDoctor,
+  getPrescriptionMedicineAvailability,
+  computeDoctorProductivityMetrics,
+} from '../lib/doctorWorkspace';
 
 const DEFAULT_EXPENSE_POLICY: ExpenseApprovalPolicy = {
   autoApproveLimit: 1000,
@@ -2129,14 +2225,29 @@ interface DataContextType {
     updates: {
       vitals?: Consultation['vitals'];
       chiefComplaints?: string;
+      examinationNotes?: string;
       diagnosis?: string;
+      treatmentPlan?: string;
       clinicalNotes?: string;
       followUpDays?: number;
       prescriptions?: Consultation['prescriptions'];
       prescriptionStatus?: PrescriptionApprovalStatus;
+      rxReviewStatus?: Consultation['rxReviewStatus'];
+      rxRejection?: Consultation['rxRejection'];
+      documentationStatus?: Consultation['documentationStatus'];
+      templateId?: string;
+      templateName?: string;
+      templateVersion?: number;
+      structuredSections?: Record<string, string>;
+      startedAt?: string;
+      completedAt?: string;
       allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
     },
-    editReason: string
+    editReason: string,
+    options?: {
+      expectedRevisionNumber?: number;
+      expectedUpdatedAt?: string;
+    }
   ) => Promise<Consultation>;
   addExpense: (exp: Omit<Expense, 'id' | 'date'>, actorRole?: string) => Promise<Expense>;
   updateDraftExpense: (
@@ -5108,6 +5219,196 @@ interface DataContextType {
     addResponseAction?: string;
     resolutionReviewNotes?: string;
   }) => Promise<ContinuityIncidentRecord>;
+
+  // Phase 74: Clinic CRM, Patient Engagement & Loyalty Management
+  crmSegments: CrmSegmentConfig[];
+  crmTemplates: CrmMessageTemplate[];
+  crmCampaigns: CrmCampaignRecord[];
+  crmEngagementTasks: CrmEngagementTask[];
+  loyaltyConfig: LoyaltyProgramConfig;
+  loyaltyLedger: LoyaltyLedgerEntry[];
+  getPatientCrmOverviews: (branchScope?: string) => CrmPatientOverview[];
+  getCrmDashboardSummary: (branchScope?: string) => CrmDashboardSummary;
+  saveCrmMessageTemplate: (params: {
+    existingTemplateId?: string;
+    title: string;
+    category: CrmTemplateCategory;
+    language: 'en' | 'hi';
+    subjectTemplate?: string;
+    bodyTemplate: string;
+    changeNotes: string;
+  }) => Promise<CrmMessageTemplate>;
+  createCrmCampaignDraft: (params: {
+    name: string;
+    purpose: string;
+    segmentId: string;
+    templateId: string;
+    channel: CrmCampaignChannel;
+    branchScope: string;
+  }) => Promise<CrmCampaignRecord>;
+  submitCrmCampaignForReview: (campaignId: string) => Promise<CrmCampaignRecord>;
+  approveCrmCampaignAction: (params: {
+    campaignId: string;
+    approvalNotes: string;
+  }) => Promise<CrmCampaignRecord>;
+  cancelCrmCampaignAction: (params: {
+    campaignId: string;
+    reason: string;
+  }) => Promise<CrmCampaignRecord>;
+  executeCrmCampaignAction: (
+    campaignId: string
+  ) => Promise<{ campaign: CrmCampaignRecord; createdTasksCount: number }>;
+  createCrmEngagementTaskAction: (params: {
+    patientId: string;
+    branchId: string;
+    category: CrmEngagementTaskCategory;
+    priority?: 'Low' | 'Medium' | 'High' | 'Urgent';
+    dueDate: string;
+    assignedStaffUid: string;
+    assignedStaffName: string;
+    assignedStaffRole: StaffRole;
+    linkedAppointmentId?: string;
+    linkedFollowUpId?: string;
+    linkedFeedbackId?: string;
+    idempotencyKey?: string;
+  }) => Promise<CrmEngagementTask>;
+  recordCrmContactAttemptAction: (params: {
+    taskId: string;
+    channel: 'Phone Call' | 'In-Person Desk' | 'In-App Portal Note';
+    outcome: CrmFollowUpOutcome;
+    notes: string;
+  }) => Promise<CrmEngagementTask>;
+  updateLoyaltyConfigAction: (
+    newConfig: LoyaltyProgramConfig
+  ) => Promise<LoyaltyProgramConfig>;
+  awardLoyaltyPointsForVisit: (params: {
+    patientId: string;
+    visitId: string;
+    branchId: string;
+  }) => Promise<LoyaltyLedgerEntry>;
+  redeemLoyaltyPointsAction: (params: {
+    patientId: string;
+    branchId: string;
+    pointsToRedeem: number;
+    invoiceId?: string;
+  }) => Promise<LoyaltyLedgerEntry>;
+  adjustLoyaltyPointsManualAction: (params: {
+    patientId: string;
+    branchId: string;
+    pointsDelta: number;
+    reason: string;
+  }) => Promise<LoyaltyLedgerEntry>;
+  // Phase 75: Patient Journey, Digital Front Desk & Portal Experience
+  waitingRoomDisplayConfigs: WaitingRoomDisplayConfig[];
+  patientVisitInstructions: PatientVisitInstruction[];
+  getWaitingRoomDisplayConfigForBranch: (branchId?: string) => WaitingRoomDisplayConfig;
+  updateWaitingRoomPrivacyConfig: (params: {
+    branchId: string;
+    displayMode: WaitingRoomDisplayMode;
+    showDepartment?: boolean;
+    showRoomNumber?: boolean;
+  }) => Promise<WaitingRoomDisplayConfig>;
+  saveWaitingRoomAnnouncement: (params: {
+    branchId: string;
+    announcementId?: string;
+    title: string;
+    message: string;
+    active: boolean;
+  }) => Promise<WaitingRoomDisplayConfig>;
+  createPatientInstructionDraft: (params: {
+    branchId: string;
+    title: string;
+    category: PatientInstructionCategory;
+    department?: string;
+    doctorName?: string;
+    appointmentType?: AppointmentType;
+    content: string;
+    checklistItems: string[];
+  }) => Promise<PatientVisitInstruction>;
+  approvePublishPatientInstruction: (instructionId: string) => Promise<PatientVisitInstruction>;
+  archivePatientInstructionRecord: (instructionId: string) => Promise<PatientVisitInstruction>;
+  confirmPortalAppointmentBooking: (params: {
+    appointmentId: string;
+    decision: 'Confirmed' | 'Declined';
+    notes?: string;
+  }) => Promise<Appointment>;
+  requestPatientAppointmentReschedule: (params: {
+    appointmentId: string;
+    requestedDate: string;
+    requestedTime: string;
+    reason: string;
+  }) => Promise<Appointment>;
+  reviewPortalRescheduleRequest: (params: {
+    appointmentId: string;
+    decision: 'Approved' | 'Declined';
+    reviewNotes?: string;
+  }) => Promise<Appointment>;
+  getPatientJourneyTimeline: (appointmentId: string) => PatientJourneyTimeline | null;
+  getVisitCoordinationSummary: (params?: {
+    branchScope?: string;
+    date?: string;
+  }) => VisitCoordinationSummary;
+  getPatientJourneyAnalytics: (params: {
+    branchIds?: string[];
+    startDate: string;
+    endDate: string;
+  }) => PatientJourneyAnalytics;
+  checkPostVisitFeedbackEligibility: (
+    appointmentId: string
+  ) => ReturnType<typeof evaluatePostVisitFeedbackEligibility>;
+  // Phase 76: Doctor Productivity, Clinical Documentation & Consultation Workspace
+  clinicalDocTemplates: ClinicalDocumentationTemplate[];
+  createClinicalTemplate: (params: {
+    name: string;
+    category: ClinicalTemplateCategory;
+    description: string;
+    department?: string;
+    branchId?: string;
+    fields: ClinicalDocumentationTemplateField[];
+    optionalSections?: string[];
+  }) => Promise<ClinicalDocumentationTemplate>;
+  updateClinicalTemplate: (params: {
+    templateId: string;
+    name?: string;
+    description?: string;
+    fields?: ClinicalDocumentationTemplateField[];
+    optionalSections?: string[];
+    active?: boolean;
+    changeNote: string;
+  }) => Promise<ClinicalDocumentationTemplate>;
+  rejectConsultationPrescription: (params: {
+    consultationId: string;
+    rejectionReason: string;
+  }) => Promise<Consultation>;
+  confirmConsultationIdentity: (params: {
+    patientId: string;
+    confirmedPatientCodeOrId: string;
+    consultationId?: string;
+  }) => Promise<{
+    identityConfirmed: true;
+    identityConfirmedAt: string;
+    identityConfirmedByName: string;
+  }>;
+  getDoctorWorkspaceSnapshot: (params?: {
+    selectedBranchId?: string;
+    filterDoctorName?: string;
+    date?: string;
+  }) => DoctorWorkspaceSummary;
+  getDoctorConsultationContext: (params: {
+    patientId: string;
+    appointmentId?: string;
+    consultationId?: string;
+  }) => DoctorConsultationContext | null;
+  getDoctorProductivityMetrics: (params: {
+    startDate: string;
+    endDate: string;
+    selectedBranchId?: string;
+    doctorName?: string;
+  }) => DoctorProductivityMetrics;
+  getRxPharmacyAvailability: (params: {
+    items: Array<Pick<PrescriptionItem, 'medicineId' | 'medicineName'>>;
+    branchId?: string;
+  }) => PharmacyAvailabilityHint[];
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -6434,6 +6735,137 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [branches, backupPolicies, backupExecutionJobs, drPlans, recoveryDrills, continuityIncidents]
   );
 
+  // Phase 74: CRM, Engagement & Loyalty State
+  const [crmSegmentsRaw, setCrmSegmentsRaw] = useState<CrmSegmentConfig[]>(INITIAL_CRM_SEGMENTS);
+  const [crmTemplatesRaw, setCrmTemplatesRaw] = useState<CrmMessageTemplate[]>(INITIAL_CRM_TEMPLATES);
+  const [crmCampaignsRaw, setCrmCampaignsRaw] = useState<CrmCampaignRecord[]>(INITIAL_CRM_CAMPAIGNS);
+  const [crmTasksRaw, setCrmTasksRaw] = useState<CrmEngagementTask[]>(INITIAL_CRM_TASKS);
+  const [loyaltyConfigState, setLoyaltyConfigState] = useState<LoyaltyProgramConfig>(INITIAL_LOYALTY_CONFIG);
+  const [loyaltyLedgerRaw, setLoyaltyLedgerRaw] = useState<LoyaltyLedgerEntry[]>(INITIAL_LOYALTY_LEDGER);
+
+  const staffCrmActor = useMemo<CrmActorContext | null>(() => {
+    if (!currentUser || isPatientSession) return null;
+    if (currentUser.status && currentUser.status !== 'active') return null;
+    return {
+      uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.uid || currentUser.id,
+      name: currentUser.name || 'Clinic Staff',
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+    };
+  }, [currentUser, isPatientSession, firebaseUser, isDemoMode]);
+
+  const getPatientCrmOverviews = useCallback(
+    (branchScope?: string): CrmPatientOverview[] => {
+      return buildPatientCrmOverview({
+        patients,
+        appointments,
+        followUps,
+        consents: patientConsents,
+        preferences: patientCommPreferencesList,
+        feedbacks: patientFeedback,
+        loyaltyEntries: loyaltyLedgerRaw,
+        branchScope: branchScope || 'all',
+      });
+    },
+    [
+      patients,
+      appointments,
+      followUps,
+      patientConsents,
+      patientCommPreferencesList,
+      patientFeedback,
+      loyaltyLedgerRaw,
+    ]
+  );
+
+  const crmSegments = useMemo(() => {
+    if (!staffCrmActor) return [];
+    const overviews = getPatientCrmOverviews('all');
+    return crmSegmentsRaw
+      .filter((s) => s.branchScope === 'all' || canStaffAccessBranch(staffCrmActor as any, resolveRecordBranchId(s.branchScope)))
+      .map((s) => computeSegmentMetrics(s, overviews))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [crmSegmentsRaw, staffCrmActor, getPatientCrmOverviews]);
+
+  const crmTemplates = useMemo(() => {
+    if (!staffCrmActor) return [];
+    return [...crmTemplatesRaw].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [crmTemplatesRaw, staffCrmActor]);
+
+  const crmCampaigns = useMemo(() => {
+    if (!staffCrmActor) return [];
+    return crmCampaignsRaw
+      .filter((c) => c.branchScope === 'all' || canStaffAccessBranch(staffCrmActor as any, resolveRecordBranchId(c.branchScope)))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [crmCampaignsRaw, staffCrmActor]);
+
+  const crmEngagementTasks = useMemo(() => {
+    if (!staffCrmActor) return [];
+    return crmTasksRaw
+      .filter((t) => canStaffAccessBranch(staffCrmActor as any, resolveRecordBranchId(t.branchId)))
+      .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+  }, [crmTasksRaw, staffCrmActor]);
+
+  const loyaltyConfig = loyaltyConfigState;
+
+  const loyaltyLedger = useMemo(() => {
+    if (!staffCrmActor) return [];
+    return loyaltyLedgerRaw
+      .filter((l) => canStaffAccessBranch(staffCrmActor as any, resolveRecordBranchId(l.branchId)))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [loyaltyLedgerRaw, staffCrmActor]);
+
+  const getCrmDashboardSummary = useCallback(
+    (branchScope?: string): CrmDashboardSummary => {
+      const overviews = getPatientCrmOverviews(branchScope || 'all');
+      return computeCrmDashboardSummary({
+        branchScope: branchScope || 'all',
+        patients: overviews,
+        campaigns: crmCampaigns,
+        tasks: crmEngagementTasks,
+        loyaltyConfig,
+        loyaltyEntries: loyaltyLedger,
+      });
+    },
+    [getPatientCrmOverviews, crmCampaigns, crmEngagementTasks, loyaltyConfig, loyaltyLedger]
+  );
+
+  // Phase 75: Patient Journey, Display Config & Visit Preparation Instructions State
+  const [waitingRoomDisplayConfigs, setWaitingRoomDisplayConfigs] = useState<WaitingRoomDisplayConfig[]>([]);
+  const [patientVisitInstructionsRaw, setPatientVisitInstructionsRaw] = useState<PatientVisitInstruction[]>(
+    INITIAL_PATIENT_VISIT_INSTRUCTIONS
+  );
+  // Phase 76: Clinical Documentation Templates
+  const [clinicalDocTemplatesRaw, setClinicalDocTemplatesRaw] = useState<ClinicalDocumentationTemplate[]>(
+    DEFAULT_CLINICAL_DOC_TEMPLATES
+  );
+
+  const clinicalDocTemplates = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    if (currentUser.role === 'Admin') return clinicalDocTemplatesRaw;
+    return clinicalDocTemplatesRaw.filter(
+      (tmpl) =>
+        tmpl.active &&
+        (!tmpl.branchId ||
+          tmpl.branchId === 'all' ||
+          canStaffAccessBranch(currentUser, resolveRecordBranchId(tmpl.branchId)))
+    );
+  }, [currentUser, isPatientSession, clinicalDocTemplatesRaw]);
+
+  const patientVisitInstructions = useMemo(() => {
+    if (isPatientSession) {
+      return patientVisitInstructionsRaw.filter((ins) => ins.status === 'Published');
+    }
+    if (!currentUser) return [];
+    if (currentUser.role === 'Admin') return patientVisitInstructionsRaw;
+    return patientVisitInstructionsRaw.filter((ins) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(ins.branchId))
+    );
+  }, [isPatientSession, currentUser, patientVisitInstructionsRaw]);
+
+
   const getPrivacyDashboardSummary = useCallback(
     (branchId?: string): DataPrivacyDashboardSummary => {
       return computeDataPrivacyDashboardSummary({
@@ -7216,6 +7648,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 );
                 setPatientScopedDataRequestsRaw(scoped.dataRequests);
                 setPatientScopedDisclosuresRaw(scoped.disclosures);
+                if (scoped.visitInstructions && scoped.visitInstructions.length > 0) {
+                  setPatientVisitInstructionsRaw(scoped.visitInstructions);
+                }
               }
             } else {
               setMyPatientRecord(null);
@@ -7934,6 +8369,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteDrPlans,
           remoteRecoveryDrills,
           remoteContinuityIncidents,
+          remoteVisitInstructions,
+          remoteWaitingDisplayConfigs,
+          remoteClinicalTemplates,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -8125,6 +8563,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           listDrPlansFromFirestore({ maxRecords: 100 }).catch(() => []),
           listRecoveryDrillsFromFirestore({ maxRecords: 150 }).catch(() => []),
           listContinuityIncidentsFromFirestore({ maxRecords: 200 }).catch(() => []),
+          listPatientVisitInstructionsFromFirestore({ maxRecords: 150 }).catch(() => []),
+          listWaitingRoomDisplayConfigsFromFirestore().catch(() => []),
+          listClinicalDocumentationTemplatesFromFirestore(100).catch(() => []),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -8337,6 +8778,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setDrPlansRaw(remoteDrPlans);
           setRecoveryDrillsRaw(remoteRecoveryDrills);
           setContinuityIncidentsRaw(remoteContinuityIncidents);
+          if (remoteVisitInstructions.length > 0) {
+            setPatientVisitInstructionsRaw(remoteVisitInstructions);
+          }
+          if (remoteWaitingDisplayConfigs.length > 0) {
+            setWaitingRoomDisplayConfigs(remoteWaitingDisplayConfigs);
+          }
+          if (remoteClinicalTemplates.length > 0) {
+            setClinicalDocTemplatesRaw(remoteClinicalTemplates);
+          }
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -8777,6 +9227,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteDrPlans,
         remoteRecoveryDrills,
         remoteContinuityIncidents,
+        remoteVisitInstructions,
+        remoteWaitingDisplayConfigs,
+        remoteClinicalTemplates,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -8878,6 +9331,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         listDrPlansFromFirestore({ maxRecords: 100 }).catch(() => []),
         listRecoveryDrillsFromFirestore({ maxRecords: 150 }).catch(() => []),
         listContinuityIncidentsFromFirestore({ maxRecords: 200 }).catch(() => []),
+        listPatientVisitInstructionsFromFirestore({ maxRecords: 150 }).catch(() => []),
+        listWaitingRoomDisplayConfigsFromFirestore().catch(() => []),
+        listClinicalDocumentationTemplatesFromFirestore(100).catch(() => []),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -9022,6 +9478,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setDrPlansRaw(remoteDrPlans);
       setRecoveryDrillsRaw(remoteRecoveryDrills);
       setContinuityIncidentsRaw(remoteContinuityIncidents);
+      if (remoteVisitInstructions.length > 0) {
+        setPatientVisitInstructionsRaw(remoteVisitInstructions);
+      }
+      if (remoteWaitingDisplayConfigs.length > 0) {
+        setWaitingRoomDisplayConfigs(remoteWaitingDisplayConfigs);
+      }
+      if (remoteClinicalTemplates.length > 0) {
+        setClinicalDocTemplatesRaw(remoteClinicalTemplates);
+      }
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -17561,6 +18026,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             time: normalizedTime,
             tokenNumber: assignedToken,
             status: initialStatus,
+            confirmationStatus: data.confirmationStatus || 'Confirmed',
+            createdAt: nowIso,
             durationMinutes: duration,
             branchId: targetBranchId,
           });
@@ -17630,6 +18097,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       time: normalizedTime,
       tokenNumber: assignedToken,
       status: resolvedInitialStatus,
+      confirmationStatus: data.confirmationStatus || 'Confirmed',
+      createdAt: nowIso,
       durationMinutes: duration,
       branchId: targetBranchId,
     });
@@ -18584,17 +19053,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }).catch(() => {});
   };
 
+  const getWaitingRoomDisplayConfigForBranch = useCallback(
+    (branchId?: string): WaitingRoomDisplayConfig => {
+      const targetBranchId = branchId || activeBranchId || DEFAULT_BRANCH_ID;
+      return (
+        waitingRoomDisplayConfigs.find((c) => c.branchId === targetBranchId) ||
+        createDefaultWaitingRoomDisplayConfig(targetBranchId)
+      );
+    },
+    [waitingRoomDisplayConfigs, activeBranchId]
+  );
+
   const syncZeroPiiWaitingRoomDisplay = (
     nextAppointments: Appointment[],
     branchId: string,
     date: string
   ) => {
     const branchObj = branches.find((b) => b.id === branchId);
+    const displayConfig = getWaitingRoomDisplayConfigForBranch(branchId);
     const projection = buildPrivacySafeWaitingRoomDisplay({
       appointments: nextAppointments,
       branchId,
       branchName: branchObj?.name || branchId,
       date,
+      config: displayConfig,
     });
     if (firebaseUser && !isDemoMode) {
       syncWaitingRoomDisplayInFirestore(projection).catch(() => {});
@@ -18993,6 +19475,48 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         branchCode: branchObj?.code,
         roomNumber: updatedAppointment.assignedRoomNumber,
       });
+      if (updatedAppointment.patientUid) {
+        const safeMsg = buildPrivacySafePatientNotificationText(
+          `Token #${updatedAppointment.tokenNumber} Called`,
+          updatedAppointment.assignedRoomNumber
+            ? `Your queue Token #${updatedAppointment.tokenNumber} has been called to ${updatedAppointment.assignedRoomNumber}.`
+            : `Your queue Token #${updatedAppointment.tokenNumber} has been called for consultation.`
+        );
+        createNotification({
+          recipientUid: updatedAppointment.patientUid,
+          title: safeMsg.title,
+          message: safeMsg.message,
+          type: 'queue_token_called',
+          category: 'appointments',
+          relatedRecordId: appointmentId,
+        }).catch(() => {});
+      }
+    } else if (actionKind === 'paused') {
+      dispatchSafeReceptionNotification({
+        type: 'queue_token_paused',
+        appointment: updatedAppointment,
+        branchCode: branchObj?.code,
+      });
+      if (updatedAppointment.patientUid) {
+        const safeMsg = buildPrivacySafePatientNotificationText(
+          `Token #${updatedAppointment.tokenNumber} Temporarily Paused`,
+          `Your queue Token #${updatedAppointment.tokenNumber} is temporarily paused at Reception. Please contact the front desk when ready.`
+        );
+        createNotification({
+          recipientUid: updatedAppointment.patientUid,
+          title: safeMsg.title,
+          message: safeMsg.message,
+          type: 'queue_token_paused',
+          category: 'appointments',
+          relatedRecordId: appointmentId,
+        }).catch(() => {});
+      }
+    } else if (actionKind === 'resumed') {
+      dispatchSafeReceptionNotification({
+        type: 'queue_token_resumed',
+        appointment: updatedAppointment,
+        branchCode: branchObj?.code,
+      });
     } else if (actionKind === 'no_show') {
       dispatchSafeReceptionNotification({
         type: 'patient_no_show',
@@ -19042,12 +19566,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const getWaitingRoomDisplay: DataContextType['getWaitingRoomDisplay'] = (params) => {
     const branchId = params?.branchId || activeBranchId || DEFAULT_BRANCH_ID;
     const branchObj = branches.find((b) => b.id === branchId);
+    const displayConfig = getWaitingRoomDisplayConfigForBranch(branchId);
     return buildPrivacySafeWaitingRoomDisplay({
       appointments,
       branchId,
       branchName: branchObj?.name || branchId,
       date: params?.date || getClinicToday(),
       department: params?.department,
+      config: displayConfig,
     });
   };
 
@@ -29987,6 +30513,1417 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ]
     );
 
+  // Phase 74: CRM, Engagement & Loyalty Action Callbacks (after logAction)
+  const saveCrmMessageTemplate = useCallback(
+    async (params: {
+      existingTemplateId?: string;
+      title: string;
+      category: CrmTemplateCategory;
+      language: 'en' | 'hi';
+      subjectTemplate?: string;
+      bodyTemplate: string;
+      changeNotes: string;
+    }): Promise<CrmMessageTemplate> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Admin',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const existing = params.existingTemplateId
+        ? crmTemplatesRaw.find((t) => t.id === params.existingTemplateId) || null
+        : null;
+
+      const updated = createOrUpdateMessageTemplate({
+        existing,
+        title: params.title,
+        category: params.category,
+        language: params.language,
+        subjectTemplate: params.subjectTemplate,
+        bodyTemplate: params.bodyTemplate,
+        changeNotes: params.changeNotes,
+        actor: actor as any,
+      });
+
+      setCrmTemplatesRaw((prev) =>
+        existing ? prev.map((t) => (t.id === updated.id ? updated : t)) : [updated, ...prev]
+      );
+      await logAction(
+        existing ? 'CRM_TEMPLATE_UPDATED' : 'CRM_TEMPLATE_CREATED',
+        'crm',
+        `Saved CRM message template "${updated.title}" (v${updated.version}).`,
+        actor.name,
+        { targetId: updated.templateCode }
+      );
+      return updated;
+    },
+    [staffCrmActor, currentUser, crmTemplatesRaw, logAction]
+  );
+
+  const createCrmCampaignDraft = useCallback(
+    async (params: {
+      name: string;
+      purpose: string;
+      segmentId: string;
+      templateId: string;
+      channel: CrmCampaignChannel;
+      branchScope: string;
+    }): Promise<CrmCampaignRecord> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Admin',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const segment = crmSegmentsRaw.find((s) => s.id === params.segmentId);
+      if (!segment) throw new Error('Selected engagement segment not found.');
+      const template = crmTemplatesRaw.find((t) => t.id === params.templateId);
+      if (!template) throw new Error('Selected message template not found.');
+
+      const overviews = getPatientCrmOverviews(params.branchScope);
+      const draft = createCampaignDraft({
+        name: params.name,
+        purpose: params.purpose,
+        segment,
+        template,
+        channel: params.channel,
+        branchScope: params.branchScope,
+        allPatients: overviews,
+        actor: actor as any,
+      });
+
+      setCrmCampaignsRaw((prev) => [draft, ...prev]);
+      await logAction(
+        'CRM_CAMPAIGN_DRAFTED',
+        'crm',
+        `Drafted communication campaign "${draft.name}" targeting segment "${draft.segmentName}".`,
+        actor.name,
+        { targetId: draft.campaignCode }
+      );
+      return draft;
+    },
+    [staffCrmActor, currentUser, crmSegmentsRaw, crmTemplatesRaw, getPatientCrmOverviews, logAction]
+  );
+
+  const submitCrmCampaignForReview = useCallback(
+    async (campaignId: string): Promise<CrmCampaignRecord> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Admin',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const target = crmCampaignsRaw.find((c) => c.id === campaignId);
+      if (!target) throw new Error('Campaign not found.');
+
+      const submitted = submitCampaignForApproval({
+        campaign: target,
+        actor: actor as any,
+      });
+
+      setCrmCampaignsRaw((prev) => prev.map((c) => (c.id === submitted.id ? submitted : c)));
+      await logAction(
+        'CRM_CAMPAIGN_SUBMITTED',
+        'crm',
+        `Submitted campaign ${submitted.campaignCode} for admin approval.`,
+        actor.name,
+        { targetId: submitted.campaignCode }
+      );
+      return submitted;
+    },
+    [staffCrmActor, currentUser, crmCampaignsRaw, logAction]
+  );
+
+  const approveCrmCampaignAction = useCallback(
+    async (params: { campaignId: string; approvalNotes: string }): Promise<CrmCampaignRecord> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Admin',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const target = crmCampaignsRaw.find((c) => c.id === params.campaignId);
+      if (!target) throw new Error('Campaign not found.');
+
+      const approved = approveCampaign({
+        campaign: target,
+        approvalNotes: params.approvalNotes,
+        actor: actor as any,
+      });
+
+      setCrmCampaignsRaw((prev) => prev.map((c) => (c.id === approved.id ? approved : c)));
+      await logAction(
+        'CRM_CAMPAIGN_APPROVED',
+        'crm',
+        `Approved communication campaign ${approved.campaignCode}.`,
+        actor.name,
+        { targetId: approved.campaignCode }
+      );
+      return approved;
+    },
+    [staffCrmActor, currentUser, crmCampaignsRaw, logAction]
+  );
+
+  const cancelCrmCampaignAction = useCallback(
+    async (params: { campaignId: string; reason: string }): Promise<CrmCampaignRecord> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Admin',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const target = crmCampaignsRaw.find((c) => c.id === params.campaignId);
+      if (!target) throw new Error('Campaign not found.');
+
+      const cancelled = cancelCampaign({
+        campaign: target,
+        reason: params.reason,
+        actor: actor as any,
+      });
+
+      setCrmCampaignsRaw((prev) => prev.map((c) => (c.id === cancelled.id ? cancelled : c)));
+      await logAction(
+        'CRM_CAMPAIGN_CANCELLED',
+        'crm',
+        `Cancelled campaign ${cancelled.campaignCode}.`,
+        actor.name,
+        { targetId: cancelled.campaignCode }
+      );
+      return cancelled;
+    },
+    [staffCrmActor, currentUser, crmCampaignsRaw, logAction]
+  );
+
+  const executeCrmCampaignAction = useCallback(
+    async (campaignId: string): Promise<{ campaign: CrmCampaignRecord; createdTasksCount: number }> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Admin',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const target = crmCampaignsRaw.find((c) => c.id === campaignId);
+      if (!target) throw new Error('Campaign not found.');
+
+      const overviews = getPatientCrmOverviews(target.branchScope);
+      const res = executeApprovedCampaign({
+        campaign: target,
+        allPatients: overviews,
+        existingTasks: crmTasksRaw,
+        actor: actor as any,
+      });
+
+      setCrmCampaignsRaw((prev) => prev.map((c) => (c.id === res.completedCampaign.id ? res.completedCampaign : c)));
+      if (res.generatedTasks.length > 0) {
+        setCrmTasksRaw((prev) => [...res.generatedTasks, ...prev]);
+      }
+
+      await logAction(
+        'CRM_CAMPAIGN_EXECUTED',
+        'crm',
+        `Executed campaign ${res.completedCampaign.campaignCode}: created ${res.generatedTasks.length} internal outreach tasks (consent skipped: ${res.skippedDueToConsentCount}).`,
+        actor.name,
+        { targetId: res.completedCampaign.campaignCode }
+      );
+
+      return {
+        campaign: res.completedCampaign,
+        createdTasksCount: res.generatedTasks.length,
+      };
+    },
+    [staffCrmActor, currentUser, crmCampaignsRaw, getPatientCrmOverviews, crmTasksRaw, logAction]
+  );
+
+  const createCrmEngagementTaskAction = useCallback(
+    async (params: {
+      patientId: string;
+      branchId: string;
+      category: CrmEngagementTaskCategory;
+      priority?: 'Low' | 'Medium' | 'High' | 'Urgent';
+      dueDate: string;
+      assignedStaffUid: string;
+      assignedStaffName: string;
+      assignedStaffRole: StaffRole;
+      linkedAppointmentId?: string;
+      linkedFollowUpId?: string;
+      linkedFeedbackId?: string;
+      idempotencyKey?: string;
+    }): Promise<CrmEngagementTask> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+      if (!pat) throw new Error('Patient profile not found.');
+
+      const task = createEngagementTask({
+        patientId: pat.id,
+        patientName: pat.name,
+        patientCode: pat.patientId,
+        branchId: params.branchId,
+        category: params.category,
+        priority: params.priority,
+        dueDate: params.dueDate,
+        assignedStaffUid: params.assignedStaffUid,
+        assignedStaffName: params.assignedStaffName,
+        assignedStaffRole: params.assignedStaffRole,
+        linkedAppointmentId: params.linkedAppointmentId,
+        linkedFollowUpId: params.linkedFollowUpId,
+        linkedFeedbackId: params.linkedFeedbackId,
+        idempotencyKey: params.idempotencyKey,
+        existingTasks: crmTasksRaw,
+        actor: actor as any,
+      });
+
+      setCrmTasksRaw((prev) => [task, ...prev]);
+      await logAction(
+        'CRM_TASK_CREATED',
+        'crm',
+        `Created CRM engagement task ${task.taskCode} for patient ${pat.name}.`,
+        actor.name,
+        { targetId: task.taskCode }
+      );
+      return task;
+    },
+    [staffCrmActor, currentUser, patients, crmTasksRaw, logAction]
+  );
+
+  const recordCrmContactAttemptAction = useCallback(
+    async (params: {
+      taskId: string;
+      channel: 'Phone Call' | 'In-Person Desk' | 'In-App Portal Note';
+      outcome: CrmFollowUpOutcome;
+      notes: string;
+    }): Promise<CrmEngagementTask> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const task = crmTasksRaw.find((t) => t.id === params.taskId);
+      if (!task) throw new Error('Engagement task not found.');
+
+      const updated = recordContactAttempt({
+        task,
+        channel: params.channel,
+        outcome: params.outcome,
+        notes: params.notes,
+        actor: actor as any,
+      });
+
+      setCrmTasksRaw((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      await logAction(
+        'CRM_CONTACT_RECORDED',
+        'crm',
+        `Recorded contact attempt on task ${updated.taskCode} (Outcome: ${updated.outcome}).`,
+        actor.name,
+        { targetId: updated.taskCode }
+      );
+      return updated;
+    },
+    [staffCrmActor, currentUser, crmTasksRaw, logAction]
+  );
+
+  const updateLoyaltyConfigAction = useCallback(
+    async (newConfig: LoyaltyProgramConfig): Promise<LoyaltyProgramConfig> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Admin',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const updated = updateLoyaltyConfig({
+        config: newConfig,
+        actor: actor as any,
+      });
+
+      setLoyaltyConfigState(updated);
+      await logAction(
+        'LOYALTY_CONFIG_UPDATED',
+        'crm',
+        `Updated loyalty programme configuration (${updated.programName}, enabled=${updated.enabled}).`,
+        actor.name
+      );
+      return updated;
+    },
+    [staffCrmActor, currentUser, logAction]
+  );
+
+  const awardLoyaltyPointsForVisit = useCallback(
+    async (params: { patientId: string; visitId: string; branchId: string }): Promise<LoyaltyLedgerEntry> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+      if (!pat) throw new Error('Patient not found.');
+
+      const entry = awardVisitLoyaltyPoints({
+        patientId: pat.id,
+        patientName: pat.name,
+        branchId: params.branchId,
+        visitId: params.visitId,
+        config: loyaltyConfigState,
+        existingEntries: loyaltyLedgerRaw,
+        actor: actor as any,
+      });
+
+      setLoyaltyLedgerRaw((prev) => [entry, ...prev]);
+      await logAction(
+        'LOYALTY_POINTS_AWARDED',
+        'crm',
+        `Awarded ${entry.pointsDelta} loyalty points to patient ${pat.name} (Visit: ${params.visitId}).`,
+        actor.name,
+        { targetId: entry.entryCode }
+      );
+      return entry;
+    },
+    [staffCrmActor, currentUser, patients, loyaltyConfigState, loyaltyLedgerRaw, logAction]
+  );
+
+  const redeemLoyaltyPointsAction = useCallback(
+    async (params: {
+      patientId: string;
+      branchId: string;
+      pointsToRedeem: number;
+      invoiceId?: string;
+    }): Promise<LoyaltyLedgerEntry> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Staff',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+      if (!pat) throw new Error('Patient not found.');
+
+      const entry = redeemLoyaltyPoints({
+        patientId: pat.id,
+        patientName: pat.name,
+        branchId: params.branchId,
+        pointsToRedeem: params.pointsToRedeem,
+        invoiceId: params.invoiceId,
+        config: loyaltyConfigState,
+        existingEntries: loyaltyLedgerRaw,
+        actor: actor as any,
+      });
+
+      setLoyaltyLedgerRaw((prev) => [entry, ...prev]);
+      await logAction(
+        'LOYALTY_POINTS_REDEEMED',
+        'crm',
+        `Redeemed ${Math.abs(entry.pointsDelta)} loyalty points for patient ${pat.name}.`,
+        actor.name,
+        { targetId: entry.entryCode }
+      );
+      return entry;
+    },
+    [staffCrmActor, currentUser, patients, loyaltyConfigState, loyaltyLedgerRaw, logAction]
+  );
+
+  const adjustLoyaltyPointsManualAction = useCallback(
+    async (params: {
+      patientId: string;
+      branchId: string;
+      pointsDelta: number;
+      reason: string;
+    }): Promise<LoyaltyLedgerEntry> => {
+      const actor = staffCrmActor || {
+        uid: currentUser?.id || 'admin-1',
+        name: currentUser?.name || 'Clinic Admin',
+        role: currentUser?.role || 'Admin',
+        status: 'active',
+      };
+      const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+      if (!pat) throw new Error('Patient not found.');
+
+      const entry = adjustLoyaltyPointsManual({
+        patientId: pat.id,
+        patientName: pat.name,
+        branchId: params.branchId,
+        pointsDelta: params.pointsDelta,
+        reason: params.reason,
+        existingEntries: loyaltyLedgerRaw,
+        actor: actor as any,
+      });
+
+      setLoyaltyLedgerRaw((prev) => [entry, ...prev]);
+      await logAction(
+        'LOYALTY_POINTS_ADJUSTED',
+        'crm',
+        `Manually adjusted patient ${pat.name} loyalty points by ${params.pointsDelta} (Reason: ${params.reason}).`,
+        actor.name,
+        { targetId: entry.entryCode }
+      );
+      return entry;
+    },
+    [staffCrmActor, currentUser, patients, loyaltyLedgerRaw, logAction]
+  );
+
+  // =========================================================================
+  // PHASE 75: PATIENT JOURNEY, DIGITAL FRONT DESK & PORTAL EXPERIENCE
+  // =========================================================================
+
+  const buildJourneyActor = useCallback((): JourneyActorContext => {
+    if (isPatientSession && patientAccount) {
+      return {
+        uid: firebaseUser?.uid || patientAccount.uid,
+        name: patientAccount.name || 'Patient',
+        role: 'Patient',
+        status: patientAccount.status,
+        linkedPatientDocId: patientAccount.linkedPatientDocId || undefined,
+        linkedPatientCode: patientAccount.linkedPatientId || undefined,
+      };
+    }
+    if (!currentUser) {
+      throw new Error('Authentication required.');
+    }
+    return {
+      uid: firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.uid || currentUser.id,
+      name: currentUser.name || 'Clinic Staff',
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+    };
+  }, [isPatientSession, patientAccount, currentUser, firebaseUser, isDemoMode]);
+
+  const updateWaitingRoomPrivacyConfig: DataContextType['updateWaitingRoomPrivacyConfig'] = useCallback(
+    async ({ branchId, displayMode, showDepartment, showRoomNumber }) => {
+      assertOnlineForLiveWrite('update waiting room display configuration');
+      const actor = buildJourneyActor();
+      const current = getWaitingRoomDisplayConfigForBranch(branchId);
+      const updated = updateWaitingRoomDisplayConfig({
+        currentConfig: current,
+        actor,
+        displayMode,
+        showDepartment,
+        showRoomNumber,
+      });
+      if (firebaseUser && !isDemoMode) {
+        await saveWaitingRoomDisplayConfigInFirestore(updated);
+      }
+      setWaitingRoomDisplayConfigs((prev) => [
+        updated,
+        ...prev.filter((c) => c.branchId !== updated.branchId),
+      ]);
+      const branchObj = branches.find((b) => b.id === updated.branchId);
+      const todayIso = getClinicToday();
+      const projection = buildPrivacySafeWaitingRoomDisplay({
+        appointments,
+        branchId: updated.branchId,
+        branchName: branchObj?.name || updated.branchId,
+        date: todayIso,
+        config: updated,
+      });
+      if (firebaseUser && !isDemoMode) {
+        syncWaitingRoomDisplayInFirestore(projection).catch(() => {});
+      }
+      await logAction(
+        'WAITING_DISPLAY_CONFIG_UPDATED',
+        'Appointments',
+        `Updated Waiting Room Display mode for ${updated.branchId} to ${updated.displayMode}.`,
+        actor.name,
+        { targetId: updated.branchId }
+      );
+      return updated;
+    },
+    [
+      buildJourneyActor,
+      getWaitingRoomDisplayConfigForBranch,
+      firebaseUser,
+      isDemoMode,
+      branches,
+      appointments,
+      logAction,
+    ]
+  );
+
+  const saveWaitingRoomAnnouncement: DataContextType['saveWaitingRoomAnnouncement'] = useCallback(
+    async ({ branchId, announcementId, title, message, active }) => {
+      assertOnlineForLiveWrite('save waiting room announcement');
+      const actor = buildJourneyActor();
+      const current = getWaitingRoomDisplayConfigForBranch(branchId);
+      const updated = addOrUpdateWaitingRoomAnnouncement({
+        currentConfig: current,
+        actor,
+        announcementId,
+        title,
+        message,
+        active,
+      });
+      if (firebaseUser && !isDemoMode) {
+        await saveWaitingRoomDisplayConfigInFirestore(updated);
+      }
+      setWaitingRoomDisplayConfigs((prev) => [
+        updated,
+        ...prev.filter((c) => c.branchId !== updated.branchId),
+      ]);
+      const branchObj = branches.find((b) => b.id === updated.branchId);
+      const projection = buildPrivacySafeWaitingRoomDisplay({
+        appointments,
+        branchId: updated.branchId,
+        branchName: branchObj?.name || updated.branchId,
+        date: getClinicToday(),
+        config: updated,
+      });
+      if (firebaseUser && !isDemoMode) {
+        syncWaitingRoomDisplayInFirestore(projection).catch(() => {});
+      }
+      await logAction(
+        'WAITING_DISPLAY_ANNOUNCEMENT_SAVED',
+        'Appointments',
+        `Saved general waiting room announcement "${title.trim().slice(0, 60)}" for ${updated.branchId}.`,
+        actor.name,
+        { targetId: updated.branchId }
+      );
+      return updated;
+    },
+    [
+      buildJourneyActor,
+      getWaitingRoomDisplayConfigForBranch,
+      firebaseUser,
+      isDemoMode,
+      branches,
+      appointments,
+      logAction,
+    ]
+  );
+
+  const createPatientInstructionDraft: DataContextType['createPatientInstructionDraft'] = useCallback(
+    async (params) => {
+      assertOnlineForLiveWrite('create patient instruction draft');
+      const actor = buildJourneyActor();
+      const created = createPatientVisitInstructionDraft({
+        ...params,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode) {
+        await savePatientVisitInstructionInFirestore(created);
+      }
+      setPatientVisitInstructionsRaw((prev) => [created, ...prev]);
+      await logAction(
+        'PATIENT_INSTRUCTION_DRAFTED',
+        'Appointments',
+        `Created patient visit instruction draft "${created.title}".`,
+        actor.name,
+        { targetId: created.id }
+      );
+      return created;
+    },
+    [buildJourneyActor, rolePermissions, firebaseUser, isDemoMode, logAction]
+  );
+
+  const approvePublishPatientInstruction: DataContextType['approvePublishPatientInstruction'] = useCallback(
+    async (instructionId) => {
+      assertOnlineForLiveWrite('approve and publish patient instruction');
+      const actor = buildJourneyActor();
+      const target = patientVisitInstructionsRaw.find((i) => i.id === instructionId);
+      if (!target) {
+        throw new Error('Patient visit instruction record not found.');
+      }
+      const published = approveAndPublishPatientInstruction({
+        instruction: target,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode) {
+        await savePatientVisitInstructionInFirestore(published);
+      }
+      setPatientVisitInstructionsRaw((prev) =>
+        prev.map((i) => (i.id === instructionId ? published : i))
+      );
+      await logAction(
+        'PATIENT_INSTRUCTION_PUBLISHED',
+        'Appointments',
+        `Approved and published patient visit instruction "${published.title}".`,
+        actor.name,
+        { targetId: published.id }
+      );
+      return published;
+    },
+    [buildJourneyActor, patientVisitInstructionsRaw, firebaseUser, isDemoMode, logAction]
+  );
+
+  const archivePatientInstructionRecord: DataContextType['archivePatientInstructionRecord'] = useCallback(
+    async (instructionId) => {
+      assertOnlineForLiveWrite('archive patient instruction');
+      const actor = buildJourneyActor();
+      const target = patientVisitInstructionsRaw.find((i) => i.id === instructionId);
+      if (!target) {
+        throw new Error('Patient visit instruction record not found.');
+      }
+      const archived = archivePatientInstruction({
+        instruction: target,
+        actor,
+      });
+      if (firebaseUser && !isDemoMode) {
+        await savePatientVisitInstructionInFirestore(archived);
+      }
+      setPatientVisitInstructionsRaw((prev) =>
+        prev.map((i) => (i.id === instructionId ? archived : i))
+      );
+      await logAction(
+        'PATIENT_INSTRUCTION_ARCHIVED',
+        'Appointments',
+        `Archived patient visit instruction "${archived.title}".`,
+        actor.name,
+        { targetId: archived.id }
+      );
+      return archived;
+    },
+    [buildJourneyActor, patientVisitInstructionsRaw, firebaseUser, isDemoMode, logAction]
+  );
+
+  const confirmPortalAppointmentBooking: DataContextType['confirmPortalAppointmentBooking'] = useCallback(
+    async ({ appointmentId, decision, notes }) => {
+      assertOnlineForLiveWrite('confirm portal appointment booking');
+      const actor = buildJourneyActor();
+      const target = appointments.find((a) => a.id === appointmentId);
+      if (!target) {
+        throw new Error('Appointment record not found.');
+      }
+      const patch = confirmPortalBookingByStaff({
+        appointment: target,
+        actor,
+        decision,
+        notes,
+        roleMatrix: rolePermissions,
+      });
+      const updatedAppointment: Appointment = {
+        ...target,
+        ...patch,
+      };
+      if (decision === 'Declined') {
+        await updateAppointmentStatus(appointmentId, 'Cancelled', {
+          confirmationStatus: 'Declined',
+          confirmedAt: patch.confirmedAt,
+          confirmedByUid: patch.confirmedByUid,
+          confirmedByName: patch.confirmedByName,
+          cancellationReason: notes?.trim() || 'Booking request declined by clinic reception',
+        });
+      } else {
+        if (firebaseUser && !isDemoMode) {
+          await confirmPortalAppointmentInFirestore({
+            appointmentId,
+            confirmationStatus: 'Confirmed',
+            confirmedAt: patch.confirmedAt!,
+            confirmedByUid: patch.confirmedByUid!,
+            confirmedByName: patch.confirmedByName!,
+          });
+        }
+        setAppointments((prev) =>
+          prev.map((a) => (a.id === appointmentId ? updatedAppointment : a))
+        );
+      }
+      if (target.patientUid) {
+        const safeMsg = buildPrivacySafePatientNotificationText(
+          decision === 'Confirmed' ? 'Appointment Confirmed' : 'Booking Request Declined',
+          decision === 'Confirmed'
+            ? `Your appointment with ${target.doctorName} on ${target.date} at ${target.time} (Token #${target.tokenNumber}) is confirmed by clinic reception.`
+            : `Your appointment request for ${target.date} (${target.time}) could not be confirmed${notes ? `: ${notes}` : '.'}`
+        );
+        createNotification({
+          recipientUid: target.patientUid,
+          title: safeMsg.title,
+          message: safeMsg.message,
+          type: decision === 'Confirmed' ? 'upcoming_appointment' : 'appointment_cancelled',
+          category: 'appointments',
+          relatedRecordId: appointmentId,
+        }).catch(() => {});
+      }
+      await logAction(
+        decision === 'Confirmed' ? 'PORTAL_BOOKING_CONFIRMED' : 'PORTAL_BOOKING_DECLINED',
+        'Appointments',
+        `${decision} portal booking Token #${target.tokenNumber} (${target.date} ${target.time}).`,
+        actor.name,
+        { targetId: appointmentId }
+      );
+      return updatedAppointment;
+    },
+    [buildJourneyActor, appointments, rolePermissions, firebaseUser, isDemoMode, logAction]
+  );
+
+  const requestPatientAppointmentReschedule: DataContextType['requestPatientAppointmentReschedule'] =
+    useCallback(
+      async ({ appointmentId, requestedDate, requestedTime, reason }) => {
+        assertOnlineForLiveWrite('request appointment reschedule');
+        if (!isPatientActiveLinked || !patientAccount || !myPatientRecord) {
+          throw new Error('Verified active patient session required.');
+        }
+        const target = patientScopedAppointments.find((a) => a.id === appointmentId);
+        if (!target) {
+          throw new Error('Appointment not found.');
+        }
+        const docMeta = resolveDoctorMeta(target.doctorName, target.doctorId);
+        const rescheduleReq = buildPortalRescheduleRequest({
+          appointment: target,
+          linkedPatientDocId: myPatientRecord.id,
+          linkedPatientCode: myPatientRecord.patientId,
+          requestedDate,
+          requestedTime,
+          reason,
+          todayIso: getClinicToday(),
+          doctors,
+          clinicSettings,
+          appointments: isDemoPatient ? appointments : patientScopedAppointments,
+        });
+        if (docMeta.docSetting) {
+          const { slots, closedReason } = computeDoctorAvailableSlots({
+            doctor: docMeta.docSetting,
+            date: rescheduleReq.requestedDate,
+            clinicSettings,
+            appointments: (isDemoPatient ? appointments : patientScopedAppointments).filter(
+              (a) => a.id !== appointmentId
+            ),
+            slotLocks: appointmentSlots,
+          });
+          if (closedReason) {
+            throw new Error(closedReason);
+          }
+          const matchingSlot = slots.find(
+            (s) => s.time.toUpperCase() === rescheduleReq.requestedTime.toUpperCase()
+          );
+          if (matchingSlot && !matchingSlot.available) {
+            throw new Error('Requested slot is unavailable. Please choose another available slot.');
+          }
+        }
+        if (firebaseUser && !isDemoPatient) {
+          await requestAppointmentRescheduleInFirestore({
+            appointmentId,
+            rescheduleRequest: rescheduleReq,
+          });
+          const staffAlert = createSafeNotification({
+            recipientRoles: ['Admin', 'Receptionist'],
+            title: 'Patient Reschedule Requested',
+            message: `Reschedule request received for Token #${target.tokenNumber} (${target.doctorName}) to ${rescheduleReq.requestedDate} at ${rescheduleReq.requestedTime}.`,
+            type: 'upcoming_appointment',
+            category: 'appointments',
+            relatedRecordId: appointmentId,
+            createdByUid: firebaseUser.uid,
+          });
+          await createNotificationInFirestore(staffAlert).catch(() => {});
+        }
+        const updater = (a: Appointment) =>
+          a.id === appointmentId ? { ...a, rescheduleRequest: rescheduleReq } : a;
+        setPatientScopedAppointments((prev) => prev.map(updater));
+        setAppointments((prev) => prev.map(updater));
+        return { ...target, rescheduleRequest: rescheduleReq };
+      },
+      [
+        isPatientActiveLinked,
+        patientAccount,
+        myPatientRecord,
+        buildJourneyActor,
+        patientScopedAppointments,
+        doctors,
+        clinicSettings,
+        isDemoPatient,
+        appointments,
+        appointmentSlots,
+        firebaseUser,
+      ]
+    );
+
+  const reviewPortalRescheduleRequest: DataContextType['reviewPortalRescheduleRequest'] = useCallback(
+    async ({ appointmentId, decision, reviewNotes }) => {
+      assertOnlineForLiveWrite('review portal reschedule request');
+      const actor = buildJourneyActor();
+      if (!['Admin', 'Receptionist'].includes(actor.role)) {
+        throw new Error('Only Admin or Receptionist can review reschedule requests.');
+      }
+      const target = appointments.find((a) => a.id === appointmentId);
+      if (!target || !target.rescheduleRequest) {
+        throw new Error('No reschedule request found for this appointment.');
+      }
+      const nowIso = new Date().toISOString();
+      const reviewedReq = {
+        ...target.rescheduleRequest,
+        status: decision,
+        reviewedAt: nowIso,
+        reviewedByUid: actor.uid,
+        reviewedByName: actor.name,
+        reviewNotes: reviewNotes?.trim() || undefined,
+      };
+      let updatedApt = { ...target, rescheduleRequest: reviewedReq };
+      if (decision === 'Approved') {
+        const rescheduled = await rescheduleAppointment(
+          appointmentId,
+          target.rescheduleRequest.requestedDate,
+          target.rescheduleRequest.requestedTime,
+          `Approved patient portal reschedule: ${target.rescheduleRequest.reason}`
+        );
+        updatedApt = { ...rescheduled, rescheduleRequest: reviewedReq };
+      }
+      if (firebaseUser && !isDemoMode) {
+        await requestAppointmentRescheduleInFirestore({
+          appointmentId,
+          rescheduleRequest: reviewedReq,
+        });
+      }
+      const updater = (a: Appointment) => (a.id === appointmentId ? updatedApt : a);
+      setAppointments((prev) => prev.map(updater));
+      setPatientScopedAppointments((prev) => prev.map(updater));
+      if (target.patientUid) {
+        const safeMsg = buildPrivacySafePatientNotificationText(
+          decision === 'Approved' ? 'Reschedule Request Approved' : 'Reschedule Request Declined',
+          decision === 'Approved'
+            ? `Your appointment with ${updatedApt.doctorName} has been moved to ${updatedApt.date} at ${updatedApt.time} (Token #${updatedApt.tokenNumber}).`
+            : `Your reschedule request for ${target.rescheduleRequest.requestedDate} was declined${reviewNotes ? `: ${reviewNotes}` : '.'}`
+        );
+        createNotification({
+          recipientUid: target.patientUid,
+          title: safeMsg.title,
+          message: safeMsg.message,
+          type: 'upcoming_appointment',
+          category: 'appointments',
+          relatedRecordId: appointmentId,
+        }).catch(() => {});
+      }
+      await logAction(
+        decision === 'Approved' ? 'PORTAL_RESCHEDULE_APPROVED' : 'PORTAL_RESCHEDULE_DECLINED',
+        'Appointments',
+        `${decision} portal reschedule request for Token #${target.tokenNumber}.`,
+        actor.name,
+        { targetId: appointmentId }
+      );
+      return updatedApt;
+    },
+    [buildJourneyActor, appointments, firebaseUser, isDemoMode, logAction]
+  );
+
+  const getPatientJourneyTimeline: DataContextType['getPatientJourneyTimeline'] = useCallback(
+    (appointmentId) => {
+      const sourceApts = isPatientSession ? patientScopedAppointments : appointments;
+      const apt = sourceApts.find((a) => a.id === appointmentId);
+      if (!apt) return null;
+      return buildPatientJourneyTimeline({
+        appointment: apt,
+        viewerRole: isPatientSession ? 'Patient' : currentUser?.role || 'Receptionist',
+        viewerPatientDocId: isPatientSession ? myPatientRecord?.id : undefined,
+        viewerPatientCode: isPatientSession ? myPatientRecord?.patientId : undefined,
+        consultations: isPatientSession ? patientScopedConsultations : consultations,
+        dispensings,
+        invoices: isPatientSession ? patientScopedInvoices : invoices,
+        payments: isPatientSession ? patientScopedPayments : payments,
+        refunds: isPatientSession ? patientScopedRefunds : refunds,
+        visitClosures,
+        followUps: isPatientSession
+          ? (patientScopedFollowUps as unknown as FollowUpRecommendation[])
+          : followUps,
+        feedbacks: isPatientSession ? patientScopedFeedback : patientFeedback,
+        branches,
+      });
+    },
+    [
+      isPatientSession,
+      patientScopedAppointments,
+      appointments,
+      currentUser?.role,
+      myPatientRecord?.id,
+      myPatientRecord?.patientId,
+      patientScopedConsultations,
+      consultations,
+      dispensings,
+      patientScopedInvoices,
+      invoices,
+      patientScopedPayments,
+      payments,
+      patientScopedRefunds,
+      refunds,
+      visitClosures,
+      patientScopedFollowUps,
+      followUps,
+      patientScopedFeedback,
+      patientFeedback,
+      branches,
+    ]
+  );
+
+  const getVisitCoordinationSummary: DataContextType['getVisitCoordinationSummary'] = useCallback(
+    (params) => {
+      const actor = buildJourneyActor();
+      return buildVisitCoordinationBoard({
+        actor,
+        appointments,
+        consultations,
+        invoices,
+        payments,
+        visitClosures,
+        branches,
+        branchScope: params?.branchScope || activeBranchId || 'all',
+        date: params?.date || getClinicToday(),
+        nowIso: new Date().toISOString(),
+      });
+    },
+    [
+      buildJourneyActor,
+      appointments,
+      consultations,
+      invoices,
+      payments,
+      visitClosures,
+      branches,
+      activeBranchId,
+    ]
+  );
+
+  const getPatientJourneyAnalytics: DataContextType['getPatientJourneyAnalytics'] = useCallback(
+    ({ branchIds, startDate, endDate }) => {
+      const targetBranchIds =
+        branchIds && branchIds.length > 0
+          ? branchIds
+          : activeBranchId
+          ? [activeBranchId]
+          : branches.map((b) => b.id);
+      return computePatientJourneyAnalytics({
+        appointments,
+        consultations,
+        visitClosures,
+        followUps,
+        feedbacks: patientFeedback,
+        branches,
+        branchIds: targetBranchIds,
+        startDate,
+        endDate,
+      });
+    },
+    [appointments, consultations, visitClosures, followUps, patientFeedback, branches, activeBranchId]
+  );
+
+  const checkPostVisitFeedbackEligibility: DataContextType['checkPostVisitFeedbackEligibility'] =
+    useCallback(
+      (appointmentId) => {
+        const sourceApts = isPatientSession ? patientScopedAppointments : appointments;
+        const apt = sourceApts.find((a) => a.id === appointmentId);
+        if (!apt) {
+          return {
+            eligible: false,
+            alreadySubmitted: false,
+            consentAllowed: true,
+            reason: 'Appointment record not found.',
+          };
+        }
+        return evaluatePostVisitFeedbackEligibility({
+          appointment: apt,
+          visitClosures,
+          feedbacks: isPatientSession ? patientScopedFeedback : patientFeedback,
+          consents: patientConsents,
+          commPreferences: isPatientSession
+            ? myPatientCommPreferences
+            : patientCommPreferencesList.find((p) => p.patientDocId === apt.patientId) || null,
+          privacyPreferences: isPatientSession
+            ? myPatientPrivacyPreferencesState
+            : patientPrivacyPreferencesRaw.find((p) => p.patientDocId === apt.patientId) || null,
+        });
+      },
+      [
+        isPatientSession,
+        patientScopedAppointments,
+        appointments,
+        visitClosures,
+        patientScopedFeedback,
+        patientFeedback,
+        patientConsents,
+        myPatientCommPreferences,
+        patientCommPreferencesList,
+        myPatientPrivacyPreferencesState,
+        patientPrivacyPreferencesRaw,
+      ]
+    );
+
+  // =========================================================================
+  // PHASE 76: DOCTOR PRODUCTIVITY, CLINICAL DOCUMENTATION & WORKSPACE HANDLERS
+  // =========================================================================
+
+  const buildDoctorWorkspaceActorContext = useCallback((): DoctorWorkspaceActor | null => {
+    if (!currentUser || isPatientSession) return null;
+    const matchedDoc = doctors.find(
+      (d) =>
+        (currentUser.id && d.staffId === currentUser.id) ||
+        d.name.trim().toLowerCase() === currentUser.name.trim().toLowerCase()
+    );
+    return {
+      uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+      doctorId: matchedDoc?.id,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department || matchedDoc?.department,
+    };
+  }, [currentUser, isPatientSession, doctors, firebaseUser]);
+
+  const createClinicalTemplate: DataContextType['createClinicalTemplate'] = async (params) => {
+    assertOnlineForLiveWrite('create clinical documentation template');
+    const actor = buildDoctorWorkspaceActorContext();
+    const created = createClinicalDocTemplate({
+      actor,
+      ...params,
+    });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveClinicalDocumentationTemplateInFirestore(created);
+      if (!ok) {
+        throw new Error('Failed to save clinical documentation template in Firestore.');
+      }
+      reportConnectivitySuccess();
+    }
+    setClinicalDocTemplatesRaw((prev) => [created, ...prev]);
+    await logAction(
+      'CLINICAL_TEMPLATE_CREATED',
+      'Consultations',
+      `Created clinical documentation template ${created.code} (${created.name}) v${created.version}.`,
+      currentUser?.name,
+      { targetId: created.id, metadata: { category: created.category, version: created.version } }
+    );
+    return created;
+  };
+
+  const updateClinicalTemplate: DataContextType['updateClinicalTemplate'] = async (params) => {
+    assertOnlineForLiveWrite('update clinical documentation template');
+    const actor = buildDoctorWorkspaceActorContext();
+    const existing = clinicalDocTemplatesRaw.find((tmpl) => tmpl.id === params.templateId);
+    if (!existing) {
+      throw new Error('Clinical documentation template not found.');
+    }
+    const updated = updateClinicalDocTemplate({
+      actor,
+      existing,
+      name: params.name,
+      description: params.description,
+      fields: params.fields,
+      optionalSections: params.optionalSections,
+      active: params.active,
+      changeNote: params.changeNote,
+    });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveClinicalDocumentationTemplateInFirestore(updated);
+      if (!ok) {
+        throw new Error('Failed to update clinical documentation template in Firestore.');
+      }
+      reportConnectivitySuccess();
+    }
+    setClinicalDocTemplatesRaw((prev) =>
+      prev.map((tmpl) => (tmpl.id === updated.id ? updated : tmpl))
+    );
+    await logAction(
+      'CLINICAL_TEMPLATE_UPDATED',
+      'Consultations',
+      `Updated clinical template ${updated.code} to v${updated.version}: ${params.changeNote.trim()}`,
+      currentUser?.name,
+      { targetId: updated.id, metadata: { version: updated.version } }
+    );
+    return updated;
+  };
+
+  const rejectConsultationPrescription: DataContextType['rejectConsultationPrescription'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('reject draft prescription');
+    const actor = buildDoctorWorkspaceActorContext();
+    const target = consultations.find((c) => c.id === params.consultationId);
+    if (!target) {
+      throw new Error('Consultation record not found.');
+    }
+    let updated: Consultation;
+    try {
+      updated = rejectDraftPrescriptionByDoctor({
+        actor,
+        consultation: target,
+        rejectionReason: params.rejectionReason,
+      });
+    } catch (err: any) {
+      await logAccessDenied('prescriptions', 'reject', params.consultationId, err?.message);
+      throw err;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await runTransaction(db, async (tx) => {
+          const consRef = doc(db, 'consultations', target.id);
+          const visitSubRef = doc(db, 'patients', target.patientId, 'visits', target.id);
+          const rxRef = doc(db, 'prescriptions', target.id);
+          const [consSnap, visitSnap] = await Promise.all([
+            tx.get(consRef),
+            tx.get(visitSubRef),
+          ]);
+          if (!consSnap.exists()) {
+            throw new Error(`Consultation ${target.id} not found in Firestore.`);
+          }
+          const conflict = detectConsultationRevisionConflict({
+            latestSaved: consSnap.data() as Consultation,
+            expectedRevisionNumber: target.revisionNumber,
+            expectedUpdatedAt: target.updatedAt,
+          });
+          if (conflict.hasConflict) {
+            throw new Error(conflict.message);
+          }
+          tx.set(consRef, omitUndefined(updated as unknown as Record<string, unknown>));
+          if (visitSnap.exists()) {
+            tx.set(
+              visitSubRef,
+              omitUndefined(
+                stripConsultationPrescriptionsToVisit(updated) as unknown as Record<string, unknown>
+              )
+            );
+          }
+          tx.set(
+            rxRef,
+            omitUndefined(
+              buildPrescriptionRecordFromConsultation(updated) as unknown as Record<string, unknown>
+            )
+          );
+        });
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        throw error instanceof Error
+          ? error
+          : new Error('Unable to record draft prescription rejection in Firestore.');
+      }
+    }
+
+    setConsultations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    const nextRxRec = buildPrescriptionRecordFromConsultation(updated);
+    setPrescriptions((prev) =>
+      prev.some((r) => r.id === nextRxRec.id)
+        ? prev.map((r) => (r.id === nextRxRec.id ? nextRxRec : r))
+        : [nextRxRec, ...prev]
+    );
+    await logAction(
+      'DRAFT_PRESCRIPTION_REJECTED',
+      'Prescriptions',
+      `Dr. ${actor?.name || currentUser?.name} rejected draft prescription for ${updated.patientName} (Rev #${updated.revisionNumber}): ${params.rejectionReason.trim()}`,
+      currentUser?.name,
+      {
+        targetId: updated.id,
+        metadata: {
+          patientId: updated.patientId,
+          revisionNumber: updated.revisionNumber,
+          rxReviewStatus: 'Rejected',
+        },
+      }
+    );
+    return updated;
+  };
+
+  const confirmConsultationIdentity: DataContextType['confirmConsultationIdentity'] = async (
+    params
+  ) => {
+    const actor = buildDoctorWorkspaceActorContext();
+    const pat = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    if (!pat) {
+      throw new Error('Patient record not found for identity verification.');
+    }
+    const confirmation = confirmConsultationPatientIdentity({
+      actor,
+      patient: pat,
+      confirmedPatientCodeOrId: params.confirmedPatientCodeOrId,
+    });
+    if (params.consultationId) {
+      setConsultations((prev) =>
+        prev.map((c) => (c.id === params.consultationId ? { ...c, ...confirmation } : c))
+      );
+      if (firebaseUser && !isDemoMode) {
+        await updateDoc(
+          doc(db, 'consultations', params.consultationId),
+          stripUndefinedFields({ ...confirmation, updatedAt: confirmation.identityConfirmedAt })
+        ).catch(() => {});
+      }
+    }
+    await logAction(
+      'CONSULTATION_IDENTITY_CONFIRMED',
+      'Consultations',
+      `Confirmed identity for ${pat.name} (${pat.patientId}) prior to clinical documentation.`,
+      currentUser?.name,
+      { targetId: params.consultationId || pat.id, metadata: { patientId: pat.id } }
+    );
+    return confirmation;
+  };
+
+  const getDoctorWorkspaceSnapshot: DataContextType['getDoctorWorkspaceSnapshot'] = useCallback(
+    (params) => {
+      const actor = buildDoctorWorkspaceActorContext();
+      if (!actor) {
+        return {
+          doctorName: '',
+          branchScope: 'none',
+          date: getClinicToday(),
+          todaysAppointments: [],
+          awaitingConsultation: [],
+          inConsultation: [],
+          pendingDocumentation: [],
+          draftPrescriptionsAwaitingReview: [],
+          pendingDiagnosticReviews: [],
+          dueFollowUps: [],
+          incompleteVisitClosures: [],
+          workloadSummary: {
+            todaysAppointmentsCount: 0,
+            awaitingConsultationCount: 0,
+            inConsultationCount: 0,
+            pendingDocumentationCount: 0,
+            draftRxReviewCount: 0,
+            pendingResultReviewCount: 0,
+            criticalAlertsPendingCount: 0,
+            dueFollowUpsCount: 0,
+            incompleteClosuresCount: 0,
+          },
+        };
+      }
+      return buildDoctorWorkspaceSnapshot({
+        actor,
+        appointments,
+        consultations,
+        diagnosticOrders,
+        diagnosticResults,
+        criticalResultAlerts: diagnosticCriticalAlerts,
+        imagingOrders,
+        imagingReports,
+        followUps,
+        visitClosures,
+        doctors,
+        todayIso: params?.date || getClinicToday(),
+        selectedBranchId: params?.selectedBranchId ?? activeBranchId,
+        filterDoctorName: params?.filterDoctorName,
+      });
+    },
+    [
+      buildDoctorWorkspaceActorContext,
+      appointments,
+      consultations,
+      diagnosticOrders,
+      diagnosticResults,
+      diagnosticCriticalAlerts,
+      imagingOrders,
+      imagingReports,
+      followUps,
+      visitClosures,
+      doctors,
+      getClinicToday,
+      activeBranchId,
+    ]
+  );
+
+  const getDoctorConsultationContext: DataContextType['getDoctorConsultationContext'] = useCallback(
+    (params) => {
+      const actor = buildDoctorWorkspaceActorContext();
+      const pat = patients.find(
+        (p) => p.id === params.patientId || p.patientId === params.patientId
+      );
+      if (!actor || !pat) return null;
+      const currentAppointment = params.appointmentId
+        ? appointments.find((a) => a.id === params.appointmentId) || null
+        : null;
+      const currentConsultation = params.consultationId
+        ? consultations.find((c) => c.id === params.consultationId) || null
+        : null;
+      return buildConsultationClinicalContext({
+        actor,
+        patient: pat,
+        currentAppointment,
+        currentConsultation,
+        consultations,
+        patientAllergies,
+        adverseDrugReactions,
+        chronicConditions,
+        carePlans,
+        followUps,
+        diagnosticOrders,
+        imagingOrders,
+        visitClosures,
+      });
+    },
+    [
+      buildDoctorWorkspaceActorContext,
+      patients,
+      appointments,
+      consultations,
+      patientAllergies,
+      adverseDrugReactions,
+      chronicConditions,
+      carePlans,
+      followUps,
+      diagnosticOrders,
+      imagingOrders,
+      visitClosures,
+    ]
+  );
+
+  const getDoctorProductivityMetrics: DataContextType['getDoctorProductivityMetrics'] = useCallback(
+    (params) => {
+      const actor = buildDoctorWorkspaceActorContext();
+      if (!actor) {
+        return {
+          doctorName: '',
+          branchScope: 'none',
+          startDate: params.startDate,
+          endDate: params.endDate,
+          consultationsCompleted: 0,
+          documentationPending: 0,
+          averageConsultationMinutes: null,
+          durationSampleCount: 0,
+          durationUnavailableCount: 0,
+          followUpTotalCount: 0,
+          followUpCompletedOrScheduledCount: 0,
+          followUpCompletionRatePct: 0,
+          pendingResultReviewsCount: 0,
+          workloadTrend: [],
+          methodologyDisclaimer:
+            'Operational workload metrics summarize consultation throughput and documentation counts only. They are not measures of clinical quality and must never be used to score or rank doctors.',
+        };
+      }
+      return computeDoctorProductivityMetrics({
+        actor,
+        doctorName: params.doctorName,
+        appointments,
+        consultations,
+        diagnosticOrders,
+        diagnosticResults,
+        imagingOrders,
+        imagingReports,
+        followUps,
+        doctors,
+        branches,
+        selectedBranchId: params.selectedBranchId ?? activeBranchId,
+        startDate: params.startDate,
+        endDate: params.endDate,
+      });
+    },
+    [
+      buildDoctorWorkspaceActorContext,
+      appointments,
+      consultations,
+      diagnosticOrders,
+      diagnosticResults,
+      imagingOrders,
+      imagingReports,
+      followUps,
+      doctors,
+      branches,
+      activeBranchId,
+    ]
+  );
+
+  const getRxPharmacyAvailability: DataContextType['getRxPharmacyAvailability'] = useCallback(
+    (params) => {
+      return getPrescriptionMedicineAvailability({
+        items: params.items,
+        medicines,
+        medicineBatches,
+        branchId: params.branchId || activeBranchId,
+        todayIso: getClinicToday(),
+      });
+    },
+    [medicines, medicineBatches, activeBranchId, getClinicToday]
+  );
+
   const addConsultation = async (
     data: Omit<Consultation, 'id' | 'date'> & {
       idempotencyKey?: string;
@@ -30065,6 +32002,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       doctorName: matchedDoc?.name || data.doctorName,
       date: today,
       prescriptionStatus: status,
+      rxReviewStatus:
+        status === 'Approved' ? 'Approved' : data.rxReviewStatus || 'Pending Review',
+      documentationStatus: data.documentationStatus || 'Completed',
+      startedAt: data.startedAt || nowIso,
+      completedAt:
+        (data.documentationStatus || 'Completed') === 'Completed'
+          ? data.completedAt || nowIso
+          : undefined,
       createdAt: nowIso,
       createdByUid: currentUser?.id || firebaseUser?.uid || 'staff',
       createdByName: currentUser?.name || data.doctorName,
@@ -30217,20 +32162,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return newCons;
   };
 
-  const updateConsultationRecord = async (
-    consultationId: string,
-    updates: {
-      vitals?: Consultation['vitals'];
-      chiefComplaints?: string;
-      diagnosis?: string;
-      clinicalNotes?: string;
-      followUpDays?: number;
-      prescriptions?: Consultation['prescriptions'];
-      prescriptionStatus?: PrescriptionApprovalStatus;
-      allergyWarningAcknowledgement?: AllergyWarningAcknowledgement;
-    },
-    editReason: string
-  ): Promise<Consultation> => {
+  const updateConsultationRecord: DataContextType['updateConsultationRecord'] = async (
+    consultationId,
+    updates,
+    editReason,
+    options
+  ) => {
     assertOnlineForLiveWrite('amend consultation record');
     try {
       assertDoctorCanApprovePrescription(currentUser);
@@ -30242,6 +32179,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const existing = consultations.find((c) => c.id === consultationId);
     if (!existing) {
       throw new Error('Consultation record not found.');
+    }
+
+    const localConflict = detectConsultationRevisionConflict({
+      latestSaved: existing,
+      expectedRevisionNumber: options?.expectedRevisionNumber,
+      expectedUpdatedAt: options?.expectedUpdatedAt,
+    });
+    if (localConflict.hasConflict) {
+      throw new Error(localConflict.message);
     }
 
     const targetPat = patients.find((p) => p.id === existing.patientId);
@@ -30312,6 +32258,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ]);
           if (!consSnap.exists()) {
             throw new Error(`Consultation ${consultationId} does not exist in Firestore.`);
+          }
+          const remoteConflict = detectConsultationRevisionConflict({
+            latestSaved: consSnap.data() as Consultation,
+            expectedRevisionNumber: options?.expectedRevisionNumber,
+            expectedUpdatedAt: options?.expectedUpdatedAt,
+          });
+          if (remoteConflict.hasConflict) {
+            throw new Error(remoteConflict.message);
           }
 
           tx.set(consRef, omitUndefined(revised as unknown as Record<string, unknown>));
@@ -31492,6 +33446,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
           setPatientScopedDataRequestsRaw(scoped.dataRequests);
           setPatientScopedDisclosuresRaw(scoped.disclosures);
+          if (scoped.visitInstructions && scoped.visitInstructions.length > 0) {
+            setPatientVisitInstructionsRaw(scoped.visitInstructions);
+          }
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -32156,6 +34113,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             time: chosenSlot.time,
             type: params.type,
             status: 'Scheduled',
+            confirmationStatus: 'Pending Clinic Confirmation' as PortalBookingConfirmationStatus,
+            createdAt: nowIso,
             symptoms: params.symptoms.trim() || 'Online patient portal booking',
             fee: doctor?.consultationFee ?? clinicSettings.defaultConsultationFee,
             bookingSource: 'Patient Portal',
@@ -32203,6 +34162,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       time: chosenSlot.time,
       type: params.type,
       status: 'Scheduled',
+      confirmationStatus: 'Pending Clinic Confirmation',
+      createdAt: nowIso,
       symptoms: params.symptoms.trim() || 'Online patient portal booking',
       fee: doctor?.consultationFee ?? clinicSettings.defaultConsultationFee,
       bookingSource: 'Patient Portal',
@@ -32709,9 +34670,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
+    const nextRxReviewStatus: Consultation['rxReviewStatus'] =
+      status === 'Approved' ? 'Approved' : target.rxReviewStatus || 'Pending Review';
+
     const updatedCons: Consultation = {
       ...target,
       prescriptionStatus: status,
+      rxReviewStatus: nextRxReviewStatus,
       updatedAt: nowIso,
       updatedByUid: actorUid,
       updatedByName: actorName,
@@ -32721,6 +34686,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             approvedAt: nowIso,
             approvedByUid: actorUid,
             approvedByName: actorName,
+            rxRejection: undefined,
             ...(verifiedAck ? { allergyWarningAcknowledgement: verifiedAck } : {}),
           }
         : {}),
@@ -32743,6 +34709,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           const patch: Record<string, unknown> = {
             prescriptionStatus: status,
+            rxReviewStatus: nextRxReviewStatus,
             updatedAt: nowIso,
             updatedByUid: actorUid,
             updatedByName: actorName,
@@ -42981,6 +44948,50 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         runAndCompleteRecoveryDrill,
         createContinuityIncident,
         updateContinuityIncidentStatus,
+        crmSegments,
+        crmTemplates,
+        crmCampaigns,
+        crmEngagementTasks,
+        loyaltyConfig,
+        loyaltyLedger,
+        getPatientCrmOverviews,
+        getCrmDashboardSummary,
+        saveCrmMessageTemplate,
+        createCrmCampaignDraft,
+        submitCrmCampaignForReview,
+        approveCrmCampaignAction,
+        cancelCrmCampaignAction,
+        executeCrmCampaignAction,
+        createCrmEngagementTaskAction,
+        recordCrmContactAttemptAction,
+        updateLoyaltyConfigAction,
+        awardLoyaltyPointsForVisit,
+        redeemLoyaltyPointsAction,
+        adjustLoyaltyPointsManualAction,
+        waitingRoomDisplayConfigs,
+        patientVisitInstructions,
+        getWaitingRoomDisplayConfigForBranch,
+        updateWaitingRoomPrivacyConfig,
+        saveWaitingRoomAnnouncement,
+        createPatientInstructionDraft,
+        approvePublishPatientInstruction,
+        archivePatientInstructionRecord,
+        confirmPortalAppointmentBooking,
+        requestPatientAppointmentReschedule,
+        reviewPortalRescheduleRequest,
+        getPatientJourneyTimeline,
+        getVisitCoordinationSummary,
+        getPatientJourneyAnalytics,
+        checkPostVisitFeedbackEligibility,
+        clinicalDocTemplates,
+        createClinicalTemplate,
+        updateClinicalTemplate,
+        rejectConsultationPrescription,
+        confirmConsultationIdentity,
+        getDoctorWorkspaceSnapshot,
+        getDoctorConsultationContext,
+        getDoctorProductivityMetrics,
+        getRxPharmacyAvailability,
       }}
     >
       {children}

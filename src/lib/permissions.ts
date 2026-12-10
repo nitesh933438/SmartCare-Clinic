@@ -74,6 +74,7 @@ export const CLINIC_MODULES: Array<{
   { id: 'dataPrivacy', label: 'Data Privacy, Consent & Protection', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'businessIntelligence', label: 'Business Intelligence & Analytics', supportedActions: ['view', 'export'] },
   { id: 'businessContinuity', label: 'Business Continuity & Backup Recovery', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'crmEngagement', label: 'Clinic CRM, Engagement & Loyalty', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -147,6 +148,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     dataPrivacy: allPerms(),
     businessIntelligence: perms({ view: true, export: true }),
     businessContinuity: allPerms(),
+    crmEngagement: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -193,6 +195,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     dataPrivacy: perms({ view: true, create: true, edit: true }),
     businessIntelligence: perms({ view: true, export: true }),
     businessContinuity: perms({ view: true }),
+    crmEngagement: perms({ view: true, create: true, edit: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -239,6 +242,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     dataPrivacy: perms({ view: true, create: true }),
     businessIntelligence: perms({ view: true }),
     businessContinuity: perms({ view: true }),
+    crmEngagement: perms({ view: true, create: true, edit: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -285,6 +289,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     dataPrivacy: emptySet(),
     businessIntelligence: perms({ view: true, export: true }),
     businessContinuity: perms({ view: true }),
+    crmEngagement: emptySet(),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -331,6 +336,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     dataPrivacy: emptySet(),
     businessIntelligence: perms({ view: true, export: true }),
     businessContinuity: perms({ view: true }),
+    crmEngagement: perms({ view: true }),
   },
 };
 

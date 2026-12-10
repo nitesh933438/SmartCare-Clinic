@@ -18,6 +18,8 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'patient_waiting', label: 'Patient Waiting', category: 'appointments' },
   { type: 'patient_walk_in', label: 'Patient Added as Walk-in', category: 'appointments' },
   { type: 'queue_token_called', label: 'Queue Token Called', category: 'appointments' },
+  { type: 'queue_token_paused', label: 'Queue Token Temporarily Paused', category: 'appointments' },
+  { type: 'queue_token_resumed', label: 'Queue Token Resumed', category: 'appointments' },
   { type: 'room_assigned', label: 'Consultation Room Assigned', category: 'appointments' },
   { type: 'patient_no_show', label: 'Patient Marked No-Show', category: 'appointments' },
   { type: 'follow_up_reminder', label: 'Follow-up Reminder', category: 'appointments' },

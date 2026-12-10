@@ -4,7 +4,10 @@ import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import {
   AllergyWarningAcknowledgement,
+  Appointment,
+  ClinicalDocumentationTemplate,
   Consultation,
+  ConsultationDraftBackup,
   DiagnosticOrderPriority,
   DiagnosticResultRecord,
   ImagingOrderPriority,
@@ -18,6 +21,10 @@ import { ImagingReportPrintModal } from '../components/radiology/ImagingReportPr
 import { VisitClosureDashboardSection } from '../components/consultations/VisitClosureDashboardSection';
 import { VisitClosurePanel } from '../components/consultations/VisitClosurePanel';
 import { DischargeSummaryModal } from '../components/consultations/DischargeSummaryModal';
+import {
+  DoctorWorkspaceSubView,
+  DoctorWorkspaceView,
+} from '../components/consultations/DoctorWorkspaceView';
 import {
   Stethoscope,
   Plus,
@@ -39,6 +46,11 @@ import {
   FolderOpen,
   FlaskConical,
   Scan,
+  Save,
+  RotateCcw,
+  XCircle,
+  UserCheck,
+  Layers,
 } from 'lucide-react';
 import {
   canRoleCreateOrApproveFollowUp,
@@ -49,6 +61,14 @@ import { canRoleOpenPatientDocuments } from '../lib/patientDocuments';
 import { DEFAULT_BRANCH_ID, resolveRecordBranchId } from '../lib/branchIsolation';
 import { isImagingTestAvailableAtBranch } from '../lib/radiology';
 import { INGREDIENT_MAPPING_LIMITATION_NOTICE } from '../lib/allergySafety';
+import {
+  buildConsultationDraftStorageKey,
+  buildTemplateDraftPreview,
+  clearLocalConsultationDraft,
+  loadLocalConsultationDraft,
+  prepareNewConsultationFromAppointment,
+  saveLocalConsultationDraft,
+} from '../lib/doctorWorkspace';
 
 interface ConsultationsPageProps {
   onPrescribe?: (consultation: Consultation) => void;
@@ -91,11 +111,23 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     approveDischargeSummary,
     amendDischargeSummary,
     getVisitClosureDashboardMetrics,
+    clinicalDocTemplates,
+    rejectConsultationPrescription,
+    confirmConsultationIdentity,
+    getDoctorConsultationContext,
+    getRxPharmacyAvailability,
   } = useData();
   const { currentUser } = useAuth();
   const isDoctor =
     currentUser?.role === 'Doctor' && currentUser?.status === 'active';
+  const isAdminOrDoctor =
+    (currentUser?.role === 'Doctor' || currentUser?.role === 'Admin') &&
+    currentUser?.status === 'active';
   const canManageFollowUp = canRoleCreateOrApproveFollowUp(currentUser?.role);
+
+  const [activeTab, setActiveTab] = useState<'emr' | DoctorWorkspaceSubView>(
+    isAdminOrDoctor ? 'workspace' : 'emr'
+  );
 
   const activePatients = useMemo(
     () => patients.filter((p) => p.status !== 'Archived'),
@@ -148,11 +180,18 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   const [amendWeight, setAmendWeight] = useState(70);
   const [amendSpo2, setAmendSpo2] = useState(98);
   const [amendComplaints, setAmendComplaints] = useState('');
+  const [amendExaminationNotes, setAmendExaminationNotes] = useState('');
   const [amendDiagnosis, setAmendDiagnosis] = useState('');
+  const [amendTreatmentPlan, setAmendTreatmentPlan] = useState('');
   const [amendNotes, setAmendNotes] = useState('');
   const [amendFollowUpDays, setAmendFollowUpDays] = useState(7);
   const [amendRxRows, setAmendRxRows] = useState<PrescriptionItem[]>([]);
   const [amendRxStatus, setAmendRxStatus] = useState<PrescriptionApprovalStatus>('Draft');
+
+  // Phase 76: Inline Draft Rx Rejection modal in EMR view
+  const [isRejectRxOpen, setIsRejectRxOpen] = useState(false);
+  const [rejectRxReason, setRejectRxReason] = useState('');
+  const [rejectRxSaving, setRejectRxSaving] = useState(false);
 
   // Create Follow-up Modal state
   const [isFollowUpModalOpen, setIsFollowUpModalOpen] = useState(false);
@@ -207,6 +246,12 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
 
   // Form state for new consultation & prescription builder
   const [patientId, setPatientId] = useState(activePatients[0]?.id || '');
+  const [linkedAppointmentId, setLinkedAppointmentId] = useState<string | undefined>(undefined);
+  const [consultationStartedAt, setConsultationStartedAt] = useState<string>(() =>
+    new Date().toISOString()
+  );
+  const [identityConfirmed, setIdentityConfirmed] = useState(false);
+  const [showHistoryContextInModal, setShowHistoryContextInModal] = useState(true);
   const [doctorName, setDoctorName] = useState(currentUser?.name || 'Dr. Rajesh Sharma');
   const [bp, setBp] = useState('120/80');
   const [pulse, setPulse] = useState(76);
@@ -214,12 +259,20 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   const [weight, setWeight] = useState(70);
   const [spo2, setSpo2] = useState(98);
   const [chiefComplaints, setChiefComplaints] = useState('');
+  const [examinationNotes, setExaminationNotes] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
+  const [treatmentPlan, setTreatmentPlan] = useState('');
   const [notes, setNotes] = useState('');
   const [followUpDays, setFollowUpDays] = useState(7);
+  const [documentationStatus, setDocumentationStatus] = useState<'Completed' | 'Draft'>('Completed');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [structuredSections, setStructuredSections] = useState<Record<string, string>>({});
   const [initialRxStatus, setInitialRxStatus] = useState<PrescriptionApprovalStatus>(
     isDoctor ? 'Approved' : 'Draft'
   );
+  const [recoverableDraft, setRecoverableDraft] = useState<ConsultationDraftBackup | null>(null);
+  const [lastAutosavedAt, setLastAutosavedAt] = useState<string | null>(null);
+  const [showUnsavedCloseWarning, setShowUnsavedCloseWarning] = useState(false);
 
   // Phase 45: Allergy Warning Acknowledgement state (New, Amend, and Approve Toggle)
   const [newAckProceed, setNewAckProceed] = useState(false);
@@ -236,14 +289,14 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
   const [approveAckBenefitRisk, setApproveAckBenefitRisk] = useState('');
   const [approveAckError, setApproveAckError] = useState<string | null>(null);
 
-  // Multi-item prescription builder rows
-  const [rxRows, setRxRows] = useState([
+  // Multi-item prescription builder rows (blank by default — doctor adds items intentionally)
+  const [rxRows, setRxRows] = useState<PrescriptionItem[]>([
     {
-      medicineName: 'Augmentin 625 Duo',
-      dosage: '625mg',
+      medicineName: '',
+      dosage: '',
       frequency: '1-0-1 (After Food)',
       duration: '5 Days',
-      instructions: 'Take with plenty of water',
+      instructions: '',
     },
   ]);
 
@@ -305,15 +358,126 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     );
   }, [activeConsultation, amendRxRows, checkPrescriptionAllergiesForPatient]);
 
+  const selectedTemplate = useMemo(
+    () => clinicalDocTemplates.find((tmpl) => tmpl.id === selectedTemplateId) || null,
+    [clinicalDocTemplates, selectedTemplateId]
+  );
+
+  const newModalClinicalContext = useMemo(() => {
+    if (!isNewModalOpen || !patientId) return null;
+    return getDoctorConsultationContext({
+      patientId,
+      appointmentId: linkedAppointmentId,
+    });
+  }, [isNewModalOpen, patientId, linkedAppointmentId, getDoctorConsultationContext]);
+
+  const activeDraftStorageKey = useMemo(() => {
+    if (!patientId) return '';
+    return buildConsultationDraftStorageKey({
+      doctorUid: currentUser?.id || 'staff',
+      patientId,
+      appointmentId: linkedAppointmentId,
+    });
+  }, [currentUser?.id, patientId, linkedAppointmentId]);
+
+  const newModalRxAvailability = useMemo(
+    () =>
+      getRxPharmacyAvailability({
+        items: rxRows.filter((r) => r.medicineName.trim()),
+      }),
+    [getRxPharmacyAvailability, rxRows]
+  );
+
+  const activeConsRxAvailability = useMemo(
+    () =>
+      activeConsultation
+        ? getRxPharmacyAvailability({
+            items: activeConsultation.prescriptions || [],
+            branchId: activeConsultation.branchId,
+          })
+        : [],
+    [activeConsultation, getRxPharmacyAvailability]
+  );
+
+  const hasUnsavedNewDraftContent = useMemo(
+    () =>
+      Boolean(
+        chiefComplaints.trim() ||
+          examinationNotes.trim() ||
+          diagnosis.trim() ||
+          treatmentPlan.trim() ||
+          notes.trim() ||
+          rxRows.some((r) => r.medicineName.trim())
+      ),
+    [chiefComplaints, examinationNotes, diagnosis, treatmentPlan, notes, rxRows]
+  );
+
+  React.useEffect(() => {
+    if (!isNewModalOpen || !activeDraftStorageKey || !patientId) return;
+    if (!hasUnsavedNewDraftContent) return;
+    const saved = saveLocalConsultationDraft({
+      draftKey: activeDraftStorageKey,
+      appointmentId: linkedAppointmentId,
+      patientId,
+      branchId: DEFAULT_BRANCH_ID,
+      doctorUid: currentUser?.id || 'staff',
+      doctorName,
+      vitals: {
+        bloodPressure: bp,
+        pulse: Number(pulse) || 76,
+        temperature: Number(temp) || 98.6,
+        weight: Number(weight) || 70,
+        spo2: Number(spo2) || 98,
+      },
+      chiefComplaints,
+      examinationNotes,
+      diagnosis,
+      treatmentPlan,
+      clinicalNotes: notes,
+      followUpDays: Number(followUpDays) || 7,
+      templateId: selectedTemplateId || undefined,
+      templateVersion: selectedTemplate?.version,
+      structuredSections,
+      prescriptions: rxRows,
+      identityConfirmed,
+      updatedAt: new Date().toISOString(),
+    });
+    setLastAutosavedAt(saved.updatedAt);
+  }, [
+    isNewModalOpen,
+    activeDraftStorageKey,
+    patientId,
+    linkedAppointmentId,
+    hasUnsavedNewDraftContent,
+    currentUser?.id,
+    doctorName,
+    bp,
+    pulse,
+    temp,
+    weight,
+    spo2,
+    chiefComplaints,
+    examinationNotes,
+    diagnosis,
+    treatmentPlan,
+    notes,
+    followUpDays,
+    selectedTemplateId,
+    selectedTemplate?.version,
+    structuredSections,
+    rxRows,
+    identityConfirmed,
+  ]);
+
   const addRxRow = () => {
     setRxRows((prev) => [
       ...prev,
       {
-        medicineName: 'Paracetamol 650',
-        dosage: '650mg',
-        frequency: '1-0-1 (As Needed)',
-        duration: '3 Days',
-        instructions: 'For fever above 100°F',
+        medicineName: '',
+        dosage: '',
+        frequency: '1-0-1 (After Food)',
+        duration: '5 Days',
+        instructions: '',
       },
     ]);
   };
@@ -322,16 +486,92 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     setRxRows((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const openNewModal = () => {
+  const openNewModalWithContext = (opts?: {
+    appointment?: Appointment;
+    template?: ClinicalDocumentationTemplate;
+  }) => {
     setFormError(null);
-    if (!patientId || !activePatients.some((p) => p.id === patientId)) {
-      setPatientId(activePatients[0]?.id || '');
+    setShowUnsavedCloseWarning(false);
+    setLastAutosavedAt(null);
+    const targetPatient =
+      (opts?.appointment &&
+        activePatients.find(
+          (p) => p.id === opts.appointment!.patientId || p.patientId === opts.appointment!.patientId
+        )) ||
+      activePatients.find((p) => p.id === patientId) ||
+      activePatients[0];
+
+    if (targetPatient) {
+      const prepared = prepareNewConsultationFromAppointment({
+        patient: targetPatient,
+        appointment: opts?.appointment || null,
+        doctorName: currentUser?.name || doctorName,
+      });
+      setPatientId(prepared.patientId);
+      setLinkedAppointmentId(prepared.appointmentId);
+      setDoctorName(prepared.doctorName);
+      setBp(prepared.vitals.bloodPressure);
+      setPulse(prepared.vitals.pulse);
+      setTemp(prepared.vitals.temperature);
+      setWeight(prepared.vitals.weight);
+      setSpo2(prepared.vitals.spo2);
+      setChiefComplaints(prepared.chiefComplaints);
+      setExaminationNotes(prepared.examinationNotes);
+      setDiagnosis(prepared.diagnosis);
+      setTreatmentPlan(prepared.treatmentPlan);
+      setNotes(prepared.clinicalNotes);
+      setFollowUpDays(prepared.followUpDays);
+      setRxRows([
+        {
+          medicineName: '',
+          dosage: '',
+          frequency: '1-0-1 (After Food)',
+          duration: '5 Days',
+          instructions: '',
+        },
+      ]);
+      setIdentityConfirmed(prepared.identityConfirmed);
+      const draftKey = buildConsultationDraftStorageKey({
+        doctorUid: currentUser?.id || 'staff',
+        patientId: prepared.patientId,
+        appointmentId: prepared.appointmentId,
+      });
+      setRecoverableDraft(loadLocalConsultationDraft(draftKey));
+    } else {
+      setPatientId('');
+      setLinkedAppointmentId(undefined);
+      setRecoverableDraft(null);
     }
+
+    if (opts?.template) {
+      const preview = buildTemplateDraftPreview({ template: opts.template });
+      setSelectedTemplateId(preview.templateId);
+      setStructuredSections(preview.structuredSections);
+    } else {
+      setSelectedTemplateId('');
+      setStructuredSections({});
+    }
+
+    setConsultationStartedAt(new Date().toISOString());
+    setDocumentationStatus('Completed');
     setInitialRxStatus(isDoctor ? 'Approved' : 'Draft');
     setNewAckProceed(false);
     setNewAckJustification('');
     setNewAckBenefitRisk('');
     setIsNewModalOpen(true);
+  };
+
+  const openNewModal = () => {
+    openNewModalWithContext();
+  };
+
+  const handleRequestCloseNewModal = () => {
+    if (hasUnsavedNewDraftContent && !showUnsavedCloseWarning) {
+      setShowUnsavedCloseWarning(true);
+      return;
+    }
+    setShowUnsavedCloseWarning(false);
+    setIsNewModalOpen(false);
   };
 
   const openAmendModal = (cons: Consultation) => {
@@ -343,7 +583,9 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     setAmendWeight(cons.vitals.weight);
     setAmendSpo2(cons.vitals.spo2);
     setAmendComplaints(cons.chiefComplaints);
+    setAmendExaminationNotes(cons.examinationNotes || '');
     setAmendDiagnosis(cons.diagnosis);
+    setAmendTreatmentPlan(cons.treatmentPlan || '');
     setAmendNotes(cons.clinicalNotes);
     setAmendFollowUpDays(cons.followUpDays || 7);
     setAmendRxRows(cons.prescriptions.map((r) => ({ ...r })));
@@ -396,14 +638,22 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
             spo2: Number(amendSpo2) || 98,
           },
           chiefComplaints: amendComplaints.trim(),
+          examinationNotes: amendExaminationNotes.trim(),
           diagnosis: amendDiagnosis.trim(),
+          treatmentPlan: amendTreatmentPlan.trim(),
           clinicalNotes: amendNotes.trim(),
           followUpDays: Number(amendFollowUpDays) || 7,
-          prescriptions: amendRxRows,
+          prescriptions: amendRxRows.filter((r) => r.medicineName.trim()),
           prescriptionStatus: targetRxStatus,
+          documentationStatus: 'Completed',
+          completedAt: new Date().toISOString(),
           ...(ackPayload ? { allergyWarningAcknowledgement: ackPayload } : {}),
         },
-        amendReason.trim()
+        amendReason.trim(),
+        {
+          expectedRevisionNumber: activeConsultation.revisionNumber,
+          expectedUpdatedAt: activeConsultation.updatedAt,
+        }
       );
       setSelectedConsultation(updated);
       setIsAmendModalOpen(false);
@@ -438,7 +688,16 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
       return;
     }
 
-    const targetRxStatus = isDoctor ? initialRxStatus : 'Draft';
+    if (!identityConfirmed) {
+      setFormError(
+        `Patient identity confirmation required: please confirm you verified ${pat.name} (${pat.patientId}) before saving clinical documentation.`
+      );
+      isSubmittingRef.current = false;
+      return;
+    }
+
+    const cleanedRxRows = rxRows.filter((r) => r.medicineName.trim());
+    const targetRxStatus = isDoctor && documentationStatus === 'Completed' ? initialRxStatus : 'Draft';
     let ackPayload: AllergyWarningAcknowledgement | undefined = undefined;
     if (targetRxStatus === 'Approved' && newModalAllergyCheck?.hasWarnings) {
       if (!newAckProceed || newAckJustification.trim().length < 5 || newAckBenefitRisk.trim().length < 5) {
@@ -462,8 +721,13 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
     setIsSaving(true);
     let newCons: Consultation;
     try {
+      const nowIso = new Date().toISOString();
+      await confirmConsultationIdentity({
+        patientId: pat.id,
+        confirmedPatientCodeOrId: pat.patientId,
+      });
       newCons = await addConsultation({
-        appointmentId: `apt-auto-${Date.now()}`,
+        appointmentId: linkedAppointmentId || `apt-auto-${Date.now()}`,
         patientId: pat.id,
         patientName: pat.name,
         doctorName,
@@ -474,12 +738,30 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
           weight: Number(weight),
           spo2: Number(spo2),
         },
-        chiefComplaints: chiefComplaints || 'Routine outpatient follow-up',
-        diagnosis: diagnosis || 'General Clinical Review',
-        clinicalNotes: notes || 'Advised healthy lifestyle and prescribed medication.',
+        chiefComplaints: chiefComplaints.trim() || 'Clinical consultation review',
+        examinationNotes: examinationNotes.trim() || undefined,
+        diagnosis:
+          diagnosis.trim() ||
+          (documentationStatus === 'Draft' ? 'Provisional evaluation (Draft)' : 'General Clinical Review'),
+        treatmentPlan: treatmentPlan.trim() || undefined,
+        clinicalNotes: notes.trim() || 'Discussed management plan with patient.',
         followUpDays: Number(followUpDays) || 7,
-        prescriptions: rxRows,
+        prescriptions: cleanedRxRows,
         prescriptionStatus: targetRxStatus,
+        documentationStatus,
+        startedAt: consultationStartedAt,
+        completedAt: documentationStatus === 'Completed' ? nowIso : undefined,
+        identityConfirmed: true,
+        identityConfirmedAt: nowIso,
+        identityConfirmedByName: currentUser?.name || doctorName,
+        ...(selectedTemplate
+          ? {
+              templateId: selectedTemplate.id,
+              templateName: selectedTemplate.name,
+              templateVersion: selectedTemplate.version,
+              structuredSections,
+            }
+          : {}),
         ...(ackPayload ? { allergyWarningAcknowledgement: ackPayload } : {}),
         idempotencyKey: idempotencyKeyRef.current,
       });
@@ -490,12 +772,20 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
       return;
     }
 
-    // Database persistence succeeded; rotate idempotency key and execute post-save UI callbacks safely
+    // Database persistence succeeded; clear local autosaved draft & rotate idempotency key
+    if (activeDraftStorageKey) {
+      clearLocalConsultationDraft(activeDraftStorageKey);
+    }
+    setRecoverableDraft(null);
+    setShowUnsavedCloseWarning(false);
     idempotencyKeyRef.current = `idem_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     try {
       setSelectedConsultation(newCons);
+      setActiveTab('emr');
       setIsNewModalOpen(false);
-      setIsPrintModalOpen(true);
+      if (newCons.prescriptions.length > 0 && newCons.prescriptionStatus === 'Approved') {
+        setIsPrintModalOpen(true);
+      }
       if (onPrescribe) onPrescribe(newCons);
     } catch (uiErr) {
       console.warn('Post-save UI callback warning:', uiErr);
@@ -527,10 +817,67 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
         </button>
       </div>
 
+      {/* Segmented Workspace Navigation */}
+      <div className="flex flex-wrap items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1.5 text-xs">
+        {[
+          ...(isAdminOrDoctor
+            ? ([
+                { id: 'workspace', label: t.doctorWorkspace.unifiedWorkspaceTab },
+              ] as const)
+            : []),
+          { id: 'emr', label: t.doctorWorkspace.consultationNotesTab },
+          ...(isAdminOrDoctor
+            ? ([
+                { id: 'templates', label: t.doctorWorkspace.templatesTab },
+                { id: 'investigations', label: t.doctorWorkspace.investigationReviewTab },
+                { id: 'productivity', label: t.doctorWorkspace.productivityTab },
+              ] as const)
+            : []),
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+              activeTab === tab.id
+                ? 'bg-slate-900 dark:bg-teal-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Phase 76: Doctor Workspace, Templates, Investigations & Productivity Views */}
+      {activeTab !== 'emr' && isAdminOrDoctor && (
+        <DoctorWorkspaceView
+          activeSubView={activeTab}
+          onStartConsultationFromAppointment={(apt) =>
+            openNewModalWithContext({ appointment: apt })
+          }
+          onStartConsultationWithTemplate={(tmpl) =>
+            openNewModalWithContext({ template: tmpl })
+          }
+          onOpenConsultationInEmr={(cons) => {
+            setSelectedConsultation(cons);
+            setActiveTab('emr');
+          }}
+          onAmendConsultation={(cons) => {
+            setSelectedConsultation(cons);
+            setActiveTab('emr');
+            openAmendModal(cons);
+          }}
+        />
+      )}
+
       {/* Phase 55 Zero-PII Visit Closure Operational Dashboard */}
-      <VisitClosureDashboardSection metrics={getVisitClosureDashboardMetrics()} />
+      {activeTab === 'emr' && (
+        <VisitClosureDashboardSection metrics={getVisitClosureDashboardMetrics()} />
+      )}
 
       {/* Main Grid: Left Consultation List, Right Detail Note */}
+      {activeTab === 'emr' && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left List */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs space-y-3">
@@ -631,6 +978,22 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         Revision #{activeConsultation.revisionNumber}
                       </span>
                     )}
+                    {activeConsultation.identityConfirmed && (
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 font-semibold flex items-center gap-1">
+                        <UserCheck className="w-3 h-3" />
+                        Identity Verified
+                      </span>
+                    )}
+                    {activeConsultation.rxReviewStatus === 'Rejected' && (
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 font-semibold">
+                        Rx Rejected
+                      </span>
+                    )}
+                    {activeConsultation.templateName && (
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 font-mono">
+                        Template: {activeConsultation.templateName} v{activeConsultation.templateVersion || 1}
+                      </span>
+                    )}
                   </div>
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
                     {activeConsultation.patientName}
@@ -653,6 +1016,19 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>Amend Clinical Record</span>
                       </button>
+                      {activeConsultation.prescriptionStatus !== 'Approved' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectRxReason('');
+                            setIsRejectRxOpen(true);
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>{t.doctorWorkspace.rejectDraftRx}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={isTogglingApproval}
@@ -902,7 +1278,20 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 </div>
               </div>
 
-              {/* Complaints & Diagnosis */}
+              {/* Draft Prescription Rejection Banner */}
+              {activeConsultation.rxReviewStatus === 'Rejected' && activeConsultation.rxRejection?.rejected && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-1">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      Draft Prescription Rejected by {activeConsultation.rxRejection.rejectedByName} (Rev #{activeConsultation.rxRejection.revisionNumber})
+                    </span>
+                  </div>
+                  <div>Reason: {activeConsultation.rxRejection.reason}</div>
+                </div>
+              )}
+
+              {/* Complaints, Exam Findings, Diagnosis & Treatment Plan */}
               <div className="space-y-3 text-xs">
                 <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
@@ -913,6 +1302,17 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   </p>
                 </div>
 
+                {activeConsultation.examinationNotes && (
+                  <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                      Physical & Clinical Examination Notes
+                    </span>
+                    <p className="text-slate-800 dark:text-slate-200">
+                      {activeConsultation.examinationNotes}
+                    </p>
+                  </div>
+                )}
+
                 <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                     Clinical Impression / Diagnosis
@@ -921,6 +1321,36 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                     {activeConsultation.diagnosis}
                   </p>
                 </div>
+
+                {activeConsultation.treatmentPlan && (
+                  <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                      Treatment & Care Plan
+                    </span>
+                    <p className="text-slate-800 dark:text-slate-200">
+                      {activeConsultation.treatmentPlan}
+                    </p>
+                  </div>
+                )}
+
+                {activeConsultation.structuredSections &&
+                  Object.keys(activeConsultation.structuredSections).length > 0 && (
+                    <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-1.5">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                        Template Structured Sections ({activeConsultation.templateName || 'Template'})
+                      </span>
+                      {Object.entries(activeConsultation.structuredSections)
+                        .filter(([, val]) => val && val.trim())
+                        .map(([key, val]) => (
+                          <div key={key} className="text-slate-700 dark:text-slate-300">
+                            <span className="font-semibold capitalize">
+                              {key.replace(/_/g, ' ')}:
+                            </span>{' '}
+                            {val}
+                          </div>
+                        ))}
+                    </div>
+                  )}
 
                 <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
@@ -932,26 +1362,49 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 </div>
               </div>
 
-              {/* Prescribed Medications */}
+              {/* Prescribed Medications with Read-Only Pharmacy Stock Context */}
               <div className="pt-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                  Prescription Orders (Rx)
-                </span>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
+                    Prescription Orders (Rx)
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {t.doctorWorkspace.pharmacyStockHint}
+                  </span>
+                </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden text-xs">
-                  {activeConsultation.prescriptions.map((rx, idx) => (
-                    <div key={idx} className="p-3 flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-slate-900 dark:text-white">
-                          {rx.medicineName}{' '}
-                          <span className="font-mono text-slate-400">({rx.dosage})</span>
+                  {activeConsultation.prescriptions.map((rx, idx) => {
+                    const hint = activeConsRxAvailability[idx];
+                    return (
+                      <div key={idx} className="p-3 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                            <span>
+                              {rx.medicineName}{' '}
+                              <span className="font-mono text-slate-400">({rx.dosage})</span>
+                            </span>
+                            {hint && (
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold ${
+                                  hint.status === 'In Stock'
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : hint.status === 'Low Stock'
+                                      ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                      : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                }`}
+                              >
+                                {hint.status} ({hint.availableStock} {hint.unit || 'units'})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">{rx.instructions}</div>
                         </div>
-                        <div className="text-[11px] text-slate-500">{rx.instructions}</div>
+                        <div className="text-right font-mono text-[11px] text-teal-700 dark:text-teal-400 font-medium shrink-0">
+                          {rx.frequency} · {rx.duration}
+                        </div>
                       </div>
-                      <div className="text-right font-mono text-[11px] text-teal-700 dark:text-teal-400 font-medium">
-                        {rx.frequency} · {rx.duration}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1220,6 +1673,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
           )}
         </div>
       </div>
+      )}
 
       {/* New Consultation & Prescription Builder Modal */}
       {isNewModalOpen && (
@@ -1232,20 +1686,108 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    OPD Consultation & Digital Prescription Builder
+                    OPD Consultation &amp; Digital Prescription Builder
                   </h3>
-                  <p className="text-xs text-slate-500">Clinical Notes & Doctor-Verified Rx Release</p>
+                  <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                    <span>Clinical Notes &amp; Doctor-Verified Rx Release</span>
+                    {lastAutosavedAt && (
+                      <span className="inline-flex items-center gap-1 text-teal-600 dark:text-teal-400 font-medium">
+                        <Save className="w-3 h-3" />
+                        {t.doctorWorkspace.draftSavedLocal}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               <button
-                onClick={() => setIsNewModalOpen(false)}
+                type="button"
+                onClick={handleRequestCloseNewModal}
                 className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateConsultation} className="space-y-4 text-xs max-h-[70vh] overflow-y-auto">
+            {showUnsavedCloseWarning && (
+              <div className="mb-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                <span>
+                  Unsaved consultation changes are safely cached locally. Discard window or continue editing?
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowUnsavedCloseWarning(false)}
+                    className="px-2.5 py-1 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-semibold cursor-pointer"
+                  >
+                    Keep Editing
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowUnsavedCloseWarning(false);
+                      setIsNewModalOpen(false);
+                    }}
+                    className="px-2.5 py-1 rounded bg-rose-600 text-white font-semibold cursor-pointer"
+                  >
+                    Close Window
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {recoverableDraft && (
+              <div className="mb-3 p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 flex flex-wrap items-center justify-between gap-2 text-xs text-teal-900 dark:text-teal-200">
+                <div>
+                  <div className="font-bold">{t.doctorWorkspace.draftRecoverBanner}</div>
+                  <div className="text-[11px] opacity-80">
+                    Saved {recoverableDraft.updatedAt.slice(0, 19).replace('T', ' ')}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBp(recoverableDraft.vitals.bloodPressure);
+                      setPulse(recoverableDraft.vitals.pulse);
+                      setTemp(recoverableDraft.vitals.temperature);
+                      setWeight(recoverableDraft.vitals.weight);
+                      setSpo2(recoverableDraft.vitals.spo2);
+                      setChiefComplaints(recoverableDraft.chiefComplaints);
+                      setExaminationNotes(recoverableDraft.examinationNotes);
+                      setDiagnosis(recoverableDraft.diagnosis);
+                      setTreatmentPlan(recoverableDraft.treatmentPlan);
+                      setNotes(recoverableDraft.clinicalNotes);
+                      setFollowUpDays(recoverableDraft.followUpDays);
+                      setSelectedTemplateId(recoverableDraft.templateId || '');
+                      setStructuredSections(recoverableDraft.structuredSections || {});
+                      setRxRows(
+                        recoverableDraft.prescriptions.length > 0
+                          ? recoverableDraft.prescriptions
+                          : rxRows
+                      );
+                      setIdentityConfirmed(recoverableDraft.identityConfirmed);
+                      setRecoverableDraft(null);
+                    }}
+                    className="px-2.5 py-1 rounded bg-teal-600 text-white font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{t.doctorWorkspace.restoreDraft}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearLocalConsultationDraft(recoverableDraft.draftKey);
+                      setRecoverableDraft(null);
+                    }}
+                    className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 font-semibold cursor-pointer"
+                  >
+                    {t.doctorWorkspace.discardDraft}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateConsultation} className="space-y-4 text-xs max-h-[70vh] overflow-y-auto pr-1">
               {formError && (
                 <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1259,12 +1801,43 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Active Patient *</label>
                   <select
                     value={patientId}
-                    onChange={(e) => setPatientId(e.target.value)}
+                    onChange={(e) => {
+                      const nextPid = e.target.value;
+                      const nextPat = activePatients.find((p) => p.id === nextPid);
+                      setPatientId(nextPid);
+                      setLinkedAppointmentId(undefined);
+                      setIdentityConfirmed(false);
+                      if (nextPat) {
+                        const fresh = prepareNewConsultationFromAppointment({
+                          patient: nextPat,
+                          doctorName,
+                        });
+                        setChiefComplaints(fresh.chiefComplaints);
+                        setExaminationNotes('');
+                        setDiagnosis('');
+                        setTreatmentPlan('');
+                        setNotes('');
+                        setRxRows([
+                          {
+                            medicineName: '',
+                            dosage: '',
+                            frequency: '1-0-1 (After Food)',
+                            duration: '5 Days',
+                            instructions: '',
+                          },
+                        ]);
+                        const dk = buildConsultationDraftStorageKey({
+                          doctorUid: currentUser?.id || 'staff',
+                          patientId: nextPid,
+                        });
+                        setRecoverableDraft(loadLocalConsultationDraft(dk));
+                      }
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                   >
                     {activePatients.map((p) => (
@@ -1283,6 +1856,145 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                   />
                 </div>
+              </div>
+
+              {/* Phase 76: Mandatory Patient Identity Confirmation */}
+              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-teal-900 dark:text-teal-200 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={identityConfirmed}
+                  onChange={(e) => setIdentityConfirmed(e.target.checked)}
+                />
+                <UserCheck className="w-4 h-4 text-teal-600 shrink-0" />
+                <span>
+                  {t.doctorWorkspace.confirmIdentityLabel}
+                  {newModalClinicalContext?.patient
+                    ? ` — ${newModalClinicalContext.patient.name} (${newModalClinicalContext.patient.patientId}, Age ${newModalClinicalContext.patient.age})`
+                    : ''}
+                </span>
+              </label>
+
+              {/* Phase 76: Read-Only Historical Context Separation (Never Auto-Copied) */}
+              {newModalClinicalContext && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/40 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowHistoryContextInModal((prev) => !prev)}
+                    className="w-full px-3 py-2 flex items-center justify-between font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    <span>
+                      {t.doctorWorkspace.historicalContextTitle} (
+                      {newModalClinicalContext.historicalConsultations.length} prior visits ·{' '}
+                      {newModalClinicalContext.activeAllergies.length} allergies ·{' '}
+                      {newModalClinicalContext.chronicConditions.length} chronic)
+                    </span>
+                    {showHistoryContextInModal ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </button>
+                  {showHistoryContextInModal && (
+                    <div className="px-3 pb-3 pt-1 border-t border-slate-200 dark:border-slate-700 space-y-1.5 text-[11px]">
+                      <div className="text-slate-500 dark:text-slate-400 italic">
+                        {t.doctorWorkspace.historicalContextNotice}
+                      </div>
+                      {newModalClinicalContext.chronicConditions.length > 0 && (
+                        <div>
+                          <strong>Chronic Conditions:</strong>{' '}
+                          {newModalClinicalContext.chronicConditions
+                            .map((c) => `${c.conditionName} (${c.status})`)
+                            .join(', ')}
+                        </div>
+                      )}
+                      {newModalClinicalContext.activeCarePlans.length > 0 && (
+                        <div>
+                          <strong>Active Care Plans:</strong>{' '}
+                          {newModalClinicalContext.activeCarePlans
+                            .map((cp) => cp.title)
+                            .join(', ')}
+                        </div>
+                      )}
+                      {newModalClinicalContext.historicalConsultations.length > 0 ? (
+                        <div className="space-y-1">
+                          <strong>Recent Past Encounters (Read-Only):</strong>
+                          {newModalClinicalContext.historicalConsultations.slice(0, 3).map((hc) => (
+                            <div
+                              key={hc.id}
+                              className="px-2 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                            >
+                              <span className="font-mono text-slate-400">{hc.date}</span> ·{' '}
+                              <strong>{hc.diagnosis}</strong> · {hc.doctorName}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-slate-400">No prior clinic consultations recorded.</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Phase 76: Structured Clinical Documentation Template Selector */}
+              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-teal-600" />
+                    <span>Clinical Documentation Template (Structured Prompts Only)</span>
+                  </label>
+                  <select
+                    value={selectedTemplateId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedTemplateId(nextId);
+                      const tmpl = clinicalDocTemplates.find((tItem) => tItem.id === nextId);
+                      if (tmpl) {
+                        const prev = buildTemplateDraftPreview({
+                          template: tmpl,
+                          existingStructuredSections: structuredSections,
+                        });
+                        setStructuredSections(prev.structuredSections);
+                      } else {
+                        setStructuredSections({});
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  >
+                    <option value="">Free-Form Consultation Note</option>
+                    {clinicalDocTemplates.map((tmpl) => (
+                      <option key={tmpl.id} value={tmpl.id}>
+                        {tmpl.name} ({tmpl.category} · v{tmpl.version})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {selectedTemplate && (
+                  <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    {selectedTemplate.fields.map((field) => (
+                      <div key={field.key}>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-0.5">
+                          {field.label}
+                          {field.required ? ' *' : ''}
+                        </label>
+                        <textarea
+                          rows={2}
+                          required={field.required && documentationStatus === 'Completed'}
+                          value={structuredSections[field.key] || ''}
+                          onChange={(e) =>
+                            setStructuredSections((prev) => ({
+                              ...prev,
+                              [field.key]: e.target.value,
+                            }))
+                          }
+                          placeholder={field.placeholder || 'Enter clinician documentation...'}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Vitals row */}
@@ -1344,23 +2056,45 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 <label className="block font-semibold mb-1">Chief Complaints *</label>
                 <input
                   type="text"
-                  required
+                  required={documentationStatus === 'Completed'}
                   value={chiefComplaints}
                   onChange={(e) => setChiefComplaints(e.target.value)}
-                  placeholder="e.g. Occasional morning headaches, high blood pressure"
+                  placeholder="Enter presenting symptoms for current visit..."
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-lg"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold mb-1">Diagnosis (Provisional / Confirmed) *</label>
+                <label className="block font-semibold mb-1">Examination Notes</label>
+                <textarea
+                  rows={2}
+                  value={examinationNotes}
+                  onChange={(e) => setExaminationNotes(e.target.value)}
+                  placeholder="Document physician-observed physical examination findings..."
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Diagnosis (Physician-Entered) *</label>
                 <input
                   type="text"
-                  required
+                  required={documentationStatus === 'Completed'}
                   value={diagnosis}
                   onChange={(e) => setDiagnosis(e.target.value)}
-                  placeholder="e.g. Essential Stage 1 Hypertension"
+                  placeholder="Enter clinical diagnosis / impression..."
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-lg font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Treatment &amp; Care Plan</label>
+                <textarea
+                  rows={2}
+                  value={treatmentPlan}
+                  onChange={(e) => setTreatmentPlan(e.target.value)}
+                  placeholder="Specify clinical management plan, investigations, and return precautions..."
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-lg"
                 />
               </div>
 
@@ -1368,7 +2102,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
               <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider text-[11px]">
-                    Prescription Builder (Rx)
+                    Prescription Builder (Rx) · Optional
                   </span>
                   <button
                     type="button"
@@ -1380,10 +2114,31 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 </div>
 
                 <div className="space-y-2">
-                  {rxRows.map((rx, idx) => (
+                  {rxRows.map((rx, idx) => {
+                    const availHint = rx.medicineName.trim()
+                      ? newModalRxAvailability.find(
+                          (h) => h.medicineName.toLowerCase() === rx.medicineName.trim().toLowerCase()
+                        )
+                      : undefined;
+                    return (
                     <div key={idx} className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-800 dark:text-slate-200">Medicine #{idx + 1}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-800 dark:text-slate-200">Medicine #{idx + 1}</span>
+                          {availHint && (
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold ${
+                                availHint.status === 'In Stock'
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : availHint.status === 'Low Stock'
+                                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                    : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                              }`}
+                            >
+                              {availHint.status} ({availHint.availableStock})
+                            </span>
+                          )}
+                        </div>
                         {rxRows.length > 1 && (
                           <button
                             type="button"
@@ -1397,18 +2152,17 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                         <input
                           type="text"
-                          required
                           value={rx.medicineName}
                           onChange={(e) => {
                             const val = e.target.value;
                             setRxRows((prev) => prev.map((item, i) => i === idx ? { ...item, medicineName: val } : item));
                           }}
-                          placeholder="Medicine Name"
+                          placeholder="Medicine Name (Optional)"
                           className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border rounded"
                         />
                         <input
                           type="text"
-                          required
+                          required={Boolean(rx.medicineName.trim())}
                           value={rx.dosage}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1419,7 +2173,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         />
                         <input
                           type="text"
-                          required
+                          required={Boolean(rx.medicineName.trim())}
                           value={rx.frequency}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1430,7 +2184,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         />
                         <input
                           type="text"
-                          required
+                          required={Boolean(rx.medicineName.trim())}
                           value={rx.duration}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1451,7 +2205,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border rounded text-[11px]"
                       />
                     </div>
-                  ))}
+                  )})}
                 </div>
               </div>
 
@@ -1579,30 +2333,46 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 </div>
               </div>
 
-              {isDoctor ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold mb-1">Prescription Release Status</label>
+                  <label className="block font-semibold mb-1">Documentation Save Mode</label>
                   <select
-                    value={initialRxStatus}
+                    value={documentationStatus}
                     onChange={(e) =>
-                      setInitialRxStatus(e.target.value as PrescriptionApprovalStatus)
+                      setDocumentationStatus(e.target.value as 'Completed' | 'Draft')
                     }
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
                   >
-                    <option value="Approved">Approved & Release to Patient Portal</option>
-                    <option value="Draft">Save as Draft (Internal Review Only)</option>
+                    <option value="Completed">Complete Consultation Documentation</option>
+                    <option value="Draft">Save Incomplete Consultation as Draft</option>
                   </select>
                 </div>
-              ) : (
-                <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px]">
-                  Only an active Doctor can approve or release prescriptions. This record will be saved as Draft pending Doctor sign-off.
-                </div>
-              )}
+                {isDoctor ? (
+                  <div>
+                    <label className="block font-semibold mb-1">Prescription Release Status</label>
+                    <select
+                      value={documentationStatus === 'Draft' ? 'Draft' : initialRxStatus}
+                      disabled={documentationStatus === 'Draft'}
+                      onChange={(e) =>
+                        setInitialRxStatus(e.target.value as PrescriptionApprovalStatus)
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      <option value="Approved">Approved &amp; Release to Patient Portal</option>
+                      <option value="Draft">Save as Draft (Internal Review Only)</option>
+                    </select>
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] flex items-center">
+                    Only an active Doctor can approve or release prescriptions. This record will be saved as Draft pending Doctor sign-off.
+                  </div>
+                )}
+              </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t">
                 <button
                   type="button"
-                  onClick={() => setIsNewModalOpen(false)}
+                  onClick={handleRequestCloseNewModal}
                   className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
                 >
                   Cancel
@@ -1620,9 +2390,11 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   <span>
                     {isSaving
                       ? 'Saving Consultation...'
-                      : isDoctor && initialRxStatus === 'Approved'
-                      ? 'Save & Approve Prescription'
-                      : 'Save as Draft'}
+                      : documentationStatus === 'Draft'
+                        ? 'Save Draft Consultation'
+                        : isDoctor && initialRxStatus === 'Approved'
+                          ? 'Save & Approve Prescription'
+                          : 'Save as Draft Rx'}
                   </span>
                 </button>
               </div>
@@ -1733,6 +2505,16 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
               </div>
 
               <div>
+                <label className="block font-semibold mb-1">Examination Notes</label>
+                <textarea
+                  rows={2}
+                  value={amendExaminationNotes}
+                  onChange={(e) => setAmendExaminationNotes(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-lg"
+                />
+              </div>
+
+              <div>
                 <label className="block font-semibold mb-1">Diagnosis *</label>
                 <input
                   type="text"
@@ -1740,6 +2522,16 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   value={amendDiagnosis}
                   onChange={(e) => setAmendDiagnosis(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-lg font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Treatment &amp; Care Plan</label>
+                <textarea
+                  rows={2}
+                  value={amendTreatmentPlan}
+                  onChange={(e) => setAmendTreatmentPlan(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-lg"
                 />
               </div>
 
@@ -2699,6 +3491,77 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                   className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {isTogglingApproval ? 'Approving...' : 'Acknowledge & Approve Rx'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isRejectRxOpen && activeConsultation && isDoctor && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-5 text-xs space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {t.doctorWorkspace.rejectDraftRx}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsRejectRxOpen(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (rejectRxSaving) return;
+                setRejectRxSaving(true);
+                setActionError(null);
+                try {
+                  const updated = await rejectConsultationPrescription({
+                    consultationId: activeConsultation.id,
+                    rejectionReason: rejectRxReason,
+                  });
+                  setSelectedConsultation(updated);
+                  setIsRejectRxOpen(false);
+                } catch (err: any) {
+                  setActionError(err?.message || 'Unable to reject draft prescription.');
+                } finally {
+                  setRejectRxSaving(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block font-semibold mb-1">
+                  {t.doctorWorkspace.rejectionReasonLabel} *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={4}
+                  value={rejectRxReason}
+                  onChange={(e) => setRejectRxReason(e.target.value)}
+                  placeholder="Specify clinical reason for rejecting draft prescription..."
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsRejectRxOpen(false)}
+                  className="px-3 py-1.5 rounded-lg text-slate-600 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={rejectRxSaving || rejectRxReason.trim().length < 4}
+                  className="px-4 py-1.5 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                >
+                  {rejectRxSaving ? 'Saving...' : 'Confirm Rejection'}
                 </button>
               </div>
             </form>

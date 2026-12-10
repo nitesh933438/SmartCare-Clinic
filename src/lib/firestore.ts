@@ -202,6 +202,11 @@ import {
   DisasterRecoveryPlanRecord,
   RecoveryDrillRecord,
   ContinuityIncidentRecord,
+  PatientVisitInstruction,
+  WaitingRoomDisplayConfig,
+  PortalRescheduleRequest,
+  PortalBookingConfirmationStatus,
+  ClinicalDocumentationTemplate,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -1511,6 +1516,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   selfMeasurements: PatientSelfMeasurementRecord[];
   safetyNotices: PatientPortalSafetyNotice[];
   dischargeSummaries: DischargeSummaryRecord[];
+  visitInstructions: PatientVisitInstruction[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
   const emptyPrefs = createDefaultPatientCommunicationPreferences({
@@ -1554,6 +1560,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       selfMeasurements: [],
       safetyNotices: [],
       dischargeSummaries: [],
+      visitInstructions: [],
     };
   }
 
@@ -1600,6 +1607,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     privacyPrefsSnap,
     dataRequests,
     disclosures,
+    visitInstructions,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch(() => null),
     safeQuery<Appointment>('appointments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
@@ -1715,6 +1723,10 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       where('approvalStatus', '==', 'Disclosed'),
       limit(50),
     ]),
+    safeQuery<PatientVisitInstruction>('patientVisitInstructions', [
+      where('status', '==', 'Published'),
+      limit(100),
+    ]),
   ]);
 
   const rawPrefs = prefsSnap && prefsSnap.exists() ? (prefsSnap.data() as PatientCommunicationPreferences) : undefined;
@@ -1764,6 +1776,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       .map((obs) => sanitizeSafetyRecordForPatientPortal(obs))
       .filter((notice): notice is NonNullable<typeof notice> => Boolean(notice)),
     dischargeSummaries,
+    visitInstructions,
   };
 }
 
@@ -4087,6 +4100,15 @@ export async function syncWaitingRoomDisplayInFirestore(projection: {
   branchName?: string;
   date: string;
   generatedAt: string;
+  displayMode?: string;
+  announcements?: Array<{
+    id: string;
+    branchId: string;
+    title: string;
+    message: string;
+    active: boolean;
+    updatedAt: string;
+  }>;
   tokens: Array<{
     tokenNumber: number;
     status: string;
@@ -4094,6 +4116,7 @@ export async function syncWaitingRoomDisplayInFirestore(projection: {
     roomNumber?: string;
     calledAt?: string;
     displayStatus: string;
+    maskedLabel?: string;
   }>;
 }): Promise<boolean> {
   if (!db || !projection.id) return false;
@@ -4106,6 +4129,8 @@ export async function syncWaitingRoomDisplayInFirestore(projection: {
         branchName: projection.branchName || projection.branchId,
         date: projection.date,
         generatedAt: projection.generatedAt,
+        displayMode: projection.displayMode || 'token_only',
+        announcements: projection.announcements || [],
         tokens: projection.tokens,
       }),
       { merge: true }
@@ -7657,6 +7682,160 @@ export async function listContinuityIncidentsFromFirestore(params?: {
   }
 }
 
+// ============================================================================
+// PHASE 75 — PATIENT JOURNEY, INSTRUCTIONS, DISPLAY CONFIG & PORTAL REQUESTS
+// ============================================================================
 
+export async function savePatientVisitInstructionInFirestore(
+  instruction: PatientVisitInstruction
+): Promise<boolean> {
+  if (!db || !instruction.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'patientVisitInstructions', instruction.id),
+      stripUndefinedFields(instruction),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientVisitInstructions/${instruction.id}`);
+    return false;
+  }
+}
 
+export async function listPatientVisitInstructionsFromFirestore(params?: {
+  branchId?: string;
+  status?: string;
+  maxRecords?: number;
+}): Promise<PatientVisitInstruction[]> {
+  if (!db) return [];
+  try {
+    const lim = params?.maxRecords || 150;
+    const constraints: QueryConstraint[] = [];
+    if (params?.branchId && params.branchId !== 'all') {
+      constraints.push(where('branchId', '==', params.branchId));
+    }
+    if (params?.status) {
+      constraints.push(where('status', '==', params.status));
+    }
+    constraints.push(limit(lim));
+    const q = query(collection(db, 'patientVisitInstructions'), ...constraints);
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientVisitInstruction)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientVisitInstructions');
+    return [];
+  }
+}
 
+export async function saveWaitingRoomDisplayConfigInFirestore(
+  config: WaitingRoomDisplayConfig
+): Promise<boolean> {
+  if (!db || !config.branchId) return false;
+  try {
+    await setDoc(
+      doc(db, 'waitingRoomDisplayConfigs', config.branchId),
+      stripUndefinedFields(config),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `waitingRoomDisplayConfigs/${config.branchId}`);
+    return false;
+  }
+}
+
+export async function listWaitingRoomDisplayConfigsFromFirestore(): Promise<WaitingRoomDisplayConfig[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'waitingRoomDisplayConfigs'), limit(50)));
+    return snap.docs.map((d) => d.data() as WaitingRoomDisplayConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'waitingRoomDisplayConfigs');
+    return [];
+  }
+}
+
+export async function confirmPortalAppointmentInFirestore(params: {
+  appointmentId: string;
+  confirmationStatus: PortalBookingConfirmationStatus;
+  confirmedAt: string;
+  confirmedByUid: string;
+  confirmedByName: string;
+}): Promise<boolean> {
+  if (!db || !params.appointmentId) return false;
+  try {
+    await updateDoc(
+      doc(db, 'appointments', params.appointmentId),
+      stripUndefinedFields({
+        confirmationStatus: params.confirmationStatus,
+        confirmedAt: params.confirmedAt,
+        confirmedByUid: params.confirmedByUid,
+        confirmedByName: params.confirmedByName,
+      })
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `appointments/${params.appointmentId}`);
+    return false;
+  }
+}
+
+export async function requestAppointmentRescheduleInFirestore(params: {
+  appointmentId: string;
+  rescheduleRequest: PortalRescheduleRequest;
+}): Promise<boolean> {
+  if (!db || !params.appointmentId) return false;
+  try {
+    await updateDoc(
+      doc(db, 'appointments', params.appointmentId),
+      stripUndefinedFields({
+        rescheduleRequest: params.rescheduleRequest,
+      })
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `appointments/${params.appointmentId}`);
+    return false;
+  }
+}
+
+export async function saveClinicalDocumentationTemplateInFirestore(
+  template: ClinicalDocumentationTemplate
+): Promise<boolean> {
+  if (!db || !template.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'clinicalDocumentationTemplates', template.id),
+      stripUndefinedFields(template),
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `clinicalDocumentationTemplates/${template.id}`
+    );
+    return false;
+  }
+}
+
+export async function listClinicalDocumentationTemplatesFromFirestore(
+  maxResults: number = 100
+): Promise<ClinicalDocumentationTemplate[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'clinicalDocumentationTemplates'), limit(maxResults))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ClinicalDocumentationTemplate
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalDocumentationTemplates');
+    return [];
+  }
+}

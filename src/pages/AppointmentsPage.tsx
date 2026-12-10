@@ -13,6 +13,10 @@ import {
   RoomAssignmentModal,
   WaitingRoomDisplayModal,
 } from '../components/appointments/QueueControlModals';
+import {
+  PatientJourneyTimelineModal,
+  VisitCoordinationAndInstructionsSection,
+} from '../components/appointments/PatientJourneyPanel';
 import { canRoleAccessFollowUpModule } from '../lib/followUpCare';
 import {
   canDoctorServeBranch,
@@ -52,6 +56,9 @@ import {
   RotateCcw,
   UserX,
   Volume2,
+  PauseCircle,
+  Route,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   INITIAL_BRANCH_OPERATING_CONFIGS,
@@ -95,6 +102,17 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     assignRoomToAppointment,
     getWaitingRoomDisplay,
     getReceptionMetrics,
+    patientVisitInstructions,
+    getWaitingRoomDisplayConfigForBranch,
+    updateWaitingRoomPrivacyConfig,
+    saveWaitingRoomAnnouncement,
+    createPatientInstructionDraft,
+    approvePublishPatientInstruction,
+    archivePatientInstructionRecord,
+    confirmPortalAppointmentBooking,
+    reviewPortalRescheduleRequest,
+    getPatientJourneyTimeline,
+    getVisitCoordinationSummary,
     formatDate,
     formatTime,
     formatCurrency,
@@ -126,7 +144,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const defaultDoc = activeDoctors[0] || doctors[0];
 
   const [activeTab, setActiveTab] = useState<
-    'queue' | 'calendar' | 'availability' | 'followups' | 'recalls'
+    'queue' | 'journey' | 'calendar' | 'availability' | 'followups' | 'recalls'
   >('queue');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDoctor, setSelectedDoctor] = useState<string>('all');
@@ -140,6 +158,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
   const [isWaitingDisplayOpen, setIsWaitingDisplayOpen] = useState(false);
   const [waitingDisplayBranchId, setWaitingDisplayBranchId] = useState<string>(activeBranchId || 'branch-main');
   const [roomAssignTarget, setRoomAssignTarget] = useState<Appointment | null>(null);
+  const [journeyAppointmentId, setJourneyAppointmentId] = useState<string | null>(null);
   const [reasonModalTarget, setReasonModalTarget] = useState<{
     appointment: Appointment;
     mode: QueueReasonActionMode;
@@ -460,6 +479,15 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
       setActionNotice(`Token #${appointment.tokenNumber} marked No Show.`);
       return;
     }
+    if (mode === 'pause_queue') {
+      await transitionQueueEntry({
+        appointmentId: appointment.id,
+        nextStatus: 'Paused',
+        reason,
+      });
+      setActionNotice(`Token #${appointment.tokenNumber} paused in queue (${reason}).`);
+      return;
+    }
     if (mode === 'manual_reinstate' || mode === 'manual_pause_consult') {
       await transitionQueueEntry({
         appointmentId: appointment.id,
@@ -468,6 +496,20 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         isManualAdjustment: true,
       });
       setActionNotice(`Token #${appointment.tokenNumber} adjusted to Waiting (${reason}).`);
+      return;
+    }
+    if (mode === 'manual_correction') {
+      const targetStatus: AppointmentStatus =
+        appointment.status === 'No Show' || appointment.status === 'Paused'
+          ? 'Waiting'
+          : appointment.status;
+      await transitionQueueEntry({
+        appointmentId: appointment.id,
+        nextStatus: targetStatus,
+        reason,
+        isManualAdjustment: true,
+      });
+      setActionNotice(`Manual queue adjustment recorded for Token #${appointment.tokenNumber} (${reason}).`);
     }
   };
 
@@ -562,7 +604,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/70 rounded-xl max-w-3xl">
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/70 rounded-xl max-w-4xl">
         <button
           onClick={() => setActiveTab('queue')}
           className={`flex-1 min-w-[140px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
@@ -573,6 +615,17 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         >
           <ListOrdered className="w-3.5 h-3.5" />
           <span>Live Queue Dashboard</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('journey')}
+          className={`flex-1 min-w-[150px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            activeTab === 'journey'
+              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+          }`}
+        >
+          <Route className="w-3.5 h-3.5" />
+          <span>{t.patientJourney?.tabTitle || 'Journey & Instructions'}</span>
         </button>
         <button
           onClick={() => setActiveTab('calendar')}
@@ -624,9 +677,25 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         )}
       </div>
 
-      {/* Tab Content: Follow-ups / Recalls / Availability / Calendar / Queue */}
+      {/* Tab Content: Follow-ups / Recalls / Journey / Availability / Calendar / Queue */}
       {activeTab === 'followups' || activeTab === 'recalls' ? (
         <FollowUpCareTab mode={activeTab} />
+      ) : activeTab === 'journey' && currentUser ? (
+        <VisitCoordinationAndInstructionsSection
+          viewerRole={currentUser.role}
+          branches={branches.filter((b) => canStaffAccessBranch(receptionActor, b.id))}
+          doctors={doctors}
+          selectedBranchFilter={selectedBranchFilter}
+          coordinationSummary={getVisitCoordinationSummary({
+            branchScope: selectedBranchFilter !== 'all' ? selectedBranchFilter : undefined,
+            date: getClinicToday(),
+          })}
+          instructions={patientVisitInstructions}
+          onViewTimeline={(appointmentId) => setJourneyAppointmentId(appointmentId)}
+          onCreateInstructionDraft={createPatientInstructionDraft}
+          onApprovePublishInstruction={approvePublishPatientInstruction}
+          onArchiveInstruction={archivePatientInstructionRecord}
+        />
       ) : activeTab === 'availability' ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1270,7 +1339,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         );
       })() : (
         <div className="space-y-4">
-          {/* Phase 54 Reception Metrics, Quick Arrival Check-In & Actions */}
+          {/* Phase 54 & 75 Reception Metrics, Digital Front Desk Triage & Quick Check-In */}
           <ReceptionDeskSection
             actor={receptionActor}
             todayIso={getClinicToday()}
@@ -1294,6 +1363,49 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
               );
               setIsWaitingDisplayOpen(true);
             }}
+            onConfirmPortalBooking={async (apt, decision) => {
+              setActionError(null);
+              setActionBusyId(apt.id);
+              try {
+                await confirmPortalAppointmentBooking({ appointmentId: apt.id, decision });
+                setActionNotice(
+                  `Portal booking #${apt.tokenNumber} (${apt.patientName}) ${decision.toLowerCase()}.`
+                );
+              } catch (err: any) {
+                setActionError(err?.message || 'Unable to update portal booking confirmation.');
+              } finally {
+                setActionBusyId(null);
+              }
+            }}
+            onReviewReschedule={async (apt, decision) => {
+              setActionError(null);
+              setActionBusyId(apt.id);
+              try {
+                await reviewPortalRescheduleRequest({ appointmentId: apt.id, decision });
+                setActionNotice(
+                  `Reschedule request for Token #${apt.tokenNumber} ${decision.toLowerCase()}.`
+                );
+              } catch (err: any) {
+                setActionError(err?.message || 'Unable to review reschedule request.');
+              } finally {
+                setActionBusyId(null);
+              }
+            }}
+            onApproveCancellation={async (apt) => {
+              setActionError(null);
+              setActionBusyId(apt.id);
+              try {
+                await updateAppointmentStatus(apt.id, 'Cancelled');
+                setActionNotice(
+                  `Cancellation approved for Token #${apt.tokenNumber} (${apt.patientName}).`
+                );
+              } catch (err: any) {
+                setActionError(err?.message || 'Unable to approve cancellation.');
+              } finally {
+                setActionBusyId(null);
+              }
+            }}
+            onViewJourney={(apt) => setJourneyAppointmentId(apt.id)}
           />
 
           {/* Filter and Search Bar */}
@@ -1352,6 +1464,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 <option value="Scheduled">Scheduled</option>
                 <option value="Checked In">Checked In</option>
                 <option value="Waiting">Waiting</option>
+                <option value="Paused">Paused</option>
                 <option value="Called">Called</option>
                 <option value="In Consultation">In Consultation</option>
                 <option value="Completed">Completed</option>
@@ -1426,6 +1539,8 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                         ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
                         : apt.status === 'Waiting' || apt.status === 'Checked In'
                         ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                        : apt.status === 'Paused'
+                        ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
                         : apt.status === 'Cancelled' || apt.status === 'No Show'
                         ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                         : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800';
@@ -1467,6 +1582,17 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                         </td>
                         <td className="py-3 px-4 text-slate-500 max-w-xs">
                           <div className="truncate">{apt.symptoms}</div>
+                          {apt.bookingSource === 'Patient Portal' &&
+                            apt.confirmationStatus === 'Pending Clinic Confirmation' && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+                                Pending Portal Confirmation
+                              </span>
+                            )}
+                          {apt.rescheduleRequest?.status === 'Pending Clinic Approval' && (
+                            <span className="inline-block mt-0.5 ml-1 px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 text-[10px] font-semibold">
+                              Reschedule Requested ({apt.rescheduleRequest.requestedDate})
+                            </span>
+                          )}
                           {apt.queueAdjustmentReason && (
                             <div className="text-[11px] text-amber-700 dark:text-amber-400 truncate mt-0.5">
                               Note: {apt.queueAdjustmentReason}
@@ -1556,6 +1682,46 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                                 >
                                   <Play className="w-3 h-3" />
                                   <span>Consult</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() =>
+                                    setReasonModalTarget({ appointment: apt, mode: 'pause_queue' })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 rounded border border-amber-200 dark:border-amber-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <PauseCircle className="w-3 h-3" />
+                                  <span>Pause</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() =>
+                                    setReasonModalTarget({ appointment: apt, mode: 'no_show' })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 rounded border border-rose-200 dark:border-rose-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <UserX className="w-3 h-3" />
+                                  <span>No Show</span>
+                                </button>
+                              </>
+                            )}
+
+                            {apt.status === 'Paused' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!branchAuthorized || isBusy}
+                                  onClick={() =>
+                                    handleQueueStatusChange(apt, 'Waiting', {
+                                      reason: 'Resumed waiting progression',
+                                    })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 hover:bg-teal-100 rounded border border-teal-200 dark:border-teal-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Play className="w-3 h-3" />
+                                  <span>Resume</span>
                                 </button>
                                 <button
                                   type="button"
@@ -1692,6 +1858,36 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                                 Slot Released
                               </span>
                             )}
+
+                            {branchAuthorized &&
+                              ['Scheduled', 'Checked In', 'Waiting', 'Paused', 'Called'].includes(
+                                apt.status
+                              ) && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    setReasonModalTarget({
+                                      appointment: apt,
+                                      mode: 'manual_correction',
+                                    })
+                                  }
+                                  className="px-2 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 rounded border border-indigo-200 dark:border-indigo-800 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  title="Manual Queue Adjustment"
+                                >
+                                  <SlidersHorizontal className="w-3 h-3" />
+                                  <span>Adjust</span>
+                                </button>
+                              )}
+
+                            <button
+                              type="button"
+                              onClick={() => setJourneyAppointmentId(apt.id)}
+                              className="px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 rounded border border-slate-200 dark:border-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Route className="w-3 h-3 text-teal-600" />
+                              <span>Journey</span>
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -2421,7 +2617,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         onSubmit={handleQueueReasonSubmit}
       />
 
-      {/* Zero-PII Waiting Room Display Modal (Phase 54) */}
+      {/* Zero-PII Waiting Room Display Modal (Phase 54 & 75) */}
       <WaitingRoomDisplayModal
         isOpen={isWaitingDisplayOpen}
         projection={waitingDisplayProjection}
@@ -2429,6 +2625,30 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         selectedBranchId={waitingDisplayBranchId}
         onBranchChange={(nextBid) => setWaitingDisplayBranchId(nextBid)}
         onClose={() => setIsWaitingDisplayOpen(false)}
+        canConfigureDisplay={currentUser?.role === 'Admin'}
+        displayConfig={getWaitingRoomDisplayConfigForBranch(waitingDisplayBranchId)}
+        onToggleDisplayMode={async (nextMode) => {
+          await updateWaitingRoomPrivacyConfig({
+            branchId: waitingDisplayBranchId || activeBranchId,
+            displayMode: nextMode,
+          });
+          setActionNotice(`Waiting room display privacy mode updated to ${nextMode}.`);
+        }}
+        onSaveAnnouncement={async ({ title, message, active }) => {
+          await saveWaitingRoomAnnouncement({
+            branchId: waitingDisplayBranchId || activeBranchId,
+            title,
+            message,
+            active,
+          });
+          setActionNotice('Clinic waiting room announcement updated.');
+        }}
+      />
+
+      {/* Unified Patient Journey Timeline Modal (Phase 75) */}
+      <PatientJourneyTimelineModal
+        timeline={journeyAppointmentId ? getPatientJourneyTimeline(journeyAppointmentId) : null}
+        onClose={() => setJourneyAppointmentId(null)}
       />
     </div>
   );

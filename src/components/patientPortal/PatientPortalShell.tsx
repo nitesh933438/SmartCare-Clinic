@@ -52,6 +52,8 @@ import { DiagnosticReportPrintModal } from '../laboratory/DiagnosticReportPrintM
 import { ImagingReportPrintModal } from '../radiology/ImagingReportPrintModal';
 import { InvoiceModal } from '../billing/InvoiceModal';
 import { CertificatePrintModal } from '../certificates/CertificatePrintModal';
+import { PatientJourneyTimelineModal } from '../appointments/PatientJourneyPanel';
+import { getVisibleInstructionsForAppointment } from '../../lib/patientJourney';
 import { PatientVisitSummarySection } from './PatientVisitSummarySection';
 import { ChronicTrendChart } from '../patients/ChronicTrendChart';
 import {
@@ -112,6 +114,9 @@ import {
   RotateCcw,
   Award,
   AlertOctagon,
+  Route,
+  ClipboardCheck,
+  CalendarClock,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -164,6 +169,10 @@ export const PatientPortalShell: React.FC = () => {
     bookPatientPortalAppointment,
     bookFollowUpFromPatientPortal,
     requestPatientAppointmentCancellation,
+    patientVisitInstructions,
+    requestPatientAppointmentReschedule,
+    getPatientJourneyTimeline,
+    checkPostVisitFeedbackEligibility,
     updateOwnPatientContact,
     submitPatientCorrectionRequest,
     markPatientNotificationRead,
@@ -258,10 +267,16 @@ export const PatientPortalShell: React.FC = () => {
     `portal_fu_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
   );
 
-  // Cancellation request state
+  // Cancellation & Phase 75 Journey / Reschedule request state
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [journeyAppointmentId, setJourneyAppointmentId] = useState<string | null>(null);
+  const [rescheduleTargetId, setRescheduleTargetId] = useState<string | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleTime, setRescheduleTime] = useState('');
+  const [rescheduleReason, setRescheduleReason] = useState('');
+  const [rescheduleBusy, setRescheduleBusy] = useState(false);
 
   // Contact edit state
   const [editPhone, setEditPhone] = useState('');
@@ -497,6 +512,41 @@ export const PatientPortalShell: React.FC = () => {
     appointmentSlots,
   ]);
 
+  const rescheduleTargetAppointment = useMemo(
+    () => patientScopedAppointments.find((a) => a.id === rescheduleTargetId) || null,
+    [patientScopedAppointments, rescheduleTargetId]
+  );
+
+  const rescheduleDocObj = useMemo(() => {
+    if (!rescheduleTargetAppointment) return undefined;
+    return (
+      activeDoctors.find((d) => d.name === rescheduleTargetAppointment.doctorName) ||
+      doctors.find((d) => d.name === rescheduleTargetAppointment.doctorName)
+    );
+  }, [rescheduleTargetAppointment, activeDoctors, doctors]);
+
+  const rescheduleSlotComputation = useMemo(() => {
+    if (!rescheduleTargetAppointment || !rescheduleDate) {
+      return { slots: [], closedReason: undefined };
+    }
+    return computeDoctorAvailableSlots({
+      doctor: rescheduleDocObj,
+      date: rescheduleDate,
+      clinicSettings,
+      appointments: isDemoPatient ? appointments : patientScopedAppointments,
+      slotLocks: appointmentSlots,
+    });
+  }, [
+    rescheduleTargetAppointment,
+    rescheduleDocObj,
+    rescheduleDate,
+    clinicSettings,
+    isDemoPatient,
+    appointments,
+    patientScopedAppointments,
+    appointmentSlots,
+  ]);
+
   const ownPatientUid = patientAccount?.uid || '';
 
   const effectivePrivacyPrefs = useMemo(
@@ -669,6 +719,34 @@ export const PatientPortalShell: React.FC = () => {
       setBookingNotice({ type: 'err', text: err?.message || 'Cancellation failed.' });
     } finally {
       setCancelBusy(false);
+    }
+  };
+
+  const handleSubmitRescheduleRequest = async (appointmentId: string) => {
+    setRescheduleBusy(true);
+    setBookingNotice(null);
+    try {
+      await requestPatientAppointmentReschedule({
+        appointmentId,
+        requestedDate: rescheduleDate,
+        requestedTime: rescheduleTime,
+        reason: rescheduleReason,
+      });
+      setRescheduleTargetId(null);
+      setRescheduleDate('');
+      setRescheduleTime('');
+      setRescheduleReason('');
+      setBookingNotice({
+        type: 'ok',
+        text: 'Reschedule request sent to clinic reception for approval.',
+      });
+    } catch (err: any) {
+      setBookingNotice({
+        type: 'err',
+        text: err?.message || 'Unable to submit reschedule request.',
+      });
+    } finally {
+      setRescheduleBusy(false);
     }
   };
 
@@ -1411,10 +1489,23 @@ export const PatientPortalShell: React.FC = () => {
                   <div className="space-y-3">
                   {patientScopedAppointments.map((apt) => {
                     const policy = evaluateAppointmentCancellation(apt, clinicToday);
+                    const visibleInstructions = getVisibleInstructionsForAppointment({
+                      instructions: patientVisitInstructions,
+                      branchId: apt.branchId,
+                      department: apt.department,
+                      doctorName: apt.doctorName,
+                      appointmentType: apt.type,
+                    });
+                    const feedbackEligibility = checkPostVisitFeedbackEligibility(apt.id);
+                    const canRequestReschedule =
+                      apt.status === 'Scheduled' &&
+                      !apt.cancellationRequested &&
+                      apt.rescheduleRequest?.status !== 'Pending Clinic Approval';
+
                     return (
                       <div
                         key={apt.id}
-                        className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs"
+                        className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
@@ -1423,9 +1514,28 @@ export const PatientPortalShell: React.FC = () => {
                             </div>
                             <div className="text-[11px] font-mono text-slate-500 mt-0.5">
                               {formatDate(apt.date)} at {apt.time} · Token #{apt.tokenNumber} · {apt.type}
+                              {apt.assignedRoomNumber ? ` · Room ${apt.assignedRoomNumber}` : ''}
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {apt.confirmationStatus && (
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                  apt.confirmationStatus === 'Confirmed'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                    : apt.confirmationStatus === 'Declined'
+                                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                                    : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {apt.confirmationStatus}
+                              </span>
+                            )}
+                            {apt.rescheduleRequest && (
+                              <span className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold">
+                                Reschedule: {apt.rescheduleRequest.status}
+                              </span>
+                            )}
                             {apt.cancellationRequested && (
                               <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
                                 Cancellation Requested
@@ -1435,6 +1545,8 @@ export const PatientPortalShell: React.FC = () => {
                               className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                                 apt.status === 'Completed'
                                   ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                  : apt.status === 'Paused'
+                                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
                                   : apt.status === 'Cancelled'
                                   ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
                                   : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
@@ -1451,19 +1563,175 @@ export const PatientPortalShell: React.FC = () => {
                           </div>
                         )}
 
-                        {policy.allowed && cancelTargetId !== apt.id && (
-                          <div className="pt-1">
+                        {visibleInstructions.length > 0 && apt.status !== 'Cancelled' && (
+                          <div className="p-2.5 rounded-lg bg-teal-50/70 dark:bg-teal-950/25 border border-teal-200 dark:border-teal-800 space-y-1.5">
+                            <div className="text-[11px] font-bold text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
+                              <ClipboardCheck className="w-3.5 h-3.5" />
+                              <span>Clinic Preparation Instructions</span>
+                            </div>
+                            {visibleInstructions.map((inst) => (
+                              <div key={inst.id} className="text-[11px] text-slate-700 dark:text-slate-300">
+                                <span className="font-semibold">{inst.title}:</span> {inst.content}
+                                {inst.checklistItems.length > 0 && (
+                                  <ul className="list-disc pl-4 mt-0.5 text-slate-600 dark:text-slate-400">
+                                    {inst.checklistItems.map((item, idx) => (
+                                      <li key={idx}>{item}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {feedbackEligibility.eligible && (
+                          <div className="p-2.5 rounded-lg bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] text-indigo-800 dark:text-indigo-200">
+                              Visit completed. Share optional service feedback for your care experience.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFbAppointmentId(apt.id);
+                                setActiveTab('feedback_complaints');
+                              }}
+                              className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Give Feedback
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setJourneyAppointmentId(apt.id)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                          >
+                            <Route className="w-3.5 h-3.5" />
+                            <span>View Journey Timeline</span>
+                          </button>
+
+                          {canRequestReschedule && rescheduleTargetId !== apt.id && (
+                            <button
+                              type="button"
+                              disabled={isLiveOffline}
+                              onClick={() => {
+                                setRescheduleTargetId(apt.id);
+                                setRescheduleDate(apt.date >= clinicToday ? apt.date : clinicToday);
+                                setRescheduleTime('');
+                                setRescheduleReason('');
+                                setCancelTargetId(null);
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              <CalendarClock className="w-3.5 h-3.5" />
+                              <span>Request Reschedule</span>
+                            </button>
+                          )}
+
+                          {policy.allowed && cancelTargetId !== apt.id && (
                             <button
                               type="button"
                               disabled={isLiveOffline}
                               onClick={() => {
                                 setCancelTargetId(apt.id);
                                 setCancelReason('');
+                                setRescheduleTargetId(null);
                               }}
                               className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               Request Cancellation
                             </button>
+                          )}
+                        </div>
+
+                        {rescheduleTargetId === apt.id && (
+                          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                            <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                              Request Reschedule (Subject to Clinic Reception Approval)
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                  Preferred Date
+                                </label>
+                                <input
+                                  type="date"
+                                  min={clinicToday}
+                                  value={rescheduleDate}
+                                  onChange={(e) => {
+                                    setRescheduleDate(e.target.value);
+                                    setRescheduleTime('');
+                                  }}
+                                  className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                  Reason
+                                </label>
+                                <input
+                                  type="text"
+                                  value={rescheduleReason}
+                                  onChange={(e) => setRescheduleReason(e.target.value)}
+                                  placeholder="Why do you need to reschedule?"
+                                  className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded text-xs"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] font-semibold text-slate-500 mb-1">
+                                Available Time Slots
+                              </div>
+                              {rescheduleSlotComputation.closedReason ? (
+                                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                                  {rescheduleSlotComputation.closedReason}
+                                </p>
+                              ) : (
+                                <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-28 overflow-y-auto">
+                                  {rescheduleSlotComputation.slots.map((slot) => (
+                                    <button
+                                      key={slot.slotId}
+                                      type="button"
+                                      disabled={!slot.available}
+                                      onClick={() => setRescheduleTime(slot.time)}
+                                      className={`py-1 px-2 rounded border font-mono text-[10px] ${
+                                        !slot.available
+                                          ? 'bg-slate-100 dark:bg-slate-800/40 text-slate-400 line-through cursor-not-allowed'
+                                          : rescheduleTime === slot.time
+                                          ? 'bg-indigo-600 border-indigo-600 text-white font-bold cursor-pointer'
+                                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 cursor-pointer'
+                                      }`}
+                                    >
+                                      {slot.time}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setRescheduleTargetId(null)}
+                                className="px-2.5 py-1 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={
+                                  isLiveOffline ||
+                                  rescheduleBusy ||
+                                  !rescheduleTime ||
+                                  !rescheduleReason.trim()
+                                }
+                                onClick={() => handleSubmitRescheduleRequest(apt.id)}
+                                className="px-2.5 py-1 rounded bg-indigo-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {rescheduleBusy ? 'Sending...' : 'Submit Reschedule Request'}
+                              </button>
+                            </div>
                           </div>
                         )}
 
@@ -5940,6 +6208,12 @@ export const PatientPortalShell: React.FC = () => {
         certificate={portalPrintCert}
         isOpen={!!portalPrintCert}
         onClose={() => setPortalPrintCert(null)}
+      />
+
+      {/* Unified Patient Journey Timeline Modal (Own-Record Protected, Phase 75) */}
+      <PatientJourneyTimelineModal
+        timeline={journeyAppointmentId ? getPatientJourneyTimeline(journeyAppointmentId) : null}
+        onClose={() => setJourneyAppointmentId(null)}
       />
     </div>
   );

@@ -117,6 +117,8 @@ export function buildPortalAppointmentRecord(params: {
     time: request.time,
     type: request.followUpId ? 'Follow-up' : 'Consultation',
     status: 'Scheduled',
+    confirmationStatus: 'Pending Clinic Confirmation',
+    createdAt: nowIso,
     symptoms: request.reason.trim().slice(0, 256) || 'Patient portal self-service booking',
     fee,
     bookingSource: request.bookingSource || 'Patient Portal',

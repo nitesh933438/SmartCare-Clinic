@@ -47,6 +47,7 @@ import {
   Server,
   TrendingUp,
   HardDriveDownload,
+  HeartHandshake,
 } from 'lucide-react';
 
 export type NavModule =
@@ -93,6 +94,7 @@ export type NavModule =
   | 'securityOperations'
   | 'dataPrivacy'
   | 'businessContinuity'
+  | 'crmEngagement'
   | 'settings';
 
 interface SidebarProps {
@@ -161,6 +163,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'securityOperations', label: t.nav.securityOperations, icon: ShieldAlert },
     { id: 'dataPrivacy', label: t.nav.dataPrivacy, icon: ShieldCheck },
     { id: 'businessContinuity', label: t.nav.businessContinuity, icon: HardDriveDownload },
+    { id: 'crmEngagement', label: t.nav.crmEngagement, icon: HeartHandshake },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];

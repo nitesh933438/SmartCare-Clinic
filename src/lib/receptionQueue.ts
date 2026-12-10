@@ -15,6 +15,7 @@ import {
   DoctorSetting,
   Patient,
   PatientArrivalStatus,
+  QueueCorrectionAuditEntry,
   ReceptionDashboardMetrics,
   ResourceBooking,
   ResourceMaintenanceRecord,
@@ -23,6 +24,9 @@ import {
   StaffDutySchedule,
   StaffLeaveRequest,
   StaffRole,
+  WaitingRoomAnnouncement,
+  WaitingRoomDisplayConfig,
+  WaitingRoomDisplayMode,
   WaitingRoomDisplayToken,
 } from '../types/clinic';
 import { daysBetweenIso } from './analyticsEngine';
@@ -62,10 +66,13 @@ export interface WaitingRoomDisplayProjection {
   branchName: string;
   date: string;
   generatedAt: string;
+  displayMode: WaitingRoomDisplayMode;
   nowServingTokens: WaitingRoomDisplayToken[];
   calledTokens: WaitingRoomDisplayToken[];
   waitingTokens: WaitingRoomDisplayToken[];
+  pausedTokens: WaitingRoomDisplayToken[];
   tokens: WaitingRoomDisplayToken[];
+  announcements: WaitingRoomAnnouncement[];
 }
 
 export const INITIAL_CONSULTATION_ROOMS: ClinicResource[] = [
@@ -126,6 +133,7 @@ export const INITIAL_CONSULTATION_ROOMS: ClinicResource[] = [
 export const ACTIVE_CHECKED_IN_STATUSES: ReadonlyArray<AppointmentStatus> = [
   'Checked In',
   'Waiting',
+  'Paused',
   'Called',
   'In Consultation',
 ];
@@ -137,10 +145,11 @@ export const TERMINAL_APPOINTMENT_STATUSES: ReadonlyArray<AppointmentStatus> = [
 
 export const ALLOWED_QUEUE_TRANSITIONS: Record<AppointmentStatus, ReadonlyArray<AppointmentStatus>> = {
   Scheduled: ['Checked In', 'Waiting', 'Called', 'In Consultation', 'No Show', 'Cancelled'],
-  'Checked In': ['Waiting', 'Called', 'In Consultation', 'No Show', 'Cancelled'],
-  Waiting: ['Checked In', 'Called', 'In Consultation', 'No Show', 'Cancelled'],
-  Called: ['Waiting', 'Called', 'In Consultation', 'No Show', 'Cancelled'],
-  'In Consultation': ['Completed', 'Waiting', 'Cancelled'],
+  'Checked In': ['Waiting', 'Paused', 'Called', 'In Consultation', 'No Show', 'Cancelled'],
+  Waiting: ['Checked In', 'Paused', 'Called', 'In Consultation', 'No Show', 'Cancelled'],
+  Paused: ['Waiting', 'Called', 'In Consultation', 'No Show', 'Cancelled'],
+  Called: ['Waiting', 'Paused', 'Called', 'In Consultation', 'No Show', 'Cancelled'],
+  'In Consultation': ['Completed', 'Waiting', 'Paused', 'Cancelled'],
   Completed: [],
   Cancelled: [],
   'No Show': ['Waiting'],
@@ -470,6 +479,12 @@ export function buildCheckedInAppointmentPayload(params: {
     checkedInByUid: params.actor.uid,
     checkedInByName: params.actor.name,
     arrivalStatus: validation.arrivalStatus || 'On Time',
+    identityConfirmed: true,
+    identityConfirmedAt: arrivalIso,
+    identityConfirmedByName: params.actor.name,
+    confirmationStatus: params.appointment.confirmationStatus || 'Confirmed',
+    confirmedAt: params.appointment.confirmedAt || arrivalIso,
+    confirmedByName: params.appointment.confirmedByName || params.actor.name,
   };
 
   return {
@@ -766,6 +781,8 @@ export function transitionQueueStatus(params: {
   actionKind:
     | 'checked_in'
     | 'waiting'
+    | 'paused'
+    | 'resumed'
     | 'called'
     | 'recalled'
     | 'in_consultation'
@@ -815,14 +832,16 @@ export function transitionQueueStatus(params: {
     (appointment.status === 'Called' && nextStatus === 'Waiting') ||
     (appointment.status === 'In Consultation' && nextStatus === 'Waiting') ||
     (appointment.status === 'No Show' && nextStatus === 'Waiting');
+  const isPausing = nextStatus === 'Paused';
+  const isResumingFromPause = appointment.status === 'Paused' && nextStatus !== 'Paused';
   const isRecall = appointment.status === 'Called' && nextStatus === 'Called';
 
   if (
-    (isManualAdjustment || isReturningToWaiting) &&
+    (isManualAdjustment || isReturningToWaiting || isPausing) &&
     cleanReason.length < 3
   ) {
     throw new Error(
-      'A documented reason (at least 3 characters) is required for manual queue adjustments or marking a patient temporarily unavailable.'
+      'A documented reason (at least 3 characters) is required for manual queue adjustments, pausing a queue entry, or marking a patient temporarily unavailable.'
     );
   }
 
@@ -834,6 +853,8 @@ export function transitionQueueStatus(params: {
   let actionKind:
     | 'checked_in'
     | 'waiting'
+    | 'paused'
+    | 'resumed'
     | 'called'
     | 'recalled'
     | 'in_consultation'
@@ -849,14 +870,20 @@ export function transitionQueueStatus(params: {
       metadata.checkedInByName = actor.name;
     }
   } else if (nextStatus === 'Waiting') {
-    actionKind = 'waiting';
+    actionKind = isResumingFromPause ? 'resumed' : 'waiting';
     if (!appointment.checkedInAt) {
       metadata.checkedInAt = nowIso;
       metadata.checkedInByUid = actor.uid;
       metadata.checkedInByName = actor.name;
     }
+  } else if (nextStatus === 'Paused') {
+    actionKind = 'paused';
+    metadata.pausedAt = nowIso;
+    metadata.pausedByUid = actor.uid;
+    metadata.pausedByName = actor.name;
+    metadata.pauseReason = cleanReason;
   } else if (nextStatus === 'Called') {
-    actionKind = isRecall ? 'recalled' : 'called';
+    actionKind = isResumingFromPause ? 'resumed' : isRecall ? 'recalled' : 'called';
     metadata.calledAt = nowIso;
     metadata.calledByUid = actor.uid;
     metadata.calledByName = actor.name;
@@ -864,6 +891,7 @@ export function transitionQueueStatus(params: {
     if (roomNumber) metadata.assignedRoomNumber = roomNumber;
   } else if (nextStatus === 'In Consultation') {
     actionKind = 'in_consultation';
+    metadata.consultationStartedAt = appointment.consultationStartedAt || nowIso;
     if (!appointment.calledAt) {
       metadata.calledAt = nowIso;
       metadata.calledByUid = actor.uid;
@@ -878,6 +906,7 @@ export function transitionQueueStatus(params: {
     if (roomNumber) metadata.assignedRoomNumber = roomNumber;
   } else if (nextStatus === 'Completed') {
     actionKind = 'completed';
+    metadata.completedAt = appointment.completedAt || nowIso;
   } else if (nextStatus === 'No Show') {
     actionKind = 'no_show';
     metadata.noShowRecordedAt = nowIso;
@@ -894,10 +923,28 @@ export function transitionQueueStatus(params: {
     }
   }
 
-  if (isManualAdjustment || isReturningToWaiting || (isRecall && cleanReason)) {
-    metadata.queueAdjustmentReason = cleanReason || 'Patient recalled at reception';
+  if (isManualAdjustment || isReturningToWaiting || isPausing || isResumingFromPause || (isRecall && cleanReason)) {
+    metadata.queueAdjustmentReason =
+      cleanReason || (isResumingFromPause ? 'Resumed in queue' : 'Patient recalled at reception');
     metadata.queueAdjustedAt = nowIso;
     metadata.queueAdjustedByName = actor.name;
+  }
+
+  if (isManualAdjustment || isReturningToWaiting || isPausing || isResumingFromPause || nextStatus === 'No Show') {
+    const auditEntry: QueueCorrectionAuditEntry = {
+      id: `qaud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowIso,
+      actorUid: actor.uid,
+      actorName: actor.name,
+      actorRole: actor.role,
+      previousStatus: appointment.status,
+      nextStatus,
+      reason: cleanReason || `${appointment.status} -> ${nextStatus}`,
+      isManualAdjustment: Boolean(isManualAdjustment || isReturningToWaiting || isPausing),
+      previousRoomNumber: appointment.assignedRoomNumber,
+      nextRoomNumber: roomNumber || appointment.assignedRoomNumber,
+    };
+    metadata.queueAuditTrail = [...(appointment.queueAuditTrail || []), auditEntry].slice(-50);
   }
 
   // Strictly preserve tokenNumber
@@ -935,7 +982,7 @@ export function getOrderedQueueForBranch(params: {
       if (date && a.date !== date) return false;
       if (doctorName && doctorName !== 'all' && a.doctorName !== doctorName) return false;
       if (onlyActiveQueue) {
-        return ['Checked In', 'Waiting', 'Called', 'In Consultation'].includes(a.status);
+        return ['Checked In', 'Waiting', 'Paused', 'Called', 'In Consultation'].includes(a.status);
       }
       return true;
     })
@@ -1267,7 +1314,27 @@ export function assignConsultationRoom(params: {
 }
 
 /**
- * Generates a strictly Zero-PII Waiting Room Display projection.
+ * Generates an irreversible privacy-safe masked display label (e.g. "R*** S***")
+ * strictly used ONLY when Admin explicitly enables 'token_and_masked_name' display mode.
+ * Never exposes full name, phone, email, ID, diagnosis, or prescription.
+ */
+export function maskPatientDisplayLabel(rawName: string): string {
+  const parts = String(rawName || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'P***';
+  return parts
+    .slice(0, 2)
+    .map((word) => {
+      const first = word.charAt(0).toUpperCase();
+      return `${first}***`;
+    })
+    .join(' ');
+}
+
+/**
+ * Generates a strictly Zero-PII Waiting Room Display projection (defaults to token_only).
  * NEVER exposes patientId, patientName, patientPhone, symptoms, diagnosis, or prescription details.
  */
 export function buildPrivacySafeWaitingRoomDisplay(params: {
@@ -1277,6 +1344,7 @@ export function buildPrivacySafeWaitingRoomDisplay(params: {
   date: string;
   department?: string;
   nowIso?: string;
+  config?: WaitingRoomDisplayConfig | null;
 }): WaitingRoomDisplayProjection {
   const {
     appointments,
@@ -1285,7 +1353,13 @@ export function buildPrivacySafeWaitingRoomDisplay(params: {
     date,
     department,
     nowIso = new Date().toISOString(),
+    config,
   } = params;
+
+  const displayMode: WaitingRoomDisplayMode =
+    config?.displayMode === 'token_and_masked_name' ? 'token_and_masked_name' : 'token_only';
+  const showDept = config?.showDepartment ?? true;
+  const showRoom = config?.showRoomNumber ?? true;
 
   const activeItems = appointments
     .filter((a) => {
@@ -1294,7 +1368,7 @@ export function buildPrivacySafeWaitingRoomDisplay(params: {
       }
       if (date && a.date !== date) return false;
       if (department && department !== 'all' && a.department !== department) return false;
-      return ['Checked In', 'Waiting', 'Called', 'In Consultation'].includes(a.status);
+      return ['Checked In', 'Waiting', 'Paused', 'Called', 'In Consultation'].includes(a.status);
     })
     .slice()
     .sort((a, b) => a.tokenNumber - b.tokenNumber);
@@ -1315,6 +1389,8 @@ export function buildPrivacySafeWaitingRoomDisplay(params: {
       displayStatus = 'In Consultation';
     } else if (apt.status === 'Called') {
       displayStatus = apt.id === latestCalledId ? 'Serving Now' : 'Called';
+    } else if (apt.status === 'Paused') {
+      displayStatus = 'Paused';
     } else {
       displayStatus = 'Waiting';
     }
@@ -1322,10 +1398,13 @@ export function buildPrivacySafeWaitingRoomDisplay(params: {
     return {
       tokenNumber: Number(apt.tokenNumber),
       status: apt.status,
-      department: String(apt.department || 'General OPD'),
-      ...(apt.assignedRoomNumber ? { roomNumber: String(apt.assignedRoomNumber) } : {}),
+      department: showDept ? String(apt.department || 'General OPD') : 'OPD',
+      ...(showRoom && apt.assignedRoomNumber ? { roomNumber: String(apt.assignedRoomNumber) } : {}),
       ...(apt.calledAt ? { calledAt: String(apt.calledAt) } : {}),
       displayStatus,
+      ...(displayMode === 'token_and_masked_name'
+        ? { maskedLabel: maskPatientDisplayLabel(apt.patientName) }
+        : {}),
     };
   });
 
@@ -1336,6 +1415,11 @@ export function buildPrivacySafeWaitingRoomDisplay(params: {
     (t) => t.displayStatus === 'Serving Now' || t.displayStatus === 'Called'
   );
   const waitingTokens = tokens.filter((t) => t.displayStatus === 'Waiting');
+  const pausedTokens = tokens.filter((t) => t.displayStatus === 'Paused');
+
+  const activeAnnouncements = (config?.announcements || []).filter(
+    (ann) => ann.active && (!ann.branchId || ann.branchId === 'all' || ann.branchId === branchId)
+  );
 
   return {
     id: `display_${branchId || DEFAULT_BRANCH_ID}`,
@@ -1343,10 +1427,13 @@ export function buildPrivacySafeWaitingRoomDisplay(params: {
     branchName,
     date,
     generatedAt: nowIso,
+    displayMode,
     nowServingTokens,
     calledTokens,
     waitingTokens,
+    pausedTokens,
     tokens,
+    announcements: activeAnnouncements,
   };
 }
 
@@ -1374,6 +1461,7 @@ export function computeReceptionDashboardMetrics(params: {
   let expectedCount = 0;
   let arrivedCount = 0;
   let waitingCount = 0;
+  let pausedCount = 0;
   let calledCount = 0;
   let inConsultationCount = 0;
   let walkInCount = 0;
@@ -1396,13 +1484,15 @@ export function computeReceptionDashboardMetrics(params: {
 
     const hasArrived =
       Boolean(apt.checkedInAt) ||
-      ['Checked In', 'Waiting', 'Called', 'In Consultation', 'Completed'].includes(apt.status);
+      ['Checked In', 'Waiting', 'Paused', 'Called', 'In Consultation', 'Completed'].includes(apt.status);
     if (hasArrived) {
       arrivedCount += 1;
     }
 
     if (apt.status === 'Checked In' || apt.status === 'Waiting') {
       waitingCount += 1;
+    } else if (apt.status === 'Paused') {
+      pausedCount += 1;
     } else if (apt.status === 'Called') {
       calledCount += 1;
     } else if (apt.status === 'In Consultation') {
@@ -1436,6 +1526,7 @@ export function computeReceptionDashboardMetrics(params: {
     expectedCount,
     arrivedCount,
     waitingCount,
+    pausedCount,
     calledCount,
     inConsultationCount,
     walkInCount,
@@ -1447,7 +1538,7 @@ export function computeReceptionDashboardMetrics(params: {
 
 /**
  * Builds a privacy-safe, duplicate-resistant internal staff notification
- * for reception check-in, walk-in, token calls, room assignments, and no-shows.
+ * for reception check-in, walk-in, token calls, room assignments, queue holds, and no-shows.
  * Never exposes patient names, phones, symptoms, diagnosis, or clinical notes.
  */
 export function buildReceptionQueueNotification(params: {
@@ -1456,11 +1547,13 @@ export function buildReceptionQueueNotification(params: {
     | 'patient_waiting'
     | 'patient_walk_in'
     | 'queue_token_called'
+    | 'queue_token_paused'
+    | 'queue_token_resumed'
     | 'room_assigned'
     | 'patient_no_show';
   appointment: Pick<
     Appointment,
-    'id' | 'tokenNumber' | 'department' | 'branchId' | 'assignedRoomNumber' | 'date' | 'calledAt'
+    'id' | 'tokenNumber' | 'department' | 'branchId' | 'assignedRoomNumber' | 'date' | 'calledAt' | 'pausedAt'
   >;
   branchCode?: string;
   roomNumber?: string;
@@ -1494,6 +1587,16 @@ export function buildReceptionQueueNotification(params: {
         : `Queue Token #${token} has been called for consultation (${dept}, ${branchLabel}).`,
       priority: 'normal',
     },
+    queue_token_paused: {
+      title: `Token #${token} Temporarily Paused`,
+      message: `Queue Token #${token} is temporarily paused at ${branchLabel} (${dept}).`,
+      priority: 'normal',
+    },
+    queue_token_resumed: {
+      title: `Token #${token} Resumed`,
+      message: `Queue Token #${token} has resumed active queue progression at ${branchLabel} (${dept}).`,
+      priority: 'normal',
+    },
     room_assigned: {
       title: `Room Assigned for Token #${token}`,
       message: `Consultation room ${room || 'assigned'} linked to Token #${token} (${dept}, ${branchLabel}).`,
@@ -1512,6 +1615,8 @@ export function buildReceptionQueueNotification(params: {
       ? room || 'room'
       : params.type === 'queue_token_called'
       ? params.appointment.calledAt || params.appointment.date
+      : params.type === 'queue_token_paused'
+      ? params.appointment.pausedAt || params.appointment.date
       : params.appointment.date;
 
   return createSafeNotification({

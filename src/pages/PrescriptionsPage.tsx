@@ -7,8 +7,10 @@ import {
   AllergyWarningAcknowledgement,
   PrescriptionApprovalStatus,
   PrescriptionItem,
+  PrescriptionRejectionRecord,
+  PrescriptionReviewStatus,
 } from '../types/clinic';
-import { Search, Printer, X, ShieldCheck, ShieldAlert, Clock, AlertTriangle } from 'lucide-react';
+import { Search, Printer, X, ShieldCheck, ShieldAlert, Clock, AlertTriangle, Ban, Package } from 'lucide-react';
 
 interface UnifiedRxView {
   id: string;
@@ -16,10 +18,13 @@ interface UnifiedRxView {
   patientId: string;
   patientName: string;
   doctorName: string;
+  branchId?: string;
   date: string;
   diagnosis: string;
   followUpDays: number;
   prescriptionStatus: PrescriptionApprovalStatus;
+  rxReviewStatus?: PrescriptionReviewStatus;
+  rxRejection?: PrescriptionRejectionRecord;
   approvedByName?: string;
   approvedAt?: string;
   revisionNumber?: number;
@@ -39,6 +44,7 @@ export const PrescriptionsPage: React.FC = () => {
     patientAllergies,
     adverseDrugReactions,
     checkPrescriptionAllergiesForPatient,
+    getRxPharmacyAvailability,
     formatDate,
   } = useData();
 
@@ -48,6 +54,8 @@ export const PrescriptionsPage: React.FC = () => {
 
   const canSeeDrafts =
     currentUser?.role === 'Doctor' || currentUser?.role === 'Admin';
+  const showPharmacyAvailability =
+    canSeeDrafts || currentUser?.role === 'Pharmacist';
 
   const unifiedRxList = useMemo<UnifiedRxView[]>(() => {
     if (canSeeDrafts && consultations.length > 0) {
@@ -57,10 +65,13 @@ export const PrescriptionsPage: React.FC = () => {
         patientId: c.patientId,
         patientName: c.patientName,
         doctorName: c.doctorName,
+        branchId: c.branchId,
         date: c.date,
         diagnosis: c.diagnosis,
         followUpDays: c.followUpDays,
         prescriptionStatus: c.prescriptionStatus || 'Draft',
+        rxReviewStatus: c.rxReviewStatus,
+        rxRejection: c.rxRejection,
         approvedByName: c.approvedByName,
         approvedAt: c.approvedAt,
         revisionNumber: c.revisionNumber,
@@ -159,6 +170,10 @@ export const PrescriptionsPage: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filtered.map((c) => {
           const isApproved = c.prescriptionStatus === 'Approved';
+          const isRejected = !isApproved && c.rxReviewStatus === 'Rejected' && Boolean(c.rxRejection?.rejected);
+          const stockHints = showPharmacyAvailability
+            ? getRxPharmacyAvailability({ items: c.items, branchId: c.branchId })
+            : [];
           const liveCheck = checkPrescriptionAllergiesForPatient(
             c.patientId,
             c.items.map((i) => i.medicineName)
@@ -192,10 +207,16 @@ export const PrescriptionsPage: React.FC = () => {
                         className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
                           isApproved
                             ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            : isRejected
+                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                         }`}
                       >
-                        {isApproved ? 'Doctor Approved' : 'Draft — Unverified'}
+                        {isApproved
+                          ? 'Doctor Approved'
+                          : isRejected
+                            ? 'Rejected — Revision Required'
+                            : 'Draft — Unverified'}
                       </span>
                       {(c.revisionNumber || 1) > 1 && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono">
@@ -228,6 +249,18 @@ export const PrescriptionsPage: React.FC = () => {
                   </button>
                 </div>
 
+                {isRejected && c.rxRejection && (
+                  <div className="mt-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-[11px] text-rose-900 dark:text-rose-200 space-y-0.5">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Ban className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span>Draft Prescription Rejected by {c.rxRejection.rejectedByName}</span>
+                    </div>
+                    <div>
+                      <strong>Reason:</strong> {c.rxRejection.reason}
+                    </div>
+                  </div>
+                )}
+
                 {warnings.length > 0 && (
                   <div className="mt-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-[11px] text-rose-900 dark:text-rose-200 space-y-1">
                     <div className="font-bold flex items-center gap-1">
@@ -256,22 +289,43 @@ export const PrescriptionsPage: React.FC = () => {
 
                 {/* Prescribed Items */}
                 <div className="mt-3 space-y-2">
-                  {c.items.map((rx, idx) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/40 text-xs flex items-center justify-between"
-                    >
-                      <div>
-                        <div className="font-semibold text-slate-900 dark:text-white">
-                          {rx.medicineName} ({rx.dosage})
+                  {c.items.map((rx, idx) => {
+                    const hint = stockHints[idx];
+                    return (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/40 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                            <span>
+                              {rx.medicineName} ({rx.dosage})
+                            </span>
+                            {hint && (
+                              <span
+                                title="Read-only pharmacy stock reference"
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                                  hint.status === 'In Stock'
+                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : hint.status === 'Low Stock'
+                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                      : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                <Package className="w-2.5 h-2.5" />
+                                {hint.status}
+                                {hint.availableStock > 0 ? ` (${hint.availableStock})` : ''}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">{rx.instructions}</div>
                         </div>
-                        <div className="text-[11px] text-slate-500">{rx.instructions}</div>
+                        <div className="text-right font-mono text-[11px] text-teal-700 dark:text-teal-400 font-medium shrink-0">
+                          {rx.frequency} · {rx.duration}
+                        </div>
                       </div>
-                      <div className="text-right font-mono text-[11px] text-teal-700 dark:text-teal-400 font-medium">
-                        {rx.frequency} · {rx.duration}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -283,6 +337,11 @@ export const PrescriptionsPage: React.FC = () => {
                     <span>
                       Validated by {c.approvedByName || c.doctorName}
                     </span>
+                  </span>
+                ) : isRejected ? (
+                  <span className="text-rose-600 dark:text-rose-400 font-medium flex items-center gap-1">
+                    <Ban className="w-3.5 h-3.5" />
+                    <span>Rejected — Revise in Consultations</span>
                   </span>
                 ) : (
                   <span className="text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">

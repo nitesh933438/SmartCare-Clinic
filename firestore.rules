@@ -471,6 +471,7 @@ service cloud.firestore {
           'Scheduled',
           'Checked In',
           'Waiting',
+          'Paused',
           'Called',
           'In Consultation',
           'Completed',
@@ -486,24 +487,39 @@ service cloud.firestore {
         (!('checkedInAt' in data) || (data.checkedInAt is string && data.checkedInAt.size() <= 64)) &&
         (!('checkedInByUid' in data) || (data.checkedInByUid is string && data.checkedInByUid.size() <= 128)) &&
         (!('checkedInByName' in data) || (data.checkedInByName is string && data.checkedInByName.size() <= 128)) &&
+        (!('identityConfirmed' in data) || data.identityConfirmed is bool) &&
         (!('arrivalStatus' in data) || data.arrivalStatus in ['On Time', 'Early', 'Late']) &&
         (!('isWalkIn' in data) || data.isWalkIn is bool) &&
+        (!('confirmationStatus' in data) || data.confirmationStatus in ['Pending Clinic Confirmation', 'Confirmed', 'Declined']) &&
+        (!('confirmedAt' in data) || (data.confirmedAt is string && data.confirmedAt.size() <= 64)) &&
+        (!('confirmedByUid' in data) || (data.confirmedByUid is string && data.confirmedByUid.size() <= 128)) &&
+        (!('confirmedByName' in data) || (data.confirmedByName is string && data.confirmedByName.size() <= 128)) &&
         (!('calledAt' in data) || (data.calledAt is string && data.calledAt.size() <= 64)) &&
         (!('calledByUid' in data) || (data.calledByUid is string && data.calledByUid.size() <= 128)) &&
         (!('calledByName' in data) || (data.calledByName is string && data.calledByName.size() <= 128)) &&
+        (!('pausedAt' in data) || (data.pausedAt is string && data.pausedAt.size() <= 64)) &&
+        (!('pausedByName' in data) || (data.pausedByName is string && data.pausedByName.size() <= 128)) &&
+        (!('resumedAt' in data) || (data.resumedAt is string && data.resumedAt.size() <= 64)) &&
+        (!('resumedByName' in data) || (data.resumedByName is string && data.resumedByName.size() <= 128)) &&
         (!('assignedRoomId' in data) || (data.assignedRoomId is string && data.assignedRoomId.size() <= 128)) &&
         (!('assignedRoomNumber' in data) || (data.assignedRoomNumber is string && data.assignedRoomNumber.size() <= 128)) &&
+        (!('roomAssignedAt' in data) || (data.roomAssignedAt is string && data.roomAssignedAt.size() <= 64)) &&
+        (!('roomAssignedByName' in data) || (data.roomAssignedByName is string && data.roomAssignedByName.size() <= 128)) &&
         (!('queueAdjustmentReason' in data) || (data.queueAdjustmentReason is string && data.queueAdjustmentReason.size() <= 256)) &&
         (!('queueAdjustedAt' in data) || (data.queueAdjustedAt is string && data.queueAdjustedAt.size() <= 64)) &&
         (!('queueAdjustedByName' in data) || (data.queueAdjustedByName is string && data.queueAdjustedByName.size() <= 128)) &&
         (!('noShowRecordedAt' in data) || (data.noShowRecordedAt is string && data.noShowRecordedAt.size() <= 64)) &&
-        (!('noShowRecordedByName' in data) || (data.noShowRecordedByName is string && data.noShowRecordedByName.size() <= 128));
+        (!('noShowRecordedByName' in data) || (data.noShowRecordedByName is string && data.noShowRecordedByName.size() <= 128)) &&
+        (!('rescheduleRequest' in data) || data.rescheduleRequest is map) &&
+        (!('queueAuditTrail' in data) || (data.queueAuditTrail is list && data.queueAuditTrail.size() <= 200));
     }
 
     function isValidWaitingRoomDisplay(data) {
       return data.id is string && data.id.size() <= 128 &&
         isValidBranchId(data.branchId) &&
         (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 128)) &&
+        (!('displayMode' in data) || data.displayMode in ['token_only', 'token_and_masked_name']) &&
+        (!('announcements' in data) || (data.announcements is list && data.announcements.size() <= 20)) &&
         data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         data.generatedAt is string && data.generatedAt.size() <= 64 &&
         data.tokens is list && data.tokens.size() <= 200 &&
@@ -514,6 +530,52 @@ service cloud.firestore {
         !('symptoms' in data) &&
         !('diagnosis' in data) &&
         !('prescriptions' in data);
+    }
+
+    function isValidWaitingRoomDisplayConfig(data) {
+      return isValidBranchId(data.branchId) &&
+        data.displayMode in ['token_only', 'token_and_masked_name'] &&
+        data.showDepartment is bool &&
+        data.showRoomNumber is bool &&
+        data.announcements is list && data.announcements.size() <= 20 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedByUid is string && data.updatedByUid.size() <= 128 &&
+        data.updatedByName is string && data.updatedByName.size() <= 128;
+    }
+
+    function isValidPatientVisitInstruction(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 160 &&
+        data.category in ['Appointment Preparation', 'Arrival & Registration', 'Document Checklist', 'Follow-up Instructions', 'Visit Completion Guidance'] &&
+        data.content is string && data.content.size() > 0 && data.content.size() <= 2000 &&
+        data.checklistItems is list && data.checklistItems.size() <= 20 &&
+        data.status in ['Draft', 'Approved', 'Published', 'Archived'] &&
+        data.createdByUid is string && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidClinicalDocumentationTemplate(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.code is string && data.code.size() > 0 && data.code.size() <= 64 &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 160 &&
+        data.category in ['General consultation', 'Follow-up consultation', 'Preventive check-up', 'Chronic care review', 'Procedure-related documentation'] &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.fields is list && data.fields.size() >= 1 && data.fields.size() <= 30 &&
+        data.optionalSections is list && data.optionalSections.size() <= 20 &&
+        data.version is number && data.version >= 1 && data.version <= 1000 &&
+        data.versionHistory is list && data.versionHistory.size() <= 200 &&
+        data.active is bool &&
+        data.nonFabricatedNotice == true &&
+        (!('branchId' in data) || isValidBranchId(data.branchId)) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.createdByUid is string && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() <= 128 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.updatedByUid is string && data.updatedByUid.size() <= 128 &&
+        data.updatedByName is string && data.updatedByName.size() <= 128;
     }
 
     function isValidVisitClosure(data) {
@@ -615,6 +677,22 @@ service cloud.firestore {
         data.date is string &&
         data.diagnosis is string &&
         (!('prescriptionStatus' in data) || data.prescriptionStatus in ['Draft', 'Approved']) &&
+        (!('rxReviewStatus' in data) || data.rxReviewStatus in ['Pending Review', 'Approved', 'Rejected']) &&
+        (!('rxRejection' in data) || (
+          data.rxRejection is map &&
+          data.rxRejection.rejected is bool &&
+          data.rxRejection.reason is string && data.rxRejection.reason.size() >= 4 && data.rxRejection.reason.size() <= 1000
+        )) &&
+        (!('documentationStatus' in data) || data.documentationStatus in ['Draft', 'Completed']) &&
+        (!('examinationNotes' in data) || (data.examinationNotes is string && data.examinationNotes.size() <= 4000)) &&
+        (!('treatmentPlan' in data) || (data.treatmentPlan is string && data.treatmentPlan.size() <= 4000)) &&
+        (!('templateId' in data) || (data.templateId is string && data.templateId.size() <= 128)) &&
+        (!('templateName' in data) || (data.templateName is string && data.templateName.size() <= 160)) &&
+        (!('templateVersion' in data) || (data.templateVersion is number && data.templateVersion >= 1)) &&
+        (!('structuredSections' in data) || data.structuredSections is map) &&
+        (!('identityConfirmed' in data) || data.identityConfirmed is bool) &&
+        (!('startedAt' in data) || (data.startedAt is string && data.startedAt.size() <= 64)) &&
+        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64)) &&
         (!('revisionNumber' in data) || (data.revisionNumber is number && data.revisionNumber >= 1)) &&
         (!('revisionHistory' in data) || data.revisionHistory is list) &&
         (!('branchId' in data) || isValidBranchId(data.branchId));
@@ -627,16 +705,20 @@ service cloud.firestore {
     }
 
     function isRevisionPreservingAmendment(incomingData, existingData) {
-      return !(existingData.prescriptionStatus == 'Approved' &&
-        incomingData.diff(existingData).affectedKeys().hasAny(['diagnosis', 'chiefComplaints', 'clinicalNotes', 'prescriptions', 'vitals'])) ||
+      let existingRev = ('revisionNumber' in existingData && existingData.revisionNumber is number) ? existingData.revisionNumber : 1;
+      let noRegress = !('revisionNumber' in incomingData) || (incomingData.revisionNumber is number && incomingData.revisionNumber >= existingRev);
+      return noRegress && (
+        !(existingData.prescriptionStatus == 'Approved' &&
+          incomingData.diff(existingData).affectedKeys().hasAny(['diagnosis', 'chiefComplaints', 'examinationNotes', 'treatmentPlan', 'clinicalNotes', 'prescriptions', 'vitals'])) ||
         (
           ('revisionNumber' in incomingData) &&
           incomingData.revisionNumber is number &&
-          incomingData.revisionNumber > (('revisionNumber' in existingData && existingData.revisionNumber is number) ? existingData.revisionNumber : 1) &&
+          incomingData.revisionNumber > existingRev &&
           ('revisionHistory' in incomingData) &&
           incomingData.revisionHistory is list &&
           incomingData.revisionHistory.size() > 0
-        );
+        )
+      );
     }
 
     function isValidPrescriptionRecord(data) {
@@ -648,6 +730,12 @@ service cloud.firestore {
         data.diagnosis is string &&
         data.items is list &&
         (!('prescriptionStatus' in data) || data.prescriptionStatus in ['Draft', 'Approved']) &&
+        (!('rxReviewStatus' in data) || data.rxReviewStatus in ['Pending Review', 'Approved', 'Rejected']) &&
+        (!('rxRejection' in data) || (
+          data.rxRejection is map &&
+          data.rxRejection.rejected is bool &&
+          data.rxRejection.reason is string && data.rxRejection.reason.size() >= 4 && data.rxRejection.reason.size() <= 1000
+        )) &&
         (!('revisionNumber' in data) || (data.revisionNumber is number && data.revisionNumber >= 1));
     }
 
@@ -1792,6 +1880,7 @@ service cloud.firestore {
            (!isDoctorRoleOnly() && (!('prescriptionStatus' in incoming()) || incoming().prescriptionStatus == 'Draft')));
         allow update: if isDoctorRoleOnly() &&
           isValidId(visitId) &&
+          isValidConsultationOrVisit(incoming()) &&
           incoming().patientId == existing().patientId &&
           incoming().date == existing().date &&
           (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid) &&
@@ -1811,6 +1900,7 @@ service cloud.firestore {
          (!isDoctorRoleOnly() && (!('prescriptionStatus' in incoming()) || incoming().prescriptionStatus == 'Draft')));
       allow update: if isDoctorRoleOnly() &&
         isValidId(visitId) &&
+        isValidConsultationOrVisit(incoming()) &&
         incoming().patientId == existing().patientId &&
         incoming().date == existing().date &&
         (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid) &&
@@ -1830,6 +1920,7 @@ service cloud.firestore {
          (!isDoctorRoleOnly() && (!('prescriptionStatus' in incoming()) || incoming().prescriptionStatus == 'Draft')));
       allow update: if isDoctorRoleOnly() &&
         isValidId(consultationId) &&
+        isValidConsultationOrVisit(incoming()) &&
         incoming().patientId == existing().patientId &&
         incoming().date == existing().date &&
         (!('createdByUid' in existing()) || incoming().createdByUid == existing().createdByUid) &&
@@ -1995,6 +2086,22 @@ service cloud.firestore {
         incoming().cancellationReason.size() > 0 &&
         incoming().cancellationReason.size() <= 256 &&
         incoming().cancellationRequestedAt is string
+      ) || (
+        isVerifiedActivePatient() &&
+        isValidId(appointmentId) &&
+        matchesOwnPatient(existing()) &&
+        existing().status == 'Scheduled' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rescheduleRequest']) &&
+        incoming().rescheduleRequest is map &&
+        incoming().rescheduleRequest.status == 'Pending Clinic Approval' &&
+        incoming().rescheduleRequest.requestedDate is string &&
+        incoming().rescheduleRequest.requestedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        incoming().rescheduleRequest.requestedTime is string &&
+        incoming().rescheduleRequest.requestedTime.size() <= 32 &&
+        incoming().rescheduleRequest.reason is string &&
+        incoming().rescheduleRequest.reason.size() >= 3 &&
+        incoming().rescheduleRequest.reason.size() <= 256 &&
+        incoming().rescheduleRequest.requestedAt is string
       );
       allow delete: if isAdmin();
     }
@@ -7154,6 +7261,64 @@ service cloud.firestore {
         incoming().reportedByUid == existing().reportedByUid &&
         incoming().statusHistory.size() >= existing().statusHistory.size() &&
         (incoming().status != 'Closed' || isAdmin());
+      allow delete: if false;
+    }
+
+    // Phase 75: Admin-Only Waiting Room Display Privacy Config & Clinic Announcements
+    match /waitingRoomDisplayConfigs/{branchId} {
+      allow read: if isStaffUser() && staffCanAccessRecordBranch(branchId);
+      allow create, update: if isValidId(branchId) &&
+        isAdmin() &&
+        isValidWaitingRoomDisplayConfig(incoming()) &&
+        incoming().branchId == branchId;
+      allow delete: if false;
+    }
+
+    // Phase 75: Controlled Pre-Visit & Appointment Preparation Instructions
+    match /patientVisitInstructions/{instructionId} {
+      allow read: if isStaffUser() ||
+        (isVerifiedActivePatient() && resource.data.status == 'Published');
+      allow create: if isValidId(instructionId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidPatientVisitInstruction(incoming()) &&
+        incoming().id == instructionId &&
+        incoming().status == 'Draft' &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(instructionId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidPatientVisitInstruction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // Phase 76: Versioned Admin-Managed Clinical Documentation Templates (Blank Prompts Only)
+    match /clinicalDocumentationTemplates/{templateId} {
+      allow read: if isStaffUser() && (
+        !('branchId' in existing()) ||
+        staffCanAccessRecordBranch(existing().branchId)
+      );
+      allow create: if isValidId(templateId) &&
+        isAdmin() &&
+        isValidClinicalDocumentationTemplate(incoming()) &&
+        incoming().id == templateId &&
+        incoming().version == 1 &&
+        incoming().createdByUid == request.auth.uid &&
+        (!('branchId' in incoming()) || staffCanAccessRecordBranch(incoming().branchId));
+      allow update: if isValidId(templateId) &&
+        isAdmin() &&
+        isValidClinicalDocumentationTemplate(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().code == existing().code &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().version > existing().version &&
+        incoming().versionHistory.size() >= existing().versionHistory.size() &&
+        (!('branchId' in existing()) || staffCanAccessRecordBranch(existing().branchId));
       allow delete: if false;
     }
   }
