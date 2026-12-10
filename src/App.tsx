@@ -135,6 +135,12 @@ const LegalDocumentsPage = lazy(() =>
 const ProcurementPage = lazy(() =>
   import('./pages/ProcurementPage').then((m) => ({ default: m.ProcurementPage }))
 );
+const FinancialOperationsPage = lazy(() =>
+  import('./pages/FinancialOperationsPage').then((m) => ({ default: m.FinancialOperationsPage }))
+);
+const HrPayrollPage = lazy(() =>
+  import('./pages/HrPayrollPage').then((m) => ({ default: m.HrPayrollPage }))
+);
 const StaffPage = lazy(() =>
   import('./pages/StaffPage').then((m) => ({ default: m.StaffPage }))
 );
@@ -445,6 +451,10 @@ const ClinicPortal: React.FC = () => {
         return <LegalDocumentsPage />;
       case 'procurement':
         return <ProcurementPage />;
+      case 'financialOperations':
+        return <FinancialOperationsPage />;
+      case 'hrPayroll':
+        return <HrPayrollPage />;
       case 'staffRoles':
         return <StaffPage />;
       case 'auditLogs':

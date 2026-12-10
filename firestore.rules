@@ -113,6 +113,15 @@ service cloud.firestore {
       );
     }
 
+    function isItAuthorizedStaff() {
+      return isStaffUser() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          'itAuthorized' in staffUserDoc() &&
+          staffUserDoc().itAuthorized == true)
+      );
+    }
+
     function canReadClinicalLabResults() {
       return isNonAccountantStaff() && (
         isAdmin() ||
@@ -288,7 +297,9 @@ service cloud.firestore {
         data.salaryPeriod is string &&
         data.grossAmount is number && data.grossAmount >= 0 &&
         data.netAmount is number && data.netAmount >= 0 &&
-        data.paymentStatus in ['Paid', 'Pending', 'On Hold'];
+        data.paymentStatus in ['Paid', 'Pending', 'On Hold'] &&
+        (!('branchId' in data) || isValidBranchId(data.branchId)) &&
+        (!('amountPaise' in data) || (data.amountPaise is int && data.amountPaise >= 0));
     }
 
     function isValidDutySchedule(data) {
@@ -685,7 +696,9 @@ service cloud.firestore {
         (!('departmentIds' in data) || (data.departmentIds is list && data.departmentIds.size() <= 32)) &&
         (!('labAuthorized' in data) || data.labAuthorized is bool) &&
         (!('clinicalAuditorAuthorized' in data) || data.clinicalAuditorAuthorized is bool) &&
-        (!('auditScopeBranchIds' in data) || (data.auditScopeBranchIds is list && data.auditScopeBranchIds.size() <= 32));
+        (!('auditScopeBranchIds' in data) || (data.auditScopeBranchIds is list && data.auditScopeBranchIds.size() <= 32)) &&
+        (!('employmentCategory' in data) || data.employmentCategory in ['Full-Time', 'Part-Time', 'Visiting Consultant', 'Contract', 'Trainee / Intern']) &&
+        (!('employmentSubStatus' in data) || data.employmentSubStatus in ['Confirmed', 'Probation', 'Notice Period', 'Separated']);
     }
 
     function isValidStaffInvitation(data) {
@@ -4112,13 +4125,17 @@ service cloud.firestore {
       allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
       allow create: if isValidId(assetId) &&
         isStaffUser() &&
-        (isAdmin() || isDoctorRoleOnly()) &&
+        (isAdmin() || isDoctorRoleOnly() || (isItAuthorizedStaff() && incoming().category == 'IT & Computing')) &&
         staffCanAccessRecordBranch(incoming().branchId) &&
         isValidClinicAsset(incoming()) &&
         incoming().id == assetId;
       allow update: if isValidId(assetId) &&
         isStaffUser() &&
-        (isAdmin() || isDoctorRoleOnly()) &&
+        (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          (isItAuthorizedStaff() && existing().category == 'IT & Computing' && incoming().category == 'IT & Computing')
+        ) &&
         staffCanAccessRecordBranch(existing().branchId) &&
         staffCanAccessRecordBranch(incoming().branchId) &&
         isValidClinicAsset(incoming()) &&
@@ -6010,6 +6027,651 @@ service cloud.firestore {
         incoming().recordedByUid == request.auth.uid;
       allow update, delete: if false;
     }
+
+    // ---------------------------------------------------------------------------
+    // Phase 67: Clinic Financial Accounting, Cash Management & Daily Reconciliation
+    // ---------------------------------------------------------------------------
+
+    function isValidCashRegisterSession(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.sessionCode is string && data.sessionCode.size() > 0 && data.sessionCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.registerName is string && data.registerName.size() >= 2 && data.registerName.size() <= 128 &&
+        data.sessionDate is string && data.sessionDate.size() == 10 &&
+        data.status in ['Open', 'Pending Review', 'Closed'] &&
+        data.immutableClosed is bool &&
+        data.openedByUid is string && data.openedByUid.size() > 0 &&
+        data.openedByName is string && data.openedByName.size() > 0 &&
+        data.activeCashierUid is string && data.activeCashierUid.size() > 0 &&
+        data.activeCashierName is string && data.activeCashierName.size() > 0 &&
+        data.authorizedCashierUids is list && data.authorizedCashierUids.size() >= 1 &&
+        data.openingBalancePaise is int && data.openingBalancePaise >= 0 &&
+        data.cashReceiptsPaise is int && data.cashReceiptsPaise >= 0 &&
+        data.cashRefundsPaise is int && data.cashRefundsPaise >= 0 &&
+        data.authorizedCashExpensesPaise is int && data.authorizedCashExpensesPaise >= 0 &&
+        data.bankDepositsPaise is int && data.bankDepositsPaise >= 0 &&
+        data.expectedClosingPaise is int &&
+        data.varianceThresholdPaise is int && data.varianceThresholdPaise >= 0 &&
+        data.varianceReviewStatus in ['Not Required', 'Pending Review', 'Reviewed - Approved', 'Reviewed - Flagged'] &&
+        data.handovers is list &&
+        data.deposits is list &&
+        data.neverSilentlyAdjustedNotice == true &&
+        data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidPaymentReconciliation(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.reconciliationCode is string && data.reconciliationCode.size() > 0 && data.reconciliationCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.reconciliationDate is string && data.reconciliationDate.size() == 10 &&
+        data.periodStart is string && data.periodStart.size() == 10 &&
+        data.periodEnd is string && data.periodEnd.size() == 10 &&
+        data.paymentMethod in ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Other'] &&
+        data.status in ['Draft', 'In Review', 'Exceptions Flagged', 'Finalized'] &&
+        data.immutableFinalized is bool &&
+        data.manualEntryOnlyNotice == true &&
+        data.systemRecordedCount is int && data.systemRecordedCount >= 0 &&
+        data.systemGrossPaise is int && data.systemGrossPaise >= 0 &&
+        data.systemRefundsPaise is int && data.systemRefundsPaise >= 0 &&
+        data.systemNetPaise is int &&
+        data.enteredSettlementPaise is int && data.enteredSettlementPaise >= 0 &&
+        data.discrepancyPaise is int &&
+        data.reconciliationNotes is string && data.reconciliationNotes.size() <= 1500 &&
+        data.flaggedPaymentIds is list &&
+        data.exceptions is list &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidReceivableFollowUp(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.followUpCode is string && data.followUpCode.size() > 0 && data.followUpCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.invoiceId is string && data.invoiceId.size() > 0 &&
+        data.invoiceNumber is string && data.invoiceNumber.size() > 0 &&
+        data.patientId is string && data.patientId.size() > 0 &&
+        data.outstandingAtFollowUpPaise is int && data.outstandingAtFollowUpPaise > 0 &&
+        data.channel in ['Phone Call', 'SMS', 'In-Person Counter', 'Written Notice'] &&
+        data.outcome is string && data.outcome.size() >= 3 && data.outcome.size() <= 300 &&
+        data.notes is string && data.notes.size() >= 3 && data.notes.size() <= 1000 &&
+        data.recordedByUid is string && data.recordedByName is string && data.recordedAt is string;
+    }
+
+    function isValidFinancialAdjustment(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.adjustmentCode is string && data.adjustmentCode.size() > 0 && data.adjustmentCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.targetType in ['Invoice', 'Payment', 'Refund', 'Expense', 'SupplierPayment', 'CashSessionVariance'] &&
+        data.targetId is string && data.targetId.size() > 0 &&
+        data.targetReference is string && data.targetReference.size() > 0 &&
+        data.actionType in ['Reversal Entry', 'Correction Entry', 'Write-Off Authorization', 'Variance Clearance Note', 'Settlement Adjustment'] &&
+        data.amountDeltaPaise is int &&
+        data.reason is string && data.reason.size() >= 10 && data.reason.size() <= 1500 &&
+        data.preservesOriginalRecordNotice == true &&
+        data.requestedByUid is string && data.requestedByName is string &&
+        data.approvedByUid is string && data.approvedByName is string &&
+        data.createdAt is string;
+    }
+
+    match /cashRegisterSessions/{sessionId} {
+      allow read: if isStaffUser() &&
+        (isAdmin() || isAccountantOrAdmin() || hasRole('Receptionist') || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(sessionId) &&
+        isStaffUser() &&
+        (isAdmin() || isAccountantOrAdmin() || hasRole('Receptionist') || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidCashRegisterSession(incoming()) &&
+        incoming().id == sessionId &&
+        incoming().status == 'Open' &&
+        incoming().immutableClosed == false &&
+        incoming().openedByUid == request.auth.uid;
+      allow update: if isValidId(sessionId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().immutableClosed == false &&
+        existing().status != 'Closed' &&
+        isValidCashRegisterSession(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().sessionCode == existing().sessionCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().openedByUid == existing().openedByUid &&
+        incoming().openingBalancePaise == existing().openingBalancePaise &&
+        (
+          (
+            existing().status == 'Open' &&
+            (isAdmin() || isAccountantOrAdmin() || hasRole('Receptionist') || hasRole('Pharmacist')) &&
+            (
+              incoming().status == 'Open' ||
+              (incoming().status in ['Closed', 'Pending Review'] && incoming().closedByUid == request.auth.uid)
+            )
+          ) ||
+          (
+            existing().status == 'Pending Review' &&
+            isAccountantOrAdmin() &&
+            incoming().status == 'Closed' &&
+            incoming().immutableClosed == true &&
+            incoming().varianceReviewedByUid == request.auth.uid &&
+            incoming().varianceReviewedByUid != existing().closedByUid &&
+            incoming().expectedClosingPaise == existing().expectedClosingPaise &&
+            incoming().countedClosingPaise == existing().countedClosingPaise &&
+            incoming().variancePaise == existing().variancePaise
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /paymentReconciliations/{reconciliationId} {
+      allow read: if isStaffUser() &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(reconciliationId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidPaymentReconciliation(incoming()) &&
+        incoming().id == reconciliationId &&
+        incoming().immutableFinalized == false &&
+        incoming().status != 'Finalized' &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(reconciliationId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().immutableFinalized == false &&
+        existing().status != 'Finalized' &&
+        isValidPaymentReconciliation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().reconciliationCode == existing().reconciliationCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdByUid == existing().createdByUid;
+      allow delete: if false;
+    }
+
+    match /receivableFollowUps/{followUpId} {
+      allow read: if isStaffUser() &&
+        (isAdmin() || isAccountantOrAdmin() || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(followUpId) &&
+        isStaffUser() &&
+        (isAdmin() || isAccountantOrAdmin() || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidReceivableFollowUp(incoming()) &&
+        incoming().id == followUpId &&
+        incoming().recordedByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /financialAdjustments/{adjustmentId} {
+      allow read: if isStaffUser() &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(adjustmentId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidFinancialAdjustment(incoming()) &&
+        incoming().id == adjustmentId &&
+        incoming().approvedByUid == request.auth.uid &&
+        (incoming().requestedByUid != request.auth.uid || incoming().requestedByRole == 'Admin' || isAdmin());
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Phase 68: Clinic HR, Payroll & Staff Compensation Management
+    // ---------------------------------------------------------------------------
+
+    function isValidStaffCompensationStructure(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.structureCode is string && data.structureCode.size() > 0 && data.structureCode.size() <= 64 &&
+        data.staffId is string && data.staffId.size() > 0 &&
+        data.employeeId is string && data.employeeId.size() > 0 &&
+        data.staffName is string && data.staffName.size() > 0 &&
+        isValidBranchId(data.branchId) &&
+        data.employmentCategory in ['Full-Time', 'Part-Time', 'Visiting Consultant', 'Contract', 'Trainee / Intern'] &&
+        data.effectiveFrom is string && data.effectiveFrom.size() == 10 &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        data.status in ['Active', 'Superseded'] &&
+        data.components is list && data.components.size() >= 1 && data.components.size() <= 40 &&
+        data.grossMonthlyPaise is int && data.grossMonthlyPaise > 0 &&
+        data.authorizedDeductionsPaise is int && data.authorizedDeductionsPaise >= 0 &&
+        data.netMonthlyEstimatePaise is int && data.netMonthlyEstimatePaise >= 0 &&
+        data.noStatutoryTaxClaimNotice == true &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidPayrollPolicyConfig(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.standardWorkingDaysPerMonth is int && data.standardWorkingDaysPerMonth >= 1 && data.standardWorkingDaysPerMonth <= 31 &&
+        data.halfDayWeight is number && data.halfDayWeight > 0 && data.halfDayWeight < 1 &&
+        data.paidLeaveTypes is list &&
+        data.unpaidLeaveTypes is list &&
+        data.deductUnverifiedAttendance == false &&
+        data.updatedByUid is string && data.updatedAt is string;
+    }
+
+    function isValidPayrollPeriod(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.periodCode is string && data.periodCode.size() > 0 && data.periodCode.size() <= 64 &&
+        isValidBranchId(data.branchId) &&
+        data.salaryPeriod is string && data.salaryPeriod.size() == 7 &&
+        data.startDate is string && data.startDate.size() == 10 &&
+        data.endDate is string && data.endDate.size() == 10 &&
+        data.standardWorkingDays is int && data.standardWorkingDays >= 1 && data.standardWorkingDays <= 31 &&
+        data.status in ['Open', 'Processing', 'Closed'] &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidPayrollRun(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.payrollRunCode is string && data.payrollRunCode.size() > 0 && data.payrollRunCode.size() <= 64 &&
+        data.periodId is string && data.periodId.size() > 0 &&
+        isValidBranchId(data.branchId) &&
+        data.staffId is string && data.staffId.size() > 0 &&
+        data.employeeId is string && data.employeeId.size() > 0 &&
+        data.staffName is string && data.staffName.size() > 0 &&
+        data.grossEarningsPaise is int && data.grossEarningsPaise >= 0 &&
+        data.totalDeductionsPaise is int && data.totalDeductionsPaise >= 0 &&
+        data.netPayablePaise is int && data.netPayablePaise >= 0 &&
+        data.paidAmountPaise is int && data.paidAmountPaise >= 0 &&
+        data.remainingPayablePaise is int && data.remainingPayablePaise >= 0 &&
+        data.status in ['Draft', 'Under Review', 'Approved', 'Paid', 'Cancelled'] &&
+        data.immutableApproved is bool &&
+        data.preparedByUid is string && data.preparedByUid.size() > 0 &&
+        data.noStatutoryTaxClaimNotice == true &&
+        data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidPayrollCorrection(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.correctionCode is string && data.correctionCode.size() > 0 && data.correctionCode.size() <= 64 &&
+        data.payrollRunId is string && data.payrollRunId.size() > 0 &&
+        isValidBranchId(data.branchId) &&
+        data.staffId is string && data.staffId.size() > 0 &&
+        data.correctionType in ['Adjustment Credit', 'Adjustment Deduction', 'Attendance Re-sync Note', 'Reversal'] &&
+        data.deltaPaise is int &&
+        data.reason is string && data.reason.size() >= 10 && data.reason.size() <= 1000 &&
+        data.preservesApprovedSnapshotNotice == true &&
+        data.requestedByUid is string && data.requestedByUid.size() > 0 &&
+        data.approvedByUid is string && data.approvedByUid.size() > 0 &&
+        data.createdAt is string;
+    }
+
+    function isValidEmployeePayslip(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.payslipCode is string && data.payslipCode.size() > 0 && data.payslipCode.size() <= 64 &&
+        data.payrollRunId is string && data.payrollRunId.size() > 0 &&
+        isValidBranchId(data.branchId) &&
+        data.staffId is string && data.staffId.size() > 0 &&
+        data.employeeUid is string &&
+        data.grossEarningsPaise is int && data.grossEarningsPaise >= 0 &&
+        data.totalDeductionsPaise is int && data.totalDeductionsPaise >= 0 &&
+        data.netPayablePaise is int && data.netPayablePaise >= 0 &&
+        data.paidAmountPaise is int && data.paidAmountPaise >= 0 &&
+        data.paymentStatus in ['Unpaid', 'Partially Paid', 'Paid'] &&
+        data.storageObjectKey is string && !data.storageObjectKey.matches('.*\\.\\..*') &&
+        data.sha256Checksum is string && data.sha256Checksum.size() == 64 &&
+        data.digitalSignatureClaimed == false &&
+        data.generatedByUid is string && data.generatedAt is string;
+    }
+
+    match /staffCompensationStructures/{structureId} {
+      allow read: if isAccountantOrAdmin() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(structureId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidStaffCompensationStructure(incoming()) &&
+        incoming().id == structureId &&
+        incoming().status == 'Active' &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(structureId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidStaffCompensationStructure(incoming()) &&
+        existing().status == 'Active' &&
+        incoming().status == 'Superseded' &&
+        incoming().id == existing().id &&
+        incoming().staffId == existing().staffId &&
+        incoming().grossMonthlyPaise == existing().grossMonthlyPaise &&
+        incoming().authorizedDeductionsPaise == existing().authorizedDeductionsPaise;
+      allow delete: if false;
+    }
+
+    match /payrollPolicies/{policyId} {
+      allow read: if isAccountantOrAdmin();
+      allow create, update: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidPayrollPolicyConfig(incoming()) &&
+        incoming().id == policyId;
+      allow delete: if false;
+    }
+
+    match /payrollPeriods/{periodId} {
+      allow read: if isAccountantOrAdmin() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(periodId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidPayrollPeriod(incoming()) &&
+        incoming().id == periodId &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(periodId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        existing().status != 'Closed' &&
+        isValidPayrollPeriod(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().periodCode == existing().periodCode &&
+        incoming().branchId == existing().branchId;
+      allow delete: if false;
+    }
+
+    match /payrollRuns/{runId} {
+      allow read: if (isAccountantOrAdmin() && staffCanAccessRecordBranch(existing().branchId)) ||
+        (isStaffUser() && 'staffUid' in existing() && existing().staffUid == request.auth.uid && existing().status in ['Approved', 'Paid']);
+      allow create: if isValidId(runId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidPayrollRun(incoming()) &&
+        incoming().id == runId &&
+        incoming().status == 'Draft' &&
+        incoming().immutableApproved == false &&
+        incoming().paidAmountPaise == 0 &&
+        incoming().preparedByUid == request.auth.uid;
+      allow update: if isValidId(runId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidPayrollRun(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().payrollRunCode == existing().payrollRunCode &&
+        incoming().branchId == existing().branchId &&
+        incoming().staffId == existing().staffId &&
+        incoming().periodId == existing().periodId &&
+        (
+          (
+            existing().immutableApproved == false &&
+            !(existing().status in ['Approved', 'Paid', 'Cancelled']) &&
+            (
+              (
+                incoming().immutableApproved == false &&
+                incoming().status in ['Draft', 'Under Review', 'Cancelled']
+              ) ||
+              (
+                existing().status == 'Under Review' &&
+                incoming().status == 'Approved' &&
+                incoming().immutableApproved == true &&
+                incoming().approvedByUid == request.auth.uid &&
+                (!('staffUid' in existing()) || existing().staffUid != request.auth.uid) &&
+                (!('submittedByUid' in existing()) || existing().submittedByUid != request.auth.uid) &&
+                incoming().paidAmountPaise == 0 &&
+                incoming().grossEarningsPaise == existing().grossEarningsPaise &&
+                incoming().totalDeductionsPaise == existing().totalDeductionsPaise &&
+                incoming().netPayablePaise == existing().netPayablePaise
+              )
+            )
+          ) ||
+          (
+            existing().immutableApproved == true &&
+            existing().status in ['Approved', 'Paid'] &&
+            incoming().immutableApproved == true &&
+            incoming().status in ['Approved', 'Paid'] &&
+            incoming().grossEarningsPaise == existing().grossEarningsPaise &&
+            incoming().totalDeductionsPaise == existing().totalDeductionsPaise &&
+            incoming().netPayablePaise == existing().netPayablePaise &&
+            incoming().paidAmountPaise >= existing().paidAmountPaise &&
+            incoming().paidAmountPaise <= existing().netPayablePaise
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /payrollCorrections/{correctionId} {
+      allow read: if isAccountantOrAdmin() && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(correctionId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidPayrollCorrection(incoming()) &&
+        incoming().id == correctionId &&
+        incoming().approvedByUid == request.auth.uid &&
+        incoming().requestedByUid != request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /employeePayslips/{payslipId} {
+      allow read: if (isAccountantOrAdmin() && staffCanAccessRecordBranch(existing().branchId)) ||
+        (isStaffUser() && existing().employeeUid == request.auth.uid);
+      allow create: if isValidId(payslipId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEmployeePayslip(incoming()) &&
+        incoming().id == payslipId &&
+        incoming().digitalSignatureClaimed == false &&
+        incoming().generatedByUid == request.auth.uid;
+      allow update: if isValidId(payslipId) &&
+        isAccountantOrAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidEmployeePayslip(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['paidAmountPaise', 'paymentStatus', 'updatedAt']) &&
+        incoming().paidAmountPaise >= existing().paidAmountPaise &&
+        incoming().paidAmountPaise <= existing().netPayablePaise;
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Phase 69: Clinic IT Infrastructure, Devices & Software License Management
+    // ---------------------------------------------------------------------------
+
+    function isValidSoftwareLicense(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.licenseCode is string && data.licenseCode.size() > 0 && data.licenseCode.size() <= 64 &&
+        data.softwareName is string && data.softwareName.size() > 0 && data.softwareName.size() <= 128 &&
+        data.vendorName is string && data.vendorName.size() > 0 && data.vendorName.size() <= 128 &&
+        data.licenseType in ['Subscription', 'Perpetual', 'Device-Locked', 'Concurrent Seat', 'Cloud SaaS', 'Antivirus / Security', 'OS / Productivity'] &&
+        data.maskedLicenseKey is string && data.maskedLicenseKey.size() > 0 && data.maskedLicenseKey.size() <= 128 &&
+        data.permittedSeats is int && data.permittedSeats >= 1 && data.permittedSeats <= 5000 &&
+        data.assignedAssetIds is list && data.assignedAssetIds.size() <= data.permittedSeats &&
+        data.assignedDepartments is list &&
+        isValidBranchId(data.branchId) &&
+        data.startDate is string && data.startDate.size() == 10 &&
+        data.expiryDate is string && data.expiryDate.size() == 10 &&
+        data.renewalStatus in ['Active', 'Expiring Soon', 'Expired', 'Renewed', 'Cancelled'] &&
+        data.verificationStatus in ['Pending Admin Verification', 'Verified', 'Needs Review'] &&
+        data.renewalCostPaise is int && data.renewalCostPaise >= 0 &&
+        data.renewalHistory is list &&
+        data.acknowledgementHistory is list &&
+        data.createdByUid is string && data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidItGovernancePolicy(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.reminderIntervalsDays is list && data.reminderIntervalsDays.size() >= 1 && data.reminderIntervalsDays.size() <= 12 &&
+        data.defaultTicketSlaHours is int && data.defaultTicketSlaHours >= 1 && data.defaultTicketSlaHours <= 720 &&
+        data.updatedByUid is string && data.updatedAt is string;
+    }
+
+    function isValidItSupportTicket(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.ticketCode is string && data.ticketCode.size() > 0 && data.ticketCode.size() <= 64 &&
+        data.category in ['Hardware & Workstation', 'Printer & Peripheral', 'Network & Wi-Fi', 'Power & UPS', 'CCTV & Access Control', 'Software & License', 'Clinic Terminal Access', 'Other IT Issue'] &&
+        data.priority in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.subject is string && data.subject.size() >= 4 && data.subject.size() <= 140 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1000 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
+        data.requesterUid is string && data.requesterUid.size() > 0 &&
+        data.requesterName is string && data.requesterName.size() > 0 &&
+        data.requesterRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        data.status in ['Open', 'Assigned', 'In Progress', 'Waiting', 'Resolved', 'Closed'] &&
+        data.slaDueAt is string &&
+        data.statusHistory is list && data.statusHistory.size() >= 1 &&
+        data.internalWorkNotes is list &&
+        data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidItDeviceAssignment(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.assignmentCode is string && data.assignmentCode.size() > 0 && data.assignmentCode.size() <= 64 &&
+        data.assetId is string && data.assetId.size() > 0 && data.assetId.size() <= 128 &&
+        data.assetCode is string && data.assetCode.size() > 0 && data.assetCode.size() <= 64 &&
+        data.assetName is string && data.assetName.size() > 0 && data.assetName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
+        data.assignedToStaffId is string && data.assignedToStaffId.size() > 0 &&
+        data.assignedToName is string && data.assignedToName.size() > 0 &&
+        data.assignedDate is string && data.assignedDate.size() == 10 &&
+        data.conditionAtIssue in ['Excellent', 'Good', 'Fair', 'Needs Attention', 'Damaged'] &&
+        data.status in ['Active', 'Returned', 'Transferred'] &&
+        data.transferHistory is list &&
+        data.assignedByUid is string && data.assignedByUid.size() > 0 &&
+        data.createdAt is string && data.updatedAt is string;
+    }
+
+    function isValidItReminderDispatch(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.dedupKey is string && data.dedupKey.size() > 0 && data.dedupKey.size() <= 160 &&
+        data.targetType in ['Warranty', 'License'] &&
+        data.targetId is string && data.targetId.size() > 0 &&
+        isValidBranchId(data.branchId) &&
+        data.thresholdDays is int && data.thresholdDays >= 0 &&
+        data.expiryDate is string && data.expiryDate.size() == 10 &&
+        data.dispatchedByUid is string && data.dispatchedByUid.size() > 0 &&
+        data.dispatchedAt is string;
+    }
+
+    match /itSoftwareLicenses/{licenseId} {
+      allow read: if (isAdmin() || isItAuthorizedStaff()) && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(licenseId) &&
+        (isAdmin() || isItAuthorizedStaff()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidSoftwareLicense(incoming()) &&
+        incoming().id == licenseId &&
+        incoming().createdByUid == request.auth.uid &&
+        (isAdmin() || incoming().verificationStatus == 'Pending Admin Verification');
+      allow update: if isValidId(licenseId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidSoftwareLicense(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().licenseCode == existing().licenseCode &&
+        incoming().renewalHistory.size() >= existing().renewalHistory.size() &&
+        incoming().acknowledgementHistory.size() >= existing().acknowledgementHistory.size();
+      allow delete: if false;
+    }
+
+    match /itGovernancePolicies/{policyId} {
+      allow read: if (isAdmin() || isItAuthorizedStaff()) && staffCanAccessRecordBranch(existing().branchId);
+      allow create, update: if isValidId(policyId) &&
+        isAdmin() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidItGovernancePolicy(incoming()) &&
+        incoming().id == policyId &&
+        incoming().updatedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /itSupportRequests/{ticketId} {
+      allow read: if isStaffUser() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        (isAdmin() || isItAuthorizedStaff() || existing().requesterUid == request.auth.uid);
+      allow create: if isValidId(ticketId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidItSupportTicket(incoming()) &&
+        incoming().id == ticketId &&
+        incoming().status == 'Open' &&
+        incoming().requesterUid == request.auth.uid &&
+        incoming().statusHistory.size() == 1;
+      allow update: if isValidId(ticketId) &&
+        (isAdmin() || isItAuthorizedStaff()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status != 'Closed' &&
+        isValidItSupportTicket(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ticketCode == existing().ticketCode &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().statusHistory.size() >= existing().statusHistory.size();
+      allow delete: if false;
+    }
+
+    match /itDeviceAssignments/{assignmentId} {
+      allow read: if isStaffUser() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        (isAdmin() || isItAuthorizedStaff() || ('assignedToUid' in existing() && existing().assignedToUid == request.auth.uid));
+      allow create: if isValidId(assignmentId) &&
+        (isAdmin() || isItAuthorizedStaff()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidItDeviceAssignment(incoming()) &&
+        incoming().id == assignmentId &&
+        incoming().status == 'Active' &&
+        incoming().assignedByUid == request.auth.uid;
+      allow update: if isValidId(assignmentId) &&
+        (isAdmin() || isItAuthorizedStaff()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        existing().status == 'Active' &&
+        isValidItDeviceAssignment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().assignmentCode == existing().assignmentCode &&
+        incoming().assetId == existing().assetId &&
+        incoming().status in ['Returned', 'Transferred'] &&
+        (incoming().branchId == existing().branchId || isAdmin());
+      allow delete: if false;
+    }
+
+    match /itReminderDispatches/{logId} {
+      allow read: if (isAdmin() || isItAuthorizedStaff()) && staffCanAccessRecordBranch(existing().branchId);
+      allow create: if isValidId(logId) &&
+        (isAdmin() || isItAuthorizedStaff()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidItReminderDispatch(incoming()) &&
+        incoming().id == logId &&
+        incoming().dispatchedByUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Phase 70: Security Operations, Access Monitoring & Incidents
+    match /securityEvents/{eventId} {
+      allow read: if isAdmin() || (isStaffUser() && existing().actorUid == request.auth.uid);
+      allow create: if isStaffUser() &&
+        isValidId(eventId) &&
+        incoming().id == eventId &&
+        incoming().actorUid == request.auth.uid;
+      allow update, delete: if false; // Append-only audit integrity
+    }
+
+    match /suspiciousDetections/{detectionId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidId(detectionId) && incoming().id == detectionId;
+      allow update: if isAdmin() && isValidId(detectionId) && incoming().id == existing().id;
+      allow delete: if false;
+    }
+
+    match /securityIncidents/{incidentId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(incidentId) &&
+        incoming().id == incidentId &&
+        incoming().status == 'Open';
+      allow update: if isAdmin() &&
+        isValidId(incidentId) &&
+        incoming().id == existing().id &&
+        incoming().incidentCode == existing().incidentCode &&
+        incoming().statusHistory.size() >= existing().statusHistory.size();
+      allow delete: if false; // Incident records cannot be deleted
+    }
+
+    match /staffAccessReviews/{reviewCycleId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidId(reviewCycleId) && incoming().id == reviewCycleId;
+      allow update: if isAdmin() &&
+        isValidId(reviewCycleId) &&
+        incoming().id == existing().id &&
+        incoming().cycleCode == existing().cycleCode;
+      allow delete: if false;
+    }
   }
 }
+
 

@@ -206,6 +206,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         branchIds: profile.branchIds || (profile.branchId ? [profile.branchId] : ['branch-main']),
         labAuthorized: profile.labAuthorized,
         clinicalAuditorAuthorized: profile.clinicalAuditorAuthorized,
+        itAuthorized: profile.itAuthorized,
         auditScopeBranchIds: profile.auditScopeBranchIds,
       };
 
@@ -721,6 +722,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       branchIds: foundUser.branchIds || (foundUser.branchId ? [foundUser.branchId] : ['branch-main']),
       labAuthorized: foundUser.labAuthorized,
       clinicalAuditorAuthorized: foundUser.clinicalAuditorAuthorized,
+      itAuthorized: foundUser.itAuthorized,
       auditScopeBranchIds: foundUser.auditScopeBranchIds,
       createdAt: new Date().toISOString(),
     });
@@ -822,6 +824,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       branchIds: user.branchIds || (user.branchId ? [user.branchId] : ['branch-main']),
       labAuthorized: user.labAuthorized,
       clinicalAuditorAuthorized: user.clinicalAuditorAuthorized,
+      itAuthorized: user.itAuthorized,
       auditScopeBranchIds: user.auditScopeBranchIds,
       createdAt: new Date().toISOString(),
     });

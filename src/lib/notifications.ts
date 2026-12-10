@@ -184,14 +184,48 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'procurement_quotation_added', label: 'Supplier Quotation Recorded', category: 'procurement' },
   { type: 'procurement_budget_threshold', label: 'Procurement Budget Threshold Alert', category: 'procurement' },
   { type: 'procurement_vendor_issue_logged', label: 'Vendor Performance Issue Logged', category: 'procurement' },
+  { type: 'cash_session_opened', label: 'Cash Register Session Opened', category: 'finance' },
+  { type: 'cash_session_handover', label: 'Cash Register Handover Recorded', category: 'finance' },
+  { type: 'cash_session_closed', label: 'Cash Register Session Closed', category: 'finance' },
+  { type: 'cash_variance_flagged', label: 'Significant Cash Variance Flagged', category: 'finance' },
+  { type: 'cash_variance_reviewed', label: 'Cash Session Variance Reviewed', category: 'finance' },
+  { type: 'reconciliation_exception_flagged', label: 'Payment Reconciliation Exception Flagged', category: 'finance' },
+  { type: 'reconciliation_finalized', label: 'Payment Reconciliation Finalized', category: 'finance' },
+  { type: 'financial_adjustment_recorded', label: 'Financial Adjustment Recorded', category: 'finance' },
+  { type: 'hr_compensation_updated', label: 'Compensation Structure Updated', category: 'admin' },
+  { type: 'payroll_period_created', label: 'Payroll Period Created', category: 'approvals' },
+  { type: 'payroll_submitted_review', label: 'Payroll Run Submitted for Review', category: 'approvals' },
+  { type: 'payroll_approved', label: 'Payroll Run Approved', category: 'approvals' },
+  { type: 'payroll_paid', label: 'Salary Payment Recorded', category: 'finance' },
+  { type: 'payroll_correction_logged', label: 'Payroll Correction Recorded', category: 'approvals' },
+  { type: 'payslip_generated', label: 'Private Payslip Available', category: 'finance' },
+  { type: 'hr_attendance_exception', label: 'Payroll Attendance Exception Flagged', category: 'admin' },
+  { type: 'it_asset_registered', label: 'IT Asset Registered', category: 'it_infrastructure' },
+  { type: 'it_warranty_expiring', label: 'IT Asset Warranty Expiring Soon', category: 'it_infrastructure' },
+  { type: 'it_warranty_expired', label: 'IT Asset Warranty Expired', category: 'it_infrastructure' },
+  { type: 'it_license_renewal_due', label: 'Software License Renewal Due', category: 'it_infrastructure' },
+  { type: 'it_license_expired', label: 'Software License Expired', category: 'it_infrastructure' },
+  { type: 'it_support_submitted', label: 'IT Support Ticket Submitted', category: 'it_infrastructure' },
+  { type: 'it_support_assigned', label: 'IT Support Ticket Assigned', category: 'it_infrastructure' },
+  { type: 'it_support_status_updated', label: 'IT Support Ticket Updated', category: 'it_infrastructure' },
+  { type: 'it_device_assigned', label: 'IT Device Assigned', category: 'it_infrastructure' },
+  { type: 'it_device_returned', label: 'IT Device Returned', category: 'it_infrastructure' },
+  { type: 'it_device_transferred', label: 'IT Device Transferred', category: 'it_infrastructure' },
+  { type: 'security_event_flagged', label: 'Security Event Flagged', category: 'security' },
+  { type: 'suspicious_activity_detected', label: 'Suspicious Activity Detected', category: 'security' },
+  { type: 'security_incident_created', label: 'Security Incident Created', category: 'security' },
+  { type: 'security_incident_assigned', label: 'Security Incident Assigned', category: 'security' },
+  { type: 'security_incident_status_updated', label: 'Security Incident Status Updated', category: 'security' },
+  { type: 'staff_access_review_initiated', label: 'Staff Access Review Initiated', category: 'security' },
+  { type: 'staff_access_review_completed', label: 'Staff Access Review Completed', category: 'security' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
-  Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure'],
+  Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [
@@ -252,6 +286,7 @@ export function getAuthorizedRolesForNotification(
     quality_management: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
     legal_documents: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
     procurement: ['Admin', 'Accountant', 'Pharmacist'],
+    it_infrastructure: ['Admin'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -796,6 +831,279 @@ export function buildProcurementNotification(params: {
       (params.type === 'procurement_budget_threshold' ||
       params.type === 'procurement_vendor_issue_logged' ||
       params.type === 'procurement_request_rejected'
+        ? 'high'
+        : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function buildFinancialOperationNotification(params: {
+  type:
+    | 'cash_session_opened'
+    | 'cash_session_handover'
+    | 'cash_session_closed'
+    | 'cash_variance_flagged'
+    | 'cash_variance_reviewed'
+    | 'reconciliation_exception_flagged'
+    | 'reconciliation_finalized'
+    | 'financial_adjustment_recorded';
+  recordId: string;
+  referenceCode: string;
+  branchId: string;
+  detailText?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  dedupKey?: string;
+}): AppNotification {
+  const detail = params.detailText
+    ? `: ${sanitizeNotificationText(params.detailText, 72)}`
+    : '';
+  const titles: Record<typeof params.type, string> = {
+    cash_session_opened: `Cash Register Opened (${params.referenceCode})`,
+    cash_session_handover: `Cash Handover Recorded (${params.referenceCode})`,
+    cash_session_closed: `Cash Register Closed (${params.referenceCode})`,
+    cash_variance_flagged: `Significant Cash Variance (${params.referenceCode})`,
+    cash_variance_reviewed: `Cash Variance Reviewed (${params.referenceCode})`,
+    reconciliation_exception_flagged: `Reconciliation Exception (${params.referenceCode})`,
+    reconciliation_finalized: `Reconciliation Finalized (${params.referenceCode})`,
+    financial_adjustment_recorded: `Financial Adjustment Logged (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    cash_session_opened: `Cash session ${params.referenceCode} opened for branch ${params.branchId}${detail}.`,
+    cash_session_handover: `Cash drawer handover completed for ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    cash_session_closed: `Cash session ${params.referenceCode} closed in branch ${params.branchId}${detail}.`,
+    cash_variance_flagged: `Cash session ${params.referenceCode} in branch ${params.branchId} flagged for Accountant/Admin variance review${detail}.`,
+    cash_variance_reviewed: `Cash variance review recorded for ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    reconciliation_exception_flagged: `Settlement exception flagged on ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    reconciliation_finalized: `Payment reconciliation ${params.referenceCode} finalized and locked in branch ${params.branchId}${detail}.`,
+    financial_adjustment_recorded: `Append-only financial adjustment ${params.referenceCode} recorded in branch ${params.branchId}${detail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Accountant'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'finance',
+    relatedRecordId: params.recordId,
+    actionModule: 'financialOperations',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'cash_variance_flagged' ||
+      params.type === 'reconciliation_exception_flagged' ||
+      params.type === 'financial_adjustment_recorded'
+        ? 'high'
+        : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function buildHrPayrollNotification(params: {
+  type:
+    | 'hr_compensation_updated'
+    | 'payroll_period_created'
+    | 'payroll_submitted_review'
+    | 'payroll_approved'
+    | 'payroll_paid'
+    | 'payroll_correction_logged'
+    | 'payslip_generated'
+    | 'hr_attendance_exception';
+  recordId: string;
+  referenceCode: string;
+  branchId: string;
+  detailText?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  dedupKey?: string;
+}): AppNotification {
+  const detail = params.detailText
+    ? `: ${sanitizeNotificationText(params.detailText, 72)}`
+    : '';
+  const titles: Record<typeof params.type, string> = {
+    hr_compensation_updated: `Compensation Updated (${params.referenceCode})`,
+    payroll_period_created: `Payroll Period Opened (${params.referenceCode})`,
+    payroll_submitted_review: `Payroll Submitted (${params.referenceCode})`,
+    payroll_approved: `Payroll Approved (${params.referenceCode})`,
+    payroll_paid: `Salary Paid (${params.referenceCode})`,
+    payroll_correction_logged: `Payroll Correction (${params.referenceCode})`,
+    payslip_generated: `Payslip Ready (${params.referenceCode})`,
+    hr_attendance_exception: `Attendance Exception (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    hr_compensation_updated: `Compensation revision ${params.referenceCode} recorded for branch ${params.branchId}${detail}.`,
+    payroll_period_created: `Payroll period ${params.referenceCode} opened in branch ${params.branchId}${detail}.`,
+    payroll_submitted_review: `Payroll run ${params.referenceCode} awaiting review in branch ${params.branchId}${detail}.`,
+    payroll_approved: `Payroll run ${params.referenceCode} approved in branch ${params.branchId}${detail}.`,
+    payroll_paid: `Salary payment recorded for ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    payroll_correction_logged: `Append-only payroll correction ${params.referenceCode} logged in branch ${params.branchId}${detail}.`,
+    payslip_generated: `Your private payslip ${params.referenceCode} is ready${detail}.`,
+    hr_attendance_exception: `Attendance/leave exception flagged for ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+  };
+
+  const category: NotificationCategory =
+    params.type === 'payroll_paid' || params.type === 'payslip_generated'
+      ? 'finance'
+      : params.type === 'hr_compensation_updated' || params.type === 'hr_attendance_exception'
+        ? 'admin'
+        : 'approvals';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Accountant'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category,
+    relatedRecordId: params.recordId,
+    actionModule: 'hrPayroll',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'payroll_correction_logged' || params.type === 'hr_attendance_exception'
+        ? 'high'
+        : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function buildItInfrastructureNotification(params: {
+  type:
+    | 'it_asset_registered'
+    | 'it_warranty_expiring'
+    | 'it_warranty_expired'
+    | 'it_license_renewal_due'
+    | 'it_license_expired'
+    | 'it_support_submitted'
+    | 'it_support_assigned'
+    | 'it_support_status_updated'
+    | 'it_device_assigned'
+    | 'it_device_returned'
+    | 'it_device_transferred';
+  recordId: string;
+  referenceCode: string;
+  branchId: string;
+  detailText?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  dedupKey?: string;
+}): AppNotification {
+  const detail = params.detailText
+    ? `: ${sanitizeNotificationText(params.detailText, 72)}`
+    : '';
+  const titles: Record<typeof params.type, string> = {
+    it_asset_registered: `IT Asset Registered (${params.referenceCode})`,
+    it_warranty_expiring: `IT Warranty Expiring (${params.referenceCode})`,
+    it_warranty_expired: `IT Warranty Expired (${params.referenceCode})`,
+    it_license_renewal_due: `License Renewal Due (${params.referenceCode})`,
+    it_license_expired: `Software License Expired (${params.referenceCode})`,
+    it_support_submitted: `IT Support Ticket (${params.referenceCode})`,
+    it_support_assigned: `IT Ticket Assigned (${params.referenceCode})`,
+    it_support_status_updated: `IT Ticket Updated (${params.referenceCode})`,
+    it_device_assigned: `IT Device Assigned (${params.referenceCode})`,
+    it_device_returned: `IT Device Returned (${params.referenceCode})`,
+    it_device_transferred: `IT Device Transferred (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    it_asset_registered: `IT asset ${params.referenceCode} added in branch ${params.branchId}${detail}.`,
+    it_warranty_expiring: `Warranty expiring soon for IT asset ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    it_warranty_expired: `Warranty expired for IT asset ${params.referenceCode} in branch ${params.branchId}${detail}.`,
+    it_license_renewal_due: `Software license ${params.referenceCode} renewal approaching in branch ${params.branchId}${detail}.`,
+    it_license_expired: `Software license ${params.referenceCode} expired in branch ${params.branchId}${detail}.`,
+    it_support_submitted: `IT support request ${params.referenceCode} opened in branch ${params.branchId}${detail}.`,
+    it_support_assigned: `IT support request ${params.referenceCode} assigned in branch ${params.branchId}${detail}.`,
+    it_support_status_updated: `IT support request ${params.referenceCode} status updated${detail}.`,
+    it_device_assigned: `IT device assignment ${params.referenceCode} recorded in branch ${params.branchId}${detail}.`,
+    it_device_returned: `IT device return ${params.referenceCode} confirmed in branch ${params.branchId}${detail}.`,
+    it_device_transferred: `IT device transfer ${params.referenceCode} recorded in branch ${params.branchId}${detail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'it_infrastructure',
+    relatedRecordId: params.recordId,
+    actionModule: 'itInfrastructure',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'it_warranty_expired' ||
+      params.type === 'it_license_expired'
+        ? 'high'
+        : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+export function buildSecurityNotification(params: {
+  type:
+    | 'security_event_flagged'
+    | 'suspicious_activity_detected'
+    | 'security_incident_created'
+    | 'security_incident_assigned'
+    | 'security_incident_status_updated'
+    | 'staff_access_review_initiated'
+    | 'staff_access_review_completed';
+  referenceCode: string;
+  recordId: string;
+  branchId?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid: string;
+  priority?: 'normal' | 'high' | 'urgent';
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const detail = params.details ? `: ${params.details}` : '';
+  const titles: Record<typeof params.type, string> = {
+    security_event_flagged: `Security Event Flagged (${params.referenceCode})`,
+    suspicious_activity_detected: `Suspicious Activity Detected (${params.referenceCode})`,
+    security_incident_created: `Security Incident Created (${params.referenceCode})`,
+    security_incident_assigned: `Security Incident Assigned (${params.referenceCode})`,
+    security_incident_status_updated: `Incident Status Updated (${params.referenceCode})`,
+    staff_access_review_initiated: `Access Review Initiated (${params.referenceCode})`,
+    staff_access_review_completed: `Access Review Completed (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    security_event_flagged: `Security alert ${params.referenceCode} recorded${detail}.`,
+    suspicious_activity_detected: `Suspicious pattern ${params.referenceCode} triggered in branch ${params.branchId || 'main'}${detail}.`,
+    security_incident_created: `Security incident ${params.referenceCode} logged for investigation${detail}.`,
+    security_incident_assigned: `Security incident ${params.referenceCode} assigned to security team${detail}.`,
+    security_incident_status_updated: `Security incident ${params.referenceCode} status updated${detail}.`,
+    staff_access_review_initiated: `Periodic staff access review ${params.referenceCode} initiated${detail}.`,
+    staff_access_review_completed: `Staff access review ${params.referenceCode} completed by Admin${detail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'security',
+    relatedRecordId: params.recordId,
+    actionModule: 'securityOperations',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'suspicious_activity_detected' ||
+      params.type === 'security_incident_created'
         ? 'high'
         : 'normal'),
     dedupKey:

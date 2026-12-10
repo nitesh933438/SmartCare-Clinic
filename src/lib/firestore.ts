@@ -170,6 +170,23 @@ import {
   ProcurementApprovalPolicyConfig,
   ProcurementBudgetConfig,
   VendorPerformanceObservationRecord,
+  CashRegisterSession,
+  PaymentReconciliationRecord,
+  ReceivableFollowUpRecord,
+  FinancialAdjustmentRecord,
+  PurchaseInvoice,
+  StaffCompensationStructure,
+  PayrollPolicyConfig,
+  PayrollPeriodRecord,
+  PayrollRunRecord,
+  PayrollCorrectionRecord,
+  EmployeePayslipRecord,
+  SalaryPayment,
+  SoftwareLicenseRecord,
+  ItGovernancePolicyConfig,
+  ItSupportTicketRecord,
+  ItDeviceAssignmentRecord,
+  ItReminderDispatchLog,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -382,6 +399,20 @@ export async function updateStaffAuditorAuthorization(
         ...(auditScopeBranchIds ? { auditScopeBranchIds } : {}),
       })
     );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+    return false;
+  }
+}
+
+export async function updateStaffItAuthorization(
+  uid: string,
+  itAuthorized: boolean
+): Promise<boolean> {
+  if (!db || !uid) return false;
+  try {
+    await updateDoc(doc(db, 'users', uid), { itAuthorized: Boolean(itAuthorized) });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
@@ -5959,8 +5990,954 @@ export async function saveVendorPerformanceObservationInFirestore(
   }
 }
 
+// ============================================================================
+// Phase 67: Clinic Financial Accounting, Cash Management & Daily Reconciliation
+// ============================================================================
 
+export async function listCashRegisterSessionsFromFirestore(
+  maxRecords = 300
+): Promise<CashRegisterSession[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'cashRegisterSessions'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as CashRegisterSession);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'cashRegisterSessions');
+    return [];
+  }
+}
 
+export async function createCashRegisterSessionAtomicInFirestore(
+  session: CashRegisterSession
+): Promise<boolean> {
+  if (!db || !session.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'cashRegisterSessions', session.id);
+      const existing = await tx.get(ref);
+      if (existing.exists()) {
+        throw new Error(`Cash session ${session.sessionCode} already exists.`);
+      }
+      tx.set(ref, stripUndefinedFields(session));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `cashRegisterSessions/${session.id}`);
+    return false;
+  }
+}
 
+export async function updateCashRegisterSessionAtomicInFirestore(
+  updatedSession: CashRegisterSession,
+  mode: 'open_ops' | 'variance_review'
+): Promise<boolean> {
+  if (!db || !updatedSession.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'cashRegisterSessions', updatedSession.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const current = snap.data() as CashRegisterSession;
+        if (current.immutableClosed || current.status === 'Closed') {
+          throw new Error(
+            `Cash session ${current.sessionCode} is closed and immutable against modifications.`
+          );
+        }
+        if (mode === 'open_ops' && current.status !== 'Open') {
+          throw new Error(`Cash session ${current.sessionCode} is no longer Open.`);
+        }
+        if (mode === 'variance_review') {
+          if (current.status !== 'Pending Review') {
+            throw new Error(
+              `Cash session ${current.sessionCode} is not awaiting variance review.`
+            );
+          }
+          if (
+            updatedSession.varianceReviewedByUid &&
+            updatedSession.varianceReviewedByUid === current.closedByUid
+          ) {
+            throw new Error(
+              'Separation of duties violation: closer cannot review own significant variance.'
+            );
+          }
+        }
+      }
+      tx.set(ref, stripUndefinedFields(updatedSession));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `cashRegisterSessions/${updatedSession.id}`);
+    return false;
+  }
+}
+
+export async function listPaymentReconciliationsFromFirestore(
+  maxRecords = 300
+): Promise<PaymentReconciliationRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'paymentReconciliations'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as PaymentReconciliationRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'paymentReconciliations');
+    return [];
+  }
+}
+
+export async function createPaymentReconciliationAtomicInFirestore(
+  record: PaymentReconciliationRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'paymentReconciliations', record.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        throw new Error(`Reconciliation ${record.reconciliationCode} already exists.`);
+      }
+      tx.set(ref, stripUndefinedFields(record));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `paymentReconciliations/${record.id}`);
+    return false;
+  }
+}
+
+export async function updatePaymentReconciliationAtomicInFirestore(
+  updated: PaymentReconciliationRecord
+): Promise<boolean> {
+  if (!db || !updated.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'paymentReconciliations', updated.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const current = snap.data() as PaymentReconciliationRecord;
+        if (current.immutableFinalized || current.status === 'Finalized') {
+          throw new Error(
+            `Reconciliation ${current.reconciliationCode} is finalized and immutable.`
+          );
+        }
+      }
+      tx.set(ref, stripUndefinedFields(updated));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `paymentReconciliations/${updated.id}`);
+    return false;
+  }
+}
+
+export async function listReceivableFollowUpsFromFirestore(
+  maxRecords = 400
+): Promise<ReceivableFollowUpRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'receivableFollowUps'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as ReceivableFollowUpRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'receivableFollowUps');
+    return [];
+  }
+}
+
+export async function createReceivableFollowUpInFirestore(
+  record: ReceivableFollowUpRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'receivableFollowUps', record.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        throw new Error(`Follow-up ${record.followUpCode} already exists.`);
+      }
+      tx.set(ref, stripUndefinedFields(record));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `receivableFollowUps/${record.id}`);
+    return false;
+  }
+}
+
+export async function listFinancialAdjustmentsFromFirestore(
+  maxRecords = 400
+): Promise<FinancialAdjustmentRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'financialAdjustments'), limit(maxRecords))
+    );
+    return snap.docs.map((d) => d.data() as FinancialAdjustmentRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'financialAdjustments');
+    return [];
+  }
+}
+
+export async function createFinancialAdjustmentAtomicInFirestore(
+  record: FinancialAdjustmentRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'financialAdjustments', record.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        throw new Error(`Adjustment ${record.adjustmentCode} already exists (append-only).`);
+      }
+      tx.set(ref, stripUndefinedFields(record));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `financialAdjustments/${record.id}`);
+    return false;
+  }
+}
+
+export async function recordFinancialSupplierPaymentAtomicInFirestore(params: {
+  payment: SupplierPayment;
+  nextSupplierBalanceDue?: number;
+  updatedPurchaseInvoice?: PurchaseInvoice;
+}): Promise<boolean> {
+  if (!db || !params.payment.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const payRef = doc(db, 'supplierPayments', params.payment.id);
+      const existingPay = await tx.get(payRef);
+      if (existingPay.exists()) {
+        throw new Error(`Duplicate supplier payment ${params.payment.paymentId} blocked.`);
+      }
+
+      if (params.updatedPurchaseInvoice?.id) {
+        const pinvRef = doc(db, 'purchaseInvoices', params.updatedPurchaseInvoice.id);
+        tx.set(pinvRef, stripUndefinedFields(params.updatedPurchaseInvoice));
+      }
+
+      if (params.nextSupplierBalanceDue !== undefined) {
+        const supRef = doc(db, 'suppliers', params.payment.supplierId);
+        const supSnap = await tx.get(supRef);
+        if (supSnap.exists()) {
+          tx.update(supRef, {
+            balanceDue: params.nextSupplierBalanceDue,
+            updatedAt: params.payment.date,
+          });
+        }
+      }
+
+      tx.set(payRef, stripUndefinedFields(params.payment));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `supplierPayments/${params.payment.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 68: CLINIC HR, PAYROLL & STAFF COMPENSATION MANAGEMENT
+// ============================================================================
+
+export async function listCompensationStructuresFromFirestore(
+  maxRecords = 300
+): Promise<StaffCompensationStructure[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'staffCompensationStructures'), limit(maxRecords));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffCompensationStructure);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffCompensationStructures');
+    return [];
+  }
+}
+
+export async function saveCompensationStructureRevisionAtomicInFirestore(params: {
+  newStructure: StaffCompensationStructure;
+  supersededStructure?: StaffCompensationStructure;
+}): Promise<boolean> {
+  if (!db || !params.newStructure.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const newRef = doc(db, 'staffCompensationStructures', params.newStructure.id);
+      const newSnap = await tx.get(newRef);
+      if (newSnap.exists()) {
+        throw new Error(`Compensation structure ${params.newStructure.structureCode} already exists.`);
+      }
+
+      if (params.supersededStructure?.id) {
+        const oldRef = doc(db, 'staffCompensationStructures', params.supersededStructure.id);
+        const oldSnap = await tx.get(oldRef);
+        if (oldSnap.exists()) {
+          const oldData = oldSnap.data() as StaffCompensationStructure;
+          if (oldData.status !== 'Active') {
+            throw new Error(`Previous compensation structure ${oldData.structureCode} is already ${oldData.status}.`);
+          }
+          tx.set(oldRef, stripUndefinedFields(params.supersededStructure));
+        }
+      }
+
+      tx.set(newRef, stripUndefinedFields(params.newStructure));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffCompensationStructures/${params.newStructure.id}`);
+    return false;
+  }
+}
+
+export async function listPayrollPoliciesFromFirestore(
+  maxRecords = 50
+): Promise<PayrollPolicyConfig[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'payrollPolicies'), limit(maxRecords));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PayrollPolicyConfig);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'payrollPolicies');
+    return [];
+  }
+}
+
+export async function savePayrollPolicyInFirestore(policy: PayrollPolicyConfig): Promise<boolean> {
+  if (!db || !policy.id) return false;
+  try {
+    await setDoc(doc(db, 'payrollPolicies', policy.id), stripUndefinedFields(policy));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `payrollPolicies/${policy.id}`);
+    return false;
+  }
+}
+
+export async function listPayrollPeriodsFromFirestore(
+  maxRecords = 200
+): Promise<PayrollPeriodRecord[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'payrollPeriods'), limit(maxRecords));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PayrollPeriodRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'payrollPeriods');
+    return [];
+  }
+}
+
+export async function savePayrollPeriodInFirestore(period: PayrollPeriodRecord): Promise<boolean> {
+  if (!db || !period.id) return false;
+  try {
+    await setDoc(doc(db, 'payrollPeriods', period.id), stripUndefinedFields(period));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `payrollPeriods/${period.id}`);
+    return false;
+  }
+}
+
+export async function listPayrollRunsFromFirestore(params: {
+  role?: StaffRole;
+  actorUid?: string;
+  maxRecords?: number;
+}): Promise<PayrollRunRecord[]> {
+  if (!db) return [];
+  const lim = params.maxRecords || 400;
+  try {
+    if (params.role === 'Admin' || params.role === 'Accountant') {
+      const q = query(collection(db, 'payrollRuns'), limit(lim));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PayrollRunRecord);
+    }
+    if (!params.actorUid) return [];
+    const q = query(
+      collection(db, 'payrollRuns'),
+      where('staffUid', '==', params.actorUid),
+      where('status', 'in', ['Approved', 'Paid']),
+      limit(lim)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PayrollRunRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'payrollRuns');
+    return [];
+  }
+}
+
+export async function createPayrollRunAtomicInFirestore(run: PayrollRunRecord): Promise<boolean> {
+  if (!db || !run.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'payrollRuns', run.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        throw new Error(`Payroll run ${run.payrollRunCode} already exists.`);
+      }
+      tx.set(ref, stripUndefinedFields(run));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `payrollRuns/${run.id}`);
+    return false;
+  }
+}
+
+export async function updatePayrollRunAtomicInFirestore(
+  nextRun: PayrollRunRecord
+): Promise<boolean> {
+  if (!db || !nextRun.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'payrollRuns', nextRun.id);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        throw new Error(`Payroll run ${nextRun.payrollRunCode} not found.`);
+      }
+      const existing = snap.data() as PayrollRunRecord;
+      if (existing.immutableApproved || existing.status === 'Approved' || existing.status === 'Paid') {
+        if (
+          nextRun.grossEarningsPaise !== existing.grossEarningsPaise ||
+          nextRun.totalDeductionsPaise !== existing.totalDeductionsPaise ||
+          nextRun.netPayablePaise !== existing.netPayablePaise
+        ) {
+          throw new Error(`Approved payroll run ${existing.payrollRunCode} totals are immutable.`);
+        }
+      }
+      if (nextRun.status === 'Approved' && existing.status === 'Under Review') {
+        if (
+          (existing.staffUid && nextRun.approvedByUid && existing.staffUid === nextRun.approvedByUid) ||
+          (existing.submittedByUid && nextRun.approvedByUid && existing.submittedByUid === nextRun.approvedByUid)
+        ) {
+          throw new Error('Separation of duties violation: cannot approve own payroll run or submission.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(nextRun));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `payrollRuns/${nextRun.id}`);
+    return false;
+  }
+}
+
+export async function listPayrollCorrectionsFromFirestore(
+  maxRecords = 300
+): Promise<PayrollCorrectionRecord[]> {
+  if (!db) return [];
+  try {
+    const q = query(collection(db, 'payrollCorrections'), limit(maxRecords));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PayrollCorrectionRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'payrollCorrections');
+    return [];
+  }
+}
+
+export async function createPayrollCorrectionAtomicInFirestore(params: {
+  correction: PayrollCorrectionRecord;
+  updatedRun: PayrollRunRecord;
+}): Promise<boolean> {
+  if (!db || !params.correction.id || !params.updatedRun.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const corrRef = doc(db, 'payrollCorrections', params.correction.id);
+      const corrSnap = await tx.get(corrRef);
+      if (corrSnap.exists()) {
+        throw new Error(`Payroll correction ${params.correction.correctionCode} already exists.`);
+      }
+      const runRef = doc(db, 'payrollRuns', params.updatedRun.id);
+      const runSnap = await tx.get(runRef);
+      if (!runSnap.exists()) {
+        throw new Error(`Target payroll run ${params.updatedRun.payrollRunCode} not found.`);
+      }
+      const existingRun = runSnap.data() as PayrollRunRecord;
+      if (existingRun.status !== 'Approved' && existingRun.status !== 'Paid') {
+        throw new Error('Post-approval payroll corrections require an Approved or Paid run.');
+      }
+      tx.set(corrRef, stripUndefinedFields(params.correction));
+      tx.set(runRef, stripUndefinedFields(params.updatedRun));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `payrollCorrections/${params.correction.id}`);
+    return false;
+  }
+}
+
+export async function listEmployeePayslipsFromFirestore(params: {
+  role?: StaffRole;
+  actorUid?: string;
+  maxRecords?: number;
+}): Promise<EmployeePayslipRecord[]> {
+  if (!db) return [];
+  const lim = params.maxRecords || 400;
+  try {
+    if (params.role === 'Admin' || params.role === 'Accountant') {
+      const q = query(collection(db, 'employeePayslips'), limit(lim));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as EmployeePayslipRecord);
+    }
+    if (!params.actorUid) return [];
+    const q = query(
+      collection(db, 'employeePayslips'),
+      where('employeeUid', '==', params.actorUid),
+      limit(lim)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as EmployeePayslipRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'employeePayslips');
+    return [];
+  }
+}
+
+export async function createEmployeePayslipAtomicInFirestore(params: {
+  payslip: EmployeePayslipRecord;
+  updatedRun: PayrollRunRecord;
+}): Promise<boolean> {
+  if (!db || !params.payslip.id || !params.updatedRun.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const pslRef = doc(db, 'employeePayslips', params.payslip.id);
+      const pslSnap = await tx.get(pslRef);
+      if (pslSnap.exists()) {
+        throw new Error(`Payslip ${params.payslip.payslipCode} already exists.`);
+      }
+      const runRef = doc(db, 'payrollRuns', params.updatedRun.id);
+      const runSnap = await tx.get(runRef);
+      if (!runSnap.exists()) {
+        throw new Error(`Payroll run ${params.updatedRun.payrollRunCode} not found.`);
+      }
+      const existingRun = runSnap.data() as PayrollRunRecord;
+      if (existingRun.status !== 'Approved' && existingRun.status !== 'Paid') {
+        throw new Error('Payslips can only be issued for Approved or Paid payroll runs.');
+      }
+      tx.set(pslRef, stripUndefinedFields(params.payslip));
+      tx.set(runRef, stripUndefinedFields(params.updatedRun));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `employeePayslips/${params.payslip.id}`);
+    return false;
+  }
+}
+
+export async function recordPayrollPaymentAtomicInFirestore(params: {
+  salaryPayment: SalaryPayment;
+  updatedRun: PayrollRunRecord;
+  updatedPayslip?: EmployeePayslipRecord;
+}): Promise<boolean> {
+  if (!db || !params.salaryPayment.id || !params.updatedRun.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const salRef = doc(db, 'salaryPayments', params.salaryPayment.id);
+      const salSnap = await tx.get(salRef);
+      if (salSnap.exists()) {
+        throw new Error(`Salary payment ${params.salaryPayment.paymentId} already exists.`);
+      }
+
+      const runRef = doc(db, 'payrollRuns', params.updatedRun.id);
+      const runSnap = await tx.get(runRef);
+      if (!runSnap.exists()) {
+        throw new Error(`Payroll run ${params.updatedRun.payrollRunCode} not found.`);
+      }
+      const existingRun = runSnap.data() as PayrollRunRecord;
+      if (!existingRun.immutableApproved || existingRun.status !== 'Approved') {
+        throw new Error(`Payroll run ${existingRun.payrollRunCode} must be Approved and not already settled.`);
+      }
+      const payAmt = params.salaryPayment.amountPaise || 0;
+      if (existingRun.paidAmountPaise + payAmt > existingRun.netPayablePaise) {
+        throw new Error('Overpayment blocked inside Firestore transaction.');
+      }
+
+      tx.set(salRef, stripUndefinedFields(params.salaryPayment));
+      tx.set(runRef, stripUndefinedFields(params.updatedRun));
+
+      if (params.updatedPayslip?.id) {
+        const pslRef = doc(db, 'employeePayslips', params.updatedPayslip.id);
+        const pslSnap = await tx.get(pslRef);
+        if (pslSnap.exists()) {
+          tx.update(pslRef, {
+            paidAmountPaise: params.updatedPayslip.paidAmountPaise,
+            paymentStatus: params.updatedPayslip.paymentStatus,
+            updatedAt: params.updatedPayslip.updatedAt,
+          });
+        }
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `salaryPayments/${params.salaryPayment.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// Phase 69: Clinic IT Infrastructure, Devices & Software License Management
+// ============================================================================
+
+export async function listSoftwareLicensesFromFirestore(params: {
+  role?: StaffRole;
+  itAuthorized?: boolean;
+  maxRecords?: number;
+}): Promise<SoftwareLicenseRecord[]> {
+  if (!db) return [];
+  if (params.role !== 'Admin' && !params.itAuthorized) {
+    return [];
+  }
+  try {
+    const q = query(
+      collection(db, 'itSoftwareLicenses'),
+      limit(params.maxRecords || 250)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as SoftwareLicenseRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'itSoftwareLicenses');
+    return [];
+  }
+}
+
+export async function saveSoftwareLicenseAtomicInFirestore(
+  license: SoftwareLicenseRecord,
+  isNew: boolean
+): Promise<boolean> {
+  if (!db || !license.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'itSoftwareLicenses', license.id);
+      const snap = await tx.get(ref);
+      if (isNew && snap.exists()) {
+        throw new Error(`Software license ${license.licenseCode} already exists.`);
+      }
+      if (!isNew && !snap.exists()) {
+        throw new Error(`Software license ${license.licenseCode} not found.`);
+      }
+      if (snap.exists()) {
+        const existing = snap.data() as SoftwareLicenseRecord;
+        if ((license.renewalHistory?.length || 0) < (existing.renewalHistory?.length || 0)) {
+          throw new Error('Renewal history is append-only and cannot be truncated.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(license));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `itSoftwareLicenses/${license.id}`);
+    return false;
+  }
+}
+
+export async function listItGovernancePoliciesFromFirestore(params: {
+  role?: StaffRole;
+  itAuthorized?: boolean;
+  maxRecords?: number;
+}): Promise<ItGovernancePolicyConfig[]> {
+  if (!db) return [];
+  if (params.role !== 'Admin' && !params.itAuthorized) {
+    return [];
+  }
+  try {
+    const q = query(
+      collection(db, 'itGovernancePolicies'),
+      limit(params.maxRecords || 50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ItGovernancePolicyConfig
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'itGovernancePolicies');
+    return [];
+  }
+}
+
+export async function saveItGovernancePolicyInFirestore(
+  policy: ItGovernancePolicyConfig
+): Promise<boolean> {
+  if (!db || !policy.id) return false;
+  try {
+    await setDoc(doc(db, 'itGovernancePolicies', policy.id), stripUndefinedFields(policy));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `itGovernancePolicies/${policy.id}`);
+    return false;
+  }
+}
+
+export async function listItSupportTicketsFromFirestore(params: {
+  role?: StaffRole;
+  itAuthorized?: boolean;
+  actorUid?: string;
+  maxRecords?: number;
+}): Promise<ItSupportTicketRecord[]> {
+  if (!db) return [];
+  const lim = params.maxRecords || 300;
+  try {
+    const isItStaff = params.role === 'Admin' || Boolean(params.itAuthorized);
+    if (isItStaff) {
+      const q = query(collection(db, 'itSupportRequests'), limit(lim));
+      const snap = await getDocs(q);
+      return snap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ItSupportTicketRecord
+      );
+    }
+    if (!params.actorUid) return [];
+    const q = query(
+      collection(db, 'itSupportRequests'),
+      where('requesterUid', '==', params.actorUid),
+      limit(lim)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const rec = { id: d.id, ...(d.data() as Record<string, unknown>) } as ItSupportTicketRecord;
+      return { ...rec, internalWorkNotes: [] };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'itSupportRequests');
+    return [];
+  }
+}
+
+export async function saveItSupportTicketAtomicInFirestore(
+  ticket: ItSupportTicketRecord,
+  isNew: boolean
+): Promise<boolean> {
+  if (!db || !ticket.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'itSupportRequests', ticket.id);
+      const snap = await tx.get(ref);
+      if (isNew && snap.exists()) {
+        throw new Error(`IT support ticket ${ticket.ticketCode} already exists.`);
+      }
+      if (!isNew) {
+        if (!snap.exists()) {
+          throw new Error(`IT support ticket ${ticket.ticketCode} not found.`);
+        }
+        const existing = snap.data() as ItSupportTicketRecord;
+        if (existing.status === 'Closed') {
+          throw new Error(`IT support ticket ${existing.ticketCode} is Closed and immutable.`);
+        }
+        if ((ticket.statusHistory?.length || 0) < (existing.statusHistory?.length || 0)) {
+          throw new Error('Ticket status history cannot shrink.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(ticket));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `itSupportRequests/${ticket.id}`);
+    return false;
+  }
+}
+
+export async function listItDeviceAssignmentsFromFirestore(params: {
+  role?: StaffRole;
+  itAuthorized?: boolean;
+  actorUid?: string;
+  maxRecords?: number;
+}): Promise<ItDeviceAssignmentRecord[]> {
+  if (!db) return [];
+  const lim = params.maxRecords || 350;
+  try {
+    const isItStaff = params.role === 'Admin' || Boolean(params.itAuthorized);
+    if (isItStaff) {
+      const q = query(collection(db, 'itDeviceAssignments'), limit(lim));
+      const snap = await getDocs(q);
+      return snap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ItDeviceAssignmentRecord
+      );
+    }
+    if (!params.actorUid) return [];
+    const q = query(
+      collection(db, 'itDeviceAssignments'),
+      where('assignedToUid', '==', params.actorUid),
+      limit(lim)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ItDeviceAssignmentRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'itDeviceAssignments');
+    return [];
+  }
+}
+
+export async function assignItDeviceAtomicInFirestore(params: {
+  assignment: ItDeviceAssignmentRecord;
+  updatedAsset: ClinicAssetRecord;
+}): Promise<boolean> {
+  if (!db || !params.assignment.id || !params.updatedAsset.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const asnRef = doc(db, 'itDeviceAssignments', params.assignment.id);
+      const assetRef = doc(db, 'clinicAssets', params.updatedAsset.id);
+      const [asnSnap, assetSnap] = await Promise.all([tx.get(asnRef), tx.get(assetRef)]);
+      if (asnSnap.exists()) {
+        throw new Error(`Assignment ${params.assignment.assignmentCode} already exists.`);
+      }
+      if (!assetSnap.exists()) {
+        throw new Error(`IT asset ${params.updatedAsset.assetCode} not found.`);
+      }
+      const existingAsset = assetSnap.data() as ClinicAssetRecord;
+      if (existingAsset.operationalStatus !== 'Active') {
+        throw new Error(`IT asset ${existingAsset.assetCode} is not Active.`);
+      }
+      if (existingAsset.activeAssignmentId) {
+        throw new Error(`IT asset ${existingAsset.assetCode} already has an active assignment.`);
+      }
+      tx.set(asnRef, stripUndefinedFields(params.assignment));
+      tx.set(assetRef, stripUndefinedFields(params.updatedAsset));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `itDeviceAssignments/${params.assignment.id}`);
+    return false;
+  }
+}
+
+export async function returnItDeviceAtomicInFirestore(params: {
+  updatedAssignment: ItDeviceAssignmentRecord;
+  updatedAsset: ClinicAssetRecord;
+}): Promise<boolean> {
+  if (!db || !params.updatedAssignment.id || !params.updatedAsset.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const asnRef = doc(db, 'itDeviceAssignments', params.updatedAssignment.id);
+      const assetRef = doc(db, 'clinicAssets', params.updatedAsset.id);
+      const [asnSnap, assetSnap] = await Promise.all([tx.get(asnRef), tx.get(assetRef)]);
+      if (!asnSnap.exists()) {
+        throw new Error(`Assignment ${params.updatedAssignment.assignmentCode} not found.`);
+      }
+      const existingAsn = asnSnap.data() as ItDeviceAssignmentRecord;
+      if (existingAsn.status !== 'Active') {
+        throw new Error(`Assignment ${existingAsn.assignmentCode} is not Active.`);
+      }
+      if (!assetSnap.exists()) {
+        throw new Error(`IT asset ${params.updatedAsset.assetCode} not found.`);
+      }
+      tx.set(asnRef, stripUndefinedFields(params.updatedAssignment));
+      tx.set(assetRef, stripUndefinedFields(params.updatedAsset));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `itDeviceAssignments/${params.updatedAssignment.id}`
+    );
+    return false;
+  }
+}
+
+export async function transferItDeviceAtomicInFirestore(params: {
+  closedAssignment: ItDeviceAssignmentRecord;
+  newAssignment: ItDeviceAssignmentRecord;
+  updatedAsset: ClinicAssetRecord;
+}): Promise<boolean> {
+  if (
+    !db ||
+    !params.closedAssignment.id ||
+    !params.newAssignment.id ||
+    !params.updatedAsset.id
+  ) {
+    return false;
+  }
+  try {
+    await runTransaction(db, async (tx) => {
+      const prevRef = doc(db, 'itDeviceAssignments', params.closedAssignment.id);
+      const nextRef = doc(db, 'itDeviceAssignments', params.newAssignment.id);
+      const assetRef = doc(db, 'clinicAssets', params.updatedAsset.id);
+      const [prevSnap, nextSnap, assetSnap] = await Promise.all([
+        tx.get(prevRef),
+        tx.get(nextRef),
+        tx.get(assetRef),
+      ]);
+      if (!prevSnap.exists()) {
+        throw new Error(`Assignment ${params.closedAssignment.assignmentCode} not found.`);
+      }
+      const existingPrev = prevSnap.data() as ItDeviceAssignmentRecord;
+      if (existingPrev.status !== 'Active') {
+        throw new Error(`Assignment ${existingPrev.assignmentCode} is already ${existingPrev.status}.`);
+      }
+      if (nextSnap.exists()) {
+        throw new Error(`New assignment ${params.newAssignment.assignmentCode} already exists.`);
+      }
+      if (!assetSnap.exists()) {
+        throw new Error(`IT asset ${params.updatedAsset.assetCode} not found.`);
+      }
+      tx.set(prevRef, stripUndefinedFields(params.closedAssignment));
+      tx.set(nextRef, stripUndefinedFields(params.newAssignment));
+      tx.set(assetRef, stripUndefinedFields(params.updatedAsset));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `itDeviceAssignments/${params.newAssignment.id}`
+    );
+    return false;
+  }
+}
+
+export async function listItReminderDispatchesFromFirestore(params: {
+  role?: StaffRole;
+  itAuthorized?: boolean;
+  maxRecords?: number;
+}): Promise<ItReminderDispatchLog[]> {
+  if (!db) return [];
+  if (params.role !== 'Admin' && !params.itAuthorized) {
+    return [];
+  }
+  try {
+    const q = query(
+      collection(db, 'itReminderDispatches'),
+      limit(params.maxRecords || 500)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ItReminderDispatchLog
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'itReminderDispatches');
+    return [];
+  }
+}
+
+export async function recordItReminderDispatchAtomicInFirestore(
+  log: ItReminderDispatchLog
+): Promise<'created' | 'already_exists' | 'failed'> {
+  if (!db || !log.id) return 'failed';
+  try {
+    let outcome: 'created' | 'already_exists' = 'created';
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'itReminderDispatches', log.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        outcome = 'already_exists';
+        return;
+      }
+      tx.set(ref, stripUndefinedFields(log));
+    });
+    return outcome;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `itReminderDispatches/${log.id}`);
+    return 'failed';
+  }
+}
 
 

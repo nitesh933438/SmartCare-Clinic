@@ -15,6 +15,7 @@ export interface UserProfile {
   branchIds?: string[];
   labAuthorized?: boolean;
   clinicalAuditorAuthorized?: boolean;
+  itAuthorized?: boolean;
   auditScopeBranchIds?: string[];
   createdAt: string;
   lastLogin?: string;
@@ -36,6 +37,7 @@ export interface AuthUser {
   branchIds?: string[];
   labAuthorized?: boolean;
   clinicalAuditorAuthorized?: boolean;
+  itAuthorized?: boolean;
   auditScopeBranchIds?: string[];
 }
 
@@ -378,6 +380,8 @@ export interface PaymentRecord {
   notes?: string;
   idempotencyKey?: string;
   branchId?: string;
+  cashSessionId?: string;
+  reconciliationId?: string;
 }
 
 export type MedicineReturnCondition =
@@ -826,6 +830,10 @@ export interface SupplierPayment {
   verificationStatus?: VerificationStatus;
   verifiedBy?: string;
   verifiedAt?: string;
+  branchId?: string;
+  purchaseInvoiceNumber?: string;
+  reconciliationRef?: string;
+  idempotencyKey?: string;
 }
 
 export interface PurchaseReturn {
@@ -947,6 +955,12 @@ export interface SalaryPayment {
   notes?: string;
   verificationStatus?: VerificationStatus;
   createdAt: string;
+  branchId?: string;
+  payrollRunId?: string;
+  payrollRunCode?: string;
+  payslipId?: string;
+  amountPaise?: number;
+  idempotencyKey?: string;
 }
 
 export type AuditResult = 'Success' | 'Failure' | 'Denied';
@@ -993,10 +1007,23 @@ export interface StaffMember {
   joiningDate: string;
   labAuthorized?: boolean;
   clinicalAuditorAuthorized?: boolean;
+  itAuthorized?: boolean;
   auditScopeBranchIds?: string[];
+  employmentCategory?: EmploymentCategory;
+  employmentSubStatus?: 'Confirmed' | 'Probation' | 'Notice Period' | 'Separated';
+  workScheduleType?: string;
+  reportingManagerUid?: string;
+  reportingManagerName?: string;
   createdAt: string;
   updatedAt: string;
 }
+
+export type EmploymentCategory =
+  | 'Full-Time'
+  | 'Part-Time'
+  | 'Visiting Consultant'
+  | 'Contract'
+  | 'Trainee / Intern';
 
 export type InvitationStatus =
   | 'Invited (Awaiting Sign-Up)'
@@ -1059,7 +1086,11 @@ export type ClinicModuleId =
   | 'infectionControl'
   | 'qualityManagement'
   | 'legalDocuments'
-  | 'procurement';
+  | 'procurement'
+  | 'financialOperations'
+  | 'hrPayroll'
+  | 'itInfrastructure'
+  | 'securityOperations';
 
 export type PermissionAction =
   | 'view'
@@ -1372,7 +1403,41 @@ export type NotificationType =
   | 'procurement_completed'
   | 'procurement_quotation_added'
   | 'procurement_budget_threshold'
-  | 'procurement_vendor_issue_logged';
+  | 'procurement_vendor_issue_logged'
+  | 'cash_session_opened'
+  | 'cash_session_handover'
+  | 'cash_session_closed'
+  | 'cash_variance_flagged'
+  | 'cash_variance_reviewed'
+  | 'reconciliation_exception_flagged'
+  | 'reconciliation_finalized'
+  | 'financial_adjustment_recorded'
+  | 'hr_compensation_updated'
+  | 'payroll_period_created'
+  | 'payroll_submitted_review'
+  | 'payroll_approved'
+  | 'payroll_paid'
+  | 'payroll_correction_logged'
+  | 'payslip_generated'
+  | 'hr_attendance_exception'
+  | 'it_asset_registered'
+  | 'it_warranty_expiring'
+  | 'it_warranty_expired'
+  | 'it_license_renewal_due'
+  | 'it_license_expired'
+  | 'it_support_submitted'
+  | 'it_support_assigned'
+  | 'it_support_status_updated'
+  | 'it_device_assigned'
+  | 'it_device_returned'
+  | 'it_device_transferred'
+  | 'security_event_flagged'
+  | 'suspicious_activity_detected'
+  | 'security_incident_created'
+  | 'security_incident_assigned'
+  | 'security_incident_status_updated'
+  | 'staff_access_review_initiated'
+  | 'staff_access_review_completed';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1401,7 +1466,9 @@ export type NotificationCategory =
   | 'infection_control'
   | 'quality_management'
   | 'legal_documents'
-  | 'procurement';
+  | 'procurement'
+  | 'it_infrastructure'
+  | 'security';
 
 export interface AppNotification {
   id: string;
@@ -5444,6 +5511,16 @@ export interface ClinicAssetRecord {
   nextCalibrationDueDate?: string;
   calibrationResult?: 'Passed' | 'Failed' | 'Pending';
   calibrationVerifierName?: string;
+  isItAsset?: boolean;
+  itDeviceCategory?: ItDeviceCategory;
+  installationLocation?: string;
+  assetCondition?: ItAssetCondition;
+  activeAssignmentId?: string;
+  warrantyAcknowledgedByUid?: string;
+  warrantyAcknowledgedByName?: string;
+  warrantyAcknowledgedAt?: string;
+  warrantyAcknowledgeNotes?: string;
+  warrantyRenewalHistory?: ItWarrantyRenewalHistoryEntry[];
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -7748,7 +7825,1032 @@ export interface ProcurementDashboardMetrics {
   }>;
 }
 
+// ============================================================================
+// Phase 67: Clinic Financial Accounting, Cash Management & Daily Reconciliation
+// ============================================================================
 
+export type CashRegisterSessionStatus = 'Open' | 'Pending Review' | 'Closed';
+export type CashVarianceType = 'Matched' | 'Surplus' | 'Shortage';
+export type CashVarianceReviewStatus =
+  | 'Not Required'
+  | 'Pending Review'
+  | 'Reviewed - Approved'
+  | 'Reviewed - Flagged';
 
+export interface CashSessionHandoverEntry {
+  id: string;
+  fromCashierUid: string;
+  fromCashierName: string;
+  toCashierUid: string;
+  toCashierName: string;
+  handedOverAt: string;
+  expectedCashAtHandoverPaise: number;
+  countedCashAtHandoverPaise: number;
+  varianceAtHandoverPaise: number;
+  notes?: string;
+}
 
+export interface CashSessionDepositEntry {
+  id: string;
+  amountPaise: number;
+  depositRef: string;
+  bankAccountLabel: string;
+  depositedAt: string;
+  recordedByUid: string;
+  recordedByName: string;
+  notes?: string;
+  idempotencyKey?: string;
+}
 
+export interface CashRegisterSession {
+  id: string;
+  sessionCode: string; // e.g. CSH-2026-0001
+  branchId: string;
+  registerName: string;
+  sessionDate: string; // YYYY-MM-DD
+  status: CashRegisterSessionStatus;
+  immutableClosed: boolean;
+  openedByUid: string;
+  openedByName: string;
+  openedByRole: StaffRole;
+  openedAt: string;
+  activeCashierUid: string;
+  activeCashierName: string;
+  authorizedCashierUids: string[];
+  openingBalancePaise: number;
+  cashReceiptsPaise: number;
+  cashRefundsPaise: number;
+  authorizedCashExpensesPaise: number;
+  bankDepositsPaise: number;
+  expectedClosingPaise: number;
+  countedClosingPaise?: number;
+  variancePaise?: number;
+  varianceType?: CashVarianceType;
+  varianceThresholdPaise: number;
+  isSignificantVariance?: boolean;
+  varianceExplanation?: string;
+  varianceReviewStatus: CashVarianceReviewStatus;
+  varianceReviewedByUid?: string;
+  varianceReviewedByName?: string;
+  varianceReviewedAt?: string;
+  varianceReviewNotes?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closedAt?: string;
+  handovers: CashSessionHandoverEntry[];
+  deposits: CashSessionDepositEntry[];
+  neverSilentlyAdjustedNotice: true;
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PaymentReconciliationMethod =
+  | 'Cash'
+  | 'UPI'
+  | 'Card'
+  | 'Bank Transfer'
+  | 'Other';
+
+export type PaymentReconciliationStatus =
+  | 'Draft'
+  | 'In Review'
+  | 'Exceptions Flagged'
+  | 'Finalized';
+
+export type ReconciliationExceptionType =
+  | 'Unmatched'
+  | 'Duplicate'
+  | 'Missing'
+  | 'Disputed'
+  | 'Amount Mismatch';
+
+export interface ReconciliationExceptionEntry {
+  id: string;
+  exceptionType: ReconciliationExceptionType;
+  paymentId?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  expectedPaise: number;
+  observedPaise: number;
+  referenceText?: string;
+  notes: string;
+  resolutionStatus: 'Open' | 'Resolved' | 'Escalated';
+  resolutionNotes?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  resolvedAt?: string;
+  flaggedByUid: string;
+  flaggedByName: string;
+  flaggedAt: string;
+}
+
+export interface PaymentReconciliationRecord {
+  id: string;
+  reconciliationCode: string; // REC-2026-0001
+  branchId: string;
+  reconciliationDate: string; // YYYY-MM-DD
+  periodStart: string; // YYYY-MM-DD
+  periodEnd: string; // YYYY-MM-DD
+  paymentMethod: PaymentReconciliationMethod;
+  status: PaymentReconciliationStatus;
+  immutableFinalized: boolean;
+  manualEntryOnlyNotice: true;
+  systemRecordedCount: number;
+  systemGrossPaise: number;
+  systemRefundsPaise: number;
+  systemNetPaise: number;
+  enteredSettlementPaise: number;
+  discrepancyPaise: number;
+  settlementReference?: string;
+  reconciliationNotes: string;
+  flaggedPaymentIds: string[];
+  exceptions: ReconciliationExceptionEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  finalizedByUid?: string;
+  finalizedByName?: string;
+  finalizedAt?: string;
+  updatedAt: string;
+  idempotencyKey?: string;
+}
+
+export type ReceivableFollowUpChannel = 'Phone Call' | 'SMS' | 'In-Person Counter' | 'Written Notice';
+
+export interface ReceivableFollowUpRecord {
+  id: string;
+  followUpCode: string; // RFU-2026-0001
+  branchId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  patientId: string;
+  outstandingAtFollowUpPaise: number;
+  channel: ReceivableFollowUpChannel;
+  outcome: string;
+  promisedPayDate?: string;
+  notes: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedByRole: StaffRole;
+  recordedAt: string;
+  idempotencyKey?: string;
+}
+
+export type FinancialAdjustmentTargetType =
+  | 'Invoice'
+  | 'Payment'
+  | 'Refund'
+  | 'Expense'
+  | 'SupplierPayment'
+  | 'CashSessionVariance';
+
+export type FinancialAdjustmentActionType =
+  | 'Reversal Entry'
+  | 'Correction Entry'
+  | 'Write-Off Authorization'
+  | 'Variance Clearance Note'
+  | 'Settlement Adjustment';
+
+export interface FinancialAdjustmentRecord {
+  id: string;
+  adjustmentCode: string; // ADJ-2026-0001
+  branchId: string;
+  targetType: FinancialAdjustmentTargetType;
+  targetId: string;
+  targetReference: string;
+  actionType: FinancialAdjustmentActionType;
+  amountDeltaPaise: number;
+  reason: string;
+  supportingReference?: string;
+  preservesOriginalRecordNotice: true;
+  requestedByUid: string;
+  requestedByName: string;
+  requestedByRole: StaffRole;
+  approvedByUid: string;
+  approvedByName: string;
+  approvedByRole: StaffRole;
+  createdAt: string;
+  idempotencyKey?: string;
+}
+
+export interface ReceivableInvoiceSummary {
+  invoiceId: string;
+  invoiceNumber: string;
+  branchId: string;
+  patientId: string;
+  maskedPatientLabel: string;
+  date: string;
+  paymentStatus: PaymentStatus;
+  grandTotalPaise: number;
+  paidPaise: number;
+  outstandingPaise: number;
+  followUpCount: number;
+  lastFollowUpAt?: string;
+}
+
+export interface SupplierPayableSummary {
+  supplierId: string;
+  supplierName: string;
+  branchId: string;
+  totalPurchasesPaise: number;
+  totalInvoicedPaise: number;
+  approvedReturnsCreditPaise: number;
+  totalPaidPaise: number;
+  procurementExpensesPaise: number;
+  outstandingPayablePaise: number;
+  openInvoicesCount: number;
+  unverifiedPaymentsCount: number;
+}
+
+export interface MonthlyFinancialTrendPoint {
+  monthKey: string; // YYYY-MM
+  grossCollectionsPaise: number;
+  approvedRefundsPaise: number;
+  netCollectionsPaise: number;
+  approvedExpensesPaise: number;
+  netCashVariancePaise: number;
+}
+
+export interface FinancialOperationsReportSummary {
+  branchScope: string;
+  startDate?: string;
+  endDate?: string;
+  collectionsByMethodPaise: Record<PaymentReconciliationMethod, number>;
+  grossCollectionsPaise: number;
+  approvedRefundsPaise: number;
+  totalDiscountsPaise: number;
+  netCollectionsPaise: number;
+  dailyCashSurplusPaise: number;
+  dailyCashShortagePaise: number;
+  netCashVariancePaise: number;
+  openCashSessionsCount: number;
+  pendingVarianceReviewCount: number;
+  outstandingReceivablesPaise: number;
+  openReceivableInvoicesCount: number;
+  supplierPayablesPaise: number;
+  supplierPaymentsMadePaise: number;
+  approvedPurchaseReturnsPaise: number;
+  approvedExpensesPaise: number;
+  paidPayrollPaise: number;
+  procurementPoCommittedPaise: number;
+  monthlyTrends: MonthlyFinancialTrendPoint[];
+  isProfitStatement: false;
+}
+
+// ============================================================================
+// Phase 68: Clinic HR, Payroll & Staff Compensation Management
+// ============================================================================
+
+export type CompensationComponentCategory =
+  | 'Basic'
+  | 'Allowance'
+  | 'Incentive'
+  | 'Bonus'
+  | 'Deduction'
+  | 'Other Authorized';
+
+export interface CompensationComponentItem {
+  id: string;
+  label: string;
+  category: CompensationComponentCategory;
+  amountPaise: number;
+  notes?: string;
+}
+
+export interface StaffCompensationStructure {
+  id: string;
+  structureCode: string; // e.g. CMP-2026-0001
+  staffId: string;
+  employeeId: string;
+  staffName: string;
+  branchId: string;
+  department: string;
+  employmentCategory: EmploymentCategory;
+  effectiveFrom: string; // YYYY-MM-DD
+  versionNumber: number;
+  status: 'Active' | 'Superseded';
+  components: CompensationComponentItem[];
+  basicPaise: number;
+  allowancesPaise: number;
+  incentivesPaise: number;
+  bonusesPaise: number;
+  otherEarningsPaise: number;
+  grossMonthlyPaise: number;
+  authorizedDeductionsPaise: number;
+  netMonthlyEstimatePaise: number;
+  revisionReason: string;
+  supersedesStructureId?: string;
+  supersededAt?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  noStatutoryTaxClaimNotice: true;
+  idempotencyKey?: string;
+}
+
+export interface PayrollPolicyConfig {
+  id: string;
+  branchId: string;
+  standardWorkingDaysPerMonth: number;
+  halfDayWeight: number; // e.g. 0.5
+  paidLeaveTypes: LeaveType[];
+  unpaidLeaveTypes: LeaveType[];
+  deductUnverifiedAttendance: false;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export type PayrollPeriodStatus = 'Open' | 'Processing' | 'Closed';
+
+export interface PayrollPeriodRecord {
+  id: string;
+  periodCode: string; // PRD-2026-12
+  branchId: string;
+  periodLabel: string;
+  salaryPeriod: string; // YYYY-MM
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  policyId: string;
+  standardWorkingDays: number;
+  status: PayrollPeriodStatus;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  idempotencyKey?: string;
+}
+
+export interface PayrollAttendanceSummary {
+  totalCalendarDays: number;
+  standardWorkingDays: number;
+  presentDays: number;
+  lateDays: number;
+  halfDays: number;
+  paidLeaveDays: number;
+  unpaidLeaveDays: number;
+  absentDays: number;
+  missingAttendanceDays: number;
+  conflictingAttendanceDays: number;
+  unverifiedAttendanceDays: number;
+  payableDays: number;
+  exceptionFlags: string[];
+  originalAttendanceModified: false;
+}
+
+export type PayrollRunStatus = 'Draft' | 'Under Review' | 'Approved' | 'Paid' | 'Cancelled';
+
+export interface PayrollApprovalHistoryEntry {
+  id: string;
+  timestamp: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  action:
+    | 'Created'
+    | 'Recalculated'
+    | 'Submitted for Review'
+    | 'Approved'
+    | 'Returned for Revision'
+    | 'Correction Added'
+    | 'Payment Recorded'
+    | 'Cancelled';
+  remarks: string;
+  previousStatus?: PayrollRunStatus;
+  nextStatus: PayrollRunStatus;
+}
+
+export interface PayrollLineBreakdownItem {
+  label: string;
+  category: CompensationComponentCategory;
+  amountPaise: number;
+}
+
+export interface PayrollRunRecord {
+  id: string;
+  payrollRunCode: string; // PAYRUN-2026-0001
+  periodId: string;
+  periodCode: string;
+  salaryPeriod: string;
+  branchId: string;
+  staffId: string;
+  staffUid?: string;
+  employeeId: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  designation: string;
+  employmentCategory: EmploymentCategory;
+  compensationStructureId: string;
+  compensationVersion: number;
+  attendanceSummary: PayrollAttendanceSummary;
+  earningsBreakdown: PayrollLineBreakdownItem[];
+  deductionsBreakdown: PayrollLineBreakdownItem[];
+  baseEarningsPaise: number;
+  proRatedEarningsPaise: number;
+  bonusAndIncentivePaise: number;
+  grossEarningsPaise: number;
+  authorizedDeductionsPaise: number;
+  unpaidLeaveDeductionPaise: number;
+  manualAdjustmentDeltaPaise: number;
+  totalDeductionsPaise: number;
+  netPayablePaise: number;
+  paidAmountPaise: number;
+  remainingPayablePaise: number;
+  status: PayrollRunStatus;
+  immutableApproved: boolean;
+  preparedByUid: string;
+  preparedByName: string;
+  submittedByUid?: string;
+  submittedByName?: string;
+  submittedAt?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  approvalRemarks?: string;
+  cancelledByUid?: string;
+  cancelledByName?: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
+  approvalHistory: PayrollApprovalHistoryEntry[];
+  payslipId?: string;
+  linkedSalaryPaymentIds: string[];
+  noStatutoryTaxClaimNotice: true;
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PayrollCorrectionType =
+  | 'Adjustment Credit'
+  | 'Adjustment Deduction'
+  | 'Attendance Re-sync Note'
+  | 'Reversal';
+
+export interface PayrollCorrectionRecord {
+  id: string;
+  correctionCode: string; // PRC-2026-0001
+  payrollRunId: string;
+  payrollRunCode: string;
+  periodId: string;
+  branchId: string;
+  staffId: string;
+  employeeId: string;
+  staffName: string;
+  correctionType: PayrollCorrectionType;
+  deltaPaise: number;
+  reason: string;
+  preservesApprovedSnapshotNotice: true;
+  requestedByUid: string;
+  requestedByName: string;
+  approvedByUid: string;
+  approvedByName: string;
+  createdAt: string;
+  idempotencyKey?: string;
+}
+
+export interface EmployeePayslipRecord {
+  id: string;
+  payslipCode: string; // PSL-2026-0001
+  payrollRunId: string;
+  payrollRunCode: string;
+  periodId: string;
+  salaryPeriod: string;
+  branchId: string;
+  staffId: string;
+  employeeUid: string;
+  employeeId: string;
+  staffName: string;
+  department: string;
+  designation: string;
+  earningsBreakdown: PayrollLineBreakdownItem[];
+  deductionsBreakdown: PayrollLineBreakdownItem[];
+  grossEarningsPaise: number;
+  totalDeductionsPaise: number;
+  netPayablePaise: number;
+  paidAmountPaise: number;
+  paymentStatus: 'Unpaid' | 'Partially Paid' | 'Paid';
+  storageObjectKey: string;
+  storageProvider: DocumentStorageProvider;
+  sha256Checksum: string;
+  digitalSignatureClaimed: false;
+  generatedByUid: string;
+  generatedByName: string;
+  generatedAt: string;
+  updatedAt: string;
+  idempotencyKey?: string;
+}
+
+export interface HrDepartmentPayrollSummary {
+  department: string;
+  staffCount: number;
+  grossEarningsPaise: number;
+  netPayablePaise: number;
+  paidAmountPaise: number;
+}
+
+export interface HrPayrollDashboardSummary {
+  branchScope: string;
+  activeStaffCount: number;
+  payrollPeriodsCount: number;
+  pendingApprovalCount: number;
+  pendingApprovalPaise: number;
+  approvedUnpaidCount: number;
+  approvedUnpaidPaise: number;
+  paidPayrollCount: number;
+  paidPayrollPaise: number;
+  attendanceExceptionCount: number;
+  leaveSummary: {
+    pendingCount: number;
+    approvedPaidCount: number;
+    approvedUnpaidCount: number;
+  };
+  departmentExpenditure: HrDepartmentPayrollSummary[];
+  compensationRevisionsCount: number;
+}
+
+// ============================================================================
+// Phase 69: Clinic IT Infrastructure, Devices & Software License Management
+// ============================================================================
+
+export type ItDeviceCategory =
+  | 'Desktop / Laptop'
+  | 'Printer / Scanner'
+  | 'Network Equipment'
+  | 'Power Backup / UPS'
+  | 'CCTV & Access Control'
+  | 'Tablet & Mobile'
+  | 'Other IT Equipment';
+
+export type ItAssetCondition = 'Excellent' | 'Good' | 'Fair' | 'Needs Attention' | 'Damaged';
+
+export interface ItWarrantyRenewalHistoryEntry {
+  id: string;
+  previousWarrantyEndDate: string;
+  newWarrantyEndDate: string;
+  providerName: string;
+  costPaise: number;
+  notes?: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedAt: string;
+}
+
+export type SoftwareLicenseType =
+  | 'Subscription'
+  | 'Perpetual'
+  | 'Device-Locked'
+  | 'Concurrent Seat'
+  | 'Cloud SaaS'
+  | 'Antivirus / Security'
+  | 'OS / Productivity';
+
+export type SoftwareLicenseRenewalStatus =
+  | 'Active'
+  | 'Expiring Soon'
+  | 'Expired'
+  | 'Renewed'
+  | 'Cancelled';
+
+export type SoftwareLicenseVerificationStatus =
+  | 'Pending Admin Verification'
+  | 'Verified'
+  | 'Needs Review';
+
+export interface SoftwareLicenseRenewalHistoryEntry {
+  id: string;
+  previousExpiryDate: string;
+  newExpiryDate: string;
+  previousPermittedSeats: number;
+  newPermittedSeats: number;
+  renewalCostPaise: number;
+  vendorReferenceNumber?: string;
+  notes?: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedAt: string;
+}
+
+export interface ItRenewalAcknowledgementEntry {
+  id: string;
+  acknowledgedByUid: string;
+  acknowledgedByName: string;
+  acknowledgedAt: string;
+  statusAtAck: string;
+  notes: string;
+}
+
+export interface SoftwareLicenseRecord {
+  id: string;
+  licenseCode: string; // LIC-2026-0001
+  softwareName: string;
+  vendorName: string;
+  licenseType: SoftwareLicenseType;
+  maskedLicenseKey: string; // Always masked (e.g. ****-****-****-9A2F) or '[RESTRICTED]' for non-IT roles
+  keyFingerprintSha256?: string; // SHA-256 fingerprint for admin verification without plaintext storage
+  vaultStorageReference?: string; // Optional non-secret vault pointer (e.g. "IT Locker B / Portal Ref")
+  permittedSeats: number;
+  usedSeats?: number;
+  assignedAssetIds: string[];
+  assignedAssetCodes: string[];
+  assignedDepartments: string[];
+  branchId: string;
+  startDate: string; // YYYY-MM-DD
+  expiryDate: string; // YYYY-MM-DD
+  renewalStatus: SoftwareLicenseRenewalStatus;
+  verificationStatus: SoftwareLicenseVerificationStatus;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  renewalCostPaise: number;
+  renewalHistory: SoftwareLicenseRenewalHistoryEntry[];
+  acknowledgementHistory: ItRenewalAcknowledgementEntry[];
+  notes?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+  idempotencyKey?: string;
+}
+
+export interface ItGovernancePolicyConfig {
+  id: string; // policy_branch-main
+  branchId: string;
+  reminderIntervalsDays: number[]; // e.g. [60, 30, 14, 7]
+  defaultTicketSlaHours: number;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export type ItSupportTicketCategory =
+  | 'Hardware & Workstation'
+  | 'Printer & Peripheral'
+  | 'Network & Wi-Fi'
+  | 'Power & UPS'
+  | 'CCTV & Access Control'
+  | 'Software & License'
+  | 'Clinic Terminal Access'
+  | 'Other IT Issue';
+
+export type ItSupportTicketPriority = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export type ItSupportTicketStatus =
+  | 'Open'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Waiting'
+  | 'Resolved'
+  | 'Closed';
+
+export interface ItSupportStatusHistoryEntry {
+  id: string;
+  status: ItSupportTicketStatus;
+  changedByUid: string;
+  changedByName: string;
+  changedByRole: StaffRole;
+  changedAt: string;
+  note?: string;
+}
+
+export interface ItSupportWorkNote {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: StaffRole;
+  createdAt: string;
+  note: string;
+}
+
+export interface ItSupportTicketRecord {
+  id: string;
+  ticketCode: string; // ITS-2026-0001
+  category: ItSupportTicketCategory;
+  priority: ItSupportTicketPriority;
+  subject: string;
+  description: string;
+  branchId: string;
+  department: string;
+  linkedAssetId?: string;
+  linkedAssetCode?: string;
+  linkedAssetName?: string;
+  requesterUid: string;
+  requesterName: string;
+  requesterRole: StaffRole;
+  assignedToUid?: string;
+  assignedToName?: string;
+  status: ItSupportTicketStatus;
+  slaDueAt: string;
+  statusHistory: ItSupportStatusHistoryEntry[];
+  internalWorkNotes: ItSupportWorkNote[];
+  resolutionDetails?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  resolvedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closedAt?: string;
+  idempotencyKey?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ItDeviceAssignmentStatus = 'Active' | 'Returned' | 'Transferred';
+
+export interface ItDeviceTransferHistoryEntry {
+  id: string;
+  fromStaffUid?: string;
+  fromStaffName: string;
+  toStaffUid?: string;
+  toStaffName: string;
+  fromBranchId: string;
+  toBranchId: string;
+  fromDepartment: string;
+  toDepartment: string;
+  reason: string;
+  transferredByUid: string;
+  transferredByName: string;
+  transferredAt: string;
+}
+
+export interface ItDeviceAssignmentRecord {
+  id: string;
+  assignmentCode: string; // ASN-2026-0001
+  assetId: string;
+  assetCode: string;
+  assetName: string;
+  itDeviceCategory?: ItDeviceCategory;
+  branchId: string;
+  department: string;
+  assignedToStaffId: string;
+  assignedToUid?: string;
+  assignedToName: string;
+  assignedDate: string; // YYYY-MM-DD
+  expectedReturnDate?: string; // YYYY-MM-DD
+  conditionAtIssue: ItAssetCondition;
+  assignmentNotes?: string;
+  status: ItDeviceAssignmentStatus;
+  returnedDate?: string;
+  conditionAtReturn?: ItAssetCondition;
+  returnNotes?: string;
+  returnReceivedByUid?: string;
+  returnReceivedByName?: string;
+  previousAssignmentId?: string;
+  transferredToAssignmentId?: string;
+  transferHistory: ItDeviceTransferHistoryEntry[];
+  assignedByUid: string;
+  assignedByName: string;
+  createdAt: string;
+  updatedAt: string;
+  idempotencyKey?: string;
+}
+
+export interface ItReminderDispatchLog {
+  id: string;
+  dedupKey: string;
+  targetType: 'Warranty' | 'License';
+  targetId: string;
+  targetCode: string;
+  branchId: string;
+  thresholdDays: number;
+  expiryDate: string;
+  dispatchedByUid: string;
+  dispatchedAt: string;
+}
+
+export interface ItInfrastructureDashboardSummary {
+  branchScope: string;
+  totalItAssets: number;
+  assignedDevicesCount: number;
+  availableDevicesCount: number;
+  maintenanceOrOutOfServiceCount: number;
+  byBranch: Array<{ branchId: string; count: number }>;
+  byCategory: Array<{ category: string; count: number }>;
+  openTicketsCount: number;
+  overdueTicketsCount: number;
+  byTicketStatus: Record<ItSupportTicketStatus, number>;
+  upcomingWarrantyExpiriesCount: number;
+  expiredWarrantyCount: number;
+  upcomingLicenseRenewalsCount: number;
+  expiredLicensesReviewCount: number;
+  totalSoftwareLicenses?: number;
+  openSupportTickets?: number;
+  activeDeviceAssignments?: number;
+}
+
+// ==========================================
+// Phase 70 — Security Operations & Incidents
+// ==========================================
+
+export type SecurityEventType =
+  | 'auth_login_success'
+  | 'auth_login_failed'
+  | 'account_activated'
+  | 'account_suspended'
+  | 'account_deactivated'
+  | 'role_permission_changed'
+  | 'branch_access_changed'
+  | 'unauthorized_access_attempt'
+  | 'sensitive_setting_changed'
+  | 'repeated_failed_auth'
+  | 'session_terminated'
+  | 'security_account_action'
+  | 'suspicious_activity_flagged'
+  | 'incident_status_changed';
+
+export type SecurityEventSeverity = 'info' | 'low' | 'medium' | 'high' | 'critical';
+
+export type SecurityEventOutcome = 'Success' | 'Denied' | 'Failed' | 'Flagged';
+
+export interface SecurityEventRecord {
+  id: string; // sec_evt_...
+  eventCode: string; // SEC-2026-0001
+  eventType: SecurityEventType;
+  severity: SecurityEventSeverity;
+  actorUid: string;
+  actorName: string;
+  actorRole?: StaffRole;
+  targetUid?: string;
+  targetName?: string;
+  branchId?: string;
+  timestamp: string; // ISO-8601
+  safeDescription: string;
+  outcome: SecurityEventOutcome;
+  sourceModule: string; // 'auth', 'staff', 'billing', 'adminSettings', etc.
+  correlationId?: string;
+  metadata?: Record<string, string | number | boolean>;
+  createdAt: string;
+}
+
+export type SuspiciousActivityRuleType =
+  | 'failed_logins'
+  | 'permission_denials'
+  | 'role_branch_changes'
+  | 'sensitive_settings'
+  | 'rapid_actions';
+
+export interface SuspiciousActivityRule {
+  id: string;
+  name: string;
+  ruleType: SuspiciousActivityRuleType;
+  threshold: number;
+  windowMinutes: number;
+  severity: SecurityEventSeverity;
+  enabled: boolean;
+  description: string;
+}
+
+export type SuspiciousDetectionStatus =
+  | 'Detected'
+  | 'Reviewed'
+  | 'Escalated_To_Incident'
+  | 'Dismissed_False_Positive';
+
+export interface SuspiciousActivityDetection {
+  id: string; // det_...
+  detectionCode: string; // DET-2026-0001
+  ruleId: string;
+  ruleName: string;
+  severity: SecurityEventSeverity;
+  targetActorUid?: string;
+  targetActorName?: string;
+  branchId?: string;
+  triggeredAt: string;
+  eventCount: number;
+  reason: string;
+  relatedEventIds: string[];
+  status: SuspiciousDetectionStatus;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNotes?: string;
+  escalatedIncidentId?: string;
+}
+
+export type SecurityIncidentCategory =
+  | 'Unauthorized Access Attempt'
+  | 'Credential / Authentication Abuse'
+  | 'Privilege Escalation'
+  | 'Data Privacy / PII Concern'
+  | 'Malware / System Tampering'
+  | 'Policy Violation'
+  | 'Other Incident';
+
+export type SecurityIncidentSeverity = 'low' | 'medium' | 'high' | 'critical';
+
+export type SecurityIncidentStatus =
+  | 'Open'
+  | 'Investigating'
+  | 'Contained'
+  | 'Resolved'
+  | 'Closed';
+
+export interface SecurityIncidentStatusEntry {
+  id: string;
+  status: SecurityIncidentStatus;
+  changedByUid: string;
+  changedByName: string;
+  changedAt: string;
+  note?: string;
+}
+
+export interface SecurityIncidentNote {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  createdAt: string;
+  note: string;
+}
+
+export interface SecurityIncidentRecord {
+  id: string; // inc_...
+  incidentCode: string; // INC-2026-0001
+  title: string;
+  category: SecurityIncidentCategory;
+  severity: SecurityIncidentSeverity;
+  status: SecurityIncidentStatus;
+  branchId?: string;
+  description: string;
+  containmentSummary?: string;
+  assignedOwnerUid: string;
+  assignedOwnerName: string;
+  reportedByUid: string;
+  reportedByName: string;
+  linkedEventIds: string[];
+  linkedDetectionId?: string;
+  statusHistory: SecurityIncidentStatusEntry[];
+  investigationNotes: SecurityIncidentNote[];
+  correctiveActions: string[];
+  resolvedAt?: string;
+  closedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StaffAccessReviewStatus =
+  | 'Confirmed'
+  | 'Change Required'
+  | 'Suspended / Pending Admin Action';
+
+export interface StaffAccessReviewItem {
+  staffId: string;
+  staffUid: string;
+  staffName: string;
+  email: string;
+  designation: string;
+  role: StaffRole;
+  branchId: string;
+  branchIds: string[];
+  capabilities: {
+    itAuthorized?: boolean;
+    labAuthorized?: boolean;
+    clinicalAuditorAuthorized?: boolean;
+  };
+  currentAccountStatus: string;
+  reviewDecision: StaffAccessReviewStatus;
+  reviewNotes?: string;
+  actionRequiredDetails?: string;
+  reviewedAt?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+}
+
+export type StaffAccessReviewCycleStatus = 'Draft' | 'In Progress' | 'Completed';
+
+export interface StaffAccessReviewCycleRecord {
+  id: string; // rev_cycle_...
+  cycleCode: string; // ACC-REV-2026-Q1
+  title: string;
+  period: string; // '2026-Q1'
+  branchId: string; // branch ID or 'all'
+  initiatedByUid: string;
+  initiatedByName: string;
+  status: StaffAccessReviewCycleStatus;
+  totalStaffCount: number;
+  reviewedCount: number;
+  confirmedCount: number;
+  changesRequiredCount: number;
+  actionPendingCount: number;
+  items: StaffAccessReviewItem[];
+  completedAt?: string;
+  completedByUid?: string;
+  completedByName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SecurityOperationsDashboardSummary {
+  branchScope: string;
+  totalEventsCount: number;
+  eventsBySeverity: Record<SecurityEventSeverity, number>;
+  recentFailedOrDeniedCount: number;
+  openIncidentsCount: number;
+  incidentsByStatus: Record<SecurityIncidentStatus, number>;
+  activeSuspiciousDetectionsCount: number;
+  pendingAccessReviewsCount: number;
+  recentPermissionChangesCount: number;
+}

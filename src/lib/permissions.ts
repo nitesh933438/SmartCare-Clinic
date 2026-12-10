@@ -67,6 +67,10 @@ export const CLINIC_MODULES: Array<{
   { id: 'qualityManagement', label: 'Quality Management & Incident Investigation', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'legalDocuments', label: 'Legal Documents, Licenses & Permits', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'procurement', label: 'Procurement & Purchase Planning', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'financialOperations', label: 'Financial Operations & Reconciliation', supportedActions: ['view', 'create', 'edit', 'approve', 'export', 'manage'] },
+  { id: 'hrPayroll', label: 'HR, Payroll & Compensation', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'itInfrastructure', label: 'IT Infrastructure, Devices & Licenses', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'securityOperations', label: 'Security Operations & Incident Monitoring', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -133,6 +137,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     qualityManagement: allPerms(),
     legalDocuments: allPerms(),
     procurement: allPerms(),
+    financialOperations: allPerms(),
+    hrPayroll: allPerms(),
+    itInfrastructure: allPerms(),
+    securityOperations: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -172,6 +180,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     qualityManagement: perms({ view: true, create: true, edit: true, approve: true, export: true }),
     legalDocuments: perms({ view: true, create: true, edit: true }),
     procurement: perms({ view: true, create: true, edit: true }),
+    financialOperations: perms({ view: true }),
+    hrPayroll: perms({ view: true }),
+    itInfrastructure: perms({ view: true, create: true }),
+    securityOperations: emptySet(),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -211,6 +223,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     qualityManagement: perms({ view: true, create: true, edit: true }),
     legalDocuments: perms({ view: true, create: true, edit: true }),
     procurement: perms({ view: true, create: true, edit: true }),
+    financialOperations: perms({ view: true, create: true, edit: true }),
+    hrPayroll: perms({ view: true }),
+    itInfrastructure: perms({ view: true, create: true }),
+    securityOperations: emptySet(),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -250,6 +266,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     qualityManagement: perms({ view: true, create: true, edit: true }),
     legalDocuments: perms({ view: true, create: true, edit: true }),
     procurement: perms({ view: true, create: true, edit: true, export: true }),
+    financialOperations: perms({ view: true, create: true }),
+    hrPayroll: perms({ view: true }),
+    itInfrastructure: perms({ view: true, create: true }),
+    securityOperations: emptySet(),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -289,6 +309,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     qualityManagement: perms({ view: true, export: true }),
     legalDocuments: perms({ view: true, create: true, edit: true, export: true }),
     procurement: perms({ view: true, approve: true, export: true, manage: true }),
+    financialOperations: perms({ view: true, create: true, edit: true, approve: true, export: true, manage: true }),
+    hrPayroll: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    itInfrastructure: perms({ view: true, create: true }),
+    securityOperations: emptySet(),
   },
 };
 

@@ -225,6 +225,20 @@ import {
   VisitClosureDashboardMetrics,
   PatientPortalVisitSummaryView,
   ClinicAssetRecord,
+  ItDeviceCategory,
+  ItAssetCondition,
+  SoftwareLicenseType,
+  SoftwareLicenseRenewalStatus,
+  SoftwareLicenseVerificationStatus,
+  SoftwareLicenseRecord,
+  ItGovernancePolicyConfig,
+  ItSupportTicketCategory,
+  ItSupportTicketPriority,
+  ItSupportTicketStatus,
+  ItSupportTicketRecord,
+  ItDeviceAssignmentRecord,
+  ItReminderDispatchLog,
+  ItInfrastructureDashboardSummary,
   MaintenanceRequestRecord,
   MaintenanceRequestCategory,
   MaintenanceRequestPriority,
@@ -341,6 +355,29 @@ import {
   ReorderSuggestionItem,
   SupplierPerformanceSummary,
   ProcurementDashboardMetrics,
+  CashRegisterSession,
+  PaymentReconciliationRecord,
+  PaymentReconciliationMethod,
+  ReconciliationExceptionType,
+  ReceivableFollowUpRecord,
+  ReceivableFollowUpChannel,
+  FinancialAdjustmentRecord,
+  FinancialAdjustmentTargetType,
+  FinancialAdjustmentActionType,
+  ReceivableInvoiceSummary,
+  SupplierPayableSummary,
+  FinancialOperationsReportSummary,
+  EmploymentCategory,
+  CompensationComponentCategory,
+  StaffCompensationStructure,
+  PayrollPolicyConfig,
+  PayrollPeriodRecord,
+  PayrollAttendanceSummary,
+  PayrollRunRecord,
+  PayrollCorrectionType,
+  PayrollCorrectionRecord,
+  EmployeePayslipRecord,
+  HrPayrollDashboardSummary,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -456,6 +493,21 @@ import {
   INITIAL_PROCUREMENT_REQUESTS,
   INITIAL_PROCUREMENT_QUOTATIONS,
   INITIAL_VENDOR_OBSERVATIONS,
+  INITIAL_CASH_REGISTER_SESSIONS,
+  INITIAL_PAYMENT_RECONCILIATIONS,
+  INITIAL_RECEIVABLE_FOLLOW_UPS,
+  INITIAL_FINANCIAL_ADJUSTMENTS,
+  INITIAL_PAYROLL_POLICIES,
+  INITIAL_COMPENSATION_STRUCTURES,
+  INITIAL_PAYROLL_PERIODS,
+  INITIAL_PAYROLL_RUNS,
+  INITIAL_PAYROLL_CORRECTIONS,
+  INITIAL_EMPLOYEE_PAYSLIPS,
+  INITIAL_SOFTWARE_LICENSES,
+  INITIAL_IT_GOVERNANCE_POLICIES,
+  INITIAL_IT_DEVICE_ASSIGNMENTS,
+  INITIAL_IT_SUPPORT_TICKETS,
+  INITIAL_IT_REMINDER_LOGS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -754,8 +806,55 @@ import {
   saveProcurementBudgetInFirestore,
   listVendorPerformanceObservationsFromFirestore,
   saveVendorPerformanceObservationInFirestore,
+  listCashRegisterSessionsFromFirestore,
+  createCashRegisterSessionAtomicInFirestore,
+  updateCashRegisterSessionAtomicInFirestore,
+  listPaymentReconciliationsFromFirestore,
+  createPaymentReconciliationAtomicInFirestore,
+  updatePaymentReconciliationAtomicInFirestore,
+  listReceivableFollowUpsFromFirestore,
+  createReceivableFollowUpInFirestore,
+  listFinancialAdjustmentsFromFirestore,
+  createFinancialAdjustmentAtomicInFirestore,
+  recordFinancialSupplierPaymentAtomicInFirestore,
+  listCompensationStructuresFromFirestore,
+  saveCompensationStructureRevisionAtomicInFirestore,
+  listPayrollPoliciesFromFirestore,
+  savePayrollPolicyInFirestore,
+  listPayrollPeriodsFromFirestore,
+  savePayrollPeriodInFirestore,
+  listPayrollRunsFromFirestore,
+  createPayrollRunAtomicInFirestore,
+  updatePayrollRunAtomicInFirestore,
+  listPayrollCorrectionsFromFirestore,
+  createPayrollCorrectionAtomicInFirestore,
+  listEmployeePayslipsFromFirestore,
+  createEmployeePayslipAtomicInFirestore,
+  recordPayrollPaymentAtomicInFirestore,
+  listSoftwareLicensesFromFirestore,
+  saveSoftwareLicenseAtomicInFirestore,
+  listItGovernancePoliciesFromFirestore,
+  saveItGovernancePolicyInFirestore,
+  listItSupportTicketsFromFirestore,
+  saveItSupportTicketAtomicInFirestore,
+  listItDeviceAssignmentsFromFirestore,
+  assignItDeviceAtomicInFirestore,
+  returnItDeviceAtomicInFirestore,
+  transferItDeviceAtomicInFirestore,
+  listItReminderDispatchesFromFirestore,
+  recordItReminderDispatchAtomicInFirestore,
+  updateStaffItAuthorization,
   CLINIC_ID,
 } from '../lib/firestore';
+import {
+  ItActorContext,
+  maskLicenseKey,
+  computeLicenseKeyFingerprintSha256,
+  projectSoftwareLicenseForActor,
+  assertNoClinicalPiiInItText,
+  computeItInfrastructureDashboardSummary,
+  evaluateDateExpiryState,
+} from '../lib/itInfrastructure';
 import {
   MaintenanceActorContext,
   createMaintenanceRequest as buildMaintenanceRequestDomain,
@@ -874,6 +973,8 @@ import {
   buildQualityManagementNotification,
   buildLegalDocumentNotification,
   buildProcurementNotification,
+  buildFinancialOperationNotification,
+  buildHrPayrollNotification,
 } from '../lib/notifications';
 import {
   buildSafeLegalDocumentStorageKey,
@@ -915,6 +1016,49 @@ import {
   computeVendorPerformanceSummaries,
   buildProcurementDashboardMetrics as buildProcurementMetricsDomain,
 } from '../lib/procurement';
+import {
+  computeCashSessionFlowsPaise,
+  openCashRegisterSession as openCashRegisterSessionDomain,
+  recordCashSessionDeposit as recordCashSessionDepositDomain,
+  handoverCashRegisterSession as handoverCashRegisterSessionDomain,
+  closeCashRegisterSession as closeCashRegisterSessionDomain,
+  reviewClosedCashVariance as reviewClosedCashVarianceDomain,
+  createPaymentReconciliation as createPaymentReconciliationDomain,
+  resolveReconciliationException as resolveReconciliationExceptionDomain,
+  finalizePaymentReconciliation as finalizePaymentReconciliationDomain,
+  computeBranchReceivables as computeBranchReceivablesDomain,
+  validateNoDuplicateInvoicePayment,
+  createReceivableFollowUp as createReceivableFollowUpDomain,
+  computeBranchSupplierPayables as computeBranchSupplierPayablesDomain,
+  validateNoDuplicateSupplierPayment,
+  createFinancialAdjustment as createFinancialAdjustmentDomain,
+  computeFinancialOperationsReport as computeFinancialOperationsReportDomain,
+} from '../lib/financialOperations';
+import {
+  DEFAULT_PAYROLL_POLICY,
+  canViewStaffCompensation,
+  canViewHrDashboard,
+  isStaffSelfMatch,
+  resolvePayrollPolicyForBranch,
+  validatePayrollPolicyInput,
+  projectEmploymentProfileForActor,
+  buildEmploymentProfileUpdate,
+  createOrReviseCompensationStructure,
+  computeStaffPeriodAttendance,
+  createPayrollPeriodDomain,
+  generatePayrollRunForEmployee,
+  recalculateDraftPayrollRun,
+  submitPayrollRunForReview,
+  reviewOrApprovePayrollRun,
+  cancelPayrollRunDomain,
+  createPayrollCorrectionDomain,
+  buildPayslipDocumentBytes,
+  generateEmployeePayslipDomain,
+  canActorAccessPayslip,
+  filterPayslipsForActor,
+  recordPayrollPaymentDomain,
+  computeHrPayrollDashboardMetrics,
+} from '../lib/hrPayroll';
 import {
   ReferralActor,
   validateSpecialistDirectoryInput,
@@ -4225,6 +4369,265 @@ interface DataContextType {
     branchScope?: string;
     referenceDate?: string;
   }) => ProcurementDashboardMetrics;
+
+  // Phase 67: Clinic Financial Accounting, Cash Management & Daily Reconciliation
+  cashRegisterSessions: CashRegisterSession[];
+  paymentReconciliations: PaymentReconciliationRecord[];
+  receivableFollowUps: ReceivableFollowUpRecord[];
+  financialAdjustments: FinancialAdjustmentRecord[];
+  openCashSession: (params: {
+    branchId: string;
+    registerName: string;
+    sessionDate?: string;
+    openingBalancePaise: number;
+    authorizedCashierUids?: string[];
+    varianceThresholdPaise?: number;
+    idempotencyKey?: string;
+  }) => Promise<CashRegisterSession>;
+  depositCashSession: (params: {
+    sessionId: string;
+    amountPaise: number;
+    depositRef: string;
+    bankAccountLabel: string;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<CashRegisterSession>;
+  handoverCashSession: (params: {
+    sessionId: string;
+    incomingCashierId: string;
+    countedCashAtHandoverPaise: number;
+    notes?: string;
+  }) => Promise<CashRegisterSession>;
+  closeCashSession: (params: {
+    sessionId: string;
+    countedClosingPaise: number;
+    varianceExplanation?: string;
+  }) => Promise<CashRegisterSession>;
+  reviewCashSessionVariance: (params: {
+    sessionId: string;
+    decision: 'Reviewed - Approved' | 'Reviewed - Flagged';
+    reviewNotes: string;
+  }) => Promise<CashRegisterSession>;
+  createPaymentReconciliation: (params: {
+    branchId: string;
+    reconciliationDate?: string;
+    periodStart: string;
+    periodEnd: string;
+    paymentMethod: PaymentReconciliationMethod;
+    enteredSettlementPaise: number;
+    settlementReference?: string;
+    reconciliationNotes: string;
+    extraExceptions?: Array<{
+      exceptionType: ReconciliationExceptionType;
+      paymentId?: string;
+      invoiceId?: string;
+      invoiceNumber?: string;
+      expectedPaise: number;
+      observedPaise: number;
+      referenceText?: string;
+      notes: string;
+    }>;
+    idempotencyKey?: string;
+  }) => Promise<PaymentReconciliationRecord>;
+  resolvePaymentReconciliationException: (params: {
+    reconciliationId: string;
+    exceptionId: string;
+    resolutionStatus: 'Resolved' | 'Escalated';
+    resolutionNotes: string;
+  }) => Promise<PaymentReconciliationRecord>;
+  finalizePaymentReconciliation: (params: {
+    reconciliationId: string;
+    finalNotes?: string;
+  }) => Promise<PaymentReconciliationRecord>;
+  collectReceivablePayment: (params: {
+    invoiceId: string;
+    amount: number;
+    paymentMode: Exclude<PaymentMode, 'Pending'>;
+    transactionRef?: string;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<PaymentRecord>;
+  recordReceivableFollowUp: (params: {
+    invoiceId: string;
+    channel: ReceivableFollowUpChannel;
+    outcome: string;
+    promisedPayDate?: string;
+    notes: string;
+    idempotencyKey?: string;
+  }) => Promise<ReceivableFollowUpRecord>;
+  recordSupplierReconciliationPayment: (params: {
+    supplierId: string;
+    branchId?: string;
+    purchaseInvoiceId?: string;
+    amount: number;
+    paymentMethod: SupplierPayment['paymentMethod'];
+    paymentRef?: string;
+    reconciliationRef?: string;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<SupplierPayment>;
+  recordFinancialAdjustment: (params: {
+    branchId: string;
+    targetType: FinancialAdjustmentTargetType;
+    targetId: string;
+    targetReference: string;
+    actionType: FinancialAdjustmentActionType;
+    amountDeltaPaise: number;
+    reason: string;
+    supportingReference?: string;
+    idempotencyKey?: string;
+  }) => Promise<FinancialAdjustmentRecord>;
+  getFinancialOperationsReport: (params?: {
+    branchId?: string | 'ALL';
+    startDate?: string;
+    endDate?: string;
+  }) => FinancialOperationsReportSummary;
+  getBranchReceivablesSummary: (params?: {
+    branchId?: string | 'ALL';
+    startDate?: string;
+    endDate?: string;
+  }) => ReceivableInvoiceSummary[];
+  getBranchSupplierPayablesSummary: (params?: {
+    branchId?: string | 'ALL';
+  }) => SupplierPayableSummary[];
+  // Phase 68: Clinic HR, Payroll & Staff Compensation Management
+  compensationStructures: StaffCompensationStructure[];
+  payrollPolicies: PayrollPolicyConfig[];
+  payrollPeriods: PayrollPeriodRecord[];
+  payrollRuns: PayrollRunRecord[];
+  payrollCorrections: PayrollCorrectionRecord[];
+  employeePayslips: EmployeePayslipRecord[];
+  employmentProfileDirectory: Array<{
+    staff: StaffMember;
+    activeCompensation: StaffCompensationStructure | null;
+    revisionCount: number;
+  }>;
+  updateStaffEmploymentProfile: (params: {
+    staffId: string;
+    employmentCategory: EmploymentCategory;
+    employmentSubStatus?: StaffMember['employmentSubStatus'];
+    workScheduleType?: string;
+    reportingManagerUid?: string;
+    reportingManagerName?: string;
+    designation?: string;
+    department?: string;
+    branchId?: string;
+    employmentStatus?: StaffMember['employmentStatus'];
+  }) => Promise<StaffMember>;
+  savePayrollPolicy: (params: {
+    branchId: string;
+    standardWorkingDaysPerMonth: number;
+    halfDayWeight: number;
+    paidLeaveTypes?: StaffLeaveRequest['leaveType'][];
+    unpaidLeaveTypes: StaffLeaveRequest['leaveType'][];
+  }) => Promise<PayrollPolicyConfig>;
+  reviseStaffCompensation: (params: {
+    staffId: string;
+    employmentCategory: EmploymentCategory;
+    effectiveFrom: string;
+    components: Array<{
+      id?: string;
+      label: string;
+      category: CompensationComponentCategory;
+      amountPaise: number;
+      notes?: string;
+    }>;
+    revisionReason: string;
+    idempotencyKey?: string;
+  }) => Promise<StaffCompensationStructure>;
+  previewStaffPeriodAttendance: (params: {
+    staffId: string;
+    startDate: string;
+    endDate: string;
+    branchId?: string;
+  }) => PayrollAttendanceSummary;
+  createPayrollPeriod: (params: {
+    branchId: string;
+    salaryPeriod: string;
+    periodLabel: string;
+    startDate: string;
+    endDate: string;
+    idempotencyKey?: string;
+  }) => Promise<PayrollPeriodRecord>;
+  generatePayrollRun: (params: {
+    periodId: string;
+    staffId: string;
+    manualAdjustmentDeltaPaise?: number;
+    idempotencyKey?: string;
+  }) => Promise<PayrollRunRecord>;
+  recalculatePayrollRun: (params: {
+    runId: string;
+    manualAdjustmentDeltaPaise?: number;
+  }) => Promise<PayrollRunRecord>;
+  submitPayrollRun: (params: {
+    runId: string;
+    remarks?: string;
+  }) => Promise<PayrollRunRecord>;
+  reviewPayrollRun: (params: {
+    runId: string;
+    decision: 'Approve' | 'Return';
+    remarks: string;
+  }) => Promise<PayrollRunRecord>;
+  cancelPayrollRun: (params: {
+    runId: string;
+    reason: string;
+  }) => Promise<PayrollRunRecord>;
+  createPayrollCorrection: (params: {
+    runId: string;
+    correctionType: PayrollCorrectionType;
+    deltaPaise: number;
+    reason: string;
+    requestedByUid?: string;
+    requestedByName?: string;
+    idempotencyKey?: string;
+  }) => Promise<PayrollCorrectionRecord>;
+  generateEmployeePayslip: (params: {
+    runId: string;
+    idempotencyKey?: string;
+  }) => Promise<EmployeePayslipRecord>;
+  downloadEmployeePayslip: (payslipId: string) => Promise<{
+    bytes: Uint8Array;
+    filename: string;
+    mimeType: string;
+    sha256: string;
+    sha256Verified: boolean;
+  }>;
+  recordPayrollPayment: (params: {
+    runId: string;
+    amountPaise: number;
+    paymentDate: string;
+    paymentMethod: SalaryPayment['paymentMethod'];
+    paymentRef: string;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<{ salaryPayment: SalaryPayment; updatedRun: PayrollRunRecord }>;
+  getHrPayrollDashboardMetrics: (params?: {
+    branchId?: string;
+  }) => HrPayrollDashboardSummary | null;
+  // Phase 69: Clinic IT Infrastructure, Devices & Software License Management
+  softwareLicenses: SoftwareLicenseRecord[];
+  itGovernancePolicies: ItGovernancePolicyConfig[];
+  itSupportTickets: ItSupportTicketRecord[];
+  itDeviceAssignments: ItDeviceAssignmentRecord[];
+  itReminderDispatches: ItReminderDispatchLog[];
+  registerItAsset: (params: Partial<Omit<ClinicAssetRecord, 'id' | 'createdAt' | 'updatedAt'>> & { name: string; branchId: string }) => Promise<ClinicAssetRecord>;
+  updateItAsset: (id: string, updates: Partial<ClinicAssetRecord>) => Promise<ClinicAssetRecord>;
+  registerSoftwareLicense: (params: Partial<Omit<SoftwareLicenseRecord, 'id' | 'licenseCode' | 'createdAt' | 'updatedAt' | 'updatedByUid' | 'updatedByName'>> & { softwareName: string; vendorName: string; licenseType: SoftwareLicenseType; branchId: string }) => Promise<SoftwareLicenseRecord>;
+  verifySoftwareLicense: (params: { licenseId: string; verified: boolean; notes?: string }) => Promise<void>;
+  renewSoftwareLicense: (params: { licenseId: string; newExpiryDate: string; newPermittedSeats: number; renewalCostPaise: number; vendorReferenceNumber?: string; notes?: string }) => Promise<void>;
+  acknowledgeLicenseAlert: (params: { licenseId: string; notes: string }) => Promise<void>;
+  renewAssetWarranty: (params: { assetId: string; newWarrantyEndDate: string; providerName: string; costPaise: number; notes?: string }) => Promise<void>;
+  acknowledgeWarrantyAlert: (params: { assetId: string; notes: string }) => Promise<void>;
+  saveItPolicy: (params: Omit<ItGovernancePolicyConfig, 'id' | 'updatedAt' | 'updatedByUid' | 'updatedByName'>) => Promise<void>;
+  submitItTicket: (params: { category: ItSupportTicketCategory; priority: ItSupportTicketPriority; subject: string; description: string; branchId: string; department: string; linkedAssetId?: string }) => Promise<ItSupportTicketRecord>;
+  assignItTicket: (params: { ticketId: string; assignedToUid: string; assignedToName: string }) => Promise<void>;
+  transitionItTicket: (params: { ticketId: string; newStatus: ItSupportTicketStatus; note?: string; resolutionDetails?: string }) => Promise<void>;
+  addItWorkNote: (params: { ticketId: string; note: string }) => Promise<void>;
+  assignItDevice: (params: { assetId: string; assignedToStaffId: string; assignedToName: string; department: string; expectedReturnDate?: string; conditionAtIssue: ItAssetCondition; assignmentNotes?: string }) => Promise<void>;
+  returnItDevice: (params: { assignmentId: string; conditionAtReturn: ItAssetCondition; returnNotes?: string }) => Promise<void>;
+  transferItDevice: (params: { assignmentId: string; newStaffId?: string; newStaffName: string; newBranchId: string; newDepartment: string; reason: string }) => Promise<void>;
+  runItExpiryReminders: (branchId: string) => Promise<number>;
+  getItDashboardMetrics: (branchId?: string) => ItInfrastructureDashboardSummary;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -5053,6 +5456,279 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   }, [vendorObservationsRaw, currentUser, isPatientSession]);
 
+  // Phase 67 States
+  const [cashRegisterSessionsRaw, setCashRegisterSessionsRaw] = useState<CashRegisterSession[]>(
+    INITIAL_CASH_REGISTER_SESSIONS
+  );
+  const [paymentReconciliationsRaw, setPaymentReconciliationsRaw] = useState<
+    PaymentReconciliationRecord[]
+  >(INITIAL_PAYMENT_RECONCILIATIONS);
+  const [receivableFollowUpsRaw, setReceivableFollowUpsRaw] = useState<
+    ReceivableFollowUpRecord[]
+  >(INITIAL_RECEIVABLE_FOLLOW_UPS);
+  const [financialAdjustmentsRaw, setFinancialAdjustmentsRaw] = useState<
+    FinancialAdjustmentRecord[]
+  >(INITIAL_FINANCIAL_ADJUSTMENTS);
+
+  const cashRegisterSessions = useMemo(() => {
+    if (!currentUser || isPatientSession || currentUser.role === 'Doctor') return [];
+    return cashRegisterSessionsRaw
+      .filter((s) =>
+        canStaffAccessBranch(
+          {
+            role: currentUser.role,
+            branchId: currentUser.branchId,
+            branchIds: currentUser.branchIds,
+          },
+          s.branchId
+        )
+      )
+      .map((s) => {
+        if (s.status !== 'Open') return s;
+        const liveFlows = computeCashSessionFlowsPaise({
+          session: s,
+          invoices,
+          payments,
+          refunds,
+          expenses,
+        });
+        return { ...s, ...liveFlows };
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [
+    cashRegisterSessionsRaw,
+    currentUser,
+    isPatientSession,
+    invoices,
+    payments,
+    refunds,
+    expenses,
+  ]);
+
+  const paymentReconciliations = useMemo(() => {
+    if (
+      !currentUser ||
+      isPatientSession ||
+      (currentUser.role !== 'Admin' && currentUser.role !== 'Accountant')
+    ) {
+      return [];
+    }
+    return paymentReconciliationsRaw
+      .filter((r) =>
+        canStaffAccessBranch(
+          {
+            role: currentUser.role,
+            branchId: currentUser.branchId,
+            branchIds: currentUser.branchIds,
+          },
+          r.branchId
+        )
+      )
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [paymentReconciliationsRaw, currentUser, isPatientSession]);
+
+  const receivableFollowUps = useMemo(() => {
+    if (
+      !currentUser ||
+      isPatientSession ||
+      (currentUser.role !== 'Admin' &&
+        currentUser.role !== 'Accountant' &&
+        currentUser.role !== 'Receptionist')
+    ) {
+      return [];
+    }
+    return receivableFollowUpsRaw
+      .filter((f) =>
+        canStaffAccessBranch(
+          {
+            role: currentUser.role,
+            branchId: currentUser.branchId,
+            branchIds: currentUser.branchIds,
+          },
+          f.branchId
+        )
+      )
+      .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
+  }, [receivableFollowUpsRaw, currentUser, isPatientSession]);
+
+  const financialAdjustments = useMemo(() => {
+    if (
+      !currentUser ||
+      isPatientSession ||
+      (currentUser.role !== 'Admin' && currentUser.role !== 'Accountant')
+    ) {
+      return [];
+    }
+    return financialAdjustmentsRaw
+      .filter((a) =>
+        canStaffAccessBranch(
+          {
+            role: currentUser.role,
+            branchId: currentUser.branchId,
+            branchIds: currentUser.branchIds,
+          },
+          a.branchId
+        )
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [financialAdjustmentsRaw, currentUser, isPatientSession]);
+
+  // Phase 68 States
+  const [compensationStructuresRaw, setCompensationStructuresRaw] = useState<
+    StaffCompensationStructure[]
+  >(INITIAL_COMPENSATION_STRUCTURES);
+  const [payrollPoliciesRaw, setPayrollPoliciesRaw] = useState<PayrollPolicyConfig[]>(
+    INITIAL_PAYROLL_POLICIES
+  );
+  const [payrollPeriodsRaw, setPayrollPeriodsRaw] = useState<PayrollPeriodRecord[]>(
+    INITIAL_PAYROLL_PERIODS
+  );
+  const [payrollRunsRaw, setPayrollRunsRaw] = useState<PayrollRunRecord[]>(INITIAL_PAYROLL_RUNS);
+  const [payrollCorrectionsRaw, setPayrollCorrectionsRaw] = useState<PayrollCorrectionRecord[]>(
+    INITIAL_PAYROLL_CORRECTIONS
+  );
+  const [employeePayslipsRaw, setEmployeePayslipsRaw] = useState<EmployeePayslipRecord[]>(
+    INITIAL_EMPLOYEE_PAYSLIPS
+  );
+
+  // Phase 69 States
+  const [softwareLicensesRaw, setSoftwareLicensesRaw] = useState<SoftwareLicenseRecord[]>(INITIAL_SOFTWARE_LICENSES);
+  const [itGovernancePoliciesRaw, setItGovernancePoliciesRaw] = useState<ItGovernancePolicyConfig[]>(INITIAL_IT_GOVERNANCE_POLICIES);
+  const [itSupportTicketsRaw, setItSupportTicketsRaw] = useState<ItSupportTicketRecord[]>(INITIAL_IT_SUPPORT_TICKETS);
+  const [itDeviceAssignmentsRaw, setItDeviceAssignmentsRaw] = useState<ItDeviceAssignmentRecord[]>(INITIAL_IT_DEVICE_ASSIGNMENTS);
+  const [itReminderDispatchesRaw, setItReminderDispatchesRaw] = useState<ItReminderDispatchLog[]>(INITIAL_IT_REMINDER_LOGS);
+
+  const softwareLicenses = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    const actorCtx: ItActorContext = {
+      uid: currentUser.uid || currentUser.id || 'system',
+      name: currentUser.name || 'Staff',
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      itAuthorized: currentUser.itAuthorized,
+    };
+    return softwareLicensesRaw
+      .filter((l) => canStaffAccessBranch(actorCtx, resolveRecordBranchId(l.branchId)))
+      .map((l) => projectSoftwareLicenseForActor(l, actorCtx))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [softwareLicensesRaw, currentUser, isPatientSession]);
+
+  const itGovernancePolicies = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return itGovernancePoliciesRaw.filter((p) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(p.branchId))
+    );
+  }, [itGovernancePoliciesRaw, currentUser, isPatientSession]);
+
+  const itSupportTickets = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    const isItStaff = currentUser.role === 'Admin' || Boolean(currentUser.itAuthorized);
+    return itSupportTicketsRaw
+      .filter((t) => {
+        if (!canStaffAccessBranch(currentUser, resolveRecordBranchId(t.branchId))) return false;
+        if (isItStaff) return true;
+        return t.requesterUid === currentUser.uid;
+      })
+      .map((t) => {
+        if (isItStaff) return t;
+        return { ...t, internalWorkNotes: [] };
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [itSupportTicketsRaw, currentUser, isPatientSession]);
+
+  const itDeviceAssignments = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    const isItStaff = currentUser.role === 'Admin' || Boolean(currentUser.itAuthorized);
+    const selfStaff = staff.find((s) => isStaffSelfMatch(s, currentUser));
+    return itDeviceAssignmentsRaw
+      .filter((asn) => {
+        if (!canStaffAccessBranch(currentUser, resolveRecordBranchId(asn.branchId))) return false;
+        if (isItStaff) return true;
+        if (selfStaff && asn.assignedToStaffId === selfStaff.id) return true;
+        return false;
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }, [itDeviceAssignmentsRaw, currentUser, isPatientSession, staff]);
+
+  const itReminderDispatches = useMemo(() => {
+    if (!currentUser || isPatientSession || currentUser.role !== 'Admin') return [];
+    return itReminderDispatchesRaw;
+  }, [itReminderDispatchesRaw, currentUser, isPatientSession]);
+
+  const compensationStructures = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    const actorCtx = {
+      ...currentUser,
+    };
+    if (canViewStaffCompensation(actorCtx)) {
+      return compensationStructuresRaw
+        .filter((c) => canStaffAccessBranch(actorCtx, resolveRecordBranchId(c.branchId)))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+    const selfStaff = staff.find((s) => isStaffSelfMatch(s, actorCtx));
+    if (!selfStaff) return [];
+    return compensationStructuresRaw
+      .filter((c) => c.staffId === selfStaff.id && c.status === 'Active')
+      .sort((a, b) => b.versionNumber - a.versionNumber);
+  }, [compensationStructuresRaw, currentUser, isPatientSession, staff]);
+
+  const payrollPolicies = useMemo(() => {
+    if (!currentUser || isPatientSession || !canViewStaffCompensation(currentUser)) return [];
+    return payrollPoliciesRaw.filter((p) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(p.branchId))
+    );
+  }, [payrollPoliciesRaw, currentUser, isPatientSession]);
+
+  const payrollPeriods = useMemo(() => {
+    if (!currentUser || isPatientSession || !canViewStaffCompensation(currentUser)) return [];
+    return payrollPeriodsRaw
+      .filter((p) => canStaffAccessBranch(currentUser, resolveRecordBranchId(p.branchId)))
+      .sort((a, b) => b.salaryPeriod.localeCompare(a.salaryPeriod));
+  }, [payrollPeriodsRaw, currentUser, isPatientSession]);
+
+  const payrollRuns = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    if (canViewStaffCompensation(currentUser)) {
+      return payrollRunsRaw
+        .filter((r) => canStaffAccessBranch(currentUser, resolveRecordBranchId(r.branchId)))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+    const selfStaff = staff.find((s) => isStaffSelfMatch(s, currentUser));
+    const actorUid = currentUser.uid || currentUser.id;
+    return payrollRunsRaw
+      .filter(
+        (r) =>
+          (r.status === 'Approved' || r.status === 'Paid') &&
+          ((r.staffUid && r.staffUid === actorUid) || (selfStaff && r.staffId === selfStaff.id))
+      )
+      .sort((a, b) => b.salaryPeriod.localeCompare(a.salaryPeriod));
+  }, [payrollRunsRaw, currentUser, isPatientSession, staff]);
+
+  const payrollCorrections = useMemo(() => {
+    if (!currentUser || isPatientSession || !canViewStaffCompensation(currentUser)) return [];
+    return payrollCorrectionsRaw
+      .filter((c) => canStaffAccessBranch(currentUser, resolveRecordBranchId(c.branchId)))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [payrollCorrectionsRaw, currentUser, isPatientSession]);
+
+  const employeePayslips = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return filterPayslipsForActor(employeePayslipsRaw, currentUser).sort((a, b) =>
+      b.generatedAt.localeCompare(a.generatedAt)
+    );
+  }, [employeePayslipsRaw, currentUser, isPatientSession]);
+
+  const employmentProfileDirectory = useMemo(() => {
+    if (!currentUser || isPatientSession) return [];
+    return projectEmploymentProfileForActor({
+      staffList: staff,
+      compensationStructures: compensationStructuresRaw,
+      actor: currentUser,
+    });
+  }, [staff, compensationStructuresRaw, currentUser, isPatientSession]);
+
   const patientScopedDischargeSummaries = useMemo(() => {
     if (!isPatientSession) return [];
     const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
@@ -5413,6 +6089,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProcurementApprovalPolicies([]);
       setProcurementBudgetsRaw([]);
       setVendorObservationsRaw([]);
+      setCashRegisterSessionsRaw([]);
+      setPaymentReconciliationsRaw([]);
+      setReceivableFollowUpsRaw([]);
+      setFinancialAdjustmentsRaw([]);
+      setCompensationStructuresRaw([]);
+      setPayrollPoliciesRaw([]);
+      setPayrollPeriodsRaw([]);
+      setPayrollRunsRaw([]);
+      setPayrollCorrectionsRaw([]);
+      setEmployeePayslipsRaw([]);
       return;
     }
 
@@ -5989,6 +6675,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProcurementApprovalPolicies(INITIAL_PROCUREMENT_APPROVAL_POLICIES);
       setProcurementBudgetsRaw(INITIAL_PROCUREMENT_BUDGETS);
       setVendorObservationsRaw(INITIAL_VENDOR_OBSERVATIONS);
+      setCashRegisterSessionsRaw(INITIAL_CASH_REGISTER_SESSIONS);
+      setPaymentReconciliationsRaw(INITIAL_PAYMENT_RECONCILIATIONS);
+      setReceivableFollowUpsRaw(INITIAL_RECEIVABLE_FOLLOW_UPS);
+      setFinancialAdjustmentsRaw(INITIAL_FINANCIAL_ADJUSTMENTS);
+      setCompensationStructuresRaw(INITIAL_COMPENSATION_STRUCTURES);
+      setPayrollPoliciesRaw(INITIAL_PAYROLL_POLICIES);
+      setPayrollPeriodsRaw(INITIAL_PAYROLL_PERIODS);
+      setPayrollRunsRaw(INITIAL_PAYROLL_RUNS);
+      setPayrollCorrectionsRaw(INITIAL_PAYROLL_CORRECTIONS);
+      setEmployeePayslipsRaw(INITIAL_EMPLOYEE_PAYSLIPS);
       return;
     }
 
@@ -6081,6 +6777,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProcurementApprovalPolicies([]);
       setProcurementBudgetsRaw([]);
       setVendorObservationsRaw([]);
+      setCashRegisterSessionsRaw([]);
+      setPaymentReconciliationsRaw([]);
+      setReceivableFollowUpsRaw([]);
+      setFinancialAdjustmentsRaw([]);
+      setCompensationStructuresRaw([]);
+      setPayrollPoliciesRaw([]);
+      setPayrollPeriodsRaw([]);
+      setPayrollRunsRaw([]);
+      setPayrollCorrectionsRaw([]);
+      setEmployeePayslipsRaw([]);
 
       try {
         await testConnection();
@@ -6339,6 +7045,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteProcurementApprovalPolicies,
           remoteProcurementBudgets,
           remoteVendorObservations,
+          remoteCashSessions,
+          remotePaymentReconciliations,
+          remoteReceivableFollowUps,
+          remoteFinancialAdjustments,
+          remoteCompStructures,
+          remotePayrollPolicies,
+          remotePayrollPeriods,
+          remotePayrollRuns,
+          remotePayrollCorrections,
+          remoteEmployeePayslips,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -6468,6 +7184,40 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           listProcurementApprovalPoliciesFromFirestore(50).catch(() => []),
           listProcurementBudgetsFromFirestore(100).catch(() => []),
           listVendorPerformanceObservationsFromFirestore(300).catch(() => []),
+          role === 'Admin' || role === 'Accountant' || role === 'Receptionist' || role === 'Pharmacist'
+            ? listCashRegisterSessionsFromFirestore(300).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || role === 'Accountant'
+            ? listPaymentReconciliationsFromFirestore(300).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || role === 'Accountant' || role === 'Receptionist'
+            ? listReceivableFollowUpsFromFirestore(400).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || role === 'Accountant'
+            ? listFinancialAdjustmentsFromFirestore(400).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || role === 'Accountant'
+            ? listCompensationStructuresFromFirestore(300).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || role === 'Accountant'
+            ? listPayrollPoliciesFromFirestore(50).catch(() => [])
+            : Promise.resolve([]),
+          role === 'Admin' || role === 'Accountant'
+            ? listPayrollPeriodsFromFirestore(200).catch(() => [])
+            : Promise.resolve([]),
+          listPayrollRunsFromFirestore({
+            role,
+            actorUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+            maxRecords: 400,
+          }).catch(() => []),
+          role === 'Admin' || role === 'Accountant'
+            ? listPayrollCorrectionsFromFirestore(300).catch(() => [])
+            : Promise.resolve([]),
+          listEmployeePayslipsFromFirestore({
+            role,
+            actorUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+            maxRecords: 400,
+          }).catch(() => []),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -6656,6 +7406,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           setProcurementBudgetsRaw(remoteProcurementBudgets);
           setVendorObservationsRaw(remoteVendorObservations);
+          setCashRegisterSessionsRaw(remoteCashSessions);
+          setPaymentReconciliationsRaw(remotePaymentReconciliations);
+          setReceivableFollowUpsRaw(remoteReceivableFollowUps);
+          setFinancialAdjustmentsRaw(remoteFinancialAdjustments);
+          setCompensationStructuresRaw(remoteCompStructures);
+          setPayrollPoliciesRaw(
+            remotePayrollPolicies.length > 0 ? remotePayrollPolicies : [DEFAULT_PAYROLL_POLICY]
+          );
+          setPayrollPeriodsRaw(remotePayrollPeriods);
+          setPayrollRunsRaw(remotePayrollRuns);
+          setPayrollCorrectionsRaw(remotePayrollCorrections);
+          setEmployeePayslipsRaw(remoteEmployeePayslips);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -24298,6 +25060,2050 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ]
     );
 
+  // ============================================================================
+  // Phase 67: Clinic Financial Accounting, Cash Management & Daily Reconciliation
+  // ============================================================================
+
+  const openCashSession: DataContextType['openCashSession'] = async (params) => {
+    assertOnlineForLiveWrite('open cash register session');
+    if (!currentUser || !canPerform('financialOperations', 'create')) {
+      await logAccessDenied('financialOperations', 'create', params.registerName);
+      throw new Error('Access denied: cannot open cash register sessions.');
+    }
+    const session = openCashRegisterSessionDomain({
+      actor: currentUser,
+      branchId: params.branchId,
+      registerName: params.registerName,
+      sessionDate: params.sessionDate || getClinicToday(),
+      openingBalancePaise: params.openingBalancePaise,
+      authorizedCashierUids: params.authorizedCashierUids,
+      varianceThresholdPaise: params.varianceThresholdPaise,
+      existingSessions: cashRegisterSessionsRaw,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    const initialFlows = computeCashSessionFlowsPaise({
+      session,
+      invoices,
+      payments,
+      refunds,
+      expenses,
+    });
+    const hydratedSession: CashRegisterSession = { ...session, ...initialFlows };
+
+    setCashRegisterSessionsRaw((prev) => {
+      if (prev.some((s) => s.id === hydratedSession.id)) return prev;
+      return [hydratedSession, ...prev];
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      await createCashRegisterSessionAtomicInFirestore(hydratedSession);
+    }
+    await logAction(
+      'CASH_SESSION_OPENED',
+      'FinancialOperations',
+      `Opened cash session ${hydratedSession.sessionCode} (${hydratedSession.registerName}) in ${hydratedSession.branchId}`,
+      currentUser.name,
+      { targetId: hydratedSession.sessionCode, metadata: { branchId: hydratedSession.branchId } }
+    );
+    await createNotification(
+      buildFinancialOperationNotification({
+        type: 'cash_session_opened',
+        recordId: hydratedSession.id,
+        referenceCode: hydratedSession.sessionCode,
+        branchId: hydratedSession.branchId,
+        detailText: hydratedSession.registerName,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    return hydratedSession;
+  };
+
+  const depositCashSession: DataContextType['depositCashSession'] = async (params) => {
+    assertOnlineForLiveWrite('record cash deposit');
+    if (!currentUser || (!canPerform('financialOperations', 'create') && !canPerform('financialOperations', 'edit'))) {
+      await logAccessDenied('financialOperations', 'edit', params.sessionId);
+      throw new Error('Access denied: cannot record cash deposits.');
+    }
+    const existing = cashRegisterSessionsRaw.find((s) => s.id === params.sessionId);
+    if (!existing) throw new Error('Cash register session not found.');
+
+    const updated = recordCashSessionDepositDomain({
+      actor: currentUser,
+      session: existing,
+      amountPaise: params.amountPaise,
+      depositRef: params.depositRef,
+      bankAccountLabel: params.bankAccountLabel,
+      notes: params.notes,
+      invoices,
+      payments,
+      refunds,
+      expenses,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    setCashRegisterSessionsRaw((prev) =>
+      prev.map((s) => (s.id === updated.id ? updated : s))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await updateCashRegisterSessionAtomicInFirestore(updated, 'open_ops');
+    }
+    await logAction(
+      'CASH_SESSION_DEPOSIT',
+      'FinancialOperations',
+      `Recorded bank deposit ${params.depositRef} on ${updated.sessionCode}`,
+      currentUser.name,
+      { targetId: updated.sessionCode, metadata: { branchId: updated.branchId, amountPaise: params.amountPaise } }
+    );
+    return updated;
+  };
+
+  const handoverCashSession: DataContextType['handoverCashSession'] = async (params) => {
+    assertOnlineForLiveWrite('handover cash register session');
+    if (!currentUser || (!canPerform('financialOperations', 'edit') && !canPerform('financialOperations', 'manage'))) {
+      await logAccessDenied('financialOperations', 'edit', params.sessionId);
+      throw new Error('Access denied: cannot hand over cash register session.');
+    }
+    const existing = cashRegisterSessionsRaw.find((s) => s.id === params.sessionId);
+    if (!existing) throw new Error('Cash register session not found.');
+    const incomingCashier = staff.find(
+      (st) => st.id === params.incomingCashierId || st.uid === params.incomingCashierId
+    );
+    if (!incomingCashier) throw new Error('Selected incoming cashier staff profile was not found.');
+
+    const updated = handoverCashRegisterSessionDomain({
+      actor: currentUser,
+      session: existing,
+      incomingCashier,
+      countedCashAtHandoverPaise: params.countedCashAtHandoverPaise,
+      notes: params.notes,
+      invoices,
+      payments,
+      refunds,
+      expenses,
+    });
+
+    setCashRegisterSessionsRaw((prev) =>
+      prev.map((s) => (s.id === updated.id ? updated : s))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await updateCashRegisterSessionAtomicInFirestore(updated, 'open_ops');
+    }
+    await logAction(
+      'CASH_SESSION_HANDOVER',
+      'FinancialOperations',
+      `Handed over ${updated.sessionCode} to ${incomingCashier.name}`,
+      currentUser.name,
+      { targetId: updated.sessionCode, metadata: { branchId: updated.branchId } }
+    );
+    await createNotification(
+      buildFinancialOperationNotification({
+        type: 'cash_session_handover',
+        recordId: updated.id,
+        referenceCode: updated.sessionCode,
+        branchId: updated.branchId,
+        detailText: `Handover to ${incomingCashier.name}`,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    return updated;
+  };
+
+  const closeCashSession: DataContextType['closeCashSession'] = async (params) => {
+    assertOnlineForLiveWrite('close cash register session');
+    if (!currentUser || (!canPerform('financialOperations', 'create') && !canPerform('financialOperations', 'edit'))) {
+      await logAccessDenied('financialOperations', 'edit', params.sessionId);
+      throw new Error('Access denied: cannot close cash register session.');
+    }
+    const existing = cashRegisterSessionsRaw.find((s) => s.id === params.sessionId);
+    if (!existing) throw new Error('Cash register session not found.');
+
+    const updated = closeCashRegisterSessionDomain({
+      actor: currentUser,
+      session: existing,
+      countedClosingPaise: params.countedClosingPaise,
+      varianceExplanation: params.varianceExplanation,
+      invoices,
+      payments,
+      refunds,
+      expenses,
+    });
+
+    setCashRegisterSessionsRaw((prev) =>
+      prev.map((s) => (s.id === updated.id ? updated : s))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await updateCashRegisterSessionAtomicInFirestore(updated, 'open_ops');
+    }
+    await logAction(
+      updated.isSignificantVariance ? 'CASH_SESSION_VARIANCE_FLAGGED' : 'CASH_SESSION_CLOSED',
+      'FinancialOperations',
+      `Closed ${updated.sessionCode} (${updated.varianceType || 'Matched'}, expected ${updated.expectedClosingPaise}p, counted ${updated.countedClosingPaise}p)`,
+      currentUser.name,
+      { targetId: updated.sessionCode, metadata: { branchId: updated.branchId, variancePaise: updated.variancePaise } }
+    );
+    await createNotification(
+      buildFinancialOperationNotification({
+        type: updated.isSignificantVariance ? 'cash_variance_flagged' : 'cash_session_closed',
+        recordId: updated.id,
+        referenceCode: updated.sessionCode,
+        branchId: updated.branchId,
+        detailText: updated.isSignificantVariance
+          ? `Significant ${updated.varianceType} flagged`
+          : updated.registerName,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    return updated;
+  };
+
+  const reviewCashSessionVariance: DataContextType['reviewCashSessionVariance'] = async (params) => {
+    assertOnlineForLiveWrite('review cash variance');
+    if (!currentUser || !canPerform('financialOperations', 'approve')) {
+      await logAccessDenied('financialOperations', 'approve', params.sessionId);
+      throw new Error('Access denied: only Accountant or Admin can review significant cash variances.');
+    }
+    const existing = cashRegisterSessionsRaw.find((s) => s.id === params.sessionId);
+    if (!existing) throw new Error('Cash register session not found.');
+
+    const updated = reviewClosedCashVarianceDomain({
+      actor: currentUser,
+      session: existing,
+      decision: params.decision,
+      reviewNotes: params.reviewNotes,
+    });
+
+    setCashRegisterSessionsRaw((prev) =>
+      prev.map((s) => (s.id === updated.id ? updated : s))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await updateCashRegisterSessionAtomicInFirestore(updated, 'variance_review');
+    }
+    await logAction(
+      'CASH_VARIANCE_REVIEWED',
+      'FinancialOperations',
+      `Reviewed variance on ${updated.sessionCode}: ${updated.varianceReviewStatus}`,
+      currentUser.name,
+      { targetId: updated.sessionCode, metadata: { branchId: updated.branchId } }
+    );
+    await createNotification(
+      buildFinancialOperationNotification({
+        type: 'cash_variance_reviewed',
+        recordId: updated.id,
+        referenceCode: updated.sessionCode,
+        branchId: updated.branchId,
+        detailText: updated.varianceReviewStatus,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    return updated;
+  };
+
+  const createPaymentReconciliation: DataContextType['createPaymentReconciliation'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create payment reconciliation');
+    if (!currentUser || (!canPerform('financialOperations', 'approve') && !canPerform('financialOperations', 'manage'))) {
+      await logAccessDenied('financialOperations', 'approve', params.branchId);
+      throw new Error('Access denied: only Accountant or Admin can create payment reconciliations.');
+    }
+    const record = createPaymentReconciliationDomain({
+      actor: currentUser,
+      branchId: params.branchId,
+      reconciliationDate: params.reconciliationDate || getClinicToday(),
+      periodStart: params.periodStart,
+      periodEnd: params.periodEnd,
+      paymentMethod: params.paymentMethod,
+      enteredSettlementPaise: params.enteredSettlementPaise,
+      settlementReference: params.settlementReference,
+      reconciliationNotes: params.reconciliationNotes,
+      invoices,
+      payments,
+      refunds,
+      existingReconciliations: paymentReconciliationsRaw,
+      extraExceptions: params.extraExceptions,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    setPaymentReconciliationsRaw((prev) => {
+      if (prev.some((r) => r.id === record.id)) return prev;
+      return [record, ...prev];
+    });
+    if (firebaseUser && !isDemoMode) {
+      await createPaymentReconciliationAtomicInFirestore(record);
+    }
+    await logAction(
+      'PAYMENT_RECONCILIATION_CREATED',
+      'FinancialOperations',
+      `Created ${record.reconciliationCode} (${record.paymentMethod}, discrepancy ${record.discrepancyPaise}p) in ${record.branchId}`,
+      currentUser.name,
+      { targetId: record.reconciliationCode, metadata: { branchId: record.branchId } }
+    );
+    if (record.exceptions.length > 0) {
+      await createNotification(
+        buildFinancialOperationNotification({
+          type: 'reconciliation_exception_flagged',
+          recordId: record.id,
+          referenceCode: record.reconciliationCode,
+          branchId: record.branchId,
+          detailText: `${record.exceptions.length} exception(s) on ${record.paymentMethod}`,
+          recipientRoles: ['Admin', 'Accountant'],
+          createdByUid: currentUser.uid || currentUser.id,
+        })
+      );
+    }
+    return record;
+  };
+
+  const resolvePaymentReconciliationException: DataContextType['resolvePaymentReconciliationException'] =
+    async (params) => {
+      assertOnlineForLiveWrite('resolve reconciliation exception');
+      if (!currentUser || !canPerform('financialOperations', 'approve')) {
+        await logAccessDenied('financialOperations', 'approve', params.reconciliationId);
+        throw new Error('Access denied: only Accountant or Admin can resolve reconciliation exceptions.');
+      }
+      const existing = paymentReconciliationsRaw.find((r) => r.id === params.reconciliationId);
+      if (!existing) throw new Error('Payment reconciliation record not found.');
+
+      const updated = resolveReconciliationExceptionDomain({
+        actor: currentUser,
+        record: existing,
+        exceptionId: params.exceptionId,
+        resolutionStatus: params.resolutionStatus,
+        resolutionNotes: params.resolutionNotes,
+      });
+
+      setPaymentReconciliationsRaw((prev) =>
+        prev.map((r) => (r.id === updated.id ? updated : r))
+      );
+      if (firebaseUser && !isDemoMode) {
+        await updatePaymentReconciliationAtomicInFirestore(updated);
+      }
+      await logAction(
+        'RECONCILIATION_EXCEPTION_UPDATED',
+        'FinancialOperations',
+        `Updated exception ${params.exceptionId} on ${updated.reconciliationCode} to ${params.resolutionStatus}`,
+        currentUser.name,
+        { targetId: updated.reconciliationCode, metadata: { branchId: updated.branchId } }
+      );
+      return updated;
+    };
+
+  const finalizePaymentReconciliation: DataContextType['finalizePaymentReconciliation'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('finalize payment reconciliation');
+    if (!currentUser || !canPerform('financialOperations', 'approve')) {
+      await logAccessDenied('financialOperations', 'approve', params.reconciliationId);
+      throw new Error('Access denied: only Accountant or Admin can finalize payment reconciliations.');
+    }
+    const existing = paymentReconciliationsRaw.find((r) => r.id === params.reconciliationId);
+    if (!existing) throw new Error('Payment reconciliation record not found.');
+
+    const updated = finalizePaymentReconciliationDomain({
+      actor: currentUser,
+      record: existing,
+      finalNotes: params.finalNotes,
+    });
+
+    setPaymentReconciliationsRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await updatePaymentReconciliationAtomicInFirestore(updated);
+    }
+    await logAction(
+      'PAYMENT_RECONCILIATION_FINALIZED',
+      'FinancialOperations',
+      `Finalized and locked ${updated.reconciliationCode} (${updated.paymentMethod})`,
+      currentUser.name,
+      { targetId: updated.reconciliationCode, metadata: { branchId: updated.branchId } }
+    );
+    await createNotification(
+      buildFinancialOperationNotification({
+        type: 'reconciliation_finalized',
+        recordId: updated.id,
+        referenceCode: updated.reconciliationCode,
+        branchId: updated.branchId,
+        detailText: updated.paymentMethod,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    return updated;
+  };
+
+  const collectReceivablePayment: DataContextType['collectReceivablePayment'] = async (params) => {
+    const inv = invoices.find((i) => i.id === params.invoiceId);
+    if (!inv) throw new Error('Invoice not found.');
+    validateNoDuplicateInvoicePayment({
+      invoice: inv,
+      existingPayments: payments,
+      amount: params.amount,
+      paymentMode: params.paymentMode,
+      transactionRef: params.transactionRef,
+      date: getClinicToday(),
+      idempotencyKey: params.idempotencyKey,
+    });
+    return recordInvoicePayment(
+      params.invoiceId,
+      params.amount,
+      params.paymentMode,
+      params.transactionRef,
+      currentUser?.name,
+      params.notes,
+      params.idempotencyKey
+    );
+  };
+
+  const recordReceivableFollowUp: DataContextType['recordReceivableFollowUp'] = async (params) => {
+    assertOnlineForLiveWrite('record receivable follow-up');
+    if (!currentUser || (!canPerform('financialOperations', 'create') && !canPerform('financialOperations', 'edit'))) {
+      await logAccessDenied('financialOperations', 'create', params.invoiceId);
+      throw new Error('Access denied: cannot record receivable follow-ups.');
+    }
+    const inv = invoices.find((i) => i.id === params.invoiceId);
+    if (!inv) throw new Error('Invoice not found.');
+
+    const record = createReceivableFollowUpDomain({
+      actor: currentUser,
+      invoice: inv,
+      payments,
+      channel: params.channel,
+      outcome: params.outcome,
+      promisedPayDate: params.promisedPayDate,
+      notes: params.notes,
+      existingFollowUps: receivableFollowUpsRaw,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    setReceivableFollowUpsRaw((prev) => {
+      if (prev.some((f) => f.id === record.id)) return prev;
+      return [record, ...prev];
+    });
+    if (firebaseUser && !isDemoMode) {
+      await createReceivableFollowUpInFirestore(record);
+    }
+    await logAction(
+      'RECEIVABLE_FOLLOW_UP',
+      'FinancialOperations',
+      `Logged ${record.followUpCode} (${record.channel}) on ${record.invoiceNumber}`,
+      currentUser.name,
+      { targetId: record.invoiceNumber, metadata: { branchId: record.branchId } }
+    );
+    return record;
+  };
+
+  const recordSupplierReconciliationPayment: DataContextType['recordSupplierReconciliationPayment'] =
+    async (params) => {
+      assertOnlineForLiveWrite('record supplier reconciliation payment');
+      if (!currentUser || (!canPerform('suppliers', 'edit') && !canPerform('financialOperations', 'approve'))) {
+        await logAccessDenied('financialOperations', 'edit', params.supplierId);
+        throw new Error('Access denied: cannot record supplier reconciliation payments.');
+      }
+      const targetSup = suppliers.find((s) => s.id === params.supplierId);
+      if (!targetSup) throw new Error('Supplier record not found.');
+      const targetPinv = params.purchaseInvoiceId
+        ? purchaseInvoices.find((pi) => pi.id === params.purchaseInvoiceId)
+        : undefined;
+
+      const today = getClinicToday();
+      const { paymentPaise } = validateNoDuplicateSupplierPayment({
+        supplierId: params.supplierId,
+        amount: params.amount,
+        paymentMethod: params.paymentMethod,
+        paymentRef: params.paymentRef,
+        date: today,
+        existingSupplierPayments: supplierPayments,
+        purchaseInvoice: targetPinv,
+        idempotencyKey: params.idempotencyKey,
+      });
+
+      const resolvedBranch = resolveRecordBranchId(
+        params.branchId || (targetSup as { branchId?: string }).branchId || activeBranchId
+      );
+      const payId = params.idempotencyKey
+        ? buildDeterministicPharmacyDocId(params.idempotencyKey, 'pay').replace(/^pay-/, 'spay-')
+        : `spay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+      const pay: SupplierPayment = omitUndefined({
+        id: payId,
+        paymentId: `SPAY-${today.slice(0, 4)}-${String(supplierPayments.length + 1).padStart(4, '0')}`,
+        supplierId: targetSup.id,
+        supplierName: targetSup.name,
+        invoiceId: targetPinv?.id,
+        purchaseInvoiceNumber: targetPinv?.invoiceNumber,
+        amount: fromPaise(paymentPaise),
+        paymentMethod: params.paymentMethod,
+        paymentRef: params.paymentRef?.trim() || undefined,
+        reconciliationRef: params.reconciliationRef?.trim() || undefined,
+        date: today,
+        recordedBy: currentUser.name,
+        notes: params.notes?.trim() || undefined,
+        verificationStatus: 'Recorded',
+        branchId: resolvedBranch,
+        ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+      });
+
+      const nextSupBalance = fromPaise(
+        Math.max(0, toPaise(targetSup.balanceDue) - paymentPaise)
+      );
+      let updatedPinv: PurchaseInvoice | undefined;
+      if (targetPinv) {
+        const nextPaidPaise = toPaise(targetPinv.paidAmount) + paymentPaise;
+        const grandPaise = toPaise(targetPinv.grandTotal);
+        const nextOutstandingPaise = Math.max(0, grandPaise - nextPaidPaise);
+        updatedPinv = {
+          ...targetPinv,
+          paidAmount: fromPaise(nextPaidPaise),
+          outstandingAmount: fromPaise(nextOutstandingPaise),
+          paymentStatus: nextOutstandingPaise <= 0 ? 'Paid' : 'Partial',
+        };
+      }
+
+      setSupplierPayments((prev) => {
+        if (prev.some((sp) => sp.id === pay.id)) return prev;
+        return [pay, ...prev];
+      });
+      setSuppliers((prev) =>
+        prev.map((s) =>
+          s.id === targetSup.id ? { ...s, balanceDue: nextSupBalance, updatedAt: today } : s
+        )
+      );
+      if (updatedPinv) {
+        setPurchaseInvoices((prev) =>
+          prev.map((pi) => (pi.id === updatedPinv!.id ? updatedPinv! : pi))
+        );
+      }
+
+      const led: SupplierLedgerEntry = {
+        id: `led-${Date.now()}`,
+        supplierId: targetSup.id,
+        date: today,
+        type: 'Payment Made',
+        referenceNumber: pay.paymentId,
+        debit: 0,
+        credit: pay.amount,
+        balance: nextSupBalance,
+        notes: `Paid via ${pay.paymentMethod}${pay.paymentRef ? ` (${pay.paymentRef})` : ''}${pay.reconciliationRef ? ` [Rec: ${pay.reconciliationRef}]` : ''}`,
+      };
+      setSupplierLedger((prev) => [led, ...prev]);
+
+      if (firebaseUser && !isDemoMode) {
+        await recordFinancialSupplierPaymentAtomicInFirestore({
+          payment: pay,
+          nextSupplierBalanceDue: nextSupBalance,
+          updatedPurchaseInvoice: updatedPinv,
+        });
+      }
+
+      await logAction(
+        'SUPPLIER_RECONCILIATION_PAYMENT',
+        'FinancialOperations',
+        `Recorded supplier payment ${pay.paymentId} of ₹${pay.amount.toFixed(2)} to ${pay.supplierName}`,
+        currentUser.name,
+        { targetId: pay.paymentId, metadata: { branchId: resolvedBranch, amountPaise: paymentPaise } }
+      );
+      return pay;
+    };
+
+  const recordFinancialAdjustment: DataContextType['recordFinancialAdjustment'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record financial adjustment');
+    if (!currentUser || !canPerform('financialOperations', 'approve')) {
+      await logAccessDenied('financialOperations', 'approve', params.targetId);
+      throw new Error('Access denied: only Accountant or Admin can authorize financial adjustments.');
+    }
+    const record = createFinancialAdjustmentDomain({
+      actor: currentUser,
+      branchId: params.branchId,
+      targetType: params.targetType,
+      targetId: params.targetId,
+      targetReference: params.targetReference,
+      actionType: params.actionType,
+      amountDeltaPaise: params.amountDeltaPaise,
+      reason: params.reason,
+      supportingReference: params.supportingReference,
+      existingAdjustments: financialAdjustmentsRaw,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    setFinancialAdjustmentsRaw((prev) => {
+      if (prev.some((a) => a.id === record.id)) return prev;
+      return [record, ...prev];
+    });
+    if (firebaseUser && !isDemoMode) {
+      await createFinancialAdjustmentAtomicInFirestore(record);
+    }
+    await logAction(
+      'FINANCIAL_ADJUSTMENT_RECORDED',
+      'FinancialOperations',
+      `Append-only adjustment ${record.adjustmentCode} (${record.actionType}) on ${record.targetReference}: ${record.reason}`,
+      currentUser.name,
+      { targetId: record.adjustmentCode, reason: record.reason, metadata: { branchId: record.branchId, deltaPaise: record.amountDeltaPaise } }
+    );
+    await createNotification(
+      buildFinancialOperationNotification({
+        type: 'financial_adjustment_recorded',
+        recordId: record.id,
+        referenceCode: record.adjustmentCode,
+        branchId: record.branchId,
+        detailText: `${record.actionType} on ${record.targetReference}`,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    return record;
+  };
+
+  const getFinancialOperationsReport: DataContextType['getFinancialOperationsReport'] = useCallback(
+    (params) =>
+      computeFinancialOperationsReportDomain({
+        branchId: params?.branchId || activeBranchId || 'ALL',
+        startDate: params?.startDate,
+        endDate: params?.endDate,
+        invoices,
+        payments,
+        refunds,
+        expenses,
+        salaryPayments,
+        suppliers,
+        purchases,
+        purchaseInvoices,
+        purchaseReturns,
+        supplierPayments,
+        procurementOrders: purchases,
+        cashSessions: cashRegisterSessions,
+      }),
+    [
+      activeBranchId,
+      invoices,
+      payments,
+      refunds,
+      expenses,
+      salaryPayments,
+      suppliers,
+      purchases,
+      purchaseInvoices,
+      purchaseReturns,
+      supplierPayments,
+      cashRegisterSessions,
+    ]
+  );
+
+  const getBranchReceivablesSummary: DataContextType['getBranchReceivablesSummary'] = useCallback(
+    (params) =>
+      computeBranchReceivablesDomain({
+        invoices,
+        payments,
+        followUps: receivableFollowUps,
+        branchId: params?.branchId || activeBranchId || 'ALL',
+        startDate: params?.startDate,
+        endDate: params?.endDate,
+      }),
+    [invoices, payments, receivableFollowUps, activeBranchId]
+  );
+
+  const getBranchSupplierPayablesSummary: DataContextType['getBranchSupplierPayablesSummary'] =
+    useCallback(
+      (params) =>
+        computeBranchSupplierPayablesDomain({
+          suppliers,
+          purchases,
+          purchaseInvoices,
+          purchaseReturns,
+          supplierPayments,
+          expenses,
+          branchId: params?.branchId || activeBranchId || 'ALL',
+        }),
+      [
+        suppliers,
+        purchases,
+        purchaseInvoices,
+        purchaseReturns,
+        supplierPayments,
+        expenses,
+        activeBranchId,
+      ]
+    );
+
+  // ============================================================================
+  // Phase 68: Clinic HR, Payroll & Staff Compensation Management
+  // ============================================================================
+
+  const updateStaffEmploymentProfile: DataContextType['updateStaffEmploymentProfile'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update staff employment profile');
+    if (!currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('hrPayroll', 'edit', params.staffId);
+      throw new Error('Only Clinic Administrators can modify staff employment profiles.');
+    }
+    const target = staff.find((s) => s.id === params.staffId);
+    if (!target) throw new Error('Staff profile not found.');
+
+    const updated = buildEmploymentProfileUpdate({
+      actor: currentUser,
+      staff: target,
+      employmentCategory: params.employmentCategory,
+      employmentSubStatus: params.employmentSubStatus,
+      workScheduleType: params.workScheduleType,
+      reportingManagerUid: params.reportingManagerUid,
+      reportingManagerName: params.reportingManagerName,
+      designation: params.designation,
+      department: params.department,
+      branchId: params.branchId,
+      employmentStatus: params.employmentStatus,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveStaffMemberInFirestore(updated);
+      if (!ok) throw new Error('Failed to persist employment profile in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setStaff((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    await logAction(
+      'HR_EMPLOYMENT_PROFILE_UPDATED',
+      'HR & Payroll',
+      `Updated employment profile for ${updated.name} (${updated.employeeId}): ${updated.employmentCategory} / ${updated.employmentSubStatus || updated.employmentStatus}`,
+      currentUser.name,
+      { targetId: updated.employeeId, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const savePayrollPolicy: DataContextType['savePayrollPolicy'] = async (params) => {
+    assertOnlineForLiveWrite('save payroll policy');
+    if (!currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('hrPayroll', 'manage', params.branchId);
+      throw new Error('Only Clinic Administrators can configure payroll policies.');
+    }
+    const allLeaveTypes: StaffLeaveRequest['leaveType'][] = [
+      'Casual',
+      'Sick',
+      'Earned',
+      'Emergency',
+      'Maternity/Paternity',
+      'Unpaid',
+    ];
+    const paidLeaveTypes =
+      params.paidLeaveTypes ||
+      allLeaveTypes.filter((lt) => !params.unpaidLeaveTypes.includes(lt));
+    const policy = validatePayrollPolicyInput({
+      actor: currentUser,
+      branchId: params.branchId,
+      standardWorkingDaysPerMonth: params.standardWorkingDaysPerMonth,
+      halfDayWeight: params.halfDayWeight,
+      paidLeaveTypes,
+      unpaidLeaveTypes: params.unpaidLeaveTypes,
+      existingPolicy: payrollPoliciesRaw.find((p) => p.branchId === params.branchId),
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePayrollPolicyInFirestore(policy);
+      if (!ok) throw new Error('Failed to save payroll policy in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPayrollPoliciesRaw((prev) => {
+      const exists = prev.some((p) => p.id === policy.id);
+      return exists ? prev.map((p) => (p.id === policy.id ? policy : p)) : [...prev, policy];
+    });
+    await logAction(
+      'HR_PAYROLL_POLICY_SAVED',
+      'HR & Payroll',
+      `Saved payroll attendance/leave policy for branch ${policy.branchId} (${policy.standardWorkingDaysPerMonth} standard days/mo)`,
+      currentUser.name,
+      { targetId: policy.id, metadata: { branchId: policy.branchId } }
+    );
+    return policy;
+  };
+
+  const reviseStaffCompensation: DataContextType['reviseStaffCompensation'] = async (params) => {
+    assertOnlineForLiveWrite('revise staff compensation structure');
+    if (!currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('hrPayroll', 'edit', params.staffId);
+      throw new Error('Permission denied: only Clinic Administrators can create or revise staff compensation structures.');
+    }
+    const target = staff.find((s) => s.id === params.staffId);
+    if (!target) throw new Error('Staff member not found.');
+
+    const { newStructure, supersededStructure, idempotentHit } =
+      createOrReviseCompensationStructure({
+        actor: currentUser,
+        staff: target,
+        employmentCategory: params.employmentCategory,
+        effectiveFrom: params.effectiveFrom,
+        components: params.components,
+        revisionReason: params.revisionReason,
+        existingStructures: compensationStructuresRaw,
+        idempotencyKey: params.idempotencyKey,
+      });
+
+    if (idempotentHit) return idempotentHit;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveCompensationStructureRevisionAtomicInFirestore({
+        newStructure,
+        supersededStructure,
+      });
+      if (!ok) throw new Error('Failed to commit compensation revision atomically in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setCompensationStructuresRaw((prev) => {
+      const mapped = supersededStructure
+        ? prev.map((s) => (s.id === supersededStructure.id ? supersededStructure : s))
+        : prev;
+      return mapped.some((s) => s.id === newStructure.id) ? mapped : [newStructure, ...mapped];
+    });
+
+    await logAction(
+      'HR_COMPENSATION_REVISED',
+      'HR & Payroll',
+      `Issued compensation structure ${newStructure.structureCode} (v${newStructure.versionNumber}) for ${target.name} (${target.employeeId}) effective ${newStructure.effectiveFrom}`,
+      currentUser.name,
+      { targetId: newStructure.structureCode, metadata: { branchId: newStructure.branchId } }
+    );
+
+    await createNotification(
+      buildHrPayrollNotification({
+        type: 'hr_compensation_updated',
+        recordId: newStructure.id,
+        referenceCode: newStructure.structureCode,
+        branchId: newStructure.branchId,
+        detailText: `${target.name} (v${newStructure.versionNumber})`,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+
+    return newStructure;
+  };
+
+  const previewStaffPeriodAttendance: DataContextType['previewStaffPeriodAttendance'] = useCallback(
+    (params) => {
+      const target = staff.find((s) => s.id === params.staffId);
+      if (!target) throw new Error('Staff profile not found.');
+      const branchId = resolveRecordBranchId(params.branchId || target.branchId);
+      const policy = resolvePayrollPolicyForBranch(
+        payrollPoliciesRaw.length > 0 ? payrollPoliciesRaw : [DEFAULT_PAYROLL_POLICY],
+        branchId
+      );
+      return computeStaffPeriodAttendance({
+        staff: target,
+        periodStart: params.startDate,
+        periodEnd: params.endDate,
+        dutySchedules,
+        attendanceRecords,
+        leaveRequests,
+        policy,
+        referenceTodayIso: getClinicToday(),
+      });
+    },
+    [staff, payrollPoliciesRaw, dutySchedules, attendanceRecords, leaveRequests, getClinicToday]
+  );
+
+  const createPayrollPeriod: DataContextType['createPayrollPeriod'] = async (params) => {
+    assertOnlineForLiveWrite('create payroll period');
+    if (!currentUser || !canPerform('hrPayroll', 'create')) {
+      await logAccessDenied('hrPayroll', 'create', params.salaryPeriod);
+      throw new Error('Permission denied: only Admin or Accountant can open payroll periods.');
+    }
+    const policy = resolvePayrollPolicyForBranch(
+      payrollPoliciesRaw.length > 0 ? payrollPoliciesRaw : [DEFAULT_PAYROLL_POLICY],
+      params.branchId
+    );
+    const { period, idempotentHit } = createPayrollPeriodDomain({
+      actor: currentUser,
+      branchId: params.branchId,
+      salaryPeriod: params.salaryPeriod,
+      periodLabel: params.periodLabel,
+      startDate: params.startDate,
+      endDate: params.endDate,
+      policy,
+      existingPeriods: payrollPeriodsRaw,
+      idempotencyKey: params.idempotencyKey,
+    });
+    if (idempotentHit) return idempotentHit;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePayrollPeriodInFirestore(period);
+      if (!ok) throw new Error('Failed to save payroll period in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPayrollPeriodsRaw((prev) =>
+      prev.some((p) => p.id === period.id) ? prev : [period, ...prev]
+    );
+    await logAction(
+      'HR_PAYROLL_PERIOD_CREATED',
+      'HR & Payroll',
+      `Opened payroll period ${period.periodCode} (${period.salaryPeriod}) for branch ${period.branchId}`,
+      currentUser.name,
+      { targetId: period.periodCode, metadata: { branchId: period.branchId } }
+    );
+    await createNotification(
+      buildHrPayrollNotification({
+        type: 'payroll_period_created',
+        recordId: period.id,
+        referenceCode: period.periodCode,
+        branchId: period.branchId,
+        detailText: period.periodLabel,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    return period;
+  };
+
+  const generatePayrollRun: DataContextType['generatePayrollRun'] = async (params) => {
+    assertOnlineForLiveWrite('generate payroll run');
+    if (!currentUser || !canPerform('hrPayroll', 'create')) {
+      await logAccessDenied('hrPayroll', 'create', params.staffId);
+      throw new Error('Permission denied: only Admin or Accountant can generate payroll runs.');
+    }
+    const period = payrollPeriodsRaw.find((p) => p.id === params.periodId);
+    if (!period) throw new Error('Payroll period not found.');
+    const targetStaff = staff.find((s) => s.id === params.staffId);
+    if (!targetStaff) throw new Error('Staff profile not found.');
+
+    const policy = resolvePayrollPolicyForBranch(
+      payrollPoliciesRaw.length > 0 ? payrollPoliciesRaw : [DEFAULT_PAYROLL_POLICY],
+      period.branchId
+    );
+    const { run, idempotentHit } = generatePayrollRunForEmployee({
+      actor: currentUser,
+      period,
+      staff: targetStaff,
+      compensationStructures: compensationStructuresRaw,
+      dutySchedules,
+      attendanceRecords,
+      leaveRequests,
+      policy,
+      existingRuns: payrollRunsRaw,
+      manualAdjustmentDeltaPaise: params.manualAdjustmentDeltaPaise,
+      referenceTodayIso: getClinicToday(),
+      idempotencyKey: params.idempotencyKey,
+    });
+    if (idempotentHit) return idempotentHit;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createPayrollRunAtomicInFirestore(run);
+      if (!ok) throw new Error('Failed to persist payroll run in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPayrollRunsRaw((prev) => (prev.some((r) => r.id === run.id) ? prev : [run, ...prev]));
+    await logAction(
+      'HR_PAYROLL_RUN_GENERATED',
+      'HR & Payroll',
+      `Generated draft payroll run ${run.payrollRunCode} for ${run.staffName} (${run.salaryPeriod})`,
+      currentUser.name,
+      { targetId: run.payrollRunCode, metadata: { branchId: run.branchId } }
+    );
+
+    const exceptionTotal =
+      run.attendanceSummary.missingAttendanceDays +
+      run.attendanceSummary.conflictingAttendanceDays +
+      run.attendanceSummary.unverifiedAttendanceDays;
+    if (exceptionTotal > 0) {
+      await createNotification(
+        buildHrPayrollNotification({
+          type: 'hr_attendance_exception',
+          recordId: run.id,
+          referenceCode: run.payrollRunCode,
+          branchId: run.branchId,
+          detailText: `${run.staffName} (${exceptionTotal} attendance flags)`,
+          recipientRoles: ['Admin', 'Accountant'],
+          createdByUid: currentUser.uid || currentUser.id,
+          priority: 'high',
+        })
+      );
+    }
+    return run;
+  };
+
+  const recalculatePayrollRun: DataContextType['recalculatePayrollRun'] = async (params) => {
+    assertOnlineForLiveWrite('recalculate draft payroll run');
+    if (!currentUser || !canPerform('hrPayroll', 'edit')) {
+      await logAccessDenied('hrPayroll', 'edit', params.runId);
+      throw new Error('Permission denied: cannot recalculate payroll runs.');
+    }
+    const existing = payrollRunsRaw.find((r) => r.id === params.runId);
+    if (!existing) throw new Error('Payroll run not found.');
+    const period = payrollPeriodsRaw.find((p) => p.id === existing.periodId);
+    if (!period) throw new Error('Payroll period not found.');
+    const targetStaff = staff.find((s) => s.id === existing.staffId);
+    if (!targetStaff) throw new Error('Staff profile not found.');
+
+    const policy = resolvePayrollPolicyForBranch(
+      payrollPoliciesRaw.length > 0 ? payrollPoliciesRaw : [DEFAULT_PAYROLL_POLICY],
+      existing.branchId
+    );
+    const updated = recalculateDraftPayrollRun({
+      actor: currentUser,
+      run: existing,
+      period,
+      staff: targetStaff,
+      compensationStructures: compensationStructuresRaw,
+      dutySchedules,
+      attendanceRecords,
+      leaveRequests,
+      policy,
+      manualAdjustmentDeltaPaise: params.manualAdjustmentDeltaPaise,
+      referenceTodayIso: getClinicToday(),
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePayrollRunAtomicInFirestore(updated);
+      if (!ok) throw new Error('Failed to save recalculated payroll run in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPayrollRunsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    await logAction(
+      'HR_PAYROLL_RUN_RECALCULATED',
+      'HR & Payroll',
+      `Recalculated draft payroll run ${updated.payrollRunCode} (${updated.staffName})`,
+      currentUser.name,
+      { targetId: updated.payrollRunCode, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const submitPayrollRun: DataContextType['submitPayrollRun'] = async (params) => {
+    assertOnlineForLiveWrite('submit payroll run for review');
+    if (!currentUser || (!canPerform('hrPayroll', 'edit') && !canPerform('hrPayroll', 'create'))) {
+      await logAccessDenied('hrPayroll', 'edit', params.runId);
+      throw new Error('Permission denied: cannot submit payroll runs for review.');
+    }
+    const existing = payrollRunsRaw.find((r) => r.id === params.runId);
+    if (!existing) throw new Error('Payroll run not found.');
+
+    const updated = submitPayrollRunForReview({
+      actor: currentUser,
+      run: existing,
+      remarks: params.remarks,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePayrollRunAtomicInFirestore(updated);
+      if (!ok) throw new Error('Failed to submit payroll run in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPayrollRunsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    await logAction(
+      'HR_PAYROLL_RUN_SUBMITTED',
+      'HR & Payroll',
+      `Submitted payroll run ${updated.payrollRunCode} (${updated.staffName}) for independent review`,
+      currentUser.name,
+      { targetId: updated.payrollRunCode, metadata: { branchId: updated.branchId } }
+    );
+    await createNotification(
+      buildHrPayrollNotification({
+        type: 'payroll_submitted_review',
+        recordId: updated.id,
+        referenceCode: updated.payrollRunCode,
+        branchId: updated.branchId,
+        detailText: `${updated.staffName} (${updated.salaryPeriod})`,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    return updated;
+  };
+
+  const reviewPayrollRun: DataContextType['reviewPayrollRun'] = async (params) => {
+    assertOnlineForLiveWrite('review payroll run');
+    if (!currentUser || !canPerform('hrPayroll', 'approve')) {
+      await logAccessDenied('hrPayroll', 'approve', params.runId);
+      throw new Error('Permission denied: only Admin or Accountant can review/approve payroll runs.');
+    }
+    const existing = payrollRunsRaw.find((r) => r.id === params.runId);
+    if (!existing) throw new Error('Payroll run not found.');
+
+    const updated = reviewOrApprovePayrollRun({
+      actor: currentUser,
+      run: existing,
+      decision: params.decision,
+      remarks: params.remarks,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePayrollRunAtomicInFirestore(updated);
+      if (!ok) throw new Error('Failed to save payroll review decision in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPayrollRunsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    await logAction(
+      params.decision === 'Approve' ? 'HR_PAYROLL_RUN_APPROVED' : 'HR_PAYROLL_RUN_RETURNED',
+      'HR & Payroll',
+      `${params.decision === 'Approve' ? 'Approved' : 'Returned'} payroll run ${updated.payrollRunCode} (${updated.staffName}): ${params.remarks}`,
+      currentUser.name,
+      { targetId: updated.payrollRunCode, metadata: { branchId: updated.branchId } }
+    );
+    if (params.decision === 'Approve') {
+      await createNotification(
+        buildHrPayrollNotification({
+          type: 'payroll_approved',
+          recordId: updated.id,
+          referenceCode: updated.payrollRunCode,
+          branchId: updated.branchId,
+          detailText: `${updated.staffName} (${updated.salaryPeriod})`,
+          recipientRoles: ['Admin', 'Accountant'],
+          createdByUid: currentUser.uid || currentUser.id,
+        })
+      );
+    }
+    return updated;
+  };
+
+  const cancelPayrollRun: DataContextType['cancelPayrollRun'] = async (params) => {
+    assertOnlineForLiveWrite('cancel payroll run');
+    if (!currentUser || !canPerform('hrPayroll', 'edit')) {
+      await logAccessDenied('hrPayroll', 'edit', params.runId);
+      throw new Error('Permission denied: cannot cancel payroll runs.');
+    }
+    const existing = payrollRunsRaw.find((r) => r.id === params.runId);
+    if (!existing) throw new Error('Payroll run not found.');
+
+    const updated = cancelPayrollRunDomain({
+      actor: currentUser,
+      run: existing,
+      reason: params.reason,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePayrollRunAtomicInFirestore(updated);
+      if (!ok) throw new Error('Failed to cancel payroll run in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPayrollRunsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    await logAction(
+      'HR_PAYROLL_RUN_CANCELLED',
+      'HR & Payroll',
+      `Cancelled pre-approval payroll run ${updated.payrollRunCode}: ${params.reason}`,
+      currentUser.name,
+      { targetId: updated.payrollRunCode, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const createPayrollCorrection: DataContextType['createPayrollCorrection'] = async (params) => {
+    assertOnlineForLiveWrite('record payroll correction');
+    if (!currentUser || !canPerform('hrPayroll', 'approve')) {
+      await logAccessDenied('hrPayroll', 'approve', params.runId);
+      throw new Error('Permission denied: only Admin or Accountant can record post-approval corrections.');
+    }
+    const existing = payrollRunsRaw.find((r) => r.id === params.runId);
+    if (!existing) throw new Error('Payroll run not found.');
+
+    const { correction, updatedRun, idempotentHit } = createPayrollCorrectionDomain({
+      actor: currentUser,
+      run: existing,
+      correctionType: params.correctionType,
+      deltaPaise: params.deltaPaise,
+      reason: params.reason,
+      requestedByUid: params.requestedByUid,
+      requestedByName: params.requestedByName,
+      existingCorrections: payrollCorrectionsRaw,
+      idempotencyKey: params.idempotencyKey,
+    });
+    if (idempotentHit) return idempotentHit;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createPayrollCorrectionAtomicInFirestore({ correction, updatedRun });
+      if (!ok) throw new Error('Failed to persist append-only payroll correction in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPayrollCorrectionsRaw((prev) =>
+      prev.some((c) => c.id === correction.id) ? prev : [correction, ...prev]
+    );
+    setPayrollRunsRaw((prev) => prev.map((r) => (r.id === updatedRun.id ? updatedRun : r)));
+    await logAction(
+      'HR_PAYROLL_CORRECTION_LOGGED',
+      'HR & Payroll',
+      `Logged append-only correction ${correction.correctionCode} (${correction.correctionType}) on ${updatedRun.payrollRunCode}`,
+      currentUser.name,
+      { targetId: correction.correctionCode, metadata: { branchId: correction.branchId } }
+    );
+    await createNotification(
+      buildHrPayrollNotification({
+        type: 'payroll_correction_logged',
+        recordId: correction.id,
+        referenceCode: correction.correctionCode,
+        branchId: correction.branchId,
+        detailText: `${updatedRun.staffName} (${updatedRun.payrollRunCode})`,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+        priority: 'high',
+      })
+    );
+    return correction;
+  };
+
+  const generateEmployeePayslip: DataContextType['generateEmployeePayslip'] = async (params) => {
+    assertOnlineForLiveWrite('generate private employee payslip');
+    if (!currentUser || (!canPerform('hrPayroll', 'create') && !canPerform('hrPayroll', 'approve'))) {
+      await logAccessDenied('hrPayroll', 'create', params.runId);
+      throw new Error('Permission denied: only Admin or Accountant can generate payslips.');
+    }
+    const existingRun = payrollRunsRaw.find((r) => r.id === params.runId);
+    if (!existingRun) throw new Error('Payroll run not found.');
+    const targetStaff = staff.find((s) => s.id === existingRun.staffId);
+    const storageAdapter = getDocumentStorageAdapter();
+
+    const { payslip, updatedRun, pdfBytes, idempotentHit } = await generateEmployeePayslipDomain({
+      actor: currentUser,
+      run: existingRun,
+      staff: targetStaff,
+      existingPayslips: employeePayslipsRaw,
+      storageProvider:
+        storageAdapter.providerId === 'cloudflare_r2_presigned'
+          ? 'cloudflare_r2_presigned'
+          : 'demo_memory_only',
+      idempotencyKey: params.idempotencyKey,
+    });
+    if (idempotentHit) return idempotentHit;
+
+    await storageAdapter.uploadObject({
+      storageObjectKey: payslip.storageObjectKey,
+      bytes: pdfBytes,
+      mimeType: 'application/pdf',
+      sha256Checksum: payslip.sha256Checksum,
+      documentId: payslip.id,
+      patientId: payslip.staffId,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createEmployeePayslipAtomicInFirestore({ payslip, updatedRun });
+      if (!ok) throw new Error('Failed to persist private payslip record in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setEmployeePayslipsRaw((prev) =>
+      prev.some((p) => p.id === payslip.id) ? prev : [payslip, ...prev]
+    );
+    setPayrollRunsRaw((prev) => prev.map((r) => (r.id === updatedRun.id ? updatedRun : r)));
+    await logAction(
+      'HR_PAYSLIP_GENERATED',
+      'HR & Payroll',
+      `Generated private payslip ${payslip.payslipCode} for ${payslip.staffName} (${payslip.salaryPeriod})`,
+      currentUser.name,
+      { targetId: payslip.payslipCode, metadata: { branchId: payslip.branchId } }
+    );
+    if (payslip.employeeUid) {
+      await createNotification(
+        buildHrPayrollNotification({
+          type: 'payslip_generated',
+          recordId: payslip.id,
+          referenceCode: payslip.payslipCode,
+          branchId: payslip.branchId,
+          detailText: payslip.salaryPeriod,
+          recipientUid: payslip.employeeUid,
+          recipientRoles: [],
+          createdByUid: currentUser.uid || currentUser.id,
+        })
+      );
+    }
+    return payslip;
+  };
+
+  const downloadEmployeePayslip: DataContextType['downloadEmployeePayslip'] = async (
+    payslipId
+  ) => {
+    if (!currentUser || isPatientSession) {
+      throw new Error('Unauthenticated session.');
+    }
+    const payslip = employeePayslipsRaw.find((p) => p.id === payslipId);
+    if (!payslip) throw new Error('Payslip record not found.');
+    if (!canActorAccessPayslip(currentUser, payslip)) {
+      await logAccessDenied('hrPayroll', 'view', payslip.payslipCode);
+      throw new Error('Access denied: you are only permitted to view your own private payslips.');
+    }
+
+    const storageAdapter = getDocumentStorageAdapter();
+    let bytes: Uint8Array;
+    let verifiedSha = payslip.sha256Checksum;
+
+    try {
+      bytes = await storageAdapter.downloadObject({
+        storageObjectKey: payslip.storageObjectKey,
+        documentId: payslip.id,
+        patientId: payslip.staffId,
+      });
+      const integrity = await verifyDownloadedBytesIntegrity(bytes, payslip.sha256Checksum);
+      if (!integrity.valid) {
+        throw new Error(
+          'Payslip integrity check failed: SHA-256 hash does not match registered checksum.'
+        );
+      }
+      verifiedSha = integrity.actualSha256;
+    } catch (err) {
+      if (isDemoMode || payslip.storageProvider === 'demo_memory_only') {
+        bytes = buildPayslipDocumentBytes(payslip);
+        verifiedSha = await computeBinarySha256Hex(bytes);
+      } else {
+        throw err;
+      }
+    }
+
+    await logAction(
+      'HR_PAYSLIP_DOWNLOADED',
+      'HR & Payroll',
+      `Downloaded private payslip ${payslip.payslipCode} (${payslip.salaryPeriod})`,
+      currentUser.name,
+      { targetId: payslip.payslipCode, metadata: { branchId: payslip.branchId } }
+    );
+
+    return {
+      bytes,
+      filename: `${payslip.payslipCode}_${payslip.salaryPeriod}_${payslip.employeeId}.pdf`,
+      mimeType: 'application/pdf',
+      sha256: verifiedSha,
+      sha256Verified: true,
+    };
+  };
+
+  const recordPayrollPayment: DataContextType['recordPayrollPayment'] = async (params) => {
+    assertOnlineForLiveWrite('record manual salary payment');
+    if (!currentUser || (!canPerform('hrPayroll', 'approve') && !canPerform('hrPayroll', 'edit'))) {
+      await logAccessDenied('hrPayroll', 'edit', params.runId);
+      throw new Error('Permission denied: only Admin or Accountant can record salary disbursements.');
+    }
+    const existingRun = payrollRunsRaw.find((r) => r.id === params.runId);
+    if (!existingRun) throw new Error('Payroll run not found.');
+    const linkedPayslip = existingRun.payslipId
+      ? employeePayslipsRaw.find((p) => p.id === existingRun.payslipId)
+      : employeePayslipsRaw.find((p) => p.payrollRunId === existingRun.id);
+
+    const { salaryPayment, updatedRun, updatedPayslip, idempotentHit } =
+      recordPayrollPaymentDomain({
+        actor: currentUser,
+        run: existingRun,
+        amountPaise: params.amountPaise,
+        paymentDate: params.paymentDate,
+        paymentMethod: params.paymentMethod,
+        paymentRef: params.paymentRef,
+        notes: params.notes,
+        existingSalaryPayments: salaryPayments,
+        payslip: linkedPayslip,
+        idempotencyKey: params.idempotencyKey,
+      });
+
+    if (idempotentHit) return { salaryPayment: idempotentHit, updatedRun };
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await recordPayrollPaymentAtomicInFirestore({
+        salaryPayment,
+        updatedRun,
+        updatedPayslip,
+      });
+      if (!ok) throw new Error('Failed to record salary disbursement atomically in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setSalaryPayments((prev) =>
+      prev.some((s) => s.id === salaryPayment.id) ? prev : [salaryPayment, ...prev]
+    );
+    setPayrollRunsRaw((prev) => prev.map((r) => (r.id === updatedRun.id ? updatedRun : r)));
+    if (updatedPayslip) {
+      setEmployeePayslipsRaw((prev) =>
+        prev.map((p) => (p.id === updatedPayslip.id ? updatedPayslip : p))
+      );
+    }
+
+    await logAction(
+      'HR_SALARY_PAYMENT_RECORDED',
+      'HR & Payroll',
+      `Recorded manual salary payment ${salaryPayment.paymentId} (${salaryPayment.paymentMethod} Ref: ${salaryPayment.paymentRef}) for ${updatedRun.payrollRunCode}`,
+      currentUser.name,
+      {
+        targetId: salaryPayment.paymentId,
+        metadata: { branchId: updatedRun.branchId, amountPaise: salaryPayment.amountPaise },
+      }
+    );
+
+    await createNotification(
+      buildHrPayrollNotification({
+        type: 'payroll_paid',
+        recordId: updatedRun.id,
+        referenceCode: updatedRun.payrollRunCode,
+        branchId: updatedRun.branchId,
+        detailText: `${updatedRun.staffName} (${salaryPayment.paymentMethod})`,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentUser.uid || currentUser.id,
+      })
+    );
+    if (updatedRun.staffUid) {
+      await createNotification(
+        buildHrPayrollNotification({
+          type: 'payroll_paid',
+          recordId: updatedRun.id,
+          referenceCode: updatedRun.payrollRunCode,
+          branchId: updatedRun.branchId,
+          detailText: `${updatedRun.salaryPeriod} (${salaryPayment.paymentMethod})`,
+          recipientUid: updatedRun.staffUid,
+          recipientRoles: [],
+          createdByUid: currentUser.uid || currentUser.id,
+        })
+      );
+    }
+
+    return { salaryPayment, updatedRun };
+  };
+
+  const getHrPayrollDashboardMetrics: DataContextType['getHrPayrollDashboardMetrics'] = useCallback(
+    (params) => {
+      if (!currentUser || isPatientSession || !canViewHrDashboard(currentUser)) {
+        return null;
+      }
+      return computeHrPayrollDashboardMetrics({
+        actor: currentUser,
+        branchId: params?.branchId || activeBranchId || 'all',
+        staff,
+        compensationStructures: compensationStructuresRaw,
+        payrollPeriods: payrollPeriodsRaw,
+        payrollRuns: payrollRunsRaw,
+        leaveRequests,
+      });
+    },
+    [
+      currentUser,
+      isPatientSession,
+      activeBranchId,
+      staff,
+      compensationStructuresRaw,
+      payrollPeriodsRaw,
+      payrollRunsRaw,
+      leaveRequests,
+    ]
+  );
+
+  const registerItAsset: DataContextType['registerItAsset'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('register IT asset');
+    const assetId = `ast_${Date.now()}`;
+    const newAsset: ClinicAssetRecord = {
+      id: assetId,
+      assetCode: params.assetCode || `AST-${Math.floor(1000 + Math.random() * 9000)}`,
+      name: params.name,
+      category: params.category || 'IT & Computing',
+      manufacturer: params.manufacturer || 'Generic',
+      model: params.model || 'Standard',
+      serialNumber: params.serialNumber || '',
+      branchId: params.branchId,
+      department: params.department || 'IT',
+      purchaseDate: params.purchaseDate || getClinicToday(),
+      purchaseCostPaise: params.purchaseCostPaise || 0,
+      warrantyStartDate: params.warrantyStartDate || getClinicToday(),
+      warrantyEndDate: params.warrantyEndDate || getClinicToday(),
+      operationalStatus: params.operationalStatus || 'Active',
+      requiresCalibration: Boolean(params.requiresCalibration),
+      isItAsset: true,
+      itDeviceCategory: params.itDeviceCategory || 'Desktop / Laptop',
+      installationLocation: params.installationLocation || '',
+      assetCondition: params.assetCondition || 'Good',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveClinicAssetInFirestore(newAsset);
+    if (!ok) throw new Error('Failed to save IT asset in Firestore.');
+    setClinicAssets((prev) => [newAsset, ...prev.filter((a) => a.id !== assetId)]);
+    await logAction('IT_ASSET_REGISTERED', 'itInfrastructure', `Registered IT asset ${newAsset.assetCode} (${newAsset.name}) for branch ${newAsset.branchId}`, currentUser?.name, { targetId: newAsset.id });
+    return newAsset;
+  }, [currentUser, logAction]);
+
+  const updateItAsset: DataContextType['updateItAsset'] = useCallback(async (id, updates) => {
+    assertOnlineForLiveWrite('update IT asset');
+    const existing = clinicAssets.find((a) => a.id === id);
+    if (!existing) throw new Error(`Asset ID ${id} not found.`);
+    const updated: ClinicAssetRecord = {
+      ...existing,
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveClinicAssetInFirestore(updated);
+    if (!ok) throw new Error('Failed to update IT asset in Firestore.');
+    setClinicAssets((prev) => prev.map((a) => (a.id === id ? updated : a)));
+    await logAction('IT_ASSET_UPDATED', 'itInfrastructure', `Updated IT asset ${updated.assetCode} (${updated.name})`, currentUser?.name, { targetId: updated.id });
+    return updated;
+  }, [clinicAssets, currentUser, logAction]);
+
+  const registerSoftwareLicense: DataContextType['registerSoftwareLicense'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('register software license');
+    const licenseId = `lic_${Date.now()}`;
+    const licenseCode = `LIC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const masked = maskLicenseKey(params.maskedLicenseKey || 'ABCD-1234-WXYZ');
+    const fp = await computeLicenseKeyFingerprintSha256(params.maskedLicenseKey || 'ABCD-1234-WXYZ');
+    const newLicense: SoftwareLicenseRecord = {
+      id: licenseId,
+      licenseCode,
+      softwareName: params.softwareName,
+      vendorName: params.vendorName,
+      licenseType: params.licenseType,
+      maskedLicenseKey: masked,
+      keyFingerprintSha256: fp,
+      vaultStorageReference: params.vaultStorageReference || '',
+      permittedSeats: params.permittedSeats || 1,
+      usedSeats: params.usedSeats || 0,
+      assignedAssetIds: params.assignedAssetIds || [],
+      assignedAssetCodes: params.assignedAssetCodes || [],
+      assignedDepartments: params.assignedDepartments || [],
+      branchId: params.branchId,
+      startDate: params.startDate || getClinicToday(),
+      expiryDate: params.expiryDate || getClinicToday(),
+      renewalStatus: 'Active',
+      verificationStatus: 'Pending Admin Verification',
+      renewalCostPaise: params.renewalCostPaise || 0,
+      renewalHistory: [],
+      acknowledgementHistory: [],
+      notes: params.notes || '',
+      createdByUid: currentUser?.uid || 'system',
+      createdByName: currentUser?.name || 'System',
+      createdAt: new Date().toISOString(),
+      updatedByUid: currentUser?.uid || 'system',
+      updatedByName: currentUser?.name || 'System',
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveSoftwareLicenseAtomicInFirestore(newLicense, true);
+    if (!ok) throw new Error('Failed to save software license in Firestore.');
+    setSoftwareLicensesRaw((prev) => [newLicense, ...prev]);
+    await logAction('SOFTWARE_LICENSE_REGISTERED', 'itInfrastructure', `Registered software license ${newLicense.licenseCode} (${newLicense.softwareName})`, currentUser?.name, { targetId: newLicense.id });
+    return newLicense;
+  }, [currentUser, logAction]);
+
+  const verifySoftwareLicense: DataContextType['verifySoftwareLicense'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('verify software license');
+    if (currentUser?.role !== 'Admin') throw new Error('Only Admin can verify software licenses.');
+    const existing = softwareLicensesRaw.find((l) => l.id === params.licenseId);
+    if (!existing) throw new Error(`License ID ${params.licenseId} not found.`);
+    const updated: SoftwareLicenseRecord = {
+      ...existing,
+      verificationStatus: params.verified ? 'Verified' : 'Needs Review',
+      verifiedByUid: currentUser?.uid || 'system',
+      verifiedByName: currentUser?.name || 'System',
+      verifiedAt: new Date().toISOString(),
+      updatedByUid: currentUser?.uid || 'system',
+      updatedByName: currentUser?.name || 'System',
+      updatedAt: new Date().toISOString(),
+    };
+    if (params.notes) {
+      updated.acknowledgementHistory = [
+        ...existing.acknowledgementHistory,
+        {
+          id: `ack_${Date.now()}`,
+          acknowledgedByUid: currentUser?.uid || 'system',
+          acknowledgedByName: currentUser?.name || 'System',
+          acknowledgedAt: new Date().toISOString(),
+          statusAtAck: updated.verificationStatus,
+          notes: params.notes,
+        },
+      ];
+    }
+    const ok = await saveSoftwareLicenseAtomicInFirestore(updated, false);
+    if (!ok) throw new Error('Failed to update software license verification.');
+    setSoftwareLicensesRaw((prev) => prev.map((l) => (l.id === params.licenseId ? updated : l)));
+    await logAction('SOFTWARE_LICENSE_VERIFIED', 'itInfrastructure', `Verified software license ${updated.licenseCode} as ${updated.verificationStatus}`, currentUser?.name, { targetId: updated.id });
+  }, [softwareLicensesRaw, currentUser, logAction]);
+
+  const renewSoftwareLicense: DataContextType['renewSoftwareLicense'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('renew software license');
+    if (currentUser?.role !== 'Admin' && !currentUser?.itAuthorized) throw new Error('Permission denied.');
+    const existing = softwareLicensesRaw.find((l) => l.id === params.licenseId);
+    if (!existing) throw new Error(`License ID ${params.licenseId} not found.`);
+    const renewalEntry = {
+      id: `ren_${Date.now()}`,
+      previousExpiryDate: existing.expiryDate,
+      newExpiryDate: params.newExpiryDate,
+      previousPermittedSeats: existing.permittedSeats,
+      newPermittedSeats: params.newPermittedSeats,
+      renewalCostPaise: params.renewalCostPaise,
+      vendorReferenceNumber: params.vendorReferenceNumber || '',
+      notes: params.notes || '',
+      recordedByUid: currentUser?.uid || 'system',
+      recordedByName: currentUser?.name || 'System',
+      recordedAt: new Date().toISOString(),
+    };
+    const updated: SoftwareLicenseRecord = {
+      ...existing,
+      expiryDate: params.newExpiryDate,
+      permittedSeats: params.newPermittedSeats,
+      renewalStatus: 'Renewed',
+      renewalCostPaise: params.renewalCostPaise,
+      renewalHistory: [...existing.renewalHistory, renewalEntry],
+      updatedByUid: currentUser?.uid || 'system',
+      updatedByName: currentUser?.name || 'System',
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveSoftwareLicenseAtomicInFirestore(updated, false);
+    if (!ok) throw new Error('Failed to record software license renewal.');
+    setSoftwareLicensesRaw((prev) => prev.map((l) => (l.id === params.licenseId ? updated : l)));
+    await logAction('SOFTWARE_LICENSE_RENEWED', 'itInfrastructure', `Renewed software license ${updated.licenseCode} to ${params.newExpiryDate}`, currentUser?.name, { targetId: updated.id });
+  }, [softwareLicensesRaw, currentUser, logAction]);
+
+  const acknowledgeLicenseAlert: DataContextType['acknowledgeLicenseAlert'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('acknowledge license alert');
+    const existing = softwareLicensesRaw.find((l) => l.id === params.licenseId);
+    if (!existing) throw new Error(`License ID ${params.licenseId} not found.`);
+    const ackEntry = {
+      id: `ack_${Date.now()}`,
+      acknowledgedByUid: currentUser?.uid || 'system',
+      acknowledgedByName: currentUser?.name || 'System',
+      acknowledgedAt: new Date().toISOString(),
+      statusAtAck: existing.renewalStatus,
+      notes: params.notes,
+    };
+    const updated: SoftwareLicenseRecord = {
+      ...existing,
+      acknowledgementHistory: [...existing.acknowledgementHistory, ackEntry],
+      updatedByUid: currentUser?.uid || 'system',
+      updatedByName: currentUser?.name || 'System',
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveSoftwareLicenseAtomicInFirestore(updated, false);
+    if (!ok) throw new Error('Failed to save license acknowledgment.');
+    setSoftwareLicensesRaw((prev) => prev.map((l) => (l.id === params.licenseId ? updated : l)));
+    await logAction('LICENSE_ALERT_ACKNOWLEDGED', 'itInfrastructure', `Acknowledged alert for license ${updated.licenseCode}: ${params.notes}`, currentUser?.name, { targetId: updated.id });
+  }, [softwareLicensesRaw, currentUser, logAction]);
+
+  const renewAssetWarranty: DataContextType['renewAssetWarranty'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('renew asset warranty');
+    if (currentUser?.role !== 'Admin' && !currentUser?.itAuthorized) throw new Error('Permission denied.');
+    const existing = clinicAssets.find((a) => a.id === params.assetId);
+    if (!existing) throw new Error(`Asset ID ${params.assetId} not found.`);
+    const entry = {
+      id: `wren_${Date.now()}`,
+      previousWarrantyEndDate: existing.warrantyEndDate || getClinicToday(),
+      newWarrantyEndDate: params.newWarrantyEndDate,
+      providerName: params.providerName,
+      costPaise: params.costPaise,
+      notes: params.notes || '',
+      recordedByUid: currentUser?.uid || 'system',
+      recordedByName: currentUser?.name || 'System',
+      recordedAt: new Date().toISOString(),
+    };
+    const updated: ClinicAssetRecord = {
+      ...existing,
+      warrantyEndDate: params.newWarrantyEndDate,
+      warrantyRenewalHistory: [...(existing.warrantyRenewalHistory || []), entry],
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveClinicAssetInFirestore(updated);
+    if (!ok) throw new Error('Failed to update asset warranty in Firestore.');
+    setClinicAssets((prev) => prev.map((a) => (a.id === params.assetId ? updated : a)));
+    await logAction('ASSET_WARRANTY_RENEWED', 'itInfrastructure', `Renewed warranty for asset ${updated.assetCode} to ${params.newWarrantyEndDate}`, currentUser?.name, { targetId: updated.id });
+  }, [clinicAssets, currentUser, logAction]);
+
+  const acknowledgeWarrantyAlert: DataContextType['acknowledgeWarrantyAlert'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('acknowledge warranty alert');
+    const existing = clinicAssets.find((a) => a.id === params.assetId);
+    if (!existing) throw new Error(`Asset ID ${params.assetId} not found.`);
+    const updated: ClinicAssetRecord = {
+      ...existing,
+      warrantyAcknowledgedByUid: currentUser?.uid || 'system',
+      warrantyAcknowledgedByName: currentUser?.name || 'System',
+      warrantyAcknowledgedAt: new Date().toISOString(),
+      warrantyAcknowledgeNotes: params.notes,
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveClinicAssetInFirestore(updated);
+    if (!ok) throw new Error('Failed to save warranty acknowledgment.');
+    setClinicAssets((prev) => prev.map((a) => (a.id === params.assetId ? updated : a)));
+    await logAction('WARRANTY_ALERT_ACKNOWLEDGED', 'itInfrastructure', `Acknowledged warranty alert for asset ${updated.assetCode}: ${params.notes}`, currentUser?.name, { targetId: updated.id });
+  }, [clinicAssets, currentUser, logAction]);
+
+  const saveItPolicy: DataContextType['saveItPolicy'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('save IT policy');
+    if (currentUser?.role !== 'Admin') throw new Error('Only Admin can configure IT governance policies.');
+    const policyId = `policy_${params.branchId}`;
+    const policy: ItGovernancePolicyConfig = {
+      id: policyId,
+      branchId: params.branchId,
+      reminderIntervalsDays: params.reminderIntervalsDays || [60, 30, 14, 7],
+      defaultTicketSlaHours: params.defaultTicketSlaHours || 24,
+      updatedByUid: currentUser?.uid || 'system',
+      updatedByName: currentUser?.name || 'System',
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveItGovernancePolicyInFirestore(policy);
+    if (!ok) throw new Error('Failed to save IT governance policy.');
+    setItGovernancePoliciesRaw((prev) => [policy, ...prev.filter((p) => p.branchId !== params.branchId)]);
+    await logAction('IT_POLICY_SAVED', 'itInfrastructure', `Saved IT governance policy for branch ${params.branchId}`, currentUser?.name, { targetId: policyId });
+  }, [currentUser, logAction]);
+
+  const submitItTicket: DataContextType['submitItTicket'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('submit IT ticket');
+    assertNoClinicalPiiInItText(`${params.subject} ${params.description}`, 'Ticket Content');
+    const ticketId = `tic_${Date.now()}`;
+    const ticketCode = `ITS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const policy = itGovernancePoliciesRaw.find((p) => p.branchId === params.branchId) || { defaultTicketSlaHours: 24 };
+    const slaMs = Date.now() + (policy.defaultTicketSlaHours || 24) * 3600000;
+    const ticket: ItSupportTicketRecord = {
+      id: ticketId,
+      ticketCode,
+      category: params.category,
+      priority: params.priority,
+      subject: params.subject,
+      description: params.description,
+      branchId: params.branchId,
+      department: params.department,
+      linkedAssetId: params.linkedAssetId,
+      requesterUid: currentUser?.uid || 'system',
+      requesterName: currentUser?.name || 'System',
+      requesterRole: currentUser?.role || 'Doctor',
+      status: 'Open',
+      slaDueAt: new Date(slaMs).toISOString(),
+      statusHistory: [
+        {
+          id: `sh_${Date.now()}`,
+          status: 'Open',
+          changedByUid: currentUser?.uid || 'system',
+          changedByName: currentUser?.name || 'System',
+          changedByRole: currentUser?.role || 'Doctor',
+          changedAt: new Date().toISOString(),
+          note: 'Ticket submitted',
+        },
+      ],
+      internalWorkNotes: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveItSupportTicketAtomicInFirestore(ticket, true);
+    if (!ok) throw new Error('Failed to submit IT ticket.');
+    setItSupportTicketsRaw((prev) => [ticket, ...prev]);
+    await logAction('IT_TICKET_SUBMITTED', 'itInfrastructure', `Submitted IT support ticket ${ticket.ticketCode} (${ticket.subject})`, currentUser?.name, { targetId: ticket.id });
+    return ticket;
+  }, [itGovernancePoliciesRaw, currentUser, logAction]);
+
+  const assignItTicket: DataContextType['assignItTicket'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('assign IT ticket');
+    if (currentUser?.role !== 'Admin' && !currentUser?.itAuthorized) throw new Error('Permission denied.');
+    const existing = itSupportTicketsRaw.find((t) => t.id === params.ticketId);
+    if (!existing) throw new Error(`Ticket ID ${params.ticketId} not found.`);
+    const updated: ItSupportTicketRecord = {
+      ...existing,
+      assignedToUid: params.assignedToUid,
+      assignedToName: params.assignedToName,
+      status: 'Assigned',
+      statusHistory: [
+        ...existing.statusHistory,
+        {
+          id: `sh_${Date.now()}`,
+          status: 'Assigned',
+          changedByUid: currentUser?.uid || 'system',
+          changedByName: currentUser?.name || 'System',
+          changedByRole: currentUser?.role || 'Doctor',
+          changedAt: new Date().toISOString(),
+          note: `Assigned to ${params.assignedToName}`,
+        },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveItSupportTicketAtomicInFirestore(updated, false);
+    if (!ok) throw new Error('Failed to assign IT ticket.');
+    setItSupportTicketsRaw((prev) => prev.map((t) => (t.id === params.ticketId ? updated : t)));
+    await logAction('IT_TICKET_ASSIGNED', 'itInfrastructure', `Assigned IT ticket ${updated.ticketCode} to ${params.assignedToName}`, currentUser?.name, { targetId: updated.id });
+  }, [itSupportTicketsRaw, currentUser, logAction]);
+
+  const transitionItTicket: DataContextType['transitionItTicket'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('transition IT ticket');
+    const existing = itSupportTicketsRaw.find((t) => t.id === params.ticketId);
+    if (!existing) throw new Error(`Ticket ID ${params.ticketId} not found.`);
+    const isItStaff = currentUser?.role === 'Admin' || Boolean(currentUser?.itAuthorized);
+    if (!isItStaff && existing.requesterUid !== currentUser?.uid) throw new Error('Permission denied.');
+    const nowIso = new Date().toISOString();
+    const updated: ItSupportTicketRecord = {
+      ...existing,
+      status: params.newStatus,
+      resolutionDetails: params.resolutionDetails || existing.resolutionDetails,
+      statusHistory: [
+        ...existing.statusHistory,
+        {
+          id: `sh_${Date.now()}`,
+          status: params.newStatus,
+          changedByUid: currentUser?.uid || 'system',
+          changedByName: currentUser?.name || 'System',
+          changedByRole: currentUser?.role || 'Doctor',
+          changedAt: nowIso,
+          note: params.note || `Status changed to ${params.newStatus}`,
+        },
+      ],
+      updatedAt: nowIso,
+    };
+    if (params.newStatus === 'Resolved') {
+      updated.resolvedByUid = currentUser?.uid;
+      updated.resolvedByName = currentUser?.name;
+      updated.resolvedAt = nowIso;
+    } else if (params.newStatus === 'Closed') {
+      updated.closedByUid = currentUser?.uid;
+      updated.closedByName = currentUser?.name;
+      updated.closedAt = nowIso;
+    }
+    const ok = await saveItSupportTicketAtomicInFirestore(updated, false);
+    if (!ok) throw new Error('Failed to transition IT ticket status.');
+    setItSupportTicketsRaw((prev) => prev.map((t) => (t.id === params.ticketId ? updated : t)));
+    await logAction('IT_TICKET_TRANSITIONED', 'itInfrastructure', `Transitioned IT ticket ${updated.ticketCode} to ${params.newStatus}`, currentUser?.name, { targetId: updated.id });
+  }, [itSupportTicketsRaw, currentUser, logAction]);
+
+  const addItWorkNote: DataContextType['addItWorkNote'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('add IT work note');
+    const isItStaff = currentUser?.role === 'Admin' || Boolean(currentUser?.itAuthorized);
+    if (!isItStaff) throw new Error('Only IT authorized staff can add internal work notes.');
+    assertNoClinicalPiiInItText(params.note, 'Work Note');
+    const existing = itSupportTicketsRaw.find((t) => t.id === params.ticketId);
+    if (!existing) throw new Error(`Ticket ID ${params.ticketId} not found.`);
+    const workNote = {
+      id: `wn_${Date.now()}`,
+      authorUid: currentUser?.uid || 'system',
+      authorName: currentUser?.name || 'System',
+      authorRole: currentUser?.role || 'Doctor',
+      createdAt: new Date().toISOString(),
+      note: params.note,
+    };
+    const updated: ItSupportTicketRecord = {
+      ...existing,
+      internalWorkNotes: [...existing.internalWorkNotes, workNote],
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await saveItSupportTicketAtomicInFirestore(updated, false);
+    if (!ok) throw new Error('Failed to save IT work note.');
+    setItSupportTicketsRaw((prev) => prev.map((t) => (t.id === params.ticketId ? updated : t)));
+    await logAction('IT_WORK_NOTE_ADDED', 'itInfrastructure', `Added internal IT work note to ticket ${updated.ticketCode}`, currentUser?.name, { targetId: updated.id });
+  }, [itSupportTicketsRaw, currentUser, logAction]);
+
+  const assignItDevice: DataContextType['assignItDevice'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('assign IT device');
+    if (currentUser?.role !== 'Admin' && !currentUser?.itAuthorized) throw new Error('Permission denied.');
+    const asset = clinicAssets.find((a) => a.id === params.assetId);
+    if (!asset) throw new Error(`Asset ID ${params.assetId} not found.`);
+    if (asset.activeAssignmentId) throw new Error(`Asset ${asset.assetCode} is already assigned.`);
+    const assignmentId = `asn_${Date.now()}`;
+    const assignmentCode = `ASN-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const assignment: ItDeviceAssignmentRecord = {
+      id: assignmentId,
+      assignmentCode,
+      assetId: asset.id,
+      assetCode: asset.assetCode,
+      assetName: asset.name,
+      itDeviceCategory: asset.itDeviceCategory || 'Desktop / Laptop',
+      branchId: asset.branchId,
+      department: params.department,
+      assignedToStaffId: params.assignedToStaffId,
+      assignedToName: params.assignedToName,
+      assignedDate: getClinicToday(),
+      expectedReturnDate: params.expectedReturnDate,
+      conditionAtIssue: params.conditionAtIssue || asset.assetCondition || 'Good',
+      assignmentNotes: params.assignmentNotes || '',
+      status: 'Active',
+      transferHistory: [],
+      assignedByUid: currentUser?.uid || 'system',
+      assignedByName: currentUser?.name || 'System',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const updatedAsset: ClinicAssetRecord = {
+      ...asset,
+      activeAssignmentId: assignmentId,
+      assignedStaffUid: params.assignedToStaffId,
+      assignedStaffName: params.assignedToName,
+      assetCondition: params.conditionAtIssue || asset.assetCondition,
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await assignItDeviceAtomicInFirestore({ assignment, updatedAsset });
+    if (!ok) throw new Error('Failed to assign IT device atomically.');
+    setItDeviceAssignmentsRaw((prev) => [assignment, ...prev]);
+    setClinicAssets((prev) => prev.map((a) => (a.id === asset.id ? updatedAsset : a)));
+    await logAction('IT_DEVICE_ASSIGNED', 'itInfrastructure', `Assigned IT device ${assignment.assetCode} to ${params.assignedToName}`, currentUser?.name, { targetId: assignmentId });
+  }, [clinicAssets, currentUser, logAction]);
+
+  const returnItDevice: DataContextType['returnItDevice'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('return IT device');
+    if (currentUser?.role !== 'Admin' && !currentUser?.itAuthorized) throw new Error('Permission denied.');
+    const assignment = itDeviceAssignmentsRaw.find((a) => a.id === params.assignmentId);
+    if (!assignment) throw new Error(`Assignment ID ${params.assignmentId} not found.`);
+    if (assignment.status !== 'Active') throw new Error('Device assignment is not active.');
+    const asset = clinicAssets.find((a) => a.id === assignment.assetId);
+    if (!asset) throw new Error('Asset not found.');
+    const updatedAsn: ItDeviceAssignmentRecord = {
+      ...assignment,
+      status: 'Returned',
+      returnedDate: getClinicToday(),
+      conditionAtReturn: params.conditionAtReturn,
+      returnNotes: params.returnNotes || '',
+      returnReceivedByUid: currentUser?.uid || 'system',
+      returnReceivedByName: currentUser?.name || 'System',
+      updatedAt: new Date().toISOString(),
+    };
+    const updatedAsset: ClinicAssetRecord = {
+      ...asset,
+      activeAssignmentId: undefined,
+      assignedStaffUid: undefined,
+      assignedStaffName: undefined,
+      assetCondition: params.conditionAtReturn,
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await returnItDeviceAtomicInFirestore({ updatedAssignment: updatedAsn, updatedAsset });
+    if (!ok) throw new Error('Failed to return IT device.');
+    setItDeviceAssignmentsRaw((prev) => prev.map((a) => (a.id === params.assignmentId ? updatedAsn : a)));
+    setClinicAssets((prev) => prev.map((a) => (a.id === assignment.assetId ? updatedAsset : a)));
+    await logAction('IT_DEVICE_RETURNED', 'itInfrastructure', `Returned IT device ${updatedAsn.assetCode}`, currentUser?.name, { targetId: updatedAsn.id });
+  }, [itDeviceAssignmentsRaw, clinicAssets, currentUser, logAction]);
+
+  const transferItDevice: DataContextType['transferItDevice'] = useCallback(async (params) => {
+    assertOnlineForLiveWrite('transfer IT device');
+    if (currentUser?.role !== 'Admin' && !currentUser?.itAuthorized) throw new Error('Permission denied.');
+    const oldAsn = itDeviceAssignmentsRaw.find((a) => a.id === params.assignmentId);
+    if (!oldAsn) throw new Error(`Assignment ID ${params.assignmentId} not found.`);
+    if (oldAsn.status !== 'Active') throw new Error('Only active assignments can be transferred.');
+    const asset = clinicAssets.find((a) => a.id === oldAsn.assetId);
+    if (!asset) throw new Error('Asset not found.');
+
+    const newAsnId = `asn_${Date.now()}`;
+    const newAsnCode = `ASN-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const closedAsn: ItDeviceAssignmentRecord = {
+      ...oldAsn,
+      status: 'Transferred',
+      transferredToAssignmentId: newAsnId,
+      updatedAt: new Date().toISOString(),
+    };
+    const newAsn: ItDeviceAssignmentRecord = {
+      id: newAsnId,
+      assignmentCode: newAsnCode,
+      assetId: asset.id,
+      assetCode: asset.assetCode,
+      assetName: asset.name,
+      itDeviceCategory: asset.itDeviceCategory,
+      branchId: params.newBranchId,
+      department: params.newDepartment,
+      assignedToStaffId: params.newStaffId || '',
+      assignedToName: params.newStaffName,
+      assignedDate: getClinicToday(),
+      conditionAtIssue: oldAsn.conditionAtIssue,
+      status: 'Active',
+      previousAssignmentId: oldAsn.id,
+      transferHistory: [
+        {
+          id: `tr_${Date.now()}`,
+          fromStaffUid: oldAsn.assignedToStaffId,
+          fromStaffName: oldAsn.assignedToName,
+          toStaffUid: params.newStaffId,
+          toStaffName: params.newStaffName,
+          fromBranchId: oldAsn.branchId,
+          toBranchId: params.newBranchId,
+          fromDepartment: oldAsn.department,
+          toDepartment: params.newDepartment,
+          reason: params.reason,
+          transferredByUid: currentUser?.uid || 'system',
+          transferredByName: currentUser?.name || 'System',
+          transferredAt: new Date().toISOString(),
+        },
+      ],
+      assignedByUid: currentUser?.uid || 'system',
+      assignedByName: currentUser?.name || 'System',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const updatedAsset: ClinicAssetRecord = {
+      ...asset,
+      branchId: params.newBranchId,
+      department: params.newDepartment,
+      activeAssignmentId: newAsnId,
+      assignedStaffUid: params.newStaffId,
+      assignedStaffName: params.newStaffName,
+      updatedAt: new Date().toISOString(),
+    };
+    const ok = await transferItDeviceAtomicInFirestore({ closedAssignment: closedAsn, newAssignment: newAsn, updatedAsset });
+    if (!ok) throw new Error('Failed to transfer IT device.');
+    setItDeviceAssignmentsRaw((prev) => [newAsn, ...prev.map((a) => (a.id === oldAsn.id ? closedAsn : a))]);
+    setClinicAssets((prev) => prev.map((a) => (a.id === asset.id ? updatedAsset : a)));
+    await logAction('IT_DEVICE_TRANSFERRED', 'itInfrastructure', `Transferred IT device ${newAsn.assetCode} to ${params.newStaffName}`, currentUser?.name, { targetId: newAsnId });
+  }, [itDeviceAssignmentsRaw, clinicAssets, currentUser, logAction]);
+
+  const runItExpiryReminders: DataContextType['runItExpiryReminders'] = useCallback(async (branchId) => {
+    assertOnlineForLiveWrite('run IT expiry reminders');
+    if (currentUser?.role !== 'Admin' && !currentUser?.itAuthorized) throw new Error('Permission denied.');
+    const today = getClinicToday();
+    const policy = itGovernancePoliciesRaw.find((p) => p.branchId === branchId) || { reminderIntervalsDays: [60, 30, 14, 7] };
+    let dispatchedCount = 0;
+
+    for (const asset of clinicAssets) {
+      if (asset.branchId !== branchId || !asset.warrantyEndDate) continue;
+      const evalRes = evaluateDateExpiryState(asset.warrantyEndDate, today, policy.reminderIntervalsDays);
+      if (evalRes.isExpiringSoon || evalRes.isExpired) {
+        const dedupKey = `warranty_${asset.id}_${asset.warrantyEndDate}`;
+        const existingLog = itReminderDispatchesRaw.find((l) => l.dedupKey === dedupKey);
+        if (!existingLog) {
+          const logRecord: ItReminderDispatchLog = {
+            id: `rd_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            dedupKey,
+            targetType: 'Warranty',
+            targetId: asset.id,
+            targetCode: asset.assetCode,
+            branchId,
+            thresholdDays: evalRes.daysRemaining,
+            expiryDate: asset.warrantyEndDate,
+            dispatchedByUid: currentUser?.uid || 'system',
+            dispatchedAt: new Date().toISOString(),
+          };
+          await recordItReminderDispatchAtomicInFirestore(logRecord);
+          setItReminderDispatchesRaw((prev) => [logRecord, ...prev]);
+          dispatchedCount += 1;
+        }
+      }
+    }
+
+    for (const lic of softwareLicensesRaw) {
+      if (lic.branchId !== branchId || lic.renewalStatus === 'Cancelled') continue;
+      const evalRes = evaluateDateExpiryState(lic.expiryDate, today, policy.reminderIntervalsDays);
+      if (evalRes.isExpiringSoon || evalRes.isExpired) {
+        const dedupKey = `license_${lic.id}_${lic.expiryDate}`;
+        const existingLog = itReminderDispatchesRaw.find((l) => l.dedupKey === dedupKey);
+        if (!existingLog) {
+          const logRecord: ItReminderDispatchLog = {
+            id: `rd_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            dedupKey,
+            targetType: 'License',
+            targetId: lic.id,
+            targetCode: lic.licenseCode,
+            branchId,
+            thresholdDays: evalRes.daysRemaining,
+            expiryDate: lic.expiryDate,
+            dispatchedByUid: currentUser?.uid || 'system',
+            dispatchedAt: new Date().toISOString(),
+          };
+          await recordItReminderDispatchAtomicInFirestore(logRecord);
+          setItReminderDispatchesRaw((prev) => [logRecord, ...prev]);
+          dispatchedCount += 1;
+        }
+      }
+    }
+
+    await logAction('IT_REMINDERS_RUN', 'itInfrastructure', `Dispatched ${dispatchedCount} IT expiry reminder alerts for branch ${branchId}`, currentUser?.name);
+    return dispatchedCount;
+  }, [clinicAssets, softwareLicensesRaw, itGovernancePoliciesRaw, itReminderDispatchesRaw, currentUser, logAction]);
+
+  const getItDashboardMetrics: DataContextType['getItDashboardMetrics'] = useCallback((branchId) => {
+    return computeItInfrastructureDashboardSummary(
+      branchId || activeBranchId,
+      clinicAssets,
+      softwareLicensesRaw,
+      itSupportTicketsRaw,
+      itDeviceAssignmentsRaw,
+      itGovernancePoliciesRaw
+    );
+  }, [activeBranchId, clinicAssets, softwareLicensesRaw, itSupportTicketsRaw, itDeviceAssignmentsRaw, itGovernancePoliciesRaw]);
+
   const addConsultation = async (
     data: Omit<Consultation, 'id' | 'date'> & {
       idempotencyKey?: string;
@@ -37148,6 +39954,70 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         recordVendorPerformanceObservation,
         getVendorPerformanceSummaries,
         getProcurementDashboardMetrics,
+        cashRegisterSessions,
+        paymentReconciliations,
+        receivableFollowUps,
+        financialAdjustments,
+        openCashSession,
+        depositCashSession,
+        handoverCashSession,
+        closeCashSession,
+        reviewCashSessionVariance,
+        createPaymentReconciliation,
+        resolvePaymentReconciliationException,
+        finalizePaymentReconciliation,
+        collectReceivablePayment,
+        recordReceivableFollowUp,
+        recordSupplierReconciliationPayment,
+        recordFinancialAdjustment,
+        getFinancialOperationsReport,
+        getBranchReceivablesSummary,
+        getBranchSupplierPayablesSummary,
+        compensationStructures,
+        payrollPolicies,
+        payrollPeriods,
+        payrollRuns,
+        payrollCorrections,
+        employeePayslips,
+        employmentProfileDirectory,
+        updateStaffEmploymentProfile,
+        savePayrollPolicy,
+        reviseStaffCompensation,
+        previewStaffPeriodAttendance,
+        createPayrollPeriod,
+        generatePayrollRun,
+        recalculatePayrollRun,
+        submitPayrollRun,
+        reviewPayrollRun,
+        cancelPayrollRun,
+        createPayrollCorrection,
+        generateEmployeePayslip,
+        downloadEmployeePayslip,
+        recordPayrollPayment,
+        getHrPayrollDashboardMetrics,
+        softwareLicenses,
+        itGovernancePolicies,
+        itSupportTickets,
+        itDeviceAssignments,
+        itReminderDispatches,
+        registerItAsset,
+        updateItAsset,
+        registerSoftwareLicense,
+        verifySoftwareLicense,
+        renewSoftwareLicense,
+        acknowledgeLicenseAlert,
+        renewAssetWarranty,
+        acknowledgeWarrantyAlert,
+        saveItPolicy,
+        submitItTicket,
+        assignItTicket,
+        transitionItTicket,
+        addItWorkNote,
+        assignItDevice,
+        returnItDevice,
+        transferItDevice,
+        runItExpiryReminders,
+        getItDashboardMetrics,
       }}
     >
       {children}

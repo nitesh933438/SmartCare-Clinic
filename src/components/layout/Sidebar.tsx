@@ -42,6 +42,9 @@ import {
   ShieldCheck,
   Scale,
   ShoppingCart,
+  Landmark,
+  Briefcase,
+  Server,
 } from 'lucide-react';
 
 export type NavModule =
@@ -79,6 +82,9 @@ export type NavModule =
   | 'qualityManagement'
   | 'legalDocuments'
   | 'procurement'
+  | 'financialOperations'
+  | 'hrPayroll'
+  | 'itInfrastructure'
   | 'staffRoles'
   | 'auditLogs'
   | 'settings';
@@ -141,6 +147,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'qualityManagement', label: t.nav.qualityManagement, icon: ShieldCheck },
     { id: 'legalDocuments', label: t.nav.legalDocuments, icon: Scale },
     { id: 'procurement', label: t.nav.procurement, icon: ShoppingCart },
+    { id: 'financialOperations', label: t.nav.financialOperations, icon: Landmark },
+    { id: 'hrPayroll', label: t.nav.hrPayroll, icon: Briefcase },
+    { id: 'itInfrastructure', label: t.nav.itInfrastructure, icon: Server },
     { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },

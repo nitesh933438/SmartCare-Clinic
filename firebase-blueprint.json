@@ -2521,6 +2521,16 @@
         "nextCalibrationDueDate": { "type": "string", "maxLength": 32 },
         "calibrationResult": { "type": "string", "enum": ["Passed", "Failed", "Pending"] },
         "calibrationVerifierName": { "type": "string", "maxLength": 128 },
+        "isItAsset": { "type": "boolean" },
+        "itDeviceCategory": { "type": "string", "enum": ["Desktop / Laptop", "Printer / Scanner", "Network Equipment", "Power Backup / UPS", "CCTV & Access Control", "Tablet & Mobile", "Other IT Equipment"] },
+        "installationLocation": { "type": "string", "maxLength": 160 },
+        "assetCondition": { "type": "string", "enum": ["Excellent", "Good", "Fair", "Needs Attention", "Damaged"] },
+        "activeAssignmentId": { "type": "string", "maxLength": 128 },
+        "warrantyAcknowledgedByUid": { "type": "string", "maxLength": 128 },
+        "warrantyAcknowledgedByName": { "type": "string", "maxLength": 128 },
+        "warrantyAcknowledgedAt": { "type": "string", "maxLength": 64 },
+        "warrantyAcknowledgeNotes": { "type": "string", "maxLength": 500 },
+        "warrantyRenewalHistory": { "type": "array" },
         "notes": { "type": "string", "maxLength": 1000 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
@@ -3609,6 +3619,507 @@
         "recordedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "observationCode", "branchId", "supplierId", "supplierName", "observationType", "outcome", "factualNotes", "recordedByUid", "recordedByName", "recordedAt"]
+    },
+    "CashRegisterSession": {
+      "title": "CashRegisterSession",
+      "description": "Branch-wise daily cash register sessions with handovers, deposits, expected vs counted closing, variance review, and immutable closed lock",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "sessionCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "registerName": { "type": "string", "maxLength": 128 },
+        "sessionDate": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["Open", "Pending Review", "Closed"] },
+        "immutableClosed": { "type": "boolean" },
+        "openedByUid": { "type": "string", "maxLength": 128 },
+        "openedByName": { "type": "string", "maxLength": 128 },
+        "openedByRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "openedAt": { "type": "string", "maxLength": 64 },
+        "activeCashierUid": { "type": "string", "maxLength": 128 },
+        "activeCashierName": { "type": "string", "maxLength": 128 },
+        "authorizedCashierUids": { "type": "array" },
+        "openingBalancePaise": { "type": "integer" },
+        "cashReceiptsPaise": { "type": "integer" },
+        "cashRefundsPaise": { "type": "integer" },
+        "authorizedCashExpensesPaise": { "type": "integer" },
+        "bankDepositsPaise": { "type": "integer" },
+        "expectedClosingPaise": { "type": "integer" },
+        "countedClosingPaise": { "type": "integer" },
+        "variancePaise": { "type": "integer" },
+        "varianceType": { "type": "string", "enum": ["Matched", "Surplus", "Shortage"] },
+        "varianceThresholdPaise": { "type": "integer" },
+        "isSignificantVariance": { "type": "boolean" },
+        "varianceExplanation": { "type": "string", "maxLength": 1000 },
+        "varianceReviewStatus": { "type": "string", "enum": ["Not Required", "Pending Review", "Reviewed - Approved", "Reviewed - Flagged"] },
+        "varianceReviewedByUid": { "type": "string", "maxLength": 128 },
+        "varianceReviewedByName": { "type": "string", "maxLength": 128 },
+        "varianceReviewedAt": { "type": "string", "maxLength": 64 },
+        "varianceReviewNotes": { "type": "string", "maxLength": 1000 },
+        "closedByUid": { "type": "string", "maxLength": 128 },
+        "closedByName": { "type": "string", "maxLength": 128 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "handovers": { "type": "array" },
+        "deposits": { "type": "array" },
+        "neverSilentlyAdjustedNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "sessionCode", "branchId", "registerName", "sessionDate", "status", "immutableClosed", "openedByUid", "openedByName", "activeCashierUid", "openingBalancePaise", "expectedClosingPaise", "varianceThresholdPaise", "varianceReviewStatus", "neverSilentlyAdjustedNotice", "createdAt", "updatedAt"]
+    },
+    "PaymentReconciliationRecord": {
+      "title": "PaymentReconciliationRecord",
+      "description": "Manual payment settlement reconciliation comparing recorded system receipts against manually entered settlement totals with exception tracking and immutable finalization",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "reconciliationCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "reconciliationDate": { "type": "string", "maxLength": 10 },
+        "periodStart": { "type": "string", "maxLength": 10 },
+        "periodEnd": { "type": "string", "maxLength": 10 },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "UPI", "Card", "Bank Transfer", "Other"] },
+        "status": { "type": "string", "enum": ["Draft", "In Review", "Exceptions Flagged", "Finalized"] },
+        "immutableFinalized": { "type": "boolean" },
+        "manualEntryOnlyNotice": { "type": "boolean" },
+        "systemRecordedCount": { "type": "integer" },
+        "systemGrossPaise": { "type": "integer" },
+        "systemRefundsPaise": { "type": "integer" },
+        "systemNetPaise": { "type": "integer" },
+        "enteredSettlementPaise": { "type": "integer" },
+        "discrepancyPaise": { "type": "integer" },
+        "settlementReference": { "type": "string", "maxLength": 200 },
+        "reconciliationNotes": { "type": "string", "maxLength": 1500 },
+        "flaggedPaymentIds": { "type": "array" },
+        "exceptions": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "finalizedByUid": { "type": "string", "maxLength": 128 },
+        "finalizedByName": { "type": "string", "maxLength": 128 },
+        "finalizedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "reconciliationCode", "branchId", "reconciliationDate", "periodStart", "periodEnd", "paymentMethod", "status", "immutableFinalized", "manualEntryOnlyNotice", "systemRecordedCount", "systemNetPaise", "enteredSettlementPaise", "discrepancyPaise", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ReceivableFollowUpRecord": {
+      "title": "ReceivableFollowUpRecord",
+      "description": "Append-only staff collection follow-up entries on unpaid or partially paid clinic invoices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "followUpCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "outstandingAtFollowUpPaise": { "type": "integer" },
+        "channel": { "type": "string", "enum": ["Phone Call", "SMS", "In-Person Counter", "Written Notice"] },
+        "outcome": { "type": "string", "maxLength": 300 },
+        "promisedPayDate": { "type": "string", "maxLength": 10 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 128 },
+        "recordedByRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "recordedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "followUpCode", "branchId", "invoiceId", "invoiceNumber", "patientId", "outstandingAtFollowUpPaise", "channel", "outcome", "notes", "recordedByUid", "recordedAt"]
+    },
+    "FinancialAdjustmentRecord": {
+      "title": "FinancialAdjustmentRecord",
+      "description": "Append-only authorized financial reversal, correction, write-off, or settlement adjustment entries preserving original transactions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "adjustmentCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "targetType": { "type": "string", "enum": ["Invoice", "Payment", "Refund", "Expense", "SupplierPayment", "CashSessionVariance"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetReference": { "type": "string", "maxLength": 128 },
+        "actionType": { "type": "string", "enum": ["Reversal Entry", "Correction Entry", "Write-Off Authorization", "Variance Clearance Note", "Settlement Adjustment"] },
+        "amountDeltaPaise": { "type": "integer" },
+        "reason": { "type": "string", "maxLength": 1500 },
+        "supportingReference": { "type": "string", "maxLength": 200 },
+        "preservesOriginalRecordNotice": { "type": "boolean" },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 128 },
+        "requestedByRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 128 },
+        "approvedByRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "adjustmentCode", "branchId", "targetType", "targetId", "targetReference", "actionType", "amountDeltaPaise", "reason", "preservesOriginalRecordNotice", "requestedByUid", "approvedByUid", "createdAt"]
+    },
+    "StaffCompensationStructure": {
+      "title": "StaffCompensationStructure",
+      "description": "Versioned Admin-managed staff compensation structure in integer paise with active/superseded lifecycle",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "structureCode": { "type": "string", "maxLength": 64 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 128 },
+        "employmentCategory": { "type": "string", "enum": ["Full-Time", "Part-Time", "Visiting Consultant", "Contract", "Trainee / Intern"] },
+        "effectiveFrom": { "type": "string", "maxLength": 32 },
+        "versionNumber": { "type": "integer", "minimum": 1 },
+        "status": { "type": "string", "enum": ["Active", "Superseded"] },
+        "components": { "type": "array" },
+        "grossMonthlyPaise": { "type": "integer", "minimum": 1 },
+        "authorizedDeductionsPaise": { "type": "integer", "minimum": 0 },
+        "netMonthlyEstimatePaise": { "type": "integer", "minimum": 0 },
+        "revisionReason": { "type": "string", "maxLength": 512 },
+        "noStatutoryTaxClaimNotice": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "structureCode", "staffId", "employeeId", "staffName", "branchId", "employmentCategory", "effectiveFrom", "versionNumber", "status", "components", "grossMonthlyPaise", "authorizedDeductionsPaise", "netMonthlyEstimatePaise", "noStatutoryTaxClaimNotice", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PayrollPolicyConfig": {
+      "title": "PayrollPolicyConfig",
+      "description": "Configurable branch payroll attendance & leave policy preserving original attendance records",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "standardWorkingDaysPerMonth": { "type": "integer", "minimum": 1, "maximum": 31 },
+        "halfDayWeight": { "type": "number" },
+        "paidLeaveTypes": { "type": "array" },
+        "unpaidLeaveTypes": { "type": "array" },
+        "deductUnverifiedAttendance": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "branchId", "standardWorkingDaysPerMonth", "halfDayWeight", "paidLeaveTypes", "unpaidLeaveTypes", "deductUnverifiedAttendance", "updatedByUid", "updatedAt"]
+    },
+    "PayrollPeriodRecord": {
+      "title": "PayrollPeriodRecord",
+      "description": "Branch-scoped payroll periods tracking period window and status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "periodCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "periodLabel": { "type": "string", "maxLength": 128 },
+        "salaryPeriod": { "type": "string", "maxLength": 32 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "policyId": { "type": "string", "maxLength": 128 },
+        "standardWorkingDays": { "type": "integer", "minimum": 1, "maximum": 31 },
+        "status": { "type": "string", "enum": ["Open", "Processing", "Closed"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "periodCode", "branchId", "salaryPeriod", "startDate", "endDate", "standardWorkingDays", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "PayrollRunRecord": {
+      "title": "PayrollRunRecord",
+      "description": "Employee payroll run with integer-paise calculation, approval history, and immutable approved lock",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "payrollRunCode": { "type": "string", "maxLength": 64 },
+        "periodId": { "type": "string", "maxLength": 128 },
+        "periodCode": { "type": "string", "maxLength": 64 },
+        "salaryPeriod": { "type": "string", "maxLength": 32 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "staffName": { "type": "string", "maxLength": 128 },
+        "grossEarningsPaise": { "type": "integer", "minimum": 0 },
+        "totalDeductionsPaise": { "type": "integer", "minimum": 0 },
+        "netPayablePaise": { "type": "integer", "minimum": 0 },
+        "paidAmountPaise": { "type": "integer", "minimum": 0 },
+        "remainingPayablePaise": { "type": "integer", "minimum": 0 },
+        "status": { "type": "string", "enum": ["Draft", "Under Review", "Approved", "Paid", "Cancelled"] },
+        "immutableApproved": { "type": "boolean" },
+        "preparedByUid": { "type": "string", "maxLength": 128 },
+        "submittedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "noStatutoryTaxClaimNotice": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "payrollRunCode", "periodId", "branchId", "staffId", "employeeId", "staffName", "grossEarningsPaise", "totalDeductionsPaise", "netPayablePaise", "paidAmountPaise", "remainingPayablePaise", "status", "immutableApproved", "preparedByUid", "noStatutoryTaxClaimNotice", "createdAt", "updatedAt"]
+    },
+    "PayrollCorrectionRecord": {
+      "title": "PayrollCorrectionRecord",
+      "description": "Append-only post-approval payroll correction entries preserving original approved snapshots",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "correctionCode": { "type": "string", "maxLength": 64 },
+        "payrollRunId": { "type": "string", "maxLength": 128 },
+        "payrollRunCode": { "type": "string", "maxLength": 64 },
+        "periodId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "correctionType": { "type": "string", "enum": ["Adjustment Credit", "Adjustment Deduction", "Attendance Re-sync Note", "Reversal"] },
+        "deltaPaise": { "type": "integer" },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "preservesApprovedSnapshotNotice": { "type": "boolean" },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "correctionCode", "payrollRunId", "branchId", "staffId", "correctionType", "deltaPaise", "reason", "preservesApprovedSnapshotNotice", "requestedByUid", "approvedByUid", "createdAt"]
+    },
+    "EmployeePayslipRecord": {
+      "title": "EmployeePayslipRecord",
+      "description": "Private employee payslip metadata with sanitized storage object key and Web Crypto SHA-256 checksum",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "payslipCode": { "type": "string", "maxLength": 64 },
+        "payrollRunId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "employeeUid": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "grossEarningsPaise": { "type": "integer", "minimum": 0 },
+        "totalDeductionsPaise": { "type": "integer", "minimum": 0 },
+        "netPayablePaise": { "type": "integer", "minimum": 0 },
+        "paidAmountPaise": { "type": "integer", "minimum": 0 },
+        "paymentStatus": { "type": "string", "enum": ["Unpaid", "Partially Paid", "Paid"] },
+        "storageObjectKey": { "type": "string", "maxLength": 512 },
+        "sha256Checksum": { "type": "string", "maxLength": 128 },
+        "digitalSignatureClaimed": { "type": "boolean" },
+        "generatedByUid": { "type": "string", "maxLength": 128 },
+        "generatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "payslipCode", "payrollRunId", "branchId", "staffId", "employeeUid", "grossEarningsPaise", "totalDeductionsPaise", "netPayablePaise", "paidAmountPaise", "paymentStatus", "storageObjectKey", "sha256Checksum", "digitalSignatureClaimed", "generatedByUid", "generatedAt"]
+    },
+    "SoftwareLicenseRecord": {
+      "title": "SoftwareLicenseRecord",
+      "description": "Clinic software and license register storing masked keys, SHA-256 verification fingerprints, permitted seats, and append-only renewal history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "licenseCode": { "type": "string", "maxLength": 64 },
+        "softwareName": { "type": "string", "maxLength": 128 },
+        "vendorName": { "type": "string", "maxLength": 128 },
+        "licenseType": { "type": "string", "enum": ["Subscription", "Perpetual", "Device-Locked", "Concurrent Seat", "Cloud SaaS", "Antivirus / Security", "OS / Productivity"] },
+        "maskedLicenseKey": { "type": "string", "maxLength": 128 },
+        "keyFingerprintSha256": { "type": "string", "maxLength": 128 },
+        "vaultStorageReference": { "type": "string", "maxLength": 160 },
+        "permittedSeats": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "assignedAssetIds": { "type": "array" },
+        "assignedAssetCodes": { "type": "array" },
+        "assignedDepartments": { "type": "array" },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "expiryDate": { "type": "string", "maxLength": 32 },
+        "renewalStatus": { "type": "string", "enum": ["Active", "Expiring Soon", "Expired", "Renewed", "Cancelled"] },
+        "verificationStatus": { "type": "string", "enum": ["Pending Admin Verification", "Verified", "Needs Review"] },
+        "renewalCostPaise": { "type": "integer", "minimum": 0 },
+        "renewalHistory": { "type": "array" },
+        "acknowledgementHistory": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "licenseCode", "softwareName", "vendorName", "licenseType", "maskedLicenseKey", "permittedSeats", "branchId", "startDate", "expiryDate", "renewalStatus", "verificationStatus", "renewalCostPaise", "renewalHistory", "acknowledgementHistory", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ItGovernancePolicyConfig": {
+      "title": "ItGovernancePolicyConfig",
+      "description": "Branch-level IT expiry reminder interval and support SLA configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "reminderIntervalsDays": { "type": "array" },
+        "defaultTicketSlaHours": { "type": "integer", "minimum": 1, "maximum": 720 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "branchId", "reminderIntervalsDays", "defaultTicketSlaHours", "updatedByUid", "updatedAt"]
+    },
+    "ItSupportTicketRecord": {
+      "title": "ItSupportTicketRecord",
+      "description": "Internal clinic IT support requests with append-only status history and IT-only internal work notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ticketCode": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["Hardware & Workstation", "Printer & Peripheral", "Network & Wi-Fi", "Power & UPS", "CCTV & Access Control", "Software & License", "Clinic Terminal Access", "Other IT Issue"] },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "subject": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 64 },
+        "linkedAssetId": { "type": "string", "maxLength": 128 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 128 },
+        "requesterRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Open", "Assigned", "In Progress", "Waiting", "Resolved", "Closed"] },
+        "slaDueAt": { "type": "string", "maxLength": 64 },
+        "statusHistory": { "type": "array" },
+        "internalWorkNotes": { "type": "array" },
+        "resolutionDetails": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ticketCode", "category", "priority", "subject", "description", "branchId", "department", "requesterUid", "requesterName", "requesterRole", "status", "slaDueAt", "statusHistory", "internalWorkNotes", "createdAt", "updatedAt"]
+    },
+    "ItDeviceAssignmentRecord": {
+      "title": "ItDeviceAssignmentRecord",
+      "description": "IT device assignment, return confirmation, and staff/branch transfer audit log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "assignmentCode": { "type": "string", "maxLength": 64 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "assetName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 64 },
+        "assignedToStaffId": { "type": "string", "maxLength": 128 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 128 },
+        "assignedDate": { "type": "string", "maxLength": 32 },
+        "expectedReturnDate": { "type": "string", "maxLength": 32 },
+        "conditionAtIssue": { "type": "string", "enum": ["Excellent", "Good", "Fair", "Needs Attention", "Damaged"] },
+        "status": { "type": "string", "enum": ["Active", "Returned", "Transferred"] },
+        "returnedDate": { "type": "string", "maxLength": 32 },
+        "conditionAtReturn": { "type": "string", "enum": ["Excellent", "Good", "Fair", "Needs Attention", "Damaged"] },
+        "transferHistory": { "type": "array" },
+        "assignedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "assignmentCode", "assetId", "assetCode", "assetName", "branchId", "department", "assignedToStaffId", "assignedToName", "assignedDate", "conditionAtIssue", "status", "transferHistory", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "ItReminderDispatchLog": {
+      "title": "ItReminderDispatchLog",
+      "description": "Append-only deduplication log preventing duplicate warranty and license expiry alerts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "dedupKey": { "type": "string", "maxLength": 160 },
+        "targetType": { "type": "string", "enum": ["Warranty", "License"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "thresholdDays": { "type": "integer", "minimum": 0 },
+        "expiryDate": { "type": "string", "maxLength": 32 },
+        "dispatchedByUid": { "type": "string", "maxLength": 128 },
+        "dispatchedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "dedupKey", "targetType", "targetId", "branchId", "thresholdDays", "expiryDate", "dispatchedByUid", "dispatchedAt"]
+    },
+    "SecurityEventRecord": {
+      "title": "SecurityEventRecord",
+      "description": "Append-only security audit log recording login outcomes, permission modifications, and administrative operations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "eventCode": { "type": "string", "maxLength": 64 },
+        "eventType": { "type": "string", "maxLength": 64 },
+        "severity": { "type": "string", "enum": ["info", "low", "medium", "high", "critical"] },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "safeDescription": { "type": "string", "maxLength": 500 },
+        "outcome": { "type": "string", "enum": ["Success", "Denied", "Failed", "Flagged"] },
+        "sourceModule": { "type": "string", "maxLength": 64 },
+        "correlationId": { "type": "string", "maxLength": 128 },
+        "metadata": { "type": "object" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "eventCode", "eventType", "severity", "actorUid", "actorName", "timestamp", "safeDescription", "outcome", "sourceModule", "createdAt"]
+    },
+    "SuspiciousActivityDetection": {
+      "title": "SuspiciousActivityDetection",
+      "description": "Deterministic rule-based suspicious activity detection flag for administrative review",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "detectionCode": { "type": "string", "maxLength": 64 },
+        "ruleId": { "type": "string", "maxLength": 64 },
+        "ruleName": { "type": "string", "maxLength": 128 },
+        "severity": { "type": "string", "enum": ["info", "low", "medium", "high", "critical"] },
+        "targetActorUid": { "type": "string", "maxLength": 128 },
+        "targetActorName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "triggeredAt": { "type": "string", "maxLength": 64 },
+        "eventCount": { "type": "integer", "minimum": 1 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "relatedEventIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["Detected", "Reviewed", "Escalated_To_Incident", "Dismissed_False_Positive"] },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "reviewNotes": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "detectionCode", "ruleId", "ruleName", "severity", "triggeredAt", "eventCount", "reason", "relatedEventIds", "status"]
+    },
+    "SecurityIncidentRecord": {
+      "title": "SecurityIncidentRecord",
+      "description": "Security incident record with SLA tracking, append-only status history, and Admin-only internal investigation notes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "incidentCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 128 },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["Open", "Investigating", "Contained", "Resolved", "Closed"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "containmentSummary": { "type": "string", "maxLength": 1000 },
+        "assignedOwnerUid": { "type": "string", "maxLength": 128 },
+        "assignedOwnerName": { "type": "string", "maxLength": 128 },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "reportedByName": { "type": "string", "maxLength": 128 },
+        "linkedEventIds": { "type": "array" },
+        "linkedDetectionId": { "type": "string", "maxLength": 128 },
+        "statusHistory": { "type": "array" },
+        "investigationNotes": { "type": "array" },
+        "correctiveActions": { "type": "array" },
+        "resolvedAt": { "type": "string", "maxLength": 64 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "incidentCode", "title", "category", "severity", "status", "description", "assignedOwnerUid", "assignedOwnerName", "reportedByUid", "reportedByName", "statusHistory", "investigationNotes", "correctiveActions", "createdAt", "updatedAt"]
+    },
+    "StaffAccessReviewCycleRecord": {
+      "title": "StaffAccessReviewCycleRecord",
+      "description": "Periodic staff access and role authorization review cycle with immutable decision history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "cycleCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "period": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "initiatedByUid": { "type": "string", "maxLength": 128 },
+        "initiatedByName": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Draft", "In Progress", "Completed"] },
+        "totalStaffCount": { "type": "integer", "minimum": 0 },
+        "reviewedCount": { "type": "integer", "minimum": 0 },
+        "confirmedCount": { "type": "integer", "minimum": 0 },
+        "changesRequiredCount": { "type": "integer", "minimum": 0 },
+        "actionPendingCount": { "type": "integer", "minimum": 0 },
+        "items": { "type": "array" },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "completedByUid": { "type": "string", "maxLength": 128 },
+        "completedByName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "cycleCode", "title", "period", "branchId", "initiatedByUid", "initiatedByName", "status", "totalStaffCount", "reviewedCount", "items", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -4160,6 +4671,83 @@
     "/vendorPerformanceObservations/{observationId}": {
       "schema": { "$ref": "#/entities/VendorPerformanceObservationRecord" },
       "description": "Factual vendor delivery and quality performance observations linked to existing Suppliers"
+    },
+    "/cashRegisterSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/CashRegisterSession" },
+      "description": "Branch-wise daily cash register sessions with handovers, deposits, variance checks, and immutable closing lock"
+    },
+    "/paymentReconciliations/{reconciliationId}": {
+      "schema": { "$ref": "#/entities/PaymentReconciliationRecord" },
+      "description": "Manual payment settlement reconciliation records with exception tracking and immutable finalization"
+    },
+    "/receivableFollowUps/{followUpId}": {
+      "schema": { "$ref": "#/entities/ReceivableFollowUpRecord" },
+      "description": "Append-only staff receivable follow-up log on unpaid and partially paid invoices"
+    },
+    "/financialAdjustments/{adjustmentId}": {
+      "schema": { "$ref": "#/entities/FinancialAdjustmentRecord" },
+      "description": "Append-only authorized financial reversal and correction audit entries preserving original transactions"
+    },
+    "/staffCompensationStructures/{structureId}": {
+      "schema": { "$ref": "#/entities/StaffCompensationStructure" },
+      "description": "Versioned staff compensation structures restricted to Admin and Accountant roles"
+    },
+    "/payrollPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/PayrollPolicyConfig" },
+      "description": "Branch-scoped payroll working day and leave classification policy records"
+    },
+    "/payrollPeriods/{periodId}": {
+      "schema": { "$ref": "#/entities/PayrollPeriodRecord" },
+      "description": "Branch-scoped payroll cycle periods"
+    },
+    "/payrollRuns/{runId}": {
+      "schema": { "$ref": "#/entities/PayrollRunRecord" },
+      "description": "Employee payroll run calculations with separation of duties and frozen approved totals"
+    },
+    "/payrollCorrections/{correctionId}": {
+      "schema": { "$ref": "#/entities/PayrollCorrectionRecord" },
+      "description": "Append-only post-approval payroll correction audit entries"
+    },
+    "/employeePayslips/{payslipId}": {
+      "schema": { "$ref": "#/entities/EmployeePayslipRecord" },
+      "description": "Strictly private employee payslips scoped to the matching employee and HR/payroll roles"
+    },
+    "/itSoftwareLicenses/{licenseId}": {
+      "schema": { "$ref": "#/entities/SoftwareLicenseRecord" },
+      "description": "Branch-isolated software license inventory with masked keys and append-only renewal history"
+    },
+    "/itGovernancePolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/ItGovernancePolicyConfig" },
+      "description": "Admin-managed branch reminder intervals and support ticket SLA configurations"
+    },
+    "/itSupportRequests/{ticketId}": {
+      "schema": { "$ref": "#/entities/ItSupportTicketRecord" },
+      "description": "Internal IT support requests with append-only status history and IT-restricted internal notes"
+    },
+    "/itDeviceAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/ItDeviceAssignmentRecord" },
+      "description": "IT device assignment, return confirmation, and transfer history records"
+    },
+    "/itReminderDispatches/{logId}": {
+      "schema": { "$ref": "#/entities/ItReminderDispatchLog" },
+      "description": "Append-only deduplication log preventing repeated warranty and license expiry alerts"
+    },
+    "/securityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEventRecord" },
+      "description": "Append-only security audit log recording login outcomes, permission modifications, and administrative operations"
+    },
+    "/suspiciousDetections/{detectionId}": {
+      "schema": { "$ref": "#/entities/SuspiciousActivityDetection" },
+      "description": "Deterministic rule-based suspicious activity detection flags for administrative review"
+    },
+    "/securityIncidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/SecurityIncidentRecord" },
+      "description": "Security incident records with SLA tracking, append-only status history, and Admin-only internal investigation notes"
+    },
+    "/staffAccessReviews/{reviewCycleId}": {
+      "schema": { "$ref": "#/entities/StaffAccessReviewCycleRecord" },
+      "description": "Periodic staff access and role authorization review cycles with immutable decision history"
     }
   }
 }
+

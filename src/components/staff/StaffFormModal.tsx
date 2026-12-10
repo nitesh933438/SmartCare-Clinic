@@ -51,6 +51,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
   const [licenseNumber, setLicenseNumber] = useState('');
   const [labAuthorized, setLabAuthorized] = useState(false);
   const [clinicalAuditorAuthorized, setClinicalAuditorAuthorized] = useState(false);
+  const [itAuthorized, setItAuthorized] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,6 +80,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       setLicenseNumber(initialStaff.licenseNumber || '');
       setLabAuthorized(Boolean(initialStaff.labAuthorized));
       setClinicalAuditorAuthorized(Boolean(initialStaff.clinicalAuditorAuthorized));
+      setItAuthorized(Boolean(initialStaff.itAuthorized));
     } else {
       setEmployeeId('');
       setName('');
@@ -97,6 +99,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       setLicenseNumber('');
       setLabAuthorized(false);
       setClinicalAuditorAuthorized(false);
+      setItAuthorized(false);
     }
     setError(null);
   }, [initialStaff, isOpen, branches, departments]);
@@ -165,6 +168,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
           departmentIds: departmentIds.length > 0 ? departmentIds : undefined,
           labAuthorized,
           clinicalAuditorAuthorized,
+          itAuthorized,
         },
         initialStaff?.id
       );
@@ -497,6 +501,24 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
                   </span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     Allows reviewing assigned clinical documentation audit cases within assigned branches. Never grants permission to alter finalized clinical records, diagnoses, or prescriptions. Accountants cannot hold auditor access.
+                  </span>
+                </div>
+              </label>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={itAuthorized}
+                  onChange={(e) => setItAuthorized(e.target.checked)}
+                  className="mt-0.5 rounded text-teal-600"
+                />
+                <div>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                    Authorized IT Support &amp; Infrastructure Staff
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Grants branch-scoped IT asset registration, device assignment/return, and IT support ticket handling. Does not grant Admin-only policy configuration, asset disposal, or unmasked license verification.
                   </span>
                 </div>
               </label>
