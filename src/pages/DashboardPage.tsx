@@ -90,7 +90,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     if (!currentUser || currentUser.role !== 'Doctor') return null;
     try {
       return getDoctorWorkspaceSnapshot({
-        todayIso: todayStr,
+        date: todayStr,
         selectedBranchId: activeBranchId,
       });
     } catch {

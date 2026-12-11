@@ -508,9 +508,9 @@ export const DoctorWorkspaceView: React.FC<DoctorWorkspaceViewProps> = ({
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
                               {apt.status}
                             </span>
-                            {apt.roomNumber && (
+                            {apt.assignedRoomNumber && (
                               <span className="text-[10px] font-mono text-teal-700 dark:text-teal-300">
-                                Room {apt.roomNumber}
+                                Room {apt.assignedRoomNumber}
                               </span>
                             )}
                           </div>
@@ -529,7 +529,7 @@ export const DoctorWorkspaceView: React.FC<DoctorWorkspaceViewProps> = ({
                             >
                               Open Visit Note
                             </button>
-                          ) : isAwaitingOrActive || apt.status === 'Confirmed' || apt.status === 'Scheduled' ? (
+                          ) : isAwaitingOrActive || apt.confirmationStatus === 'Confirmed' || apt.status === 'Scheduled' ? (
                             <button
                               type="button"
                               onClick={() => onStartConsultationFromAppointment(apt)}

@@ -421,7 +421,7 @@ export const DoctorRoleDashboard: React.FC<RoleDashboardProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('diagnostics')}
+              onClick={() => onNavigate('laboratory')}
               className="text-left p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               <div className="text-[10px] text-slate-500">Pending Lab/Imaging</div>

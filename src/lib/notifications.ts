@@ -237,13 +237,40 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'recovery_drill_completed', label: 'Isolated Recovery Drill Completed', category: 'business_continuity' },
   { type: 'continuity_incident_reported', label: 'Business Continuity Incident Reported', category: 'business_continuity' },
   { type: 'continuity_incident_updated', label: 'Continuity Incident Status Updated', category: 'business_continuity' },
+  { type: 'kb_submitted_for_review', label: 'Protocol / SOP Submitted for Review', category: 'knowledge_base' },
+  { type: 'kb_reviewer_assigned', label: 'Knowledge Base Reviewer Assigned', category: 'knowledge_base' },
+  { type: 'kb_approved', label: 'Protocol / SOP Approved', category: 'knowledge_base' },
+  { type: 'kb_rejected', label: 'Protocol / SOP Rejected', category: 'knowledge_base' },
+  { type: 'kb_published', label: 'Protocol / SOP Published', category: 'knowledge_base' },
+  { type: 'kb_review_due', label: 'Protocol / SOP Review Due', category: 'knowledge_base' },
+  { type: 'psi_incident_reported', label: 'Safety Incident / Near Miss Reported', category: 'patient_safety_incidents' },
+  { type: 'psi_investigator_assigned', label: 'Safety Investigation Assigned', category: 'patient_safety_incidents' },
+  { type: 'psi_investigation_due', label: 'Safety Investigation Review Due', category: 'patient_safety_incidents' },
+  { type: 'psi_rca_recorded', label: 'Incident RCA Revision Recorded', category: 'patient_safety_incidents' },
+  { type: 'psi_capa_assigned', label: 'Safety CAPA Action Assigned', category: 'patient_safety_incidents' },
+  { type: 'psi_capa_due_soon', label: 'Safety CAPA Due Soon', category: 'patient_safety_incidents' },
+  { type: 'psi_capa_overdue', label: 'Safety CAPA Action Overdue', category: 'patient_safety_incidents' },
+  { type: 'psi_capa_verification_requested', label: 'Safety CAPA Verification Requested', category: 'patient_safety_incidents' },
+  { type: 'psi_capa_verified', label: 'Safety CAPA Action Verified', category: 'patient_safety_incidents' },
+  { type: 'psi_incident_resolved', label: 'Safety Incident Resolved / Closed', category: 'patient_safety_incidents' },
+  { type: 'handover_assigned', label: 'Clinical / Shift Handover Assigned', category: 'clinical_handovers' },
+  { type: 'handover_ack_requested', label: 'Handover Acknowledgement Requested', category: 'clinical_handovers' },
+  { type: 'handover_clarification_requested', label: 'Handover Clarification Requested', category: 'clinical_handovers' },
+  { type: 'handover_overdue', label: 'Handover Acknowledgement Overdue', category: 'clinical_handovers' },
+  { type: 'handover_reassigned', label: 'Clinical Handover Reassigned', category: 'clinical_handovers' },
+  { type: 'handover_completed', label: 'Clinical Handover Completed', category: 'clinical_handovers' },
+  { type: 'psa_verification_requested', label: 'Safety Alert Verification Requested', category: 'patient_safety_alerts' },
+  { type: 'psa_alert_verified', label: 'High-Priority Safety Alert Verified', category: 'patient_safety_alerts' },
+  { type: 'psa_review_due', label: 'Safety Alert Review Due', category: 'patient_safety_alerts' },
+  { type: 'psa_review_overdue', label: 'Safety Alert Review Overdue', category: 'patient_safety_alerts' },
+  { type: 'psa_reviewer_assigned', label: 'Safety Alert Reviewer Assigned', category: 'patient_safety_alerts' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts'],
   Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity'],
 };
 
@@ -309,6 +336,9 @@ export function getAuthorizedRolesForNotification(
     security: ['Admin'],
     data_privacy: ['Admin', 'Doctor', 'Receptionist'],
     business_continuity: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+    knowledge_base: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+    patient_safety_incidents: ['Admin', 'Doctor'],
+    clinical_handovers: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -1270,7 +1300,271 @@ export function buildBusinessContinuityNotification(params: {
   });
 }
 
+export function buildKnowledgeBaseNotification(params: {
+  type:
+    | 'kb_submitted_for_review'
+    | 'kb_reviewer_assigned'
+    | 'kb_approved'
+    | 'kb_rejected'
+    | 'kb_published'
+    | 'kb_review_due';
+  referenceCode: string;
+  recordId: string;
+  documentTitle: string;
+  branchId?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const safeTitle = sanitizeNotificationText(params.documentTitle, 80);
+  const detail = params.details ? `: ${sanitizeNotificationText(params.details, 80)}` : '';
+  const titles: Record<typeof params.type, string> = {
+    kb_submitted_for_review: `Protocol Submitted for Review (${params.referenceCode})`,
+    kb_reviewer_assigned: `Knowledge Base Reviewer Assigned (${params.referenceCode})`,
+    kb_approved: `Protocol / SOP Approved (${params.referenceCode})`,
+    kb_rejected: `Protocol / SOP Review Returned (${params.referenceCode})`,
+    kb_published: `Active Guidance Published (${params.referenceCode})`,
+    kb_review_due: `Protocol Review Due / Overdue (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    kb_submitted_for_review: `${params.referenceCode} ("${safeTitle}") submitted for clinical review in branch ${params.branchId || 'all'}${detail}.`,
+    kb_reviewer_assigned: `You have been assigned to review ${params.referenceCode} ("${safeTitle}")${detail}.`,
+    kb_approved: `${params.referenceCode} ("${safeTitle}") approved and ready for controlled publication${detail}.`,
+    kb_rejected: `${params.referenceCode} ("${safeTitle}") was returned during clinical review${detail}.`,
+    kb_published: `${params.referenceCode} ("${safeTitle}") is now Published as active reference guidance${detail}.`,
+    kb_review_due: `${params.referenceCode} ("${safeTitle}") has reached its periodic clinical review due date${detail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Doctor'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'knowledge_base',
+    relatedRecordId: params.recordId,
+    actionModule: 'clinicalKnowledgeBase',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'kb_review_due' || params.type === 'kb_rejected' ? 'high' : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function buildSafetyIncidentManagementNotification(params: {
+  type:
+    | 'psi_incident_reported'
+    | 'psi_investigator_assigned'
+    | 'psi_investigation_due'
+    | 'psi_rca_recorded'
+    | 'psi_capa_assigned'
+    | 'psi_capa_due_soon'
+    | 'psi_capa_overdue'
+    | 'psi_capa_verification_requested'
+    | 'psi_capa_verified'
+    | 'psi_incident_resolved';
+  referenceCode: string;
+  recordId: string;
+  branchId?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  priority?: 'normal' | 'high';
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  // Scrub strictly to avoid leaking patient clinical info, phone/email PII, or confidential reporter identity
+  const scrubbedRawDetails = params.details
+    ? params.details
+        .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted]')
+        .replace(/(?:\+91[\s-]?)?[6-9]\d{9}\b/g, '[redacted]')
+    : '';
+  const safeDetail = scrubbedRawDetails ? `: ${sanitizeNotificationText(scrubbedRawDetails, 80)}` : '';
+  const branchText = params.branchId || 'branch-main';
+  const titles: Record<typeof params.type, string> = {
+    psi_incident_reported: `Safety Report Logged (${params.referenceCode})`,
+    psi_investigator_assigned: `Safety Investigation Assigned (${params.referenceCode})`,
+    psi_investigation_due: `Investigation Review Due (${params.referenceCode})`,
+    psi_rca_recorded: `RCA Revision Recorded (${params.referenceCode})`,
+    psi_capa_assigned: `Safety CAPA Assigned (${params.referenceCode})`,
+    psi_capa_due_soon: `CAPA Action Due Soon (${params.referenceCode})`,
+    psi_capa_overdue: `CAPA Action Overdue (${params.referenceCode})`,
+    psi_capa_verification_requested: `CAPA Verification Requested (${params.referenceCode})`,
+    psi_capa_verified: `CAPA Decision Recorded (${params.referenceCode})`,
+    psi_incident_resolved: `Safety Incident Updated (${params.referenceCode})`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    psi_incident_reported: `Safety incident or near-miss ${params.referenceCode} logged in branch ${branchText}${safeDetail}.`,
+    psi_investigator_assigned: `Safety investigation ${params.referenceCode} has been assigned in branch ${branchText}${safeDetail}.`,
+    psi_investigation_due: `Safety investigation ${params.referenceCode} has reached its review due date${safeDetail}.`,
+    psi_rca_recorded: `New human-led RCA revision added for ${params.referenceCode}${safeDetail}.`,
+    psi_capa_assigned: `Corrective/Preventive action ${params.referenceCode} assigned in branch ${branchText}${safeDetail}.`,
+    psi_capa_due_soon: `CAPA action ${params.referenceCode} is due soon${safeDetail}.`,
+    psi_capa_overdue: `CAPA action ${params.referenceCode} is overdue for completion or verification${safeDetail}.`,
+    psi_capa_verification_requested: `CAPA action ${params.referenceCode} is awaiting authorized verification${safeDetail}.`,
+    psi_capa_verified: `Verification decision recorded for CAPA ${params.referenceCode}${safeDetail}.`,
+    psi_incident_resolved: `Safety incident ${params.referenceCode} status updated${safeDetail}.`,
+  };
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Doctor'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'patient_safety_incidents',
+    relatedRecordId: params.recordId,
+    actionModule: 'patientSafetyIncidents',
+    createdByUid: params.createdByUid,
+    priority:
+      params.priority ||
+      (params.type === 'psi_capa_overdue' ||
+      params.type === 'psi_investigation_due' ||
+      params.type === 'psi_incident_reported'
+        ? 'high'
+        : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
 export function isNotificationReadByUser(notif: AppNotification, uid: string | undefined): boolean {
   if (!uid) return false;
   return Array.isArray(notif.readByUids) && notif.readByUids.includes(uid);
 }
+
+export function createClinicalHandoverNotification(params: {
+  type:
+    | 'handover_assigned'
+    | 'handover_ack_requested'
+    | 'handover_clarification_requested'
+    | 'handover_overdue'
+    | 'handover_reassigned'
+    | 'handover_completed';
+  handoverId: string;
+  handoverReference: string;
+  branchId?: string;
+  department?: string;
+  priorityLevel?: 'Low' | 'Moderate' | 'High' | 'Urgent';
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const safeDept = sanitizeNotificationText(params.department || 'Clinic Operations', 60);
+  const branchText = params.branchId ? ` [${params.branchId}]` : '';
+  const priorityNote = params.priorityLevel ? ` (${params.priorityLevel} priority)` : '';
+
+  const titles: Record<typeof params.type, string> = {
+    handover_assigned: `Handover Assigned: ${params.handoverReference}`,
+    handover_ack_requested: `Acknowledgement Required: ${params.handoverReference}`,
+    handover_clarification_requested: `Clarification Requested: ${params.handoverReference}`,
+    handover_overdue: `Overdue Handover Escalated: ${params.handoverReference}`,
+    handover_reassigned: `Handover Reassigned: ${params.handoverReference}`,
+    handover_completed: `Handover Completed: ${params.handoverReference}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    handover_assigned: `Handover ${params.handoverReference}${branchText} (${safeDept})${priorityNote} assigned for your review.`,
+    handover_ack_requested: `Please review and explicitly acknowledge handover ${params.handoverReference}${branchText} (${safeDept})${priorityNote}.`,
+    handover_clarification_requested: `Receiving staff requested clarification on handover ${params.handoverReference}${branchText} (${safeDept}).`,
+    handover_overdue: `Handover ${params.handoverReference}${branchText} (${safeDept})${priorityNote} exceeded its acknowledgement deadline.`,
+    handover_reassigned: `Handover ${params.handoverReference}${branchText} (${safeDept})${priorityNote} has been reassigned.`,
+    handover_completed: `Handover ${params.handoverReference}${branchText} (${safeDept}) was marked completed.`,
+  };
+
+  const notifPriority =
+    params.type === 'handover_overdue' ||
+    params.priorityLevel === 'Urgent' ||
+    params.priorityLevel === 'High'
+      ? 'high'
+      : 'normal';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Doctor'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'clinical_handovers',
+    relatedRecordId: params.handoverId,
+    actionModule: 'clinicalHandovers',
+    createdByUid: params.createdByUid,
+    priority: notifPriority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.handoverId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 80: Patient Safety Alerts & Clinical Warnings Notification Helper
+// ---------------------------------------------------------------------------
+
+export function createPatientSafetyAlertNotification(params: {
+  type:
+    | 'psa_verification_requested'
+    | 'psa_alert_verified'
+    | 'psa_review_due'
+    | 'psa_review_overdue'
+    | 'psa_reviewer_assigned';
+  alertId: string;
+  alertReference: string;
+  category: string;
+  severity: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  branchId?: string;
+  createdByUid?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId ? ` [${params.branchId}]` : '';
+  const safeCategory = sanitizeNotificationText(params.category, 40);
+
+  const titles: Record<typeof params.type, string> = {
+    psa_verification_requested: `Verification Requested: ${params.alertReference}`,
+    psa_alert_verified: `High-Priority Safety Alert: ${params.alertReference}`,
+    psa_review_due: `Review Due: ${params.alertReference}`,
+    psa_review_overdue: `Review Overdue: ${params.alertReference}`,
+    psa_reviewer_assigned: `Safety Alert Assigned: ${params.alertReference}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    psa_verification_requested: `Patient safety alert ${params.alertReference}${branchText} (${safeCategory}, ${params.severity}) is submitted for clinical verification.`,
+    psa_alert_verified: `High-priority safety alert ${params.alertReference}${branchText} (${safeCategory}, ${params.severity}) has been clinically verified and activated.`,
+    psa_review_due: `Patient safety alert ${params.alertReference}${branchText} (${safeCategory}) is scheduled for periodic clinical review.`,
+    psa_review_overdue: `Safety alert ${params.alertReference}${branchText} (${safeCategory}) has exceeded its clinical review due date.`,
+    psa_reviewer_assigned: `You have been assigned as the clinical reviewer for safety alert ${params.alertReference}${branchText} (${safeCategory}).`,
+  };
+
+  const notifPriority =
+    params.type === 'psa_review_overdue' ||
+    params.severity === 'Critical / STAT' ||
+    params.severity === 'High'
+      ? 'high'
+      : 'normal';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Doctor'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'patient_safety_alerts',
+    relatedRecordId: params.alertId,
+    actionModule: 'patientSafetyAlerts',
+    createdByUid: params.createdByUid,
+    priority: notifPriority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.alertId}__${params.recipientUid || 'roles'}`,
+  });
+}
+

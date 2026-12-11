@@ -50,6 +50,10 @@ export const en = {
     dataPrivacy: 'Data Privacy & Consent',
     businessContinuity: 'Business Continuity & Recovery',
     crmEngagement: 'Clinic CRM, Engagement & Loyalty',
+    clinicalKnowledgeBase: 'Clinical Knowledge Base & SOPs',
+    patientSafetyIncidents: 'Safety Incidents & CAPA',
+    clinicalHandovers: 'Clinical Handover & Continuity',
+    patientSafetyAlerts: 'Safety Alerts & Clinical Warnings',
     auditLogs: 'Audit Logs',
     settings: 'Settings',
   },
@@ -394,6 +398,34 @@ export const en = {
     pharmacyStockHint: 'Pharmacy Availability (Read-Only)',
     methodologyDisclaimer:
       'Operational workload counts only — never a clinical quality score or doctor ranking.',
+  },
+
+  knowledgeBase: {
+    title: 'Clinical Knowledge Base, Protocols & SOPs',
+    subtitle:
+      'Centralized reference directory for approved medical protocols, departmental SOPs, versioned revisions, and review governance',
+    safetyNotice:
+      'Reference material only — does not substitute for qualified professional clinical judgment. Never generates diagnoses, prescriptions, or autonomous treatment decisions, and never auto-applies to patient records.',
+    overviewTab: 'Overview',
+    directoryTab: 'Directory',
+    reviewQueueTab: 'Review & Approval Queue',
+    overdueTab: 'Due & Overdue Reviews',
+    newDocumentBtn: 'New Draft Protocol / SOP',
+    searchPlaceholder: 'Search by title, code, category, department, or tags...',
+    publishedGuidanceOnly: 'Active Guidance (Published Only)',
+    effectiveDate: 'Effective Date',
+    reviewDueDate: 'Review Due Date',
+    versionHistory: 'Version History',
+    auditTrail: 'Audit History',
+    attachments: 'Private Reference Attachments',
+    relatedDocs: 'Related Protocols & SOPs',
+    submitReview: 'Submit for Review',
+    approveDoc: 'Approve',
+    rejectDoc: 'Reject',
+    requestChanges: 'Request Changes',
+    publishDoc: 'Publish Version',
+    archiveDoc: 'Archive Document',
+    newVersionDraft: 'Create New Draft Revision',
   },
 };
 

@@ -1178,7 +1178,11 @@ export type ClinicModuleId =
   | 'dataPrivacy'
   | 'businessIntelligence'
   | 'businessContinuity'
-  | 'crmEngagement';
+  | 'crmEngagement'
+  | 'clinicalKnowledgeBase'
+  | 'patientSafetyIncidents'
+  | 'clinicalHandovers'
+  | 'patientSafetyAlerts';
 
 export type PermissionAction =
   | 'view'
@@ -1544,7 +1548,34 @@ export type NotificationType =
   | 'dr_plan_review_due'
   | 'recovery_drill_completed'
   | 'continuity_incident_reported'
-  | 'continuity_incident_updated';
+  | 'continuity_incident_updated'
+  | 'kb_submitted_for_review'
+  | 'kb_reviewer_assigned'
+  | 'kb_approved'
+  | 'kb_rejected'
+  | 'kb_published'
+  | 'kb_review_due'
+  | 'psi_incident_reported'
+  | 'psi_investigator_assigned'
+  | 'psi_investigation_due'
+  | 'psi_rca_recorded'
+  | 'psi_capa_assigned'
+  | 'psi_capa_due_soon'
+  | 'psi_capa_overdue'
+  | 'psi_capa_verification_requested'
+  | 'psi_capa_verified'
+  | 'psi_incident_resolved'
+  | 'handover_assigned'
+  | 'handover_ack_requested'
+  | 'handover_clarification_requested'
+  | 'handover_overdue'
+  | 'handover_reassigned'
+  | 'handover_completed'
+  | 'psa_verification_requested'
+  | 'psa_alert_verified'
+  | 'psa_review_due'
+  | 'psa_review_overdue'
+  | 'psa_reviewer_assigned';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1577,7 +1608,11 @@ export type NotificationCategory =
   | 'it_infrastructure'
   | 'security'
   | 'data_privacy'
-  | 'business_continuity';
+  | 'business_continuity'
+  | 'knowledge_base'
+  | 'patient_safety_incidents'
+  | 'clinical_handovers'
+  | 'patient_safety_alerts';
 
 export interface AppNotification {
   id: string;
@@ -10864,5 +10899,906 @@ export interface DoctorProductivityMetrics {
   }>;
   methodologyDisclaimer: string;
 }
+
+// ==========================================
+// Phase 77: Clinical Knowledge Base, Medical Protocols & Standard Operating Procedures
+// ==========================================
+
+export type KnowledgeDocumentType = 'Clinical Protocol' | 'Standard Operating Procedure';
+
+export type KnowledgeDocumentStatus =
+  | 'Draft'
+  | 'Under Review'
+  | 'Approved'
+  | 'Published'
+  | 'Archived'
+  | 'Rejected';
+
+export type KnowledgeVisibilityScope =
+  | 'All Clinic Staff'
+  | 'Clinical Staff Only'
+  | 'Doctor & Admin Only'
+  | 'Pharmacy & Admin'
+  | 'Front Desk & Admin';
+
+export type KnowledgeReviewDecision = 'Approved' | 'Rejected' | 'Changes Requested';
+
+export type KnowledgeReviewDueState = 'Current' | 'Due Soon' | 'Overdue';
+
+export type KnowledgeAuditAction =
+  | 'Created'
+  | 'DraftUpdated'
+  | 'SubmittedForReview'
+  | 'ReviewerAssigned'
+  | 'Approved'
+  | 'Rejected'
+  | 'ChangesRequested'
+  | 'Published'
+  | 'NewVersionDrafted'
+  | 'Archived'
+  | 'AttachmentAdded'
+  | 'AttachmentDownloaded'
+  | 'AccessDenied';
+
+export interface KnowledgeDocumentAttachment {
+  id: string;
+  storageObjectKey: string;
+  sanitizedFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256Checksum: string;
+  storageModeUsed: 'r2_presigned_private' | 'demo_memory_only' | 'metadata_only';
+  uploadedByUid: string;
+  uploadedByName: string;
+  uploadedByRole: StaffRole;
+  uploadedAt: string;
+  notes?: string;
+}
+
+export interface KnowledgeDocumentVersion {
+  versionNumber: number;
+  title: string;
+  documentType: KnowledgeDocumentType;
+  department: string;
+  category: string;
+  tags: string[];
+  summary: string;
+  instructions: string;
+  effectiveDate: string;
+  reviewDueDate: string;
+  status: KnowledgeDocumentStatus;
+  savedAt: string;
+  savedByUid: string;
+  savedByName: string;
+  savedByRole: StaffRole;
+  changeNote: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedByRole?: StaffRole;
+  approvedAt?: string;
+  publishedByUid?: string;
+  publishedByName?: string;
+  publishedAt?: string;
+  attachmentIds?: string[];
+}
+
+export interface KnowledgeReviewRecord {
+  id: string;
+  versionNumber: number;
+  reviewerUid: string;
+  reviewerName: string;
+  reviewerRole: StaffRole;
+  decision: KnowledgeReviewDecision;
+  comments: string;
+  reviewedAt: string;
+}
+
+export interface KnowledgeAuditEntry {
+  id: string;
+  action: KnowledgeAuditAction;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  versionNumber: number;
+  details: string;
+}
+
+export interface ClinicalKnowledgeDocument {
+  id: string;
+  documentCode: string; // e.g. CKB-SOP-2026-0001
+  title: string;
+  documentType: KnowledgeDocumentType;
+  department: string;
+  category: string;
+  tags: string[];
+  summary: string;
+  instructions: string;
+  branchId: string; // specific branchId or 'all'
+  visibilityScope: KnowledgeVisibilityScope;
+  status: KnowledgeDocumentStatus;
+  versionNumber: number;
+  effectiveDate: string; // YYYY-MM-DD
+  reviewDueDate: string; // YYYY-MM-DD
+  lastReviewedAt?: string;
+  ownerUid: string;
+  ownerName: string;
+  ownerRole: StaffRole;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  assignedReviewerRole?: StaffRole;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedByRole?: StaffRole;
+  approvedAt?: string;
+  publishedByUid?: string;
+  publishedByName?: string;
+  publishedAt?: string;
+  rejectedReason?: string;
+  archivedAt?: string;
+  archivedByUid?: string;
+  archivedByName?: string;
+  archiveReason?: string;
+  relatedDocumentIds: string[];
+  attachments: KnowledgeDocumentAttachment[];
+  versions: KnowledgeDocumentVersion[];
+  reviews: KnowledgeReviewRecord[];
+  auditHistory: KnowledgeAuditEntry[];
+  referenceOnlyDisclaimer: true;
+  noAiClinicalDecisionNotice: true;
+  noAutoApplyToPatientNotice: true;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeBaseDashboardSummary {
+  totalAccessible: number;
+  publishedCount: number;
+  protocolsPublishedCount: number;
+  sopsPublishedCount: number;
+  draftCount: number;
+  underReviewCount: number;
+  approvedPendingPublishCount: number;
+  archivedCount: number;
+  rejectedCount: number;
+  overdueReviewCount: number;
+  dueSoonReviewCount: number;
+  departmentBreakdown: Array<{ department: string; count: number }>;
+}
+
+// ==========================================
+// Phase 78: Clinic Patient Safety, Medical Incident & Corrective Action Management
+// ==========================================
+
+export type SafetyIncidentReportType = 'Incident' | 'Near Miss';
+
+export type SafetyIncidentCategory =
+  | 'Medication and dispensing incidents'
+  | 'Patient identification incidents'
+  | 'Clinical documentation incidents'
+  | 'Laboratory and diagnostic incidents'
+  | 'Infection prevention incidents'
+  | 'Equipment and infrastructure incidents'
+  | 'Patient falls and physical safety incidents'
+  | 'Privacy and information-handling incidents'
+  | 'Other operational safety incidents';
+
+export type SafetyIncidentStatus =
+  | 'Submitted'
+  | 'Acknowledged'
+  | 'Under Investigation'
+  | 'Root Cause Analysis'
+  | 'Corrective Action Required'
+  | 'Monitoring'
+  | 'Resolved'
+  | 'Closed';
+
+export type SafetyCapaType = 'Corrective' | 'Preventive';
+
+export type SafetyCapaPriority = 'Low' | 'Moderate' | 'High' | 'Urgent';
+
+export type SafetyCapaStatus =
+  | 'Open'
+  | 'In Progress'
+  | 'Pending Verification'
+  | 'Verified'
+  | 'Rejected'
+  | 'Overdue'
+  | 'Closed';
+
+export type SafetyContributingFactorCategory =
+  | 'Human Factors'
+  | 'Process & Workflow'
+  | 'Equipment & Environment'
+  | 'Training & Communication'
+  | 'Medication & Supply'
+  | 'Information & Documentation';
+
+export type SafetyRcaReviewDecision = 'Pending Review' | 'Accepted' | 'Revision Requested';
+
+export interface OriginalIncidentSubmissionSnapshot {
+  reportType: SafetyIncidentReportType;
+  category: SafetyIncidentCategory;
+  title: string;
+  description: string;
+  occurredAt: string;
+  branchId: string;
+  department: string;
+  immediateSafetyActions: string;
+  patientReferenceId?: string;
+  patientReferenceCode?: string;
+  supportingDocumentRefs: string[];
+  confidentialReport: boolean;
+  submittedAt: string;
+  submittedByRole: StaffRole;
+}
+
+export interface SafetyIncidentFiveWhyEntry {
+  level: 1 | 2 | 3 | 4 | 5;
+  prompt: string;
+  finding: string;
+}
+
+export interface IncidentInvestigationRevision {
+  revisionNumber: number;
+  investigationNotes: string;
+  contributingFactors: SafetyContributingFactorCategory[];
+  contributingFactorDetails: string;
+  fiveWhys: SafetyIncidentFiveWhyEntry[];
+  processWorkflowAnalysis: string;
+  equipmentEnvironmentFactors: string;
+  trainingCommunicationFactors: string;
+  humanFactorConsiderations: string;
+  rootCauseFindings: string;
+  evidenceReferences: string[];
+  reviewDecision: SafetyRcaReviewDecision;
+  reviewDecisionNotes?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedByRole?: StaffRole;
+  reviewedAt?: string;
+  authoredByUid: string;
+  authoredByName: string;
+  authoredByRole: StaffRole;
+  authoredAt: string;
+  nonPunitiveNotice: true;
+  noAutomatedLiabilityNotice: true;
+}
+
+export interface SafetyIncidentAuditEntry {
+  id: string;
+  action:
+    | 'Submitted'
+    | 'Acknowledged'
+    | 'InvestigatorAssigned'
+    | 'StatusChanged'
+    | 'InvestigationUpdated'
+    | 'RcaReviewed'
+    | 'CapaLinked'
+    | 'CapaUpdated'
+    | 'CapaVerified'
+    | 'CapaRejected'
+    | 'CapaClosed'
+    | 'Resolved'
+    | 'Closed'
+    | 'Reopened'
+    | 'AccessDenied';
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  details: string;
+}
+
+export interface PatientSafetyIncidentRecord {
+  id: string;
+  incidentReference: string; // e.g. PSI-2026-0001 or PNM-2026-0001
+  reportType: SafetyIncidentReportType;
+  category: SafetyIncidentCategory;
+  title: string;
+  description: string;
+  occurredAt: string; // YYYY-MM-DDTHH:mm or ISO string
+  branchId: string;
+  department: string;
+  reportedByUid?: string; // Masked to undefined in projections for unauthorized viewers when confidential
+  reporterName: string; // Masked as 'Confidential Reporter' when confidential & unauthorized
+  reporterRole?: StaffRole;
+  confidentialReport: boolean;
+  confidentialMasked?: boolean;
+  assignedInvestigatorUid?: string;
+  assignedInvestigatorName?: string;
+  assignedInvestigatorRole?: StaffRole;
+  assignedAt?: string;
+  investigationDueDate?: string; // YYYY-MM-DD
+  patientReferenceId?: string;
+  patientReferenceCode?: string;
+  patientHarmOccurred: boolean;
+  immediateSafetyActions: string;
+  supportingDocumentRefs: string[];
+  linkedClinicalSafetyId?: string;
+  status: SafetyIncidentStatus;
+  acknowledgedAt?: string;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  investigationNotes?: string;
+  contributingFactors: SafetyContributingFactorCategory[];
+  currentRcaRevisionNumber: number;
+  investigationRevisions: IncidentInvestigationRevision[];
+  rcaReviewStatus: SafetyRcaReviewDecision;
+  linkedCapaIds: string[];
+  resolutionSummary?: string;
+  resolvedAt?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  closedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  originalSubmission: OriginalIncidentSubmissionSnapshot; // Immutable verbatim initial submission
+  auditHistory: SafetyIncidentAuditEntry[];
+  nonPunitiveCultureNotice: true;
+  noAutomatedStaffScoringNotice: true;
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid: string;
+}
+
+export interface PatientSafetyCapaRecord {
+  id: string;
+  capaReference: string; // e.g. CAPA-2026-0001
+  incidentId: string;
+  incidentReference: string;
+  incidentCategory: SafetyIncidentCategory;
+  branchId: string;
+  department: string;
+  actionType: SafetyCapaType;
+  title: string;
+  description: string;
+  responsiblePersonUid: string;
+  responsiblePersonName: string;
+  responsiblePersonRole: StaffRole;
+  dueDate: string; // YYYY-MM-DD
+  priority: SafetyCapaPriority;
+  mandatoryForResolution: boolean;
+  status: SafetyCapaStatus;
+  verificationMethod: string;
+  progressNotes?: string;
+  completionEvidenceRefs: string[];
+  completionSummary?: string;
+  completedAt?: string;
+  completedByUid?: string;
+  completedByName?: string;
+  reviewerUid?: string;
+  reviewerName?: string;
+  reviewerRole?: StaffRole;
+  approvalStatus: 'Pending' | 'Approved' | 'Rejected';
+  verificationNotes?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
+  closedAt?: string;
+  closedByUid?: string;
+  auditHistory: SafetyIncidentAuditEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SafetyMonitoringDashboardSummary {
+  authorized: boolean;
+  totalAccessible: number;
+  openIncidentsCount: number;
+  nearMissCount: number;
+  awaitingInvestigationCount: number;
+  pendingRootCauseReviewCount: number;
+  openCapaCount: number;
+  overdueCapaCount: number;
+  recentlyResolvedCount: number;
+  branchTrends: Array<{
+    branchId: string;
+    branchName: string;
+    openIncidents: number;
+    nearMisses: number;
+    openCapas: number;
+    overdueCapas: number;
+    resolvedOrClosed: number;
+  }>;
+  categoryTrends: Array<{
+    category: SafetyIncidentCategory;
+    totalCount: number;
+    openCount: number;
+    nearMissCount: number;
+  }>;
+  nonPunitiveNotice: true;
+}
+
+// ==========================================
+// Phase 79: Clinical Handover, Shift Transfer & Continuity of Care
+// ==========================================
+
+export type ClinicalHandoverType =
+  | 'Shift-to-Shift'
+  | 'Doctor-to-Doctor'
+  | 'Department-to-Department'
+  | 'Branch Transfer'
+  | 'Temporary Responsibility Transfer'
+  | 'End-of-Day Pending Care';
+
+export type ClinicalHandoverStatus =
+  | 'Draft'
+  | 'Submitted'
+  | 'Awaiting Acknowledgement'
+  | 'Clarification Requested'
+  | 'Acknowledged'
+  | 'In Progress'
+  | 'Completed'
+  | 'Cancelled';
+
+export type ClinicalHandoverPriority = 'Low' | 'Moderate' | 'High' | 'Urgent';
+
+export interface HandoverSbarContent {
+  situation: string;
+  background: string;
+  assessment: string;
+  recommendation: string;
+}
+
+export type HandoverAttachedItemKind =
+  | 'workflow_task'
+  | 'lab_review'
+  | 'radiology_review'
+  | 'follow_up'
+  | 'prescription_review'
+  | 'consultation_doc';
+
+export interface HandoverPendingItemRef {
+  id: string;
+  itemKind: HandoverAttachedItemKind;
+  sourceCollection: string;
+  sourceRecordId: string;
+  referenceCode: string;
+  title: string;
+  statusAtAttachment: string;
+  currentResponsibleUid?: string;
+  currentResponsibleName?: string;
+  currentResponsibleRole?: StaffRole;
+  dueDate?: string;
+  transferredOwnership: boolean;
+  transferredAt?: string;
+}
+
+export interface HandoverClinicalContextSnapshot {
+  capturedAt: string;
+  clinicalAlerts: string[];
+  allergiesSummary: string[];
+  latestVitalsSummary?: string;
+  latestVitalsRecordedAt?: string;
+  pendingInvestigationsSummary: string[];
+  pendingReportsReviewSummary: string[];
+  activeCarePlansSummary: string[];
+  followUpRequirementsSummary: string[];
+  outstandingClinicalTasksSummary: string[];
+  sourceTimestamps: {
+    consultationUpdatedAt?: string;
+    vitalsRecordedAt?: string;
+    allergyUpdatedAt?: string;
+    labUpdatedAt?: string;
+    radiologyUpdatedAt?: string;
+    carePlanUpdatedAt?: string;
+  };
+  readOnlySourceNotice: true;
+}
+
+export interface HandoverSubmittedSnapshot {
+  handoverType: ClinicalHandoverType;
+  priority: ClinicalHandoverPriority;
+  sourceBranchId: string;
+  destinationBranchId: string;
+  sourceDepartment: string;
+  destinationDepartment: string;
+  receivingStaffUid: string;
+  receivingStaffName: string;
+  receivingStaffRole: StaffRole;
+  patientReferenceId?: string;
+  patientReferenceCode?: string;
+  sbar: HandoverSbarContent;
+  clinicalContext?: HandoverClinicalContextSnapshot;
+  submittedAt: string;
+  submittedByUid: string;
+  submittedByName: string;
+  submittedByRole: StaffRole;
+}
+
+export interface HandoverClarificationEntry {
+  id: string;
+  requestedByUid: string;
+  requestedByName: string;
+  requestedByRole: StaffRole;
+  requestedAt: string;
+  question: string;
+  responseText?: string;
+  respondedByUid?: string;
+  respondedByName?: string;
+  respondedAt?: string;
+}
+
+export interface HandoverAmendmentRecord {
+  versionNumber: number;
+  amendedAt: string;
+  amendedByUid: string;
+  amendedByName: string;
+  amendedByRole: StaffRole;
+  reason: string;
+  previousSbar: HandoverSbarContent;
+  updatedSbar: HandoverSbarContent;
+  previousPriority: ClinicalHandoverPriority;
+  updatedPriority: ClinicalHandoverPriority;
+}
+
+export type HandoverAuditAction =
+  | 'Created'
+  | 'DraftUpdated'
+  | 'Submitted'
+  | 'PatientIdentityConfirmed'
+  | 'ClarificationRequested'
+  | 'ClarificationResponded'
+  | 'Acknowledged'
+  | 'Reassigned'
+  | 'Rejected'
+  | 'InProgress'
+  | 'Completed'
+  | 'Cancelled'
+  | 'Amended'
+  | 'OverdueEscalated'
+  | 'TaskOwnershipTransferred'
+  | 'AccessDenied';
+
+export interface HandoverAuditEntry {
+  id: string;
+  action: HandoverAuditAction;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  timestamp: string;
+  details: string;
+}
+
+export interface HandoverPatientIdentityConfirmation {
+  verified: boolean;
+  confirmedByUid?: string;
+  confirmedByName?: string;
+  confirmedAt?: string;
+  matchedIdentifier?: string;
+}
+
+export interface HandoverStalenessAssessment {
+  isStale: boolean;
+  reasons: string[];
+  snapshotAgeHours: number;
+  liveVsSnapshotDifferences: string[];
+}
+
+export interface ClinicalHandoverRecord {
+  id: string;
+  handoverReference: string; // e.g. HND-2026-0001
+  handoverType: ClinicalHandoverType;
+  operationalOnly: boolean;
+  confidentialClinicalMasked?: boolean;
+  branchId: string; // owning branchId (= sourceBranchId)
+  sourceBranchId: string;
+  destinationBranchId: string;
+  sourceDepartment: string;
+  destinationDepartment: string;
+  shiftLabel?: string;
+  handoverDate: string; // YYYY-MM-DD
+  handoverTime: string; // HH:mm
+  acknowledgementDueAt: string; // ISO UTC timestamp
+  priority: ClinicalHandoverPriority;
+  status: ClinicalHandoverStatus;
+  sourceStaffUid: string;
+  sourceStaffName: string;
+  sourceStaffRole: StaffRole;
+  receivingStaffUid: string;
+  receivingStaffName: string;
+  receivingStaffRole: StaffRole;
+  patientReferenceId?: string;
+  patientReferenceCode?: string;
+  patientIdentityConfirmation?: HandoverPatientIdentityConfirmation;
+  sbar: HandoverSbarContent;
+  clinicalContextSnapshot?: HandoverClinicalContextSnapshot;
+  attachedTasks: HandoverPendingItemRef[];
+  clarifications: HandoverClarificationEntry[];
+  amendments: HandoverAmendmentRecord[];
+  versionNumber: number;
+  isAmended: boolean;
+  lockedAfterAcknowledgement: boolean;
+  submittedSnapshot?: HandoverSubmittedSnapshot;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
+  acknowledgedByRole?: StaffRole;
+  acknowledgedAt?: string;
+  acknowledgementNotes?: string;
+  rejectionOrReassignmentReason?: string;
+  escalated: boolean;
+  escalatedAt?: string;
+  escalatedToUid?: string;
+  escalatedToName?: string;
+  completedAt?: string;
+  completedByUid?: string;
+  completedByName?: string;
+  completionNotes?: string;
+  cancelledAt?: string;
+  cancelledByUid?: string;
+  cancelledByName?: string;
+  cancellationReason?: string;
+  safetyBoundaryNotice: true;
+  noAutoDiagnosisOrAckNotice: true;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  updatedByUid: string;
+  createdAt: string;
+  updatedAt: string;
+  auditHistory: HandoverAuditEntry[];
+}
+
+export interface ReceiverAvailabilityResult {
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  available: boolean;
+  statusLabel: 'Available / Scheduled' | 'Checked In' | 'On Approved Leave' | 'Checked Out' | 'No Duty Schedule';
+  warnings: string[];
+  activeShiftLabel?: string;
+}
+
+export interface ShiftHandoverReadinessSummary {
+  date: string;
+  branchScope: string;
+  shiftStartIncomingCount: number;
+  shiftEndOutgoingCount: number;
+  departureWarnings: Array<{
+    staffUid: string;
+    staffName: string;
+    staffRole: StaffRole;
+    checkOutTime?: string;
+    unresolvedHandoverIds: string[];
+    unresolvedHandoverRefs: string[];
+    message: string;
+  }>;
+  unavailableReceiverAlerts: Array<{
+    handoverId: string;
+    handoverReference: string;
+    receivingStaffUid: string;
+    receivingStaffName: string;
+    reason: string;
+  }>;
+}
+
+export interface ClinicalHandoverDashboardSummary {
+  authorized: boolean;
+  totalAccessible: number;
+  incomingCount: number;
+  outgoingCount: number;
+  awaitingAcknowledgementCount: number;
+  clarificationRequestedCount: number;
+  highPriorityCount: number;
+  pendingClinicalTasksCount: number;
+  overdueCount: number;
+  recentlyCompletedCount: number;
+  byBranch: Array<{
+    branchId: string;
+    branchName: string;
+    incoming: number;
+    awaitingAck: number;
+    overdue: number;
+    completed: number;
+  }>;
+  byType: Array<{
+    handoverType: ClinicalHandoverType;
+    total: number;
+    active: number;
+  }>;
+}
+
+// ============================================================================
+// PHASE 80: CLINIC PATIENT SAFETY ALERTS & CLINICAL WARNING MANAGEMENT
+// ============================================================================
+
+export type PatientSafetyAlertCategory =
+  | 'Known allergies'
+  | 'Adverse drug reactions'
+  | 'Medication safety warnings'
+  | 'Critical clinical history'
+  | 'Infection prevention precautions'
+  | 'Fall and mobility risks'
+  | 'Relevant procedure-related precautions'
+  | 'Other doctor-verified safety concerns';
+
+export type PatientSafetyAlertSeverity =
+  | 'Low'
+  | 'Moderate'
+  | 'High'
+  | 'Critical / STAT';
+
+export type PatientSafetyAlertStatus =
+  | 'Draft'
+  | 'Submitted for Verification'
+  | 'Verified'
+  | 'Active'
+  | 'Review Required'
+  | 'Resolved'
+  | 'Archived'
+  | 'Rejected';
+
+export type PatientSafetyAlertSource =
+  | 'Doctor Verified'
+  | 'Clinical Encounter'
+  | 'Diagnostic / Lab Finding'
+  | 'Pharmacy Clinical Review'
+  | 'Patient Reported & Clinically Validated'
+  | 'External Medical Record';
+
+export type PatientSafetyAlertReviewDecision =
+  | 'Maintained'
+  | 'Amended'
+  | 'Requires Re-Verification'
+  | 'Resolved'
+  | 'Archived';
+
+export interface PatientSafetyAlertAcknowledgement {
+  id: string;
+  alertId: string;
+  alertVersion: number;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  acknowledgedAt: string; // ISO
+  encounterReference?: string; // consultationId, appointmentId, prescriptionId, handoverRef, etc.
+  notes?: string;
+  disclaimer: 'Acknowledged for clinical situational awareness. This acknowledgement does not constitute autonomous treatment determination.';
+}
+
+export interface PatientSafetyAlertVersionEntry {
+  version: number;
+  amendedAt: string;
+  amendedByUid: string;
+  amendedByName: string;
+  amendedByRole: StaffRole;
+  amendmentReason: string;
+  snapshot: {
+    title: string;
+    description: string;
+    category: PatientSafetyAlertCategory;
+    severity: PatientSafetyAlertSeverity;
+    clinicalRationale?: string;
+    status: PatientSafetyAlertStatus;
+    reviewDueDate?: string;
+  };
+}
+
+export type PatientSafetyAlertAuditAction =
+  | 'Created'
+  | 'Updated'
+  | 'SubmittedForVerification'
+  | 'Verified'
+  | 'Activated'
+  | 'FlaggedForReview'
+  | 'Reviewed'
+  | 'Amended'
+  | 'Acknowledged'
+  | 'Resolved'
+  | 'Archived'
+  | 'Rejected';
+
+export interface PatientSafetyAlertAuditEntry {
+  id: string;
+  action: PatientSafetyAlertAuditAction;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole | 'Patient' | 'System';
+  timestamp: string; // ISO
+  details: string;
+  reason?: string;
+}
+
+export interface PatientSafetyAlert {
+  id: string;
+  alertReference: string; // e.g., PSA-2026-0001
+  patientId: string;
+  patientCode?: string;
+  patientName: string;
+  patientAgeGender?: string;
+  category: PatientSafetyAlertCategory;
+  title: string;
+  description: string;
+  clinicalRationale?: string;
+  severity: PatientSafetyAlertSeverity;
+  source: PatientSafetyAlertSource;
+  supportingReference?: string; // e.g. consultationId, labResultId, incidentId, prescriptionId
+  branchId: string;
+  branchIds?: string[];
+  branchVisibility: 'Single Branch' | 'All Branches';
+  status: PatientSafetyAlertStatus;
+  version: number;
+  isCurrentVersion: boolean;
+  rootAlertId?: string;
+  previousVersionId?: string;
+  amendmentReason?: string;
+  resolutionReason?: string;
+  resolvedAt?: string;
+  resolvedByUid?: string;
+  resolvedByName?: string;
+  archivalReason?: string;
+  archivedAt?: string;
+  archivedByUid?: string;
+  archivedByName?: string;
+  rejectionReason?: string;
+  rejectedAt?: string;
+  rejectedByUid?: string;
+  rejectedByName?: string;
+  verifiedAt?: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedByRole?: StaffRole;
+  verificationNotes?: string;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  reviewDueDate?: string; // YYYY-MM-DD
+  lastReviewedAt?: string;
+  lastReviewedByUid?: string;
+  lastReviewedByName?: string;
+  reviewComments?: string;
+  reviewDecision?: PatientSafetyAlertReviewDecision;
+  patientPortalApproved: boolean;
+  patientFacingSummary?: string;
+  safetyNotice: true;
+  noAutoFactNotice: true;
+  acknowledgements: PatientSafetyAlertAcknowledgement[];
+  versionHistory: PatientSafetyAlertVersionEntry[];
+  auditHistory: PatientSafetyAlertAuditEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  createdAt: string;
+  updatedByUid: string;
+  updatedByName?: string;
+  updatedAt: string;
+}
+
+export interface PatientSafetyAlertDashboardSummary {
+  authorized: boolean;
+  totalActive: number;
+  totalAwaitingVerification: number;
+  totalReviewRequired: number;
+  totalOverdueReview: number;
+  totalCritical: number;
+  recentlyAmendedCount: number;
+  totalResolved: number;
+  byCategory: Array<{
+    category: PatientSafetyAlertCategory;
+    count: number;
+    criticalCount: number;
+  }>;
+  bySeverity: Array<{
+    severity: PatientSafetyAlertSeverity;
+    count: number;
+  }>;
+  byBranch: Array<{
+    branchId: string;
+    branchName: string;
+    activeCount: number;
+    pendingVerificationCount: number;
+    overdueReviewCount: number;
+  }>;
+  byStatus: Array<{
+    status: PatientSafetyAlertStatus;
+    count: number;
+  }>;
+}
+
+
+
 
 

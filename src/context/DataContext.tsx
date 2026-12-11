@@ -457,6 +457,43 @@ import {
   DoctorConsultationContext,
   DoctorProductivityMetrics,
   PrescriptionItem,
+  ClinicalKnowledgeDocument,
+  KnowledgeDocumentType,
+  KnowledgeVisibilityScope,
+  KnowledgeReviewDecision,
+  KnowledgeBaseDashboardSummary,
+  KnowledgeAuditAction,
+  PatientSafetyIncidentRecord,
+  PatientSafetyCapaRecord,
+  SafetyIncidentReportType,
+  SafetyIncidentCategory,
+  SafetyIncidentStatus,
+  SafetyCapaType,
+  SafetyCapaPriority,
+  SafetyContributingFactorCategory,
+  SafetyIncidentFiveWhyEntry,
+  SafetyRcaReviewDecision,
+  SafetyMonitoringDashboardSummary,
+  ClinicalHandoverRecord,
+  ClinicalHandoverType,
+  ClinicalHandoverStatus,
+  ClinicalHandoverPriority,
+  HandoverSbarContent,
+  HandoverPendingItemRef,
+  HandoverClinicalContextSnapshot,
+  HandoverStalenessAssessment,
+  ReceiverAvailabilityResult,
+  ShiftHandoverReadinessSummary,
+  ClinicalHandoverDashboardSummary,
+  PatientSafetyAlert,
+  PatientSafetyAlertCategory,
+  PatientSafetyAlertSeverity,
+  PatientSafetyAlertStatus,
+  PatientSafetyAlertSource,
+  PatientSafetyAlertReviewDecision,
+  PatientSafetyAlertAcknowledgement,
+  PatientSafetyAlertVersionEntry,
+  PatientSafetyAlertDashboardSummary,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -608,6 +645,11 @@ import {
   INITIAL_CRM_TASKS,
   INITIAL_LOYALTY_CONFIG,
   INITIAL_LOYALTY_LEDGER,
+  INITIAL_CLINICAL_KNOWLEDGE_DOCS,
+  INITIAL_PATIENT_SAFETY_INCIDENTS,
+  INITIAL_PATIENT_SAFETY_CAPAS,
+  INITIAL_CLINICAL_HANDOVERS,
+  INITIAL_PATIENT_SAFETY_ALERTS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -983,6 +1025,17 @@ import {
   requestAppointmentRescheduleInFirestore,
   saveClinicalDocumentationTemplateInFirestore,
   listClinicalDocumentationTemplatesFromFirestore,
+  listClinicalKnowledgeDocsFromFirestore,
+  saveClinicalKnowledgeDocInFirestore,
+  listPatientSafetyIncidentsFromFirestore,
+  listPatientSafetyCapasFromFirestore,
+  savePatientSafetyIncidentInFirestore,
+  createOrUpdateSafetyCapaAtomicInFirestore,
+  listClinicalHandoversFromFirestore,
+  saveClinicalHandoverInFirestore,
+  acknowledgeHandoverWithTasksAtomicInFirestore,
+  fetchPatientSafetyAlertsFromFirestore,
+  savePatientSafetyAlertInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -1485,6 +1538,9 @@ import {
   buildClinicalQaNotification,
   buildClinicalSafetyNotification,
   buildWorkflowTaskNotification,
+  buildKnowledgeBaseNotification,
+  buildSafetyIncidentManagementNotification,
+  createClinicalHandoverNotification,
   canUserViewNotification,
   createSafeNotification,
   isNotificationReadByUser,
@@ -1734,6 +1790,90 @@ import {
   getPrescriptionMedicineAvailability,
   computeDoctorProductivityMetrics,
 } from '../lib/doctorWorkspace';
+import {
+  KnowledgeBaseActor,
+  canActorAccessKnowledgeBase,
+  canStaffViewKnowledgeDoc,
+  filterKnowledgeDocsForActor,
+  createKnowledgeDocumentDraft,
+  editKnowledgeDocumentDraft,
+  startNewRevisionFromKnowledgeDoc,
+  assignKnowledgeReviewer,
+  submitKnowledgeDocForReview,
+  reviewKnowledgeDocument,
+  publishKnowledgeDocument,
+  archiveKnowledgeDocument,
+  buildSafeKnowledgeAttachmentKey,
+  validateKnowledgeAttachmentFile,
+  attachReferenceFileToKnowledgeDoc,
+  assertActorCanDownloadKnowledgeAttachment,
+  getKnowledgeStorageRuntimeStatement,
+  buildKnowledgeBaseDashboardSummary,
+} from '../lib/clinicalKnowledgeBase';
+import {
+  SafetyIncidentActor,
+  canActorAccessSafetyIncidentModule,
+  canActorReportSafetyIncident,
+  filterSafetyIncidentsForActor,
+  filterSafetyCapasForActor,
+  createPatientSafetyIncident as createPatientSafetyIncidentHelper,
+  assignSafetyIncidentInvestigator as assignSafetyIncidentInvestigatorHelper,
+  transitionSafetyIncidentStatus as transitionSafetyIncidentStatusHelper,
+  addInvestigationRcaRevision as addInvestigationRcaRevisionHelper,
+  reviewSafetyIncidentRca as reviewSafetyIncidentRcaHelper,
+  createSafetyCapaAction as createSafetyCapaActionHelper,
+  updateSafetyCapaProgress as updateSafetyCapaProgressHelper,
+  verifyOrRejectSafetyCapa as verifyOrRejectSafetyCapaHelper,
+  closeSafetyCapaAction as closeSafetyCapaActionHelper,
+  buildSafetyMonitoringDashboard,
+  evaluateSafetyIncidentReminders,
+  exportSanitizedSafetySummaryCsv,
+} from '../lib/patientSafetyIncidents';
+import {
+  HandoverActorContext,
+  canActorAccessHandovers,
+  filterHandoversForActor,
+  verifyHandoverPatientIdentity as verifyHandoverPatientIdentityHelper,
+  buildReadOnlyPatientClinicalSnapshot,
+  evaluateHandoverStaleness,
+  getAttachablePendingItems,
+  createClinicalHandoverRecord,
+  editClinicalHandoverBeforeAck,
+  acknowledgeClinicalHandover as acknowledgeClinicalHandoverHelper,
+  requestHandoverClarification as requestHandoverClarificationHelper,
+  respondToHandoverClarification as respondToHandoverClarificationHelper,
+  reassignOrRejectClinicalHandover as reassignOrRejectHandoverHelper,
+  transitionHandoverWorkflowStatus,
+  amendAcknowledgedClinicalHandover as amendAcknowledgedHandoverHelper,
+  checkReceiverAvailability,
+  evaluateShiftHandoverChecklist,
+  evaluateOverdueHandoverEscalations,
+  buildClinicalHandoverDashboard,
+  exportScrubbedHandoverSummaryCsv,
+} from '../lib/clinicalHandovers';
+import {
+  canActorAccessAlertsModule,
+  canActorCreateAlert,
+  canActorVerifyAlert,
+  canActorAcknowledgeAlert,
+  canActorAmendAlert,
+  canActorResolveOrArchive,
+  filterAlertsForActor,
+  filterAlertsForPatientPortal,
+  createPatientSafetyAlertRecord,
+  submitAlertForVerification,
+  verifyPatientSafetyAlertRecord,
+  rejectPatientSafetyAlertRecord,
+  acknowledgePatientSafetyAlert,
+  amendPatientSafetyAlertRecord,
+  resolvePatientSafetyAlertRecord,
+  archivePatientSafetyAlertRecord,
+  recordAlertPeriodicReview,
+  getActiveAlertsForPatient,
+  getClinicalEncounterAlertSummary,
+  buildPatientSafetyAlertDashboardSummary,
+  exportScrubbedPatientSafetyAlertsCsv,
+} from '../lib/patientSafetyAlerts';
 
 const DEFAULT_EXPENSE_POLICY: ExpenseApprovalPolicy = {
   autoApproveLimit: 1000,
@@ -5409,6 +5549,304 @@ interface DataContextType {
     items: Array<Pick<PrescriptionItem, 'medicineId' | 'medicineName'>>;
     branchId?: string;
   }) => PharmacyAvailabilityHint[];
+  // Phase 77: Clinical Knowledge Base, Medical Protocols & SOPs
+  clinicalKnowledgeDocs: ClinicalKnowledgeDocument[];
+  knowledgeBaseSummary: KnowledgeBaseDashboardSummary;
+  knowledgeStorageStatus: ReturnType<typeof getKnowledgeStorageRuntimeStatement>;
+  createKnowledgeDraft: (params: {
+    title: string;
+    documentType: KnowledgeDocumentType;
+    department: string;
+    category: string;
+    tags: string[];
+    summary: string;
+    instructions: string;
+    branchId: string;
+    visibilityScope: KnowledgeVisibilityScope;
+    effectiveDate: string;
+    reviewDueDate: string;
+    assignedReviewerUid?: string;
+    relatedDocumentIds?: string[];
+  }) => Promise<ClinicalKnowledgeDocument>;
+  updateKnowledgeDraft: (params: {
+    documentId: string;
+    title?: string;
+    documentType?: KnowledgeDocumentType;
+    department?: string;
+    category?: string;
+    tags?: string[];
+    summary?: string;
+    instructions?: string;
+    visibilityScope?: KnowledgeVisibilityScope;
+    effectiveDate?: string;
+    reviewDueDate?: string;
+    relatedDocumentIds?: string[];
+    changeNote?: string;
+  }) => Promise<ClinicalKnowledgeDocument>;
+  submitKnowledgeForReview: (params: {
+    documentId: string;
+    assignedReviewerUid?: string;
+    submissionNote?: string;
+  }) => Promise<ClinicalKnowledgeDocument>;
+  assignKnowledgeDocReviewer: (params: {
+    documentId: string;
+    reviewerUid: string;
+  }) => Promise<ClinicalKnowledgeDocument>;
+  reviewKnowledgeDoc: (params: {
+    documentId: string;
+    decision: KnowledgeReviewDecision;
+    comments: string;
+  }) => Promise<ClinicalKnowledgeDocument>;
+  publishKnowledgeDoc: (params: {
+    documentId: string;
+    effectiveDate?: string;
+    reviewDueDate?: string;
+    publishNote?: string;
+  }) => Promise<ClinicalKnowledgeDocument>;
+  archiveKnowledgeDoc: (params: {
+    documentId: string;
+    archiveReason: string;
+  }) => Promise<ClinicalKnowledgeDocument>;
+  startKnowledgeNewVersion: (params: {
+    documentId: string;
+    changeNote: string;
+  }) => Promise<ClinicalKnowledgeDocument>;
+  attachKnowledgeFile: (params: {
+    documentId: string;
+    file?: File;
+    filename?: string;
+    mimeType?: string;
+    bytes?: Uint8Array;
+    notes?: string;
+  }) => Promise<ClinicalKnowledgeDocument>;
+  downloadKnowledgeFile: (params: {
+    documentId: string;
+    attachmentId: string;
+  }) => Promise<{
+    bytes: Uint8Array;
+    sanitizedFilename: string;
+    mimeType: string;
+    sha256Verified: boolean;
+  }>;
+  // Phase 78: Clinic Patient Safety, Medical Incident & Corrective Action Management
+  patientSafetyIncidents: PatientSafetyIncidentRecord[];
+  patientSafetyCapas: PatientSafetyCapaRecord[];
+  safetyMonitoringDashboard: SafetyMonitoringDashboardSummary;
+  submitSafetyIncident: (params: {
+    reportType: SafetyIncidentReportType;
+    category: SafetyIncidentCategory;
+    title: string;
+    description: string;
+    occurredAt: string;
+    branchId: string;
+    department: string;
+    immediateSafetyActions: string;
+    patientId?: string;
+    patientHarmOccurred?: boolean;
+    supportingDocumentRefs?: string[];
+    confidentialReport?: boolean;
+    linkedClinicalSafetyId?: string;
+    investigationDueDate?: string;
+  }) => Promise<PatientSafetyIncidentRecord>;
+  assignSafetyIncidentInvestigator: (params: {
+    incidentId: string;
+    investigatorUid: string;
+    dueDate?: string;
+    notes?: string;
+  }) => Promise<PatientSafetyIncidentRecord>;
+  updateSafetyIncidentStatus: (params: {
+    incidentId: string;
+    nextStatus: SafetyIncidentStatus;
+    notes?: string;
+    resolutionSummary?: string;
+  }) => Promise<PatientSafetyIncidentRecord>;
+  recordSafetyIncidentRca: (params: {
+    incidentId: string;
+    investigationNotes: string;
+    contributingFactors: SafetyContributingFactorCategory[];
+    contributingFactorDetails: string;
+    fiveWhys: SafetyIncidentFiveWhyEntry[];
+    processWorkflowAnalysis: string;
+    equipmentEnvironmentFactors: string;
+    trainingCommunicationFactors: string;
+    humanFactorConsiderations: string;
+    rootCauseFindings: string;
+    evidenceReferences?: string[];
+  }) => Promise<PatientSafetyIncidentRecord>;
+  reviewSafetyIncidentRcaDecision: (params: {
+    incidentId: string;
+    revisionNumber?: number;
+    decision: Exclude<SafetyRcaReviewDecision, 'Pending Review'>;
+    reviewNotes: string;
+  }) => Promise<PatientSafetyIncidentRecord>;
+  createSafetyIncidentCapa: (params: {
+    incidentId: string;
+    actionType: SafetyCapaType;
+    title: string;
+    description: string;
+    responsiblePersonUid: string;
+    dueDate: string;
+    priority: SafetyCapaPriority;
+    verificationMethod: string;
+    mandatoryForResolution?: boolean;
+  }) => Promise<{ capa: PatientSafetyCapaRecord; incident: PatientSafetyIncidentRecord }>;
+  updateSafetyIncidentCapaProgress: (params: {
+    capaId: string;
+    status: 'In Progress' | 'Pending Verification';
+    progressNotes: string;
+    completionEvidenceRefs?: string[];
+    completionSummary?: string;
+  }) => Promise<PatientSafetyCapaRecord>;
+  verifyOrRejectSafetyIncidentCapa: (params: {
+    capaId: string;
+    decision: 'Verified' | 'Rejected';
+    notes: string;
+  }) => Promise<PatientSafetyCapaRecord>;
+  closeSafetyIncidentCapa: (params: {
+    capaId: string;
+    closureNotes?: string;
+  }) => Promise<PatientSafetyCapaRecord>;
+  dispatchSafetyIncidentReminders: () => Promise<number>;
+  exportSafetySummaryReportCsv: () => Promise<string>;
+  // Phase 79: Clinical Handover, Shift Transfer & Continuity of Care
+  clinicalHandovers: ClinicalHandoverRecord[];
+  clinicalHandoverDashboard: ClinicalHandoverDashboardSummary;
+  shiftHandoverReadiness: ShiftHandoverReadinessSummary;
+  buildPatientHandoverSnapshotPreview: (patientId: string) => HandoverClinicalContextSnapshot | null;
+  getHandoverStalenessAssessment: (handoverId: string) => HandoverStalenessAssessment;
+  getTransferablePendingItemsForHandover: (params: {
+    branchId: string;
+    patientId?: string;
+    existingAttached?: HandoverPendingItemRef[];
+  }) => HandoverPendingItemRef[];
+  getHandoverReceiverAvailability: (
+    staffUid: string,
+    handoverDate: string
+  ) => ReceiverAvailabilityResult | null;
+  createClinicalHandover: (params: {
+    handoverType: ClinicalHandoverType;
+    operationalOnly: boolean;
+    sourceBranchId: string;
+    destinationBranchId: string;
+    sourceDepartment: string;
+    destinationDepartment: string;
+    shiftLabel?: string;
+    handoverDate: string;
+    handoverTime: string;
+    priority: ClinicalHandoverPriority;
+    receivingStaffUid: string;
+    patientReferenceId?: string;
+    sbar: HandoverSbarContent;
+    captureClinicalSnapshot?: boolean;
+    attachedTasks: HandoverPendingItemRef[];
+    submitImmediately: boolean;
+  }) => Promise<ClinicalHandoverRecord>;
+  updateHandoverDraftOrPreAck: (params: {
+    handoverId: string;
+    sbar: HandoverSbarContent;
+    priority?: ClinicalHandoverPriority;
+    attachedTasks?: HandoverPendingItemRef[];
+    submitNow?: boolean;
+  }) => Promise<ClinicalHandoverRecord>;
+  confirmHandoverPatientIdentityAction: (params: {
+    handoverId: string;
+    enteredIdentifier: string;
+  }) => Promise<ClinicalHandoverRecord>;
+  acknowledgeHandoverAction: (params: {
+    handoverId: string;
+    acknowledgementNotes?: string;
+  }) => Promise<ClinicalHandoverRecord>;
+  requestHandoverClarificationAction: (params: {
+    handoverId: string;
+    question: string;
+  }) => Promise<ClinicalHandoverRecord>;
+  respondHandoverClarificationAction: (params: {
+    handoverId: string;
+    responseText: string;
+  }) => Promise<ClinicalHandoverRecord>;
+  reassignOrRejectHandoverAction: (params: {
+    handoverId: string;
+    mode: 'reject' | 'reassign';
+    reason: string;
+    newReceivingStaffUid?: string;
+  }) => Promise<ClinicalHandoverRecord>;
+  transitionHandoverStatusAction: (params: {
+    handoverId: string;
+    nextStatus: 'In Progress' | 'Completed' | 'Cancelled';
+    notes?: string;
+  }) => Promise<ClinicalHandoverRecord>;
+  amendAcknowledgedHandoverAction: (params: {
+    handoverId: string;
+    reason: string;
+    updatedSbar: HandoverSbarContent;
+    updatedPriority?: ClinicalHandoverPriority;
+  }) => Promise<ClinicalHandoverRecord>;
+  dispatchOverdueHandoverEscalations: () => Promise<number>;
+  exportScrubbedHandoversCsv: () => Promise<string>;
+  // Phase 80: Clinic Patient Safety Alerts & Clinical Warning Management
+  patientSafetyAlerts: PatientSafetyAlert[];
+  patientSafetyAlertDashboard: PatientSafetyAlertDashboardSummary;
+  createPatientSafetyAlert: (params: {
+    patientId: string;
+    category: PatientSafetyAlertCategory;
+    description: string;
+    severity: PatientSafetyAlertSeverity;
+    source: PatientSafetyAlertSource;
+    branchId?: string;
+    isBranchRestricted?: boolean;
+    reviewDueDays?: number;
+    requiresVerification?: boolean;
+    clinicalNotes?: string;
+    patientPortalApproved?: boolean;
+  }) => Promise<PatientSafetyAlert>;
+  submitPatientSafetyAlertForVerification: (
+    alertId: string,
+    notes?: string
+  ) => Promise<PatientSafetyAlert>;
+  verifyPatientSafetyAlert: (
+    alertId: string,
+    verificationNotes?: string
+  ) => Promise<PatientSafetyAlert>;
+  rejectPatientSafetyAlert: (
+    alertId: string,
+    rejectionReason: string
+  ) => Promise<PatientSafetyAlert>;
+  acknowledgePatientSafetyAlertAction: (params: {
+    alertId: string;
+    encounterReference?: string;
+    acknowledgementNotes?: string;
+  }) => Promise<{ success: boolean; duplicateIgnored?: boolean; alert: PatientSafetyAlert }>;
+  amendPatientSafetyAlert: (params: {
+    alertId: string;
+    amendmentReason: string;
+    category?: PatientSafetyAlertCategory;
+    description?: string;
+    severity?: PatientSafetyAlertSeverity;
+    clinicalNotes?: string;
+    reviewDueDate?: string;
+    patientPortalApproved?: boolean;
+  }) => Promise<PatientSafetyAlert>;
+  resolvePatientSafetyAlert: (
+    alertId: string,
+    resolutionReason: string
+  ) => Promise<PatientSafetyAlert>;
+  archivePatientSafetyAlert: (
+    alertId: string,
+    archivalReason: string
+  ) => Promise<PatientSafetyAlert>;
+  recordPatientSafetyAlertPeriodicReview: (params: {
+    alertId: string;
+    decision: PatientSafetyAlertReviewDecision;
+    comments?: string;
+    nextReviewDueDate?: string;
+    assignedReviewerStaffId?: string;
+  }) => Promise<PatientSafetyAlert>;
+  getPatientActiveSafetyAlerts: (patientId: string) => PatientSafetyAlert[];
+  getClinicalSafetyEncounterSummary: (
+    patientId: string,
+    encounterRef?: string
+  ) => ReturnType<typeof getClinicalEncounterAlertSummary>;
+  exportScrubbedPatientSafetyAlertsCsvReport: () => Promise<string>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -6841,6 +7279,172 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [clinicalDocTemplatesRaw, setClinicalDocTemplatesRaw] = useState<ClinicalDocumentationTemplate[]>(
     DEFAULT_CLINICAL_DOC_TEMPLATES
   );
+  // Phase 77: Clinical Knowledge Base, Medical Protocols & SOPs
+  const [clinicalKnowledgeDocsRaw, setClinicalKnowledgeDocsRaw] = useState<ClinicalKnowledgeDocument[]>(
+    INITIAL_CLINICAL_KNOWLEDGE_DOCS
+  );
+
+  const buildKnowledgeActor = useCallback((): KnowledgeBaseActor | null => {
+    if (!currentUser || isPatientSession) return null;
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      isPatientSession,
+    };
+  }, [currentUser, isPatientSession]);
+
+  const clinicalKnowledgeDocs = useMemo(() => {
+    const actor = buildKnowledgeActor();
+    return filterKnowledgeDocsForActor(clinicalKnowledgeDocsRaw, actor);
+  }, [clinicalKnowledgeDocsRaw, buildKnowledgeActor]);
+
+  const knowledgeStorageStatus = useMemo(
+    () => getKnowledgeStorageRuntimeStatement(isDemoMode || isDemoPatient || !firebaseUser),
+    [isDemoMode, isDemoPatient, firebaseUser]
+  );
+
+  const knowledgeBaseSummary = useMemo(() => {
+    const actor = buildKnowledgeActor();
+    return buildKnowledgeBaseDashboardSummary({
+      docs: clinicalKnowledgeDocsRaw,
+      actor,
+      branchId: 'ALL',
+      referenceDateYmd: getTodayInTimezone(clinicSettings.timezone),
+    });
+  }, [clinicalKnowledgeDocsRaw, buildKnowledgeActor, clinicSettings.timezone]);
+
+  // Phase 78: Patient Safety Incidents & CAPA State
+  const [patientSafetyIncidentsRaw, setPatientSafetyIncidentsRaw] = useState<
+    PatientSafetyIncidentRecord[]
+  >(INITIAL_PATIENT_SAFETY_INCIDENTS);
+  const [patientSafetyCapasRaw, setPatientSafetyCapasRaw] = useState<PatientSafetyCapaRecord[]>(
+    INITIAL_PATIENT_SAFETY_CAPAS
+  );
+
+  const buildSafetyIncidentActor = useCallback((): SafetyIncidentActor | null => {
+    if (!currentUser || isPatientSession) return null;
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      isPatientSession,
+    };
+  }, [currentUser, isPatientSession]);
+
+  const patientSafetyIncidents = useMemo(() => {
+    const actor = buildSafetyIncidentActor();
+    return filterSafetyIncidentsForActor(patientSafetyIncidentsRaw, actor);
+  }, [patientSafetyIncidentsRaw, buildSafetyIncidentActor]);
+
+  const patientSafetyCapas = useMemo(() => {
+    const actor = buildSafetyIncidentActor();
+    return filterSafetyCapasForActor(patientSafetyCapasRaw, patientSafetyIncidentsRaw, actor);
+  }, [patientSafetyCapasRaw, patientSafetyIncidentsRaw, buildSafetyIncidentActor]);
+
+  const safetyMonitoringDashboard = useMemo(() => {
+    const actor = buildSafetyIncidentActor();
+    return buildSafetyMonitoringDashboard({
+      incidents: patientSafetyIncidentsRaw,
+      capas: patientSafetyCapasRaw,
+      branches,
+      actor,
+      referenceDateYmd: getTodayInTimezone(clinicSettings.timezone),
+    });
+  }, [
+    patientSafetyIncidentsRaw,
+    patientSafetyCapasRaw,
+    branches,
+    buildSafetyIncidentActor,
+    clinicSettings.timezone,
+  ]);
+
+  // Phase 79: Clinical Handover, Shift Transfer & Continuity of Care State
+  const [clinicalHandoversRaw, setClinicalHandoversRaw] = useState<ClinicalHandoverRecord[]>(
+    INITIAL_CLINICAL_HANDOVERS
+  );
+
+  const buildHandoverActor = useCallback((): HandoverActorContext | null => {
+    if (!currentUser || isPatientSession) return null;
+    const matchedStaff = staff.find(
+      (s) => s.uid === (currentUser.uid || currentUser.id) || s.id === currentUser.id
+    );
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId || matchedStaff?.branchId,
+      branchIds: currentUser.branchIds || matchedStaff?.branchIds,
+      department: currentUser.department || matchedStaff?.department,
+      isPatientSession,
+    };
+  }, [currentUser, isPatientSession, staff]);
+
+  const clinicalHandovers = useMemo(() => {
+    const actor = buildHandoverActor();
+    return filterHandoversForActor(clinicalHandoversRaw, actor);
+  }, [clinicalHandoversRaw, buildHandoverActor]);
+
+  const clinicalHandoverDashboard = useMemo(() => {
+    const actor = buildHandoverActor();
+    return buildClinicalHandoverDashboard({
+      handovers: clinicalHandoversRaw,
+      branches,
+      actor,
+    });
+  }, [clinicalHandoversRaw, branches, buildHandoverActor]);
+
+  const shiftHandoverReadiness = useMemo(() => {
+    const actor = buildHandoverActor();
+    return evaluateShiftHandoverChecklist({
+      handovers: clinicalHandoversRaw,
+      actor,
+      date: getTodayInTimezone(clinicSettings.timezone),
+      staff,
+      dutySchedules,
+      attendanceRecords,
+      leaveRequests,
+      doctorSettings: doctors,
+    });
+  }, [
+    clinicalHandoversRaw,
+    buildHandoverActor,
+    clinicSettings.timezone,
+    staff,
+    dutySchedules,
+    attendanceRecords,
+    leaveRequests,
+    doctors,
+  ]);
+
+  // Phase 80: Patient Safety Alerts & Clinical Warnings State
+  const [patientSafetyAlertsRaw, setPatientSafetyAlertsRaw] = useState<PatientSafetyAlert[]>(
+    INITIAL_PATIENT_SAFETY_ALERTS
+  );
+
+  const patientSafetyAlerts = useMemo(() => {
+    if (isPatientSession) {
+      return filterAlertsForPatientPortal(
+        patientSafetyAlertsRaw,
+        patientAccount?.patientId || ''
+      );
+    }
+    return filterAlertsForActor(patientSafetyAlertsRaw, currentUser);
+  }, [patientSafetyAlertsRaw, currentUser, isPatientSession, patientAccount]);
+
+  const patientSafetyAlertDashboard = useMemo(() => {
+    return buildPatientSafetyAlertDashboardSummary({
+      alerts: patientSafetyAlertsRaw,
+      viewer: currentUser,
+      branches,
+    });
+  }, [patientSafetyAlertsRaw, currentUser, branches]);
 
   const clinicalDocTemplates = useMemo(() => {
     if (!currentUser || isPatientSession) return [];
@@ -7330,6 +7934,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPayrollRunsRaw([]);
       setPayrollCorrectionsRaw([]);
       setEmployeePayslipsRaw([]);
+      setClinicalKnowledgeDocsRaw([]);
+      setPatientSafetyIncidentsRaw([]);
+      setPatientSafetyCapasRaw([]);
+      setClinicalHandoversRaw([]);
+      setClinicalHandoversRaw([]);
       return;
     }
 
@@ -7968,6 +8577,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setRetentionReviewDecisionsRaw(INITIAL_RETENTION_REVIEW_DECISIONS);
       setPrivacyIncidentsRaw(INITIAL_PRIVACY_INCIDENTS);
       setBackupPoliciesRaw(INITIAL_BACKUP_POLICIES);
+      setClinicalKnowledgeDocsRaw(INITIAL_CLINICAL_KNOWLEDGE_DOCS);
+      setPatientSafetyIncidentsRaw(INITIAL_PATIENT_SAFETY_INCIDENTS);
+      setPatientSafetyCapasRaw(INITIAL_PATIENT_SAFETY_CAPAS);
+      setClinicalHandoversRaw(INITIAL_CLINICAL_HANDOVERS);
       setBackupExecutionJobsRaw(INITIAL_BACKUP_EXECUTION_JOBS);
       setDrPlansRaw(INITIAL_DR_PLANS);
       setRecoveryDrillsRaw(INITIAL_RECOVERY_DRILLS);
@@ -8078,6 +8691,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMyPatientPrivacyPreferencesState(null);
       setPatientDataRequestsRaw([]);
       setPatientScopedDataRequestsRaw([]);
+      setClinicalKnowledgeDocsRaw([]);
+      setPatientSafetyIncidentsRaw([]);
+      setPatientSafetyCapasRaw([]);
       setDataDisclosuresRaw([]);
       setPatientScopedDisclosuresRaw([]);
       setRetentionPoliciesRaw([]);
@@ -8372,6 +8988,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteVisitInstructions,
           remoteWaitingDisplayConfigs,
           remoteClinicalTemplates,
+          remoteKnowledgeDocs,
+          remoteSafetyIncidents,
+          remoteSafetyCapas,
+          remoteClinicalHandovers,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -8566,6 +9186,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           listPatientVisitInstructionsFromFirestore({ maxRecords: 150 }).catch(() => []),
           listWaitingRoomDisplayConfigsFromFirestore().catch(() => []),
           listClinicalDocumentationTemplatesFromFirestore(100).catch(() => []),
+          role !== 'Accountant'
+            ? listClinicalKnowledgeDocsFromFirestore(300).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listPatientSafetyIncidentsFromFirestore(300).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listPatientSafetyCapasFromFirestore(400).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? listClinicalHandoversFromFirestore(300).catch(() => [])
+            : Promise.resolve([]),
         ]);
 
         const liveLabActor: LabActorContext = {
@@ -8787,6 +9419,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (remoteClinicalTemplates.length > 0) {
             setClinicalDocTemplatesRaw(remoteClinicalTemplates);
           }
+          setClinicalKnowledgeDocsRaw(remoteKnowledgeDocs);
+          setPatientSafetyIncidentsRaw(remoteSafetyIncidents);
+          setPatientSafetyCapasRaw(remoteSafetyCapas);
+          setClinicalHandoversRaw(remoteClinicalHandovers);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -9230,6 +9866,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteVisitInstructions,
         remoteWaitingDisplayConfigs,
         remoteClinicalTemplates,
+        remoteKnowledgeDocs,
+        remoteSafetyIncidents,
+        remoteSafetyCapas,
+        remoteClinicalHandovers,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -9334,6 +9974,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         listPatientVisitInstructionsFromFirestore({ maxRecords: 150 }).catch(() => []),
         listWaitingRoomDisplayConfigsFromFirestore().catch(() => []),
         listClinicalDocumentationTemplatesFromFirestore(100).catch(() => []),
+        role !== 'Accountant'
+          ? listClinicalKnowledgeDocsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listPatientSafetyIncidentsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listPatientSafetyCapasFromFirestore(400).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listClinicalHandoversFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -9487,6 +10139,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (remoteClinicalTemplates.length > 0) {
         setClinicalDocTemplatesRaw(remoteClinicalTemplates);
       }
+      setClinicalKnowledgeDocsRaw(remoteKnowledgeDocs);
+      setPatientSafetyIncidentsRaw(remoteSafetyIncidents);
+      setPatientSafetyCapasRaw(remoteSafetyCapas);
+      setClinicalHandoversRaw(remoteClinicalHandovers);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -31734,7 +32390,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (firebaseUser && !isDemoMode) {
         await updateDoc(
           doc(db, 'consultations', params.consultationId),
-          stripUndefinedFields({ ...confirmation, updatedAt: confirmation.identityConfirmedAt })
+          omitUndefined({ ...confirmation, updatedAt: confirmation.identityConfirmedAt })
         ).catch(() => {});
       }
     }
@@ -31923,6 +32579,1451 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [medicines, medicineBatches, activeBranchId, getClinicToday]
   );
+
+  // =========================================================================
+  // PHASE 77: CLINICAL KNOWLEDGE BASE, MEDICAL PROTOCOLS & SOPs
+  // =========================================================================
+
+  const persistKnowledgeDocSafe = async (docRecord: ClinicalKnowledgeDocument) => {
+    setClinicalKnowledgeDocsRaw((prev) => {
+      const exists = prev.some((d) => d.id === docRecord.id);
+      return exists ? prev.map((d) => (d.id === docRecord.id ? docRecord : d)) : [docRecord, ...prev];
+    });
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveClinicalKnowledgeDocInFirestore(docRecord);
+    }
+  };
+
+  const resolveKnowledgeReviewer = (reviewerUid?: string) => {
+    if (!reviewerUid) return undefined;
+    const match = staff.find((s) => s.uid === reviewerUid || s.id === reviewerUid);
+    if (!match) return undefined;
+    return {
+      uid: match.uid || match.id,
+      name: match.name,
+      role: match.role,
+    };
+  };
+
+  const createKnowledgeDraft: DataContextType['createKnowledgeDraft'] = async (params) => {
+    assertOnlineForLiveWrite('create clinical knowledge draft');
+    const actor = buildKnowledgeActor();
+    if (!actor || !canActorAccessKnowledgeBase(actor)) {
+      await logAccessDenied('clinicalKnowledgeBase', 'create');
+      throw new Error('Unauthorized: your role cannot access the Clinical Knowledge Base.');
+    }
+    const assignedReviewer = resolveKnowledgeReviewer(params.assignedReviewerUid);
+    const created = createKnowledgeDocumentDraft({
+      actor,
+      existingDocs: clinicalKnowledgeDocsRaw,
+      title: params.title,
+      documentType: params.documentType,
+      department: params.department,
+      category: params.category,
+      tags: params.tags,
+      summary: params.summary,
+      instructions: params.instructions,
+      branchId: params.branchId,
+      visibilityScope: params.visibilityScope,
+      effectiveDate: params.effectiveDate,
+      reviewDueDate: params.reviewDueDate,
+      assignedReviewer,
+      relatedDocumentIds: params.relatedDocumentIds,
+    });
+    await persistKnowledgeDocSafe(created);
+    await logAction(
+      'KB_DRAFT_CREATED',
+      'Clinical Knowledge Base',
+      `Created draft ${created.documentCode} (${created.documentType}) in ${created.department}`,
+      actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const updateKnowledgeDraft: DataContextType['updateKnowledgeDraft'] = async (params) => {
+    assertOnlineForLiveWrite('update clinical knowledge draft');
+    const actor = buildKnowledgeActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+    const updated = editKnowledgeDocumentDraft({
+      actor,
+      doc: existing,
+      title: params.title,
+      documentType: params.documentType,
+      department: params.department,
+      category: params.category,
+      tags: params.tags,
+      summary: params.summary,
+      instructions: params.instructions,
+      visibilityScope: params.visibilityScope,
+      effectiveDate: params.effectiveDate,
+      reviewDueDate: params.reviewDueDate,
+      relatedDocumentIds: params.relatedDocumentIds,
+      changeNote: params.changeNote,
+    });
+    await persistKnowledgeDocSafe(updated);
+    await logAction(
+      'KB_DRAFT_UPDATED',
+      'Clinical Knowledge Base',
+      `Updated draft ${updated.documentCode} v${updated.versionNumber}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const submitKnowledgeForReview: DataContextType['submitKnowledgeForReview'] = async (params) => {
+    assertOnlineForLiveWrite('submit knowledge document for review');
+    const actor = buildKnowledgeActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+    const reviewer = resolveKnowledgeReviewer(params.assignedReviewerUid);
+    const updated = submitKnowledgeDocForReview({
+      actor,
+      doc: existing,
+      reviewer,
+      submissionNote: params.submissionNote,
+    });
+    await persistKnowledgeDocSafe(updated);
+    await createNotification(
+      buildKnowledgeBaseNotification({
+        type: 'kb_submitted_for_review',
+        recordId: updated.id,
+        referenceCode: updated.documentCode,
+        documentTitle: updated.title,
+        branchId: updated.branchId,
+        recipientUid: updated.assignedReviewerUid,
+        recipientRoles: updated.assignedReviewerUid ? undefined : ['Admin', 'Doctor'],
+        createdByUid: actor.uid,
+      })
+    );
+    await logAction(
+      'KB_SUBMITTED_FOR_REVIEW',
+      'Clinical Knowledge Base',
+      `Submitted ${updated.documentCode} v${updated.versionNumber} for clinical review`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const assignKnowledgeDocReviewer: DataContextType['assignKnowledgeDocReviewer'] = async (params) => {
+    assertOnlineForLiveWrite('assign knowledge document reviewer');
+    const actor = buildKnowledgeActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+    const reviewer = resolveKnowledgeReviewer(params.reviewerUid);
+    if (!reviewer) throw new Error('Selected reviewer was not found in staff directory.');
+    const updated = assignKnowledgeReviewer({
+      actor,
+      doc: existing,
+      reviewer,
+    });
+    await persistKnowledgeDocSafe(updated);
+    await createNotification(
+      buildKnowledgeBaseNotification({
+        type: 'kb_reviewer_assigned',
+        recordId: updated.id,
+        referenceCode: updated.documentCode,
+        documentTitle: updated.title,
+        branchId: updated.branchId,
+        recipientUid: reviewer.uid,
+        createdByUid: actor.uid,
+      })
+    );
+    await logAction(
+      'KB_REVIEWER_ASSIGNED',
+      'Clinical Knowledge Base',
+      `Assigned ${reviewer.name} to review ${updated.documentCode}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const reviewKnowledgeDoc: DataContextType['reviewKnowledgeDoc'] = async (params) => {
+    assertOnlineForLiveWrite('record knowledge base review decision');
+    const actor = buildKnowledgeActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+    const updated = reviewKnowledgeDocument({
+      actor,
+      doc: existing,
+      decision: params.decision,
+      comments: params.comments,
+    });
+    await persistKnowledgeDocSafe(updated);
+    await createNotification(
+      buildKnowledgeBaseNotification({
+        type: params.decision === 'Approved' ? 'kb_approved' : 'kb_rejected',
+        recordId: updated.id,
+        referenceCode: updated.documentCode,
+        documentTitle: updated.title,
+        branchId: updated.branchId,
+        recipientUid: updated.ownerUid,
+        createdByUid: actor.uid,
+        details: params.decision,
+      })
+    );
+    await logAction(
+      params.decision === 'Approved' ? 'KB_DOCUMENT_APPROVED' : 'KB_DOCUMENT_REVIEW_RETURNED',
+      'Clinical Knowledge Base',
+      `Recorded ${params.decision} on ${updated.documentCode} v${updated.versionNumber}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const publishKnowledgeDoc: DataContextType['publishKnowledgeDoc'] = async (params) => {
+    assertOnlineForLiveWrite('publish knowledge document');
+    const actor = buildKnowledgeActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+    const updated = publishKnowledgeDocument({
+      actor,
+      doc: existing,
+      effectiveDate: params.effectiveDate,
+      reviewDueDate: params.reviewDueDate,
+      publishNote: params.publishNote,
+    });
+    await persistKnowledgeDocSafe(updated);
+    await createNotification(
+      buildKnowledgeBaseNotification({
+        type: 'kb_published',
+        recordId: updated.id,
+        referenceCode: updated.documentCode,
+        documentTitle: updated.title,
+        branchId: updated.branchId,
+        recipientRoles:
+          updated.visibilityScope === 'Doctor & Admin Only'
+            ? ['Admin', 'Doctor']
+            : updated.visibilityScope === 'Pharmacy & Admin'
+            ? ['Admin', 'Pharmacist']
+            : updated.visibilityScope === 'Clinical Staff Only'
+            ? ['Admin', 'Doctor', 'Pharmacist']
+            : ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+        createdByUid: actor.uid,
+      })
+    );
+    await logAction(
+      'KB_DOCUMENT_PUBLISHED',
+      'Clinical Knowledge Base',
+      `Published ${updated.documentCode} v${updated.versionNumber} effective ${updated.effectiveDate}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const archiveKnowledgeDoc: DataContextType['archiveKnowledgeDoc'] = async (params) => {
+    assertOnlineForLiveWrite('archive knowledge document');
+    const actor = buildKnowledgeActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+    const updated = archiveKnowledgeDocument({
+      actor,
+      doc: existing,
+      archiveReason: params.archiveReason,
+    });
+    await persistKnowledgeDocSafe(updated);
+    await logAction(
+      'KB_DOCUMENT_ARCHIVED',
+      'Clinical Knowledge Base',
+      `Archived ${updated.documentCode}: ${params.archiveReason}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const startKnowledgeNewVersion: DataContextType['startKnowledgeNewVersion'] = async (params) => {
+    assertOnlineForLiveWrite('create new knowledge document version');
+    const actor = buildKnowledgeActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+    const updated = startNewRevisionFromKnowledgeDoc({
+      actor,
+      doc: existing,
+      changeNote: params.changeNote,
+    });
+    await persistKnowledgeDocSafe(updated);
+    await logAction(
+      'KB_NEW_VERSION_DRAFTED',
+      'Clinical Knowledge Base',
+      `Started new Draft v${updated.versionNumber} for ${updated.documentCode}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const attachKnowledgeFile: DataContextType['attachKnowledgeFile'] = async (params) => {
+    assertOnlineForLiveWrite('attach knowledge reference file');
+    const actor = buildKnowledgeActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+
+    const rawFilename = params.file?.name || params.filename || '';
+    const rawMime = params.file?.type || params.mimeType || '';
+    const bytes = params.bytes
+      ? params.bytes
+      : params.file
+      ? new Uint8Array(await params.file.arrayBuffer())
+      : new Uint8Array(0);
+    const sizeBytes = params.file ? params.file.size : bytes.byteLength;
+    const check = validateKnowledgeAttachmentFile({
+      filename: rawFilename,
+      mimeType: rawMime,
+      sizeBytes,
+    });
+    if (!check.ok || !check.sanitizedFilename) {
+      throw new Error(check.error || 'Invalid attachment file.');
+    }
+
+    const sha256Checksum = await computeBinarySha256Hex(bytes);
+    const storageObjectKey = buildSafeKnowledgeAttachmentKey({
+      clinicId: CLINIC_ID,
+      branchId: existing.branchId,
+      documentId: existing.id,
+      versionNumber: existing.versionNumber,
+      filename: check.sanitizedFilename,
+    });
+
+    let storageModeUsed: 'r2_presigned_private' | 'demo_memory_only' | 'metadata_only' =
+      'metadata_only';
+    if (knowledgeStorageStatus.mode === 'demo_memory') {
+      const adapter = getDocumentStorageAdapter();
+      await adapter.uploadObject({
+        storageObjectKey,
+        mimeType: rawMime,
+        bytes,
+        sha256Checksum,
+        patientId: `clinic_kb_${existing.branchId}`,
+        documentId: existing.id,
+      });
+      storageModeUsed = 'demo_memory_only';
+    } else if (knowledgeStorageStatus.mode === 'live_r2_presigned') {
+      const adapter = getDocumentStorageAdapter();
+      await adapter.uploadObject({
+        storageObjectKey,
+        mimeType: rawMime,
+        bytes,
+        sha256Checksum,
+        patientId: `clinic_kb_${existing.branchId}`,
+        documentId: existing.id,
+      });
+      storageModeUsed = 'r2_presigned_private';
+    }
+
+    const updated = attachReferenceFileToKnowledgeDoc({
+      actor,
+      doc: existing,
+      storageObjectKey,
+      filename: check.sanitizedFilename,
+      mimeType: rawMime,
+      sizeBytes,
+      sha256Checksum,
+      storageModeUsed,
+      notes: params.notes,
+    });
+    await persistKnowledgeDocSafe(updated);
+    await logAction(
+      'KB_ATTACHMENT_ADDED',
+      'Clinical Knowledge Base',
+      `Attached ${check.sanitizedFilename} (${storageModeUsed}) to ${updated.documentCode}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const downloadKnowledgeFile: DataContextType['downloadKnowledgeFile'] = async (params) => {
+    const actor = buildKnowledgeActor();
+    const existing = clinicalKnowledgeDocsRaw.find((d) => d.id === params.documentId);
+    if (!existing) throw new Error('Knowledge base document not found.');
+    if (!actor || !canStaffViewKnowledgeDoc(actor, existing)) {
+      await logAccessDenied('clinicalKnowledgeBase', 'view', params.documentId);
+      throw new Error('Access denied: unauthorized role or branch.');
+    }
+    const attachment = assertActorCanDownloadKnowledgeAttachment(
+      actor,
+      existing,
+      params.attachmentId
+    );
+    if (attachment.storageModeUsed === 'metadata_only') {
+      throw new Error(
+        'Binary download unavailable: VITE_R2_PRESIGN_ENDPOINT was unconfigured when recorded, so only private metadata and SHA-256 checksum were saved.'
+      );
+    }
+
+    const adapter = getDocumentStorageAdapter();
+    const bytes = await adapter.downloadObject({
+      storageObjectKey: attachment.storageObjectKey,
+      documentId: existing.id,
+      patientId: `clinic_kb_${existing.branchId}`,
+    });
+    const integrity = await verifyDownloadedBytesIntegrity(bytes, attachment.sha256Checksum);
+    if (!integrity.valid) {
+      throw new Error(
+        `Integrity check failed for ${attachment.sanitizedFilename}: SHA-256 mismatch.`
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const auditedDoc: ClinicalKnowledgeDocument = {
+      ...existing,
+      auditHistory: [
+        ...existing.auditHistory,
+        {
+          id: `kaud_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+          action: 'AttachmentDownloaded' as KnowledgeAuditAction,
+          actorUid: actor.uid,
+          actorName: actor.name,
+          actorRole: actor.role,
+          timestamp: nowIso,
+          versionNumber: existing.versionNumber,
+          details: `Authorized download of ${attachment.sanitizedFilename} verified via SHA-256.`,
+        },
+      ],
+      updatedAt: nowIso,
+    };
+    await persistKnowledgeDocSafe(auditedDoc);
+    await logAction(
+      'KB_ATTACHMENT_DOWNLOADED',
+      'Clinical Knowledge Base',
+      `Downloaded verified private attachment ${attachment.sanitizedFilename} from ${existing.documentCode}`,
+      actor.name,
+      { targetId: existing.id, metadata: { branchId: existing.branchId } }
+    );
+    return {
+      bytes,
+      sanitizedFilename: attachment.sanitizedFilename,
+      mimeType: attachment.mimeType,
+      sha256Verified: true,
+    };
+  };
+
+  // =========================================================================
+  // Phase 78: Patient Safety Incidents, RCA Revisions & CAPA Handlers
+  // =========================================================================
+
+  const persistSafetyIncidentSafe = async (inc: PatientSafetyIncidentRecord) => {
+    setPatientSafetyIncidentsRaw((prev) => {
+      const exists = prev.some((i) => i.id === inc.id);
+      return exists ? prev.map((i) => (i.id === inc.id ? inc : i)) : [inc, ...prev];
+    });
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await savePatientSafetyIncidentInFirestore(inc);
+    }
+  };
+
+  const persistSafetyCapaSafe = async (
+    capa: PatientSafetyCapaRecord,
+    updatedIncident?: PatientSafetyIncidentRecord
+  ) => {
+    setPatientSafetyCapasRaw((prev) => {
+      const exists = prev.some((c) => c.id === capa.id);
+      return exists ? prev.map((c) => (c.id === capa.id ? capa : c)) : [capa, ...prev];
+    });
+    if (updatedIncident) {
+      setPatientSafetyIncidentsRaw((prev) =>
+        prev.map((i) => (i.id === updatedIncident.id ? updatedIncident : i))
+      );
+    }
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await createOrUpdateSafetyCapaAtomicInFirestore({ capa, updatedIncident });
+    }
+  };
+
+  const submitSafetyIncident: DataContextType['submitSafetyIncident'] = async (params) => {
+    assertOnlineForLiveWrite('submit patient safety incident');
+    const actor = buildSafetyIncidentActor();
+    if (!actor || !canActorReportSafetyIncident(actor, params.branchId)) {
+      await logAccessDenied('patientSafetyIncidents', 'create');
+      throw new Error('Unauthorized: cannot submit patient safety incidents for this branch.');
+    }
+    const linkedPatient = params.patientId
+      ? patients.find((p) => p.id === params.patientId)
+      : undefined;
+    const created = createPatientSafetyIncidentHelper({
+      actor,
+      existingIncidents: patientSafetyIncidentsRaw,
+      reportType: params.reportType,
+      category: params.category,
+      title: params.title,
+      description: params.description,
+      occurredAt: params.occurredAt,
+      branchId: params.branchId,
+      department: params.department,
+      immediateSafetyActions: params.immediateSafetyActions,
+      patient: linkedPatient,
+      patientHarmOccurred: params.patientHarmOccurred,
+      supportingDocumentRefs: params.supportingDocumentRefs,
+      confidentialReport: params.confidentialReport,
+      linkedClinicalSafetyId: params.linkedClinicalSafetyId,
+      investigationDueDate: params.investigationDueDate,
+    });
+    await persistSafetyIncidentSafe(created);
+    await createNotification(
+      buildSafetyIncidentManagementNotification({
+        type: 'psi_incident_reported',
+        referenceCode: created.incidentReference,
+        recordId: created.id,
+        branchId: created.branchId,
+        recipientRoles: ['Admin', 'Doctor'],
+        createdByUid: actor.uid,
+        details: `${created.reportType} · ${created.category}`,
+      })
+    );
+    await logAction(
+      'PSI_INCIDENT_SUBMITTED',
+      'Patient Safety Incidents',
+      `Submitted ${created.reportType} ${created.incidentReference} (${created.category})`,
+      created.confidentialReport ? 'Confidential Reporter' : actor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId, reportType: created.reportType } }
+    );
+    return created;
+  };
+
+  const assignSafetyIncidentInvestigator: DataContextType['assignSafetyIncidentInvestigator'] = async (params) => {
+    assertOnlineForLiveWrite('assign safety incident investigator');
+    const actor = buildSafetyIncidentActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = patientSafetyIncidentsRaw.find((i) => i.id === params.incidentId);
+    if (!existing) throw new Error('Incident record not found.');
+    const investigator = staff.find(
+      (s) => s.uid === params.investigatorUid || s.id === params.investigatorUid
+    );
+    if (!investigator) throw new Error('Selected investigator staff record not found.');
+
+    const updated = assignSafetyIncidentInvestigatorHelper({
+      actor,
+      incident: existing,
+      investigator,
+      dueDate: params.dueDate,
+      notes: params.notes,
+    });
+    await persistSafetyIncidentSafe(updated);
+    await createNotification(
+      buildSafetyIncidentManagementNotification({
+        type: 'psi_investigator_assigned',
+        referenceCode: updated.incidentReference,
+        recordId: updated.id,
+        branchId: updated.branchId,
+        recipientUid: updated.assignedInvestigatorUid,
+        createdByUid: actor.uid,
+        details: `${updated.category}${params.dueDate ? ` due ${params.dueDate}` : ''}`,
+      })
+    );
+    await logAction(
+      'PSI_INVESTIGATOR_ASSIGNED',
+      'Patient Safety Incidents',
+      `Assigned investigator ${investigator.name} to ${updated.incidentReference}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const updateSafetyIncidentStatus: DataContextType['updateSafetyIncidentStatus'] = async (params) => {
+    assertOnlineForLiveWrite('update safety incident status');
+    const actor = buildSafetyIncidentActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = patientSafetyIncidentsRaw.find((i) => i.id === params.incidentId);
+    if (!existing) throw new Error('Incident record not found.');
+
+    const updated = transitionSafetyIncidentStatusHelper({
+      actor,
+      incident: existing,
+      nextStatus: params.nextStatus,
+      linkedCapas: patientSafetyCapasRaw,
+      notes: params.notes,
+      resolutionSummary: params.resolutionSummary,
+    });
+    await persistSafetyIncidentSafe(updated);
+    if (updated.status === 'Resolved' || updated.status === 'Closed') {
+      await createNotification(
+        buildSafetyIncidentManagementNotification({
+          type: 'psi_incident_resolved',
+          referenceCode: updated.incidentReference,
+          recordId: updated.id,
+          branchId: updated.branchId,
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: actor.uid,
+          details: `${updated.status} · ${updated.category}`,
+        })
+      );
+    }
+    await logAction(
+      'PSI_STATUS_UPDATED',
+      'Patient Safety Incidents',
+      `Updated ${updated.incidentReference} status from ${existing.status} to ${updated.status}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const recordSafetyIncidentRca: DataContextType['recordSafetyIncidentRca'] = async (params) => {
+    assertOnlineForLiveWrite('record incident RCA revision');
+    const actor = buildSafetyIncidentActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = patientSafetyIncidentsRaw.find((i) => i.id === params.incidentId);
+    if (!existing) throw new Error('Incident record not found.');
+
+    const updated = addInvestigationRcaRevisionHelper({
+      actor,
+      incident: existing,
+      investigationNotes: params.investigationNotes,
+      contributingFactors: params.contributingFactors,
+      contributingFactorDetails: params.contributingFactorDetails,
+      fiveWhys: params.fiveWhys,
+      processWorkflowAnalysis: params.processWorkflowAnalysis,
+      equipmentEnvironmentFactors: params.equipmentEnvironmentFactors,
+      trainingCommunicationFactors: params.trainingCommunicationFactors,
+      humanFactorConsiderations: params.humanFactorConsiderations,
+      rootCauseFindings: params.rootCauseFindings,
+      evidenceReferences: params.evidenceReferences,
+    });
+    await persistSafetyIncidentSafe(updated);
+    await createNotification(
+      buildSafetyIncidentManagementNotification({
+        type: 'psi_rca_recorded',
+        referenceCode: updated.incidentReference,
+        recordId: updated.id,
+        branchId: updated.branchId,
+        recipientRoles: ['Admin', 'Doctor'],
+        createdByUid: actor.uid,
+        details: `RCA v${updated.currentRcaRevisionNumber} awaiting review`,
+      })
+    );
+    await logAction(
+      'PSI_RCA_REVISION_RECORDED',
+      'Patient Safety Incidents',
+      `Recorded RCA revision v${updated.currentRcaRevisionNumber} for ${updated.incidentReference}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const reviewSafetyIncidentRcaDecision: DataContextType['reviewSafetyIncidentRcaDecision'] = async (params) => {
+    assertOnlineForLiveWrite('review incident RCA revision');
+    const actor = buildSafetyIncidentActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = patientSafetyIncidentsRaw.find((i) => i.id === params.incidentId);
+    if (!existing) throw new Error('Incident record not found.');
+
+    const updated = reviewSafetyIncidentRcaHelper({
+      actor,
+      incident: existing,
+      revisionNumber: params.revisionNumber,
+      decision: params.decision,
+      reviewNotes: params.reviewNotes,
+    });
+    await persistSafetyIncidentSafe(updated);
+    await logAction(
+      'PSI_RCA_REVIEWED',
+      'Patient Safety Incidents',
+      `RCA review "${params.decision}" recorded on ${updated.incidentReference}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const createSafetyIncidentCapa: DataContextType['createSafetyIncidentCapa'] = async (params) => {
+    assertOnlineForLiveWrite('create safety CAPA action');
+    const actor = buildSafetyIncidentActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = patientSafetyIncidentsRaw.find((i) => i.id === params.incidentId);
+    if (!existing) throw new Error('Incident record not found.');
+    const responsibleStaff = staff.find(
+      (s) => s.uid === params.responsiblePersonUid || s.id === params.responsiblePersonUid
+    );
+    if (!responsibleStaff) throw new Error('Assigned responsible person not found.');
+
+    const { capa, updatedIncident } = createSafetyCapaActionHelper({
+      actor,
+      incident: existing,
+      existingCapas: patientSafetyCapasRaw,
+      actionType: params.actionType,
+      title: params.title,
+      description: params.description,
+      responsibleStaff,
+      dueDate: params.dueDate,
+      priority: params.priority,
+      verificationMethod: params.verificationMethod,
+      mandatoryForResolution: params.mandatoryForResolution,
+    });
+    await persistSafetyCapaSafe(capa, updatedIncident);
+    await createNotification(
+      buildSafetyIncidentManagementNotification({
+        type: 'psi_capa_assigned',
+        referenceCode: capa.capaReference,
+        recordId: capa.id,
+        branchId: capa.branchId,
+        recipientUid: capa.responsiblePersonUid,
+        createdByUid: actor.uid,
+        priority: capa.priority === 'Urgent' || capa.priority === 'High' ? 'high' : 'normal',
+        details: `${capa.actionType} action due ${capa.dueDate}`,
+      })
+    );
+    await logAction(
+      'PSI_CAPA_CREATED',
+      'Patient Safety Incidents',
+      `Created ${capa.actionType} CAPA ${capa.capaReference} linked to ${updatedIncident.incidentReference}`,
+      actor.name,
+      { targetId: capa.id, metadata: { branchId: capa.branchId, incidentId: updatedIncident.id } }
+    );
+    return { capa, incident: updatedIncident };
+  };
+
+  const updateSafetyIncidentCapaProgress: DataContextType['updateSafetyIncidentCapaProgress'] = async (params) => {
+    assertOnlineForLiveWrite('update CAPA progress');
+    const actor = buildSafetyIncidentActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = patientSafetyCapasRaw.find((c) => c.id === params.capaId);
+    if (!existing) throw new Error('CAPA record not found.');
+
+    const updated = updateSafetyCapaProgressHelper({
+      actor,
+      capa: existing,
+      status: params.status,
+      progressNotes: params.progressNotes,
+      completionEvidenceRefs: params.completionEvidenceRefs,
+      completionSummary: params.completionSummary,
+    });
+    await persistSafetyCapaSafe(updated);
+    if (updated.status === 'Pending Verification') {
+      await createNotification(
+        buildSafetyIncidentManagementNotification({
+          type: 'psi_capa_verification_requested',
+          referenceCode: updated.capaReference,
+          recordId: updated.id,
+          branchId: updated.branchId,
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: actor.uid,
+          priority: 'high',
+          details: `Completed for ${updated.incidentReference}`,
+        })
+      );
+    }
+    await logAction(
+      'PSI_CAPA_UPDATED',
+      'Patient Safety Incidents',
+      `Updated CAPA ${updated.capaReference} to ${updated.status}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const verifyOrRejectSafetyIncidentCapa: DataContextType['verifyOrRejectSafetyIncidentCapa'] = async (params) => {
+    assertOnlineForLiveWrite('verify or reject CAPA');
+    const actor = buildSafetyIncidentActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = patientSafetyCapasRaw.find((c) => c.id === params.capaId);
+    if (!existing) throw new Error('CAPA record not found.');
+
+    const updated = verifyOrRejectSafetyCapaHelper({
+      actor,
+      capa: existing,
+      decision: params.decision,
+      notes: params.notes,
+    });
+    await persistSafetyCapaSafe(updated);
+    await createNotification(
+      buildSafetyIncidentManagementNotification({
+        type: 'psi_capa_verified',
+        referenceCode: updated.capaReference,
+        recordId: updated.id,
+        branchId: updated.branchId,
+        recipientUid: updated.responsiblePersonUid,
+        createdByUid: actor.uid,
+        details: `Decision: ${params.decision}`,
+      })
+    );
+    await logAction(
+      params.decision === 'Verified' ? 'PSI_CAPA_VERIFIED' : 'PSI_CAPA_REJECTED',
+      'Patient Safety Incidents',
+      `${params.decision} CAPA ${updated.capaReference}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const closeSafetyIncidentCapa: DataContextType['closeSafetyIncidentCapa'] = async (params) => {
+    assertOnlineForLiveWrite('close safety CAPA');
+    const actor = buildSafetyIncidentActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = patientSafetyCapasRaw.find((c) => c.id === params.capaId);
+    if (!existing) throw new Error('CAPA record not found.');
+
+    const updated = closeSafetyCapaActionHelper({
+      actor,
+      capa: existing,
+      closureNotes: params.closureNotes,
+    });
+    await persistSafetyCapaSafe(updated);
+    await logAction(
+      'PSI_CAPA_CLOSED',
+      'Patient Safety Incidents',
+      `Closed CAPA ${updated.capaReference}`,
+      actor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const dispatchSafetyIncidentReminders: DataContextType['dispatchSafetyIncidentReminders'] = async () => {
+    const actor = buildSafetyIncidentActor();
+    if (!actor || !canActorAccessSafetyIncidentModule(actor)) return 0;
+    const todayYmd = getTodayInTimezone(clinicSettings.timezone);
+    const candidates = evaluateSafetyIncidentReminders({
+      incidents: patientSafetyIncidents,
+      capas: patientSafetyCapas,
+      referenceDateYmd: todayYmd,
+    });
+    let sent = 0;
+    for (const c of candidates) {
+      const notif = buildSafetyIncidentManagementNotification({
+        type: c.type,
+        referenceCode: c.referenceCode,
+        recordId: c.recordId,
+        branchId: c.branchId,
+        recipientUid: c.recipientUid,
+        recipientRoles: c.recipientRoles.length > 0 ? c.recipientRoles : undefined,
+        createdByUid: actor.uid,
+        details: c.details,
+        dedupKey: c.dedupKey,
+      });
+      await createNotification(notif);
+      sent += 1;
+    }
+    return sent;
+  };
+
+  const exportSafetySummaryReportCsv: DataContextType['exportSafetySummaryReportCsv'] = async () => {
+    const actor = buildSafetyIncidentActor();
+    if (!actor || !canActorAccessSafetyIncidentModule(actor)) {
+      await logAccessDenied('patientSafetyIncidents', 'export');
+      throw new Error('Unauthorized to export safety summary.');
+    }
+    const todayYmd = getTodayInTimezone(clinicSettings.timezone);
+    const csv = exportSanitizedSafetySummaryCsv(
+      patientSafetyIncidentsRaw,
+      patientSafetyCapasRaw,
+      actor,
+      todayYmd
+    );
+    await logAction(
+      'PSI_SUMMARY_EXPORTED',
+      'Patient Safety Incidents',
+      `Exported non-PII patient safety incident summary (${patientSafetyIncidents.length} visible records)`,
+      actor.name
+    );
+    return csv;
+  };
+
+  // =========================================================================
+  // Phase 79: Clinical Handover, Shift Transfer & Continuity Handlers
+  // =========================================================================
+
+  const persistClinicalHandoverSafe = async (record: ClinicalHandoverRecord) => {
+    setClinicalHandoversRaw((prev) => {
+      const exists = prev.some((h) => h.id === record.id);
+      return exists ? prev.map((h) => (h.id === record.id ? record : h)) : [record, ...prev];
+    });
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveClinicalHandoverInFirestore(record);
+    }
+  };
+
+  const buildPatientHandoverSnapshotPreview: DataContextType['buildPatientHandoverSnapshotPreview'] = (
+    patientId
+  ) => {
+    const actor = buildHandoverActor();
+    if (!actor || !canActorAccessHandovers(actor) || actor.role === 'Receptionist') return null;
+    const patient = patients.find((p) => p.id === patientId || p.patientId === patientId);
+    if (!patient) return null;
+    return buildReadOnlyPatientClinicalSnapshot({
+      patient,
+      consultations,
+      allergies: patientAllergies,
+      adrs: adverseDrugReactions,
+      diagnosticOrders,
+      diagnosticResults,
+      imagingOrders,
+      imagingReports,
+      carePlans,
+      followUps,
+      workflowTasks,
+    });
+  };
+
+  const getHandoverStalenessAssessment: DataContextType['getHandoverStalenessAssessment'] = (
+    handoverId
+  ) => {
+    const handover = clinicalHandoversRaw.find((h) => h.id === handoverId);
+    if (!handover) {
+      return {
+        isStale: false,
+        reasons: [],
+        snapshotAgeHours: 0,
+        liveVsSnapshotDifferences: [],
+      };
+    }
+    return evaluateHandoverStaleness({
+      handover,
+      consultations,
+      allergies: patientAllergies,
+      adrs: adverseDrugReactions,
+      diagnosticResults,
+      imagingReports,
+      carePlans,
+    });
+  };
+
+  const getTransferablePendingItemsForHandover: DataContextType['getTransferablePendingItemsForHandover'] = (
+    params
+  ) => {
+    const actor = buildHandoverActor();
+    return getAttachablePendingItems({
+      actor,
+      branchId: params.branchId,
+      patientId: params.patientId,
+      workflowTasks,
+      diagnosticResults,
+      imagingReports,
+      followUps,
+      consultations,
+      existingAttached: params.existingAttached,
+    });
+  };
+
+  const getHandoverReceiverAvailability: DataContextType['getHandoverReceiverAvailability'] = (
+    staffUid,
+    handoverDate
+  ) => {
+    const member = staff.find((s) => s.id === staffUid || s.uid === staffUid);
+    if (!member) return null;
+    return checkReceiverAvailability({
+      staffMember: member,
+      handoverDate,
+      dutySchedules,
+      attendanceRecords,
+      leaveRequests,
+      doctorSettings: doctors,
+    });
+  };
+
+  const createClinicalHandover: DataContextType['createClinicalHandover'] = async (params) => {
+    assertOnlineForLiveWrite('create clinical handover');
+    const actor = buildHandoverActor();
+    if (!actor || !canActorAccessHandovers(actor)) {
+      await logAccessDenied('clinicalHandovers', 'create');
+      throw new Error('Unauthorized to create clinical handovers.');
+    }
+    const receiver = staff.find(
+      (s) => s.id === params.receivingStaffUid || s.uid === params.receivingStaffUid
+    );
+    if (!receiver) {
+      throw new Error('Selected receiving staff member was not found.');
+    }
+
+    const effectiveOperationalOnly =
+      actor.role === 'Receptionist' ? true : Boolean(params.operationalOnly);
+    const linkedPatient =
+      !effectiveOperationalOnly && params.patientReferenceId
+        ? patients.find(
+            (p) => p.id === params.patientReferenceId || p.patientId === params.patientReferenceId
+          )
+        : undefined;
+
+    const clinicalContextSnapshot =
+      linkedPatient && params.captureClinicalSnapshot !== false
+        ? buildReadOnlyPatientClinicalSnapshot({
+            patient: linkedPatient,
+            consultations,
+            allergies: patientAllergies,
+            adrs: adverseDrugReactions,
+            diagnosticOrders,
+            diagnosticResults,
+            imagingOrders,
+            imagingReports,
+            carePlans,
+            followUps,
+            workflowTasks,
+          })
+        : undefined;
+
+    const result = createClinicalHandoverRecord({
+      actor,
+      handoverType: params.handoverType,
+      operationalOnly: effectiveOperationalOnly,
+      sourceBranchId: params.sourceBranchId,
+      destinationBranchId: params.destinationBranchId,
+      sourceDepartment: params.sourceDepartment,
+      destinationDepartment: params.destinationDepartment,
+      shiftLabel: params.shiftLabel,
+      handoverDate: params.handoverDate,
+      handoverTime: params.handoverTime,
+      priority: params.priority,
+      receivingStaffUid: receiver.uid || receiver.id,
+      receivingStaffName: receiver.name,
+      receivingStaffRole: receiver.role,
+      patientReferenceId: linkedPatient?.id,
+      patientReferenceCode: linkedPatient?.patientId,
+      sbar: params.sbar,
+      clinicalContextSnapshot,
+      attachedTasks: params.attachedTasks,
+      workflowTasks,
+      submitImmediately: params.submitImmediately,
+      existingHandoversCount: clinicalHandoversRaw.length,
+    });
+
+    if (result.error || !result.record) {
+      throw new Error(result.error || 'Could not create clinical handover.');
+    }
+
+    await persistClinicalHandoverSafe(result.record);
+    if (result.record.status === 'Awaiting Acknowledgement') {
+      await createNotification(
+        createClinicalHandoverNotification({
+          type: 'handover_assigned',
+          handoverId: result.record.id,
+          handoverReference: result.record.handoverReference,
+          branchId: result.record.destinationBranchId,
+          department: result.record.destinationDepartment,
+          priorityLevel: result.record.priority,
+          recipientUid: result.record.receivingStaffUid,
+          createdByUid: actor.uid,
+        })
+      );
+    }
+    await logAction(
+      'CLINICAL_HANDOVER_CREATED',
+      'Clinical Handovers',
+      `Created ${result.record.handoverType} handover ${result.record.handoverReference} (${result.record.status})`,
+      actor.name,
+      { targetId: result.record.id, metadata: { branchId: result.record.sourceBranchId } }
+    );
+    return result.record;
+  };
+
+  const updateHandoverDraftOrPreAck: DataContextType['updateHandoverDraftOrPreAck'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update clinical handover');
+    const actor = buildHandoverActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalHandoversRaw.find((h) => h.id === params.handoverId);
+    if (!existing) throw new Error('Clinical handover not found.');
+
+    const result = editClinicalHandoverBeforeAck({
+      handover: existing,
+      actor,
+      sbar: params.sbar,
+      priority: params.priority,
+      attachedTasks: params.attachedTasks,
+      workflowTasks,
+      submitNow: params.submitNow,
+    });
+    if (result.error || !result.updated) {
+      throw new Error(result.error || 'Failed to update handover.');
+    }
+
+    await persistClinicalHandoverSafe(result.updated);
+    if (existing.status === 'Draft' && result.updated.status === 'Awaiting Acknowledgement') {
+      await createNotification(
+        createClinicalHandoverNotification({
+          type: 'handover_ack_requested',
+          handoverId: result.updated.id,
+          handoverReference: result.updated.handoverReference,
+          branchId: result.updated.destinationBranchId,
+          department: result.updated.destinationDepartment,
+          priorityLevel: result.updated.priority,
+          recipientUid: result.updated.receivingStaffUid,
+          createdByUid: actor.uid,
+        })
+      );
+    }
+    await logAction(
+      'CLINICAL_HANDOVER_UPDATED',
+      'Clinical Handovers',
+      `Updated handover ${result.updated.handoverReference} (${result.updated.status})`,
+      actor.name,
+      { targetId: result.updated.id, metadata: { branchId: result.updated.sourceBranchId } }
+    );
+    return result.updated;
+  };
+
+  const confirmHandoverPatientIdentityAction: DataContextType['confirmHandoverPatientIdentityAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('confirm patient identity on handover');
+    const actor = buildHandoverActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalHandoversRaw.find((h) => h.id === params.handoverId);
+    if (!existing) throw new Error('Clinical handover not found.');
+    const patient = existing.patientReferenceId
+      ? patients.find((p) => p.id === existing.patientReferenceId)
+      : undefined;
+
+    const check = verifyHandoverPatientIdentityHelper({
+      handover: existing,
+      enteredIdentifier: params.enteredIdentifier,
+      patient,
+      actor,
+    });
+    if (!check.verified || !check.updated) {
+      throw new Error(check.error || 'Patient identity verification failed.');
+    }
+    await persistClinicalHandoverSafe(check.updated);
+    await logAction(
+      'CLINICAL_HANDOVER_IDENTITY_CONFIRMED',
+      'Clinical Handovers',
+      `Confirmed patient identity on handover ${check.updated.handoverReference}`,
+      actor.name,
+      { targetId: check.updated.id, metadata: { branchId: check.updated.sourceBranchId } }
+    );
+    return check.updated;
+  };
+
+  const acknowledgeHandoverAction: DataContextType['acknowledgeHandoverAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('acknowledge clinical handover');
+    const actor = buildHandoverActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalHandoversRaw.find((h) => h.id === params.handoverId);
+    if (!existing) throw new Error('Clinical handover not found.');
+
+    const res = acknowledgeClinicalHandoverHelper({
+      handover: existing,
+      actor,
+      acknowledgementNotes: params.acknowledgementNotes,
+      workflowTasks,
+    });
+    if (res.error || !res.updatedHandover) {
+      throw new Error(res.error || 'Cannot acknowledge handover.');
+    }
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await acknowledgeHandoverWithTasksAtomicInFirestore({
+        updatedHandover: res.updatedHandover,
+        updatedTasks: res.updatedTasks,
+      });
+      if (!ok) {
+        throw new Error('Atomic handover acknowledgement failed in Firestore.');
+      }
+    }
+
+    setClinicalHandoversRaw((prev) =>
+      prev.map((h) => (h.id === res.updatedHandover!.id ? res.updatedHandover! : h))
+    );
+    if (res.updatedTasks.length > 0) {
+      const updatedMap = new Map(res.updatedTasks.map((t) => [t.id, t]));
+      setWorkflowTasks((prev) => prev.map((t) => updatedMap.get(t.id) || t));
+    }
+
+    await logAction(
+      'CLINICAL_HANDOVER_ACKNOWLEDGED',
+      'Clinical Handovers',
+      `Explicitly acknowledged handover ${res.updatedHandover.handoverReference} with ${res.updatedTasks.length} transferred workflow task(s)`,
+      actor.name,
+      { targetId: res.updatedHandover.id, metadata: { branchId: res.updatedHandover.destinationBranchId } }
+    );
+    return res.updatedHandover;
+  };
+
+  const requestHandoverClarificationAction: DataContextType['requestHandoverClarificationAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('request handover clarification');
+    const actor = buildHandoverActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalHandoversRaw.find((h) => h.id === params.handoverId);
+    if (!existing) throw new Error('Clinical handover not found.');
+
+    const res = requestHandoverClarificationHelper({
+      handover: existing,
+      actor,
+      question: params.question,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Could not request clarification.');
+    }
+    await persistClinicalHandoverSafe(res.updated);
+    await createNotification(
+      createClinicalHandoverNotification({
+        type: 'handover_clarification_requested',
+        handoverId: res.updated.id,
+        handoverReference: res.updated.handoverReference,
+        branchId: res.updated.sourceBranchId,
+        department: res.updated.sourceDepartment,
+        priorityLevel: res.updated.priority,
+        recipientUid: res.updated.sourceStaffUid,
+        createdByUid: actor.uid,
+      })
+    );
+    await logAction(
+      'CLINICAL_HANDOVER_CLARIFICATION_REQUESTED',
+      'Clinical Handovers',
+      `Requested clarification on handover ${res.updated.handoverReference}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.sourceBranchId } }
+    );
+    return res.updated;
+  };
+
+  const respondHandoverClarificationAction: DataContextType['respondHandoverClarificationAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('respond to handover clarification');
+    const actor = buildHandoverActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalHandoversRaw.find((h) => h.id === params.handoverId);
+    if (!existing) throw new Error('Clinical handover not found.');
+
+    const res = respondToHandoverClarificationHelper({
+      handover: existing,
+      actor,
+      responseText: params.responseText,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Could not record clarification response.');
+    }
+    await persistClinicalHandoverSafe(res.updated);
+    await createNotification(
+      createClinicalHandoverNotification({
+        type: 'handover_ack_requested',
+        handoverId: res.updated.id,
+        handoverReference: res.updated.handoverReference,
+        branchId: res.updated.destinationBranchId,
+        department: res.updated.destinationDepartment,
+        priorityLevel: res.updated.priority,
+        recipientUid: res.updated.receivingStaffUid,
+        createdByUid: actor.uid,
+        dedupKey: `handover_clarif_reply__${res.updated.id}__${res.updated.clarifications.length}`,
+      })
+    );
+    await logAction(
+      'CLINICAL_HANDOVER_CLARIFICATION_RESPONDED',
+      'Clinical Handovers',
+      `Responded to clarification on handover ${res.updated.handoverReference}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.sourceBranchId } }
+    );
+    return res.updated;
+  };
+
+  const reassignOrRejectHandoverAction: DataContextType['reassignOrRejectHandoverAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('reassign or reject clinical handover');
+    const actor = buildHandoverActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalHandoversRaw.find((h) => h.id === params.handoverId);
+    if (!existing) throw new Error('Clinical handover not found.');
+
+    const replacement = params.newReceivingStaffUid
+      ? staff.find(
+          (s) => s.id === params.newReceivingStaffUid || s.uid === params.newReceivingStaffUid
+        )
+      : undefined;
+
+    const res = reassignOrRejectHandoverHelper({
+      handover: existing,
+      actor,
+      mode: params.mode,
+      reason: params.reason,
+      newReceivingStaffUid: replacement ? replacement.uid || replacement.id : undefined,
+      newReceivingStaffName: replacement?.name,
+      newReceivingStaffRole: replacement?.role,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Failed to update handover assignment.');
+    }
+
+    await persistClinicalHandoverSafe(res.updated);
+    await createNotification(
+      createClinicalHandoverNotification({
+        type: 'handover_reassigned',
+        handoverId: res.updated.id,
+        handoverReference: res.updated.handoverReference,
+        branchId: res.updated.destinationBranchId,
+        department: res.updated.destinationDepartment,
+        priorityLevel: res.updated.priority,
+        recipientUid:
+          params.mode === 'reassign' ? res.updated.receivingStaffUid : res.updated.sourceStaffUid,
+        createdByUid: actor.uid,
+        dedupKey: `handover_${params.mode}__${res.updated.id}__${res.updated.updatedAt}`,
+      })
+    );
+    await logAction(
+      params.mode === 'reassign' ? 'CLINICAL_HANDOVER_REASSIGNED' : 'CLINICAL_HANDOVER_REJECTED',
+      'Clinical Handovers',
+      `${params.mode === 'reassign' ? 'Reassigned' : 'Returned'} handover ${res.updated.handoverReference}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.sourceBranchId } }
+    );
+    return res.updated;
+  };
+
+  const transitionHandoverStatusAction: DataContextType['transitionHandoverStatusAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('transition handover status');
+    const actor = buildHandoverActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalHandoversRaw.find((h) => h.id === params.handoverId);
+    if (!existing) throw new Error('Clinical handover not found.');
+
+    const res = transitionHandoverWorkflowStatus({
+      handover: existing,
+      actor,
+      nextStatus: params.nextStatus,
+      notes: params.notes,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Failed to update handover status.');
+    }
+    await persistClinicalHandoverSafe(res.updated);
+    if (res.updated.status === 'Completed') {
+      await createNotification(
+        createClinicalHandoverNotification({
+          type: 'handover_completed',
+          handoverId: res.updated.id,
+          handoverReference: res.updated.handoverReference,
+          branchId: res.updated.destinationBranchId,
+          department: res.updated.destinationDepartment,
+          priorityLevel: res.updated.priority,
+          recipientUid: res.updated.sourceStaffUid,
+          createdByUid: actor.uid,
+        })
+      );
+    }
+    await logAction(
+      `CLINICAL_HANDOVER_${params.nextStatus.toUpperCase().replace(/\s+/g, '_')}`,
+      'Clinical Handovers',
+      `Transitioned handover ${res.updated.handoverReference} to ${res.updated.status}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.sourceBranchId } }
+    );
+    return res.updated;
+  };
+
+  const amendAcknowledgedHandoverAction: DataContextType['amendAcknowledgedHandoverAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('amend acknowledged clinical handover');
+    const actor = buildHandoverActor();
+    if (!actor) throw new Error('Authentication required.');
+    const existing = clinicalHandoversRaw.find((h) => h.id === params.handoverId);
+    if (!existing) throw new Error('Clinical handover not found.');
+
+    const res = amendAcknowledgedHandoverHelper({
+      handover: existing,
+      actor,
+      reason: params.reason,
+      updatedSbar: params.updatedSbar,
+      updatedPriority: params.updatedPriority,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Could not record versioned amendment.');
+    }
+    await persistClinicalHandoverSafe(res.updated);
+    await createNotification(
+      createClinicalHandoverNotification({
+        type: 'handover_ack_requested',
+        handoverId: res.updated.id,
+        handoverReference: res.updated.handoverReference,
+        branchId: res.updated.destinationBranchId,
+        department: res.updated.destinationDepartment,
+        priorityLevel: res.updated.priority,
+        recipientUid:
+          actor.uid === res.updated.receivingStaffUid
+            ? res.updated.sourceStaffUid
+            : res.updated.receivingStaffUid,
+        createdByUid: actor.uid,
+        dedupKey: `handover_amend__${res.updated.id}__v${res.updated.versionNumber}`,
+      })
+    );
+    await logAction(
+      'CLINICAL_HANDOVER_AMENDED',
+      'Clinical Handovers',
+      `Recorded amendment v${res.updated.versionNumber} on handover ${res.updated.handoverReference}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.sourceBranchId } }
+    );
+    return res.updated;
+  };
+
+  const dispatchOverdueHandoverEscalations: DataContextType['dispatchOverdueHandoverEscalations'] = async () => {
+    const actor = buildHandoverActor();
+    if (!actor || !canActorAccessHandovers(actor)) return 0;
+    const escalations = evaluateOverdueHandoverEscalations({
+      handovers: clinicalHandovers,
+      staff,
+    });
+    for (const item of escalations) {
+      await persistClinicalHandoverSafe(item.handover);
+      await createNotification(
+        createClinicalHandoverNotification({
+          type: 'handover_overdue',
+          handoverId: item.handover.id,
+          handoverReference: item.handover.handoverReference,
+          branchId: item.handover.sourceBranchId,
+          department: item.handover.destinationDepartment,
+          priorityLevel: item.handover.priority,
+          recipientUid: item.escalationTarget?.id,
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: actor.uid,
+        })
+      );
+    }
+    if (escalations.length > 0) {
+      await logAction(
+        'CLINICAL_HANDOVER_OVERDUE_ESCALATED',
+        'Clinical Handovers',
+        `Escalated ${escalations.length} overdue clinical handover(s)`,
+        actor.name
+      );
+    }
+    return escalations.length;
+  };
+
+  const exportScrubbedHandoversCsv: DataContextType['exportScrubbedHandoversCsv'] = async () => {
+    const actor = buildHandoverActor();
+    if (!actor || !canActorAccessHandovers(actor)) {
+      await logAccessDenied('clinicalHandovers', 'export');
+      throw new Error('Unauthorized to export clinical handover governance report.');
+    }
+    const { csv, rowCount } = exportScrubbedHandoverSummaryCsv({
+      handovers: clinicalHandoversRaw,
+      actor,
+    });
+    await logAction(
+      'CLINICAL_HANDOVER_CSV_EXPORTED',
+      'Clinical Handovers',
+      `Exported non-PII handover governance summary (${rowCount} visible rows)`,
+      actor.name
+    );
+    return csv;
+  };
 
   const addConsultation = async (
     data: Omit<Consultation, 'id' | 'date'> & {
@@ -44992,6 +47093,51 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getDoctorConsultationContext,
         getDoctorProductivityMetrics,
         getRxPharmacyAvailability,
+        clinicalKnowledgeDocs,
+        knowledgeBaseSummary,
+        knowledgeStorageStatus,
+        createKnowledgeDraft,
+        updateKnowledgeDraft,
+        submitKnowledgeForReview,
+        assignKnowledgeDocReviewer,
+        reviewKnowledgeDoc,
+        publishKnowledgeDoc,
+        archiveKnowledgeDoc,
+        startKnowledgeNewVersion,
+        attachKnowledgeFile,
+        downloadKnowledgeFile,
+        patientSafetyIncidents,
+        patientSafetyCapas,
+        safetyMonitoringDashboard,
+        submitSafetyIncident,
+        assignSafetyIncidentInvestigator,
+        updateSafetyIncidentStatus,
+        recordSafetyIncidentRca,
+        reviewSafetyIncidentRcaDecision,
+        createSafetyIncidentCapa,
+        updateSafetyIncidentCapaProgress,
+        verifyOrRejectSafetyIncidentCapa,
+        closeSafetyIncidentCapa,
+        dispatchSafetyIncidentReminders,
+        exportSafetySummaryReportCsv,
+        clinicalHandovers,
+        clinicalHandoverDashboard,
+        shiftHandoverReadiness,
+        buildPatientHandoverSnapshotPreview,
+        getHandoverStalenessAssessment,
+        getTransferablePendingItemsForHandover,
+        getHandoverReceiverAvailability,
+        createClinicalHandover,
+        updateHandoverDraftOrPreAck,
+        confirmHandoverPatientIdentityAction,
+        acknowledgeHandoverAction,
+        requestHandoverClarificationAction,
+        respondHandoverClarificationAction,
+        reassignOrRejectHandoverAction,
+        transitionHandoverStatusAction,
+        amendAcknowledgedHandoverAction,
+        dispatchOverdueHandoverEscalations,
+        exportScrubbedHandoversCsv,
       }}
     >
       {children}

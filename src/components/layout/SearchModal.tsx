@@ -17,6 +17,9 @@ import {
   AlertOctagon,
   ClipboardCheck,
   ListTodo,
+  BookOpenCheck,
+  ShieldAlert,
+  ArrowLeftRight,
 } from 'lucide-react';
 
 interface SearchModalProps {
@@ -31,7 +34,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   onNavigate,
 }) => {
   const { currentUser } = useAuth();
-  const { patients, medicines, invoices, appointments, diagnosticOrders, clinicalSafetyObservations, clinicalQaCases, workflowTasks, departments, staff, canPerform } = useData();
+  const { patients, medicines, invoices, appointments, diagnosticOrders, clinicalSafetyObservations, clinicalQaCases, workflowTasks, clinicalKnowledgeDocs, patientSafetyIncidents, clinicalHandovers, departments, staff, canPerform } = useData();
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
 
@@ -182,6 +185,54 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           .slice(0, 3)
       : [];
 
+  const filteredKnowledgeDocs =
+    query && canPerform('clinicalKnowledgeBase', 'view')
+      ? clinicalKnowledgeDocs
+          .filter(
+            (kb) =>
+              kb.status !== 'Archived' &&
+              kb.status !== 'Rejected' &&
+              (kb.documentCode.toLowerCase().includes(trimmed) ||
+                kb.title.toLowerCase().includes(trimmed) ||
+                kb.department.toLowerCase().includes(trimmed) ||
+                kb.category.toLowerCase().includes(trimmed) ||
+                kb.tags.some((tg) => tg.toLowerCase().includes(trimmed)))
+          )
+          .slice(0, 3)
+      : [];
+
+  const filteredSafetyIncidents =
+    query &&
+    canPerform('patientSafetyIncidents', 'view') &&
+    currentUser?.role !== 'Accountant'
+      ? patientSafetyIncidents
+          .filter(
+            (psi) =>
+              psi.incidentReference.toLowerCase().includes(trimmed) ||
+              psi.title.toLowerCase().includes(trimmed) ||
+              psi.category.toLowerCase().includes(trimmed) ||
+              psi.department.toLowerCase().includes(trimmed)
+          )
+          .slice(0, 3)
+      : [];
+
+  const filteredHandovers =
+    query &&
+    canPerform('clinicalHandovers', 'view') &&
+    currentUser?.role !== 'Accountant'
+      ? clinicalHandovers
+          .filter(
+            (h) =>
+              h.handoverReference.toLowerCase().includes(trimmed) ||
+              h.handoverType.toLowerCase().includes(trimmed) ||
+              h.sourceDepartment.toLowerCase().includes(trimmed) ||
+              h.destinationDepartment.toLowerCase().includes(trimmed) ||
+              h.sourceStaffName.toLowerCase().includes(trimmed) ||
+              h.receivingStaffName.toLowerCase().includes(trimmed)
+          )
+          .slice(0, 3)
+      : [];
+
   const hasResults =
     filteredPatients.length > 0 ||
     filteredMedicines.length > 0 ||
@@ -190,7 +241,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     filteredLabOrders.length > 0 ||
     filteredSafetyObs.length > 0 ||
     filteredQaCases.length > 0 ||
-    filteredTasks.length > 0;
+    filteredTasks.length > 0 ||
+    filteredKnowledgeDocs.length > 0 ||
+    filteredSafetyIncidents.length > 0 ||
+    filteredHandovers.length > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in">
@@ -495,6 +549,102 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {tk.category} · {tk.priority} · {tk.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Clinical Knowledge Base Section */}
+          {filteredKnowledgeDocs.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <BookOpenCheck className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.clinicalKnowledgeBase} ({filteredKnowledgeDocs.length})
+              </div>
+              <div className="space-y-1">
+                {filteredKnowledgeDocs.map((kb) => (
+                  <button
+                    key={kb.id}
+                    onClick={() => {
+                      onNavigate('clinicalKnowledgeBase');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {kb.documentCode} · {kb.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {kb.documentType} · {kb.department} · v{kb.versionNumber} ({kb.status})
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Patient Safety Incidents & Near Misses Section */}
+          {filteredSafetyIncidents.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.patientSafetyIncidents} ({filteredSafetyIncidents.length})
+              </div>
+              <div className="space-y-1">
+                {filteredSafetyIncidents.map((psi) => (
+                  <button
+                    key={psi.id}
+                    onClick={() => {
+                      onNavigate('patientSafetyIncidents');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {psi.incidentReference} · {psi.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {psi.reportType} · {psi.category} · {psi.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Clinical Handovers Section (Privacy-Safe: Ref/Type/Dept/Status only) */}
+          {filteredHandovers.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <ArrowLeftRight className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.clinicalHandovers} ({filteredHandovers.length})
+              </div>
+              <div className="space-y-1">
+                {filteredHandovers.map((h) => (
+                  <button
+                    key={h.id}
+                    onClick={() => {
+                      onNavigate('clinicalHandovers');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {h.handoverReference} · {h.handoverType}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {h.sourceDepartment} -&gt; {h.destinationDepartment} · {h.status}
                       </div>
                     </div>
                     <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />

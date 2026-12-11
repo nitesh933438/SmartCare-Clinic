@@ -48,6 +48,9 @@ import {
   TrendingUp,
   HardDriveDownload,
   HeartHandshake,
+  BookOpenCheck,
+  ArrowLeftRight,
+  BellRing,
 } from 'lucide-react';
 
 export type NavModule =
@@ -95,6 +98,10 @@ export type NavModule =
   | 'dataPrivacy'
   | 'businessContinuity'
   | 'crmEngagement'
+  | 'clinicalKnowledgeBase'
+  | 'patientSafetyIncidents'
+  | 'clinicalHandovers'
+  | 'patientSafetyAlerts'
   | 'settings';
 
 interface SidebarProps {
@@ -164,6 +171,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'dataPrivacy', label: t.nav.dataPrivacy, icon: ShieldCheck },
     { id: 'businessContinuity', label: t.nav.businessContinuity, icon: HardDriveDownload },
     { id: 'crmEngagement', label: t.nav.crmEngagement, icon: HeartHandshake },
+    { id: 'clinicalKnowledgeBase', label: t.nav.clinicalKnowledgeBase, icon: BookOpenCheck },
+    { id: 'patientSafetyIncidents', label: t.nav.patientSafetyIncidents, icon: ShieldAlert },
+    { id: 'clinicalHandovers', label: t.nav.clinicalHandovers, icon: ArrowLeftRight },
+    { id: 'patientSafetyAlerts', label: t.nav.patientSafetyAlerts, icon: BellRing },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];

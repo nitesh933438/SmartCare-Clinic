@@ -75,6 +75,10 @@ export const CLINIC_MODULES: Array<{
   { id: 'businessIntelligence', label: 'Business Intelligence & Analytics', supportedActions: ['view', 'export'] },
   { id: 'businessContinuity', label: 'Business Continuity & Backup Recovery', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'crmEngagement', label: 'Clinic CRM, Engagement & Loyalty', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'clinicalKnowledgeBase', label: 'Clinical Knowledge Base & SOPs', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'patientSafetyIncidents', label: 'Patient Safety Incidents & CAPA', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'clinicalHandovers', label: 'Clinical Handover & Continuity of Care', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'patientSafetyAlerts', label: 'Safety Alerts & Clinical Warnings', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -149,6 +153,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     businessIntelligence: perms({ view: true, export: true }),
     businessContinuity: allPerms(),
     crmEngagement: allPerms(),
+    clinicalKnowledgeBase: allPerms(),
+    patientSafetyIncidents: allPerms(),
+    clinicalHandovers: allPerms(),
+    patientSafetyAlerts: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -196,6 +204,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     businessIntelligence: perms({ view: true, export: true }),
     businessContinuity: perms({ view: true }),
     crmEngagement: perms({ view: true, create: true, edit: true }),
+    clinicalKnowledgeBase: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    patientSafetyIncidents: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    clinicalHandovers: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
+    patientSafetyAlerts: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -243,6 +255,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     businessIntelligence: perms({ view: true }),
     businessContinuity: perms({ view: true }),
     crmEngagement: perms({ view: true, create: true, edit: true }),
+    clinicalKnowledgeBase: perms({ view: true }),
+    patientSafetyIncidents: perms({ view: true, create: true }),
+    clinicalHandovers: perms({ view: true, create: true, approve: true }),
+    patientSafetyAlerts: perms({ view: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -290,6 +306,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     businessIntelligence: perms({ view: true, export: true }),
     businessContinuity: perms({ view: true }),
     crmEngagement: emptySet(),
+    clinicalKnowledgeBase: perms({ view: true, create: true, edit: true }),
+    patientSafetyIncidents: perms({ view: true, create: true, edit: true }),
+    clinicalHandovers: perms({ view: true, create: true, edit: true, approve: true }),
+    patientSafetyAlerts: perms({ view: true, create: true, edit: true, approve: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -337,6 +357,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     businessIntelligence: perms({ view: true, export: true }),
     businessContinuity: perms({ view: true }),
     crmEngagement: perms({ view: true }),
+    clinicalKnowledgeBase: emptySet(),
+    patientSafetyIncidents: emptySet(),
+    clinicalHandovers: emptySet(),
+    patientSafetyAlerts: emptySet(),
   },
 };
 

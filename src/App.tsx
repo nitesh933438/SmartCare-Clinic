@@ -168,6 +168,21 @@ const CrmEngagementPage = lazy(() =>
     default: m.CrmEngagementPage,
   }))
 );
+const ClinicalKnowledgeBasePage = lazy(() =>
+  import('./pages/ClinicalKnowledgeBasePage').then((m) => ({
+    default: m.ClinicalKnowledgeBasePage,
+  }))
+);
+const PatientSafetyIncidentsPage = lazy(() =>
+  import('./pages/PatientSafetyIncidentsPage').then((m) => ({
+    default: m.PatientSafetyIncidentsPage,
+  }))
+);
+const ClinicalHandoversPage = lazy(() =>
+  import('./pages/ClinicalHandoversPage').then((m) => ({
+    default: m.ClinicalHandoversPage,
+  }))
+);
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -490,6 +505,12 @@ const ClinicPortal: React.FC = () => {
         return <BusinessContinuityPage />;
       case 'crmEngagement':
         return <CrmEngagementPage />;
+      case 'clinicalKnowledgeBase':
+        return <ClinicalKnowledgeBasePage />;
+      case 'patientSafetyIncidents':
+        return <PatientSafetyIncidentsPage />;
+      case 'clinicalHandovers':
+        return <ClinicalHandoversPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:

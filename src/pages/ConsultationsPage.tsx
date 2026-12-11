@@ -819,21 +819,21 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
 
       {/* Segmented Workspace Navigation */}
       <div className="flex flex-wrap items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-1.5 text-xs">
-        {[
-          ...(isAdminOrDoctor
-            ? ([
-                { id: 'workspace', label: t.doctorWorkspace.unifiedWorkspaceTab },
-              ] as const)
-            : []),
-          { id: 'emr', label: t.doctorWorkspace.consultationNotesTab },
-          ...(isAdminOrDoctor
-            ? ([
-                { id: 'templates', label: t.doctorWorkspace.templatesTab },
-                { id: 'investigations', label: t.doctorWorkspace.investigationReviewTab },
-                { id: 'productivity', label: t.doctorWorkspace.productivityTab },
-              ] as const)
-            : []),
-        ].map((tab) => (
+        {(
+          [
+            ...(isAdminOrDoctor
+              ? [{ id: 'workspace', label: t.doctorWorkspace.unifiedWorkspaceTab }]
+              : []),
+            { id: 'emr', label: t.doctorWorkspace.consultationNotesTab },
+            ...(isAdminOrDoctor
+              ? [
+                  { id: 'templates', label: t.doctorWorkspace.templatesTab },
+                  { id: 'investigations', label: t.doctorWorkspace.investigationReviewTab },
+                  { id: 'productivity', label: t.doctorWorkspace.productivityTab },
+                ]
+              : []),
+          ] as Array<{ id: 'emr' | DoctorWorkspaceSubView; label: string }>
+        ).map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -1911,7 +1911,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         <div>
                           <strong>Active Care Plans:</strong>{' '}
                           {newModalClinicalContext.activeCarePlans
-                            .map((cp) => cp.title)
+                            .map((cp) => `${cp.carePlanNumber} (${cp.department})`)
                             .join(', ')}
                         </div>
                       )}

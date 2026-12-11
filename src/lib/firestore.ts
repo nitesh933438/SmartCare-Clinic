@@ -207,6 +207,11 @@ import {
   PortalRescheduleRequest,
   PortalBookingConfirmationStatus,
   ClinicalDocumentationTemplate,
+  ClinicalKnowledgeDocument,
+  PatientSafetyIncidentRecord,
+  PatientSafetyCapaRecord,
+  ClinicalHandoverRecord,
+  PatientSafetyAlert,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -7839,3 +7844,301 @@ export async function listClinicalDocumentationTemplatesFromFirestore(
     return [];
   }
 }
+
+// ============================================================================
+// PHASE 77: CLINICAL KNOWLEDGE BASE, PROTOCOLS & SOPs
+// ============================================================================
+
+export async function listClinicalKnowledgeDocsFromFirestore(
+  maxRecords: number = 300
+): Promise<ClinicalKnowledgeDocument[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'clinicalKnowledgeDocs'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ClinicalKnowledgeDocument
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalKnowledgeDocs');
+    return [];
+  }
+}
+
+export async function saveClinicalKnowledgeDocInFirestore(
+  kbDoc: ClinicalKnowledgeDocument
+): Promise<boolean> {
+  if (!db || !kbDoc.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'clinicalKnowledgeDocs', kbDoc.id),
+      stripUndefinedFields(kbDoc)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `clinicalKnowledgeDocs/${kbDoc.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 78: CLINIC PATIENT SAFETY, MEDICAL INCIDENT & CAPA MANAGEMENT
+// ============================================================================
+
+export async function listPatientSafetyIncidentsFromFirestore(
+  maxRecords: number = 300
+): Promise<PatientSafetyIncidentRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'patientSafetyIncidents'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientSafetyIncidentRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientSafetyIncidents');
+    return [];
+  }
+}
+
+export async function listPatientSafetyCapasFromFirestore(
+  maxRecords: number = 400
+): Promise<PatientSafetyCapaRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'patientSafetyCapas'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientSafetyCapaRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientSafetyCapas');
+    return [];
+  }
+}
+
+export async function savePatientSafetyIncidentInFirestore(
+  incident: PatientSafetyIncidentRecord
+): Promise<boolean> {
+  if (!db || !incident.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const incRef = doc(db, 'patientSafetyIncidents', incident.id);
+      const existingSnap = await tx.get(incRef);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data() as PatientSafetyIncidentRecord;
+        if (existingData.status === 'Closed') {
+          throw new Error('Closed incident records are immutable in Firestore.');
+        }
+        if (incident.status === 'Resolved' || incident.status === 'Closed') {
+          const capaIds = existingData.linkedCapaIds || [];
+          for (const capaId of capaIds) {
+            const capaSnap = await tx.get(doc(db, 'patientSafetyCapas', capaId));
+            if (capaSnap.exists()) {
+              const capaData = capaSnap.data() as PatientSafetyCapaRecord;
+              if (
+                capaData.mandatoryForResolution &&
+                capaData.status !== 'Verified' &&
+                capaData.status !== 'Closed'
+              ) {
+                throw new Error(
+                  `Cannot resolve or close incident while mandatory CAPA ${capaData.capaReference} is ${capaData.status}.`
+                );
+              }
+            }
+          }
+        }
+      }
+      tx.set(incRef, stripUndefinedFields(incident));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientSafetyIncidents/${incident.id}`);
+    return false;
+  }
+}
+
+export async function createOrUpdateSafetyCapaAtomicInFirestore(params: {
+  capa: PatientSafetyCapaRecord;
+  updatedIncident?: PatientSafetyIncidentRecord;
+}): Promise<boolean> {
+  if (!db || !params.capa.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const capaRef = doc(db, 'patientSafetyCapas', params.capa.id);
+      const existingCapa = await tx.get(capaRef);
+      if (existingCapa.exists()) {
+        const prev = existingCapa.data() as PatientSafetyCapaRecord;
+        if (prev.status === 'Closed') {
+          throw new Error('Closed CAPA actions cannot be modified.');
+        }
+      }
+      if (params.updatedIncident) {
+        const incRef = doc(db, 'patientSafetyIncidents', params.updatedIncident.id);
+        const existingInc = await tx.get(incRef);
+        if (existingInc.exists() && (existingInc.data() as PatientSafetyIncidentRecord).status === 'Closed') {
+          throw new Error('Cannot link CAPA updates to a Closed incident.');
+        }
+        tx.set(incRef, stripUndefinedFields(params.updatedIncident));
+      }
+      tx.set(capaRef, stripUndefinedFields(params.capa));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientSafetyCapas/${params.capa.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 79: CLINICAL HANDOVER, SHIFT TRANSFER & CONTINUITY OF CARE
+// ============================================================================
+
+export async function listClinicalHandoversFromFirestore(
+  maxRecords: number = 300
+): Promise<ClinicalHandoverRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'clinicalHandovers'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ClinicalHandoverRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalHandovers');
+    return [];
+  }
+}
+
+export async function saveClinicalHandoverInFirestore(
+  handover: ClinicalHandoverRecord
+): Promise<boolean> {
+  if (!db || !handover.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'clinicalHandovers', handover.id);
+      const existingSnap = await tx.get(ref);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data() as ClinicalHandoverRecord;
+        if (existingData.status === 'Cancelled') {
+          throw new Error('Cancelled handover records cannot be modified.');
+        }
+        if (existingData.submittedSnapshot && !handover.submittedSnapshot) {
+          throw new Error('Original submitted handover snapshot cannot be removed.');
+        }
+        if (
+          existingData.lockedAfterAcknowledgement &&
+          JSON.stringify(existingData.sbar) !== JSON.stringify(handover.sbar) &&
+          !(
+            handover.versionNumber > existingData.versionNumber &&
+            handover.amendments.length > existingData.amendments.length
+          )
+        ) {
+          throw new Error('Post-acknowledgement handover edits require a versioned amendment with reason.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(handover));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `clinicalHandovers/${handover.id}`);
+    return false;
+  }
+}
+
+export async function acknowledgeHandoverWithTasksAtomicInFirestore(params: {
+  updatedHandover: ClinicalHandoverRecord;
+  updatedTasks: ClinicWorkflowTask[];
+}): Promise<boolean> {
+  if (!db || !params.updatedHandover.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const handoverRef = doc(db, 'clinicalHandovers', params.updatedHandover.id);
+      const existingSnap = await tx.get(handoverRef);
+      if (existingSnap.exists()) {
+        const prev = existingSnap.data() as ClinicalHandoverRecord;
+        if (prev.status === 'Cancelled' || prev.status === 'Completed') {
+          throw new Error(`Cannot acknowledge handover in status ${prev.status}.`);
+        }
+      }
+
+      for (const task of params.updatedTasks) {
+        const taskRef = doc(db, 'workflowTasks', task.id);
+        const taskSnap = await tx.get(taskRef);
+        if (taskSnap.exists()) {
+          const liveTask = taskSnap.data() as ClinicWorkflowTask;
+          if (liveTask.status === 'Completed' || liveTask.status === 'Cancelled') {
+            throw new Error(`Cannot transfer already ${liveTask.status} task ${liveTask.taskReference}.`);
+          }
+          tx.set(taskRef, stripUndefinedFields(task));
+        }
+      }
+
+      tx.set(handoverRef, stripUndefinedFields(params.updatedHandover));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `clinicalHandovers/${params.updatedHandover.id}`
+    );
+    return false;
+  }
+}
+
+// ============================================================================
+// Phase 80: Patient Safety Alerts & Clinical Warnings Firestore Methods
+// ============================================================================
+
+export async function fetchPatientSafetyAlertsFromFirestore(
+  maxRecords = 500
+): Promise<PatientSafetyAlert[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'patientSafetyAlerts'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientSafetyAlert
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientSafetyAlerts');
+    return [];
+  }
+}
+
+export async function savePatientSafetyAlertInFirestore(
+  alert: PatientSafetyAlert
+): Promise<boolean> {
+  if (!db || !alert.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'patientSafetyAlerts', alert.id);
+      const existingSnap = await tx.get(ref);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data() as PatientSafetyAlert;
+        if (existingData.status === 'Archived' && alert.status !== 'Archived') {
+          throw new Error('Archived safety alerts cannot be unarchived or overwritten.');
+        }
+        if (
+          existingData.status === 'Active' &&
+          existingData.verifiedAt &&
+          !alert.verifiedAt
+        ) {
+          throw new Error('Verified status and verification credentials cannot be removed.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(alert));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientSafetyAlerts/${alert.id}`);
+    return false;
+  }
+}
+
