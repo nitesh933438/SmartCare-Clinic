@@ -54,6 +54,8 @@ export const en = {
     patientSafetyIncidents: 'Safety Incidents & CAPA',
     clinicalHandovers: 'Clinical Handover & Continuity',
     patientSafetyAlerts: 'Safety Alerts & Clinical Warnings',
+    clinicalQualityIndicators: 'Clinical Quality Indicators & Audits',
+    clinicalGovernance: 'Clinical Governance & Medical Policy',
     auditLogs: 'Audit Logs',
     settings: 'Settings',
   },
@@ -426,6 +428,58 @@ export const en = {
     publishDoc: 'Publish Version',
     archiveDoc: 'Archive Document',
     newVersionDraft: 'Create New Draft Revision',
+  },
+
+  patientSafetyAlerts: {
+    title: 'Patient Safety Alerts & Clinical Warnings',
+    subtitle:
+      'Verified patient-specific clinical warnings, allergy & ADR precautions, infection & mobility alerts, encounter acknowledgements, and review governance',
+    safetyBoundary:
+      'Clinical situational awareness support only — unverified drafts are never promoted to clinical fact, alerts never trigger autonomous clinical or prescribing decisions, and staff acknowledgements record awareness rather than treatment orders.',
+    overviewTab: 'Safety Overview',
+    activeAlertsTab: 'Active & Verified Alerts',
+    verificationQueueTab: 'Verification Queue',
+    reviewsTab: 'Review & Expiry Schedule',
+    historyTab: 'Resolved, Rejected & Archived',
+    newAlertBtn: 'New Safety Alert',
+    searchPlaceholder: 'Search alert ref, patient ID/name, category, or warning...',
+    exportCsvBtn: 'Export Governance CSV (Zero PII)',
+    sendRemindersBtn: 'Send Review Reminders',
+    acknowledgeBtn: 'Acknowledge Alert',
+    acknowledgedLabel: 'Acknowledged',
+    verifyBtn: 'Verify & Activate',
+    rejectBtn: 'Reject Submission',
+    amendBtn: 'Amend (New Version)',
+    reviewBtn: 'Record Periodic Review',
+    resolveBtn: 'Resolve Alert',
+    archiveBtn: 'Archive Alert',
+    restrictedTitle: 'Clinical Safety Alerts Access Restricted',
+    restrictedDesc:
+      'Billing and financial accounting roles have no access to patient clinical safety alerts or warnings.',
+  },
+
+  clinicalQualityIndicators: {
+    title: 'Clinical Quality Indicators, Audits & Continuous Improvement',
+    subtitle:
+      'Live calculated clinical quality metrics against clinic-defined targets, structured quality audits, and PDSA improvement cycles',
+    governanceNotice:
+      'Clinic-defined operational targets only — no external clinical benchmarks are invented. Audits and PDSA evaluations are strictly human-reviewed without automated clinical judgment or patient PII in exports.',
+    dashboardTab: 'Quality Dashboard',
+    indicatorsTab: 'Clinical Indicators',
+    auditsTab: 'Quality Audits',
+    improvementTab: 'Improvement Plans (PDSA)',
+    reportsTab: 'Reports & Exports',
+    newIndicatorBtn: 'New Custom Indicator',
+    newAuditBtn: 'Plan Quality Audit',
+    newPlanBtn: 'New PDSA Improvement Plan',
+    exportIndicatorsCsv: 'Export Indicators CSV (Zero PII)',
+    exportAuditsCsv: 'Export Audit Summary CSV (Zero PII)',
+    exportPlansCsv: 'Export Improvement Plans CSV (Zero PII)',
+    sendRemindersBtn: 'Check Overdue & Send Reminders',
+    zeroDenominatorLabel: 'N/A (0 denominator)',
+    clinicDefinedTargetLabel: 'Clinic-Defined Target',
+    accountantRestrictedBanner:
+      'Financial & Governance Summary View: Aggregated indicator metrics and operational reports are visible. Clinical audit findings and patient details are restricted.',
   },
 };
 

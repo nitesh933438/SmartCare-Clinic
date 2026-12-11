@@ -14,17 +14,26 @@ import {
   ComplaintPriority,
   ComplaintRelatedServiceType,
   ComplaintStatus,
+  CrmEngagementTask,
   FeedbackConfig,
+  FeedbackConsentSnapshot,
   FeedbackExperienceAspect,
+  FeedbackSubmissionType,
+  GrievanceResolutionVersion,
+  GrievanceSensitivityLevel,
+  GrievanceSubmissionChannel,
   Invoice,
   Patient,
+  PatientCommunicationPreferences,
   PatientComplaintPortalView,
   PatientComplaintRecord,
+  PatientConsentRecord,
   PatientFeedbackRecord,
   StaffMember,
   StaffRole,
 } from '../types/clinic';
 import { canStaffAccessBranch, DEFAULT_BRANCH_ID, resolveRecordBranchId } from './branchIsolation';
+import { evaluatePatientCommunicationEligibility } from './communicationConsent';
 
 export interface ServiceQualityActor {
   uid: string;
@@ -64,6 +73,13 @@ export function canAssignComplaint(actor: ServiceQualityActor | null | undefined
   );
 }
 
+export function isComplaintConfidential(complaint: Pick<PatientComplaintRecord, 'confidential' | 'sensitivityLevel'>): boolean {
+  return Boolean(
+    complaint.confidential ||
+      (complaint.sensitivityLevel && complaint.sensitivityLevel !== 'Standard')
+  );
+}
+
 export function canViewComplaintDetail(
   actor: ServiceQualityActor | null | undefined,
   complaint: PatientComplaintRecord
@@ -71,10 +87,46 @@ export function canViewComplaintDetail(
   if (!isActiveStaff(actor)) return false;
   if (actor.role === 'Admin') return true;
   if (!canStaffAccessBranch(actor, resolveRecordBranchId(complaint.branchId))) return false;
-  // Accountants only view Billing/Payment service complaints; non-clinical privacy is preserved
+
+  const confidential = isComplaintConfidential(complaint);
   if (actor.role === 'Accountant') {
-    return complaint.relatedServiceType === 'Billing';
+    if (confidential) return false;
+    return (
+      complaint.relatedServiceType === 'Billing' &&
+      (!complaint.assignedToUid || complaint.assignedToUid === actor.uid)
+    );
   }
+
+  if (confidential) {
+    if (complaint.assignedToUid && complaint.assignedToUid === actor.uid) {
+      return true;
+    }
+    if (actor.role === 'Doctor') {
+      if (complaint.sensitivityLevel === 'Staff-Related') return false;
+      return (
+        complaint.sensitivityLevel === 'Clinical' ||
+        complaint.sensitivityLevel === 'Privacy' ||
+        complaint.relatedServiceType === 'Consultation' ||
+        complaint.relatedServiceType === 'Laboratory' ||
+        complaint.relatedServiceType === 'Radiology'
+      );
+    }
+    return false;
+  }
+
+  if (actor.role === 'Pharmacist') {
+    return (
+      complaint.relatedServiceType === 'Pharmacy' ||
+      complaint.assignedToUid === actor.uid ||
+      !complaint.relatedServiceType ||
+      complaint.relatedServiceType === 'General'
+    );
+  }
+
+  if (actor.role === 'Doctor') {
+    return complaint.relatedServiceType !== 'Billing' || complaint.assignedToUid === actor.uid;
+  }
+
   return true;
 }
 
@@ -87,6 +139,7 @@ export const DEFAULT_FEEDBACK_CONFIG: FeedbackConfig = {
   ratingScaleMin: 1,
   ratingScaleMax: 5,
   allowOptionalComments: true,
+  allowAnonymousFeedback: true,
   maxCommentLength: 1000,
   throttleWindowMinutes: 15,
   maxSubmissionsPerWindow: 5,
@@ -97,15 +150,15 @@ export const DEFAULT_FEEDBACK_CONFIG: FeedbackConfig = {
 export const DEFAULT_COMPLAINT_CATEGORIES: ComplaintCategoryConfig[] = [
   {
     id: 'ccat-waiting-time',
-    name: 'Waiting Time & Queue Delay',
-    description: 'Concerns regarding OPD waiting times, token delays, or consultation schedule.',
+    name: 'Appointment and Waiting Time',
+    description: 'Concerns regarding OPD waiting times, token delays, or consultation scheduling.',
     defaultPriority: 'Medium',
     active: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
   {
     id: 'ccat-reception',
-    name: 'Reception & Front-Desk Service',
+    name: 'Reception and Administrative Services',
     description: 'Feedback or complaints related to registration desk, communication, or scheduling.',
     defaultPriority: 'Medium',
     active: true,
@@ -113,15 +166,15 @@ export const DEFAULT_COMPLAINT_CATEGORIES: ComplaintCategoryConfig[] = [
   },
   {
     id: 'ccat-pharmacy',
-    name: 'Pharmacy & Dispensing Service',
-    description: 'Concerns regarding medicine counter wait time, packaging, or stock availability.',
+    name: 'Pharmacy Services',
+    description: 'Concerns regarding medicine counter wait time, packaging, or dispensing service.',
     defaultPriority: 'High',
     active: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
   },
   {
     id: 'ccat-billing',
-    name: 'Billing & Receipt Clarification',
+    name: 'Billing and Payments',
     description: 'Questions or disputes on invoice line items, payment receipts, or refund timelines.',
     defaultPriority: 'High',
     active: true,
@@ -129,8 +182,40 @@ export const DEFAULT_COMPLAINT_CATEGORIES: ComplaintCategoryConfig[] = [
   },
   {
     id: 'ccat-facility',
-    name: 'Facility Cleanliness & Environment',
-    description: 'Concerns about waiting area hygiene, seating, accessibility, or clinic amenities.',
+    name: 'Accessibility and Facilities',
+    description: 'Concerns about waiting area hygiene, seating, wheelchair access, or clinic amenities.',
+    defaultPriority: 'Low',
+    active: true,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'ccat-consultation',
+    name: 'Consultation Experience',
+    description: 'Concerns regarding consultation communication, care clarity, or clinical visit interaction.',
+    defaultPriority: 'High',
+    active: true,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'ccat-lab-radiology',
+    name: 'Laboratory and Radiology Services',
+    description: 'Concerns regarding sample collection wait times, scan scheduling, or report turnaround.',
+    defaultPriority: 'High',
+    active: true,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'ccat-privacy',
+    name: 'Privacy and Confidentiality',
+    description: 'Confidential concerns regarding patient privacy, record handling, or consultation discretion.',
+    defaultPriority: 'Urgent',
+    active: true,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'ccat-other',
+    name: 'Other Service Concerns',
+    description: 'General service concerns or administrative feedback not covered above.',
     defaultPriority: 'Low',
     active: true,
     updatedAt: '2026-01-01T00:00:00.000Z',
@@ -176,12 +261,24 @@ export const DEFAULT_ESCALATION_POLICIES: ComplaintEscalationPolicy[] = [
   },
 ];
 
+export const ALL_FEEDBACK_ASPECTS: FeedbackExperienceAspect[] = [
+  'appointment_experience',
+  'waiting_time',
+  'reception_service',
+  'doctor_consultation_experience',
+  'pharmacy_service',
+  'laboratory_radiology_experience',
+  'overall_experience',
+];
+
 export const FEEDBACK_ASPECT_LABELS: Record<FeedbackExperienceAspect, string> = {
-  appointment_experience: 'Appointment Experience',
-  waiting_time: 'Waiting Time',
-  reception_service: 'Reception & Admin Service',
-  pharmacy_service: 'Pharmacy Service',
-  overall_experience: 'Overall Clinic Experience',
+  appointment_experience: 'Appointment & Visit Experience',
+  waiting_time: 'Waiting Time Experience',
+  reception_service: 'Reception & Front-Desk Experience',
+  doctor_consultation_experience: 'Doctor Consultation Experience',
+  pharmacy_service: 'Pharmacy Service Experience',
+  laboratory_radiology_experience: 'Lab & Radiology Service Experience',
+  overall_experience: 'Overall Clinic Satisfaction',
 };
 
 // ---------------------------------------------------------------------------
@@ -238,6 +335,7 @@ export function validateFeedbackConfigInput(
     ratingScaleMin,
     ratingScaleMax,
     allowOptionalComments: input.allowOptionalComments ?? true,
+    allowAnonymousFeedback: input.allowAnonymousFeedback ?? true,
     maxCommentLength,
     throttleWindowMinutes,
     maxSubmissionsPerWindow,
@@ -312,6 +410,13 @@ export function buildPatientFeedbackRecord(params: {
   patient: Patient;
   patientUid: string;
   branchId: string;
+  department?: string;
+  relatedServiceArea?: string;
+  feedbackType?: FeedbackSubmissionType;
+  anonymous?: boolean;
+  feedbackRequestId?: string;
+  linkedComplaintId?: string;
+  consentSnapshot?: FeedbackConsentSnapshot;
   appointment?: Appointment | null;
   invoice?: Invoice | null;
   aspectRatings: Partial<Record<FeedbackExperienceAspect, number>>;
@@ -327,6 +432,13 @@ export function buildPatientFeedbackRecord(params: {
     patient,
     patientUid,
     branchId,
+    department,
+    relatedServiceArea,
+    feedbackType = 'post_visit',
+    anonymous = false,
+    feedbackRequestId,
+    linkedComplaintId,
+    consentSnapshot,
     appointment,
     invoice,
     aspectRatings,
@@ -347,6 +459,9 @@ export function buildPatientFeedbackRecord(params: {
   }
   if (invoice && invoice.patientId && invoice.patientId !== patient.id) {
     throw new Error('Ownership Violation: Selected invoice does not belong to this patient.');
+  }
+  if (anonymous && config.allowAnonymousFeedback === false) {
+    throw new Error('Anonymous feedback submissions are currently disabled by clinic governance.');
   }
 
   const nowIso = params.nowIso || new Date().toISOString();
@@ -414,6 +529,36 @@ export function buildPatientFeedbackRecord(params: {
     );
   }
 
+  const cleanRequestId = feedbackRequestId?.trim() || undefined;
+  const cleanLinkedComplaintId = linkedComplaintId?.trim() || undefined;
+
+  // Prevent duplicate submission for the same feedback request
+  if (cleanRequestId) {
+    const requestDup = existingFeedback.find(
+      (f) => f.feedbackRequestId === cleanRequestId && f.status !== 'Archived'
+    );
+    if (requestDup && !requestDup.correctionEnabled) {
+      throw new Error(
+        `Duplicate Feedback Blocked: Feedback (${requestDup.feedbackNumber}) has already been submitted for request ${cleanRequestId}.`
+      );
+    }
+  }
+
+  // Prevent duplicate post-resolution feedback for the same grievance
+  if (cleanLinkedComplaintId) {
+    const cmpDup = existingFeedback.find(
+      (f) =>
+        f.linkedComplaintId === cleanLinkedComplaintId &&
+        (f.patientId === patient.id || f.patientUid === patientUid) &&
+        f.status !== 'Archived'
+    );
+    if (cmpDup && !cmpDup.correctionEnabled) {
+      throw new Error(
+        `Duplicate Feedback Blocked: Resolution feedback (${cmpDup.feedbackNumber}) was already submitted for this grievance.`
+      );
+    }
+  }
+
   // Duplicate check per appointment unless admin explicitly enabled correction workflow
   let existingEditableCorrection: PatientFeedbackRecord | undefined;
   if (appointment?.id) {
@@ -431,6 +576,7 @@ export function buildPatientFeedbackRecord(params: {
   }
 
   const resolvedBranch = resolveRecordBranchId(appointment?.branchId || invoice?.branchId || branchId || DEFAULT_BRANCH_ID);
+  const resolvedDepartment = department?.trim() || appointment?.department || undefined;
   const submissionDate = nowIso.slice(0, 10);
 
   if (existingEditableCorrection) {
@@ -440,6 +586,9 @@ export function buildPatientFeedbackRecord(params: {
       overallRating: Math.round(derivedOverall),
       aspectRatings: cleanedAspects,
       ...(cleanComment ? { comments: cleanComment } : { comments: undefined }),
+      ...(resolvedDepartment ? { department: resolvedDepartment } : {}),
+      ...(relatedServiceArea ? { relatedServiceArea } : {}),
+      anonymous,
       submissionDate,
       status: 'Submitted',
       correctionEnabled: false,
@@ -459,12 +608,19 @@ export function buildPatientFeedbackRecord(params: {
     patientUid,
     patientCode: patient.patientId,
     branchId: resolvedBranch,
+    ...(resolvedDepartment ? { department: resolvedDepartment } : {}),
+    ...(relatedServiceArea ? { relatedServiceArea } : {}),
+    feedbackType,
+    anonymous,
+    ...(cleanRequestId ? { feedbackRequestId: cleanRequestId } : {}),
+    ...(cleanLinkedComplaintId ? { linkedComplaintId: cleanLinkedComplaintId } : {}),
     ...(appointment?.id ? { appointmentId: appointment.id } : {}),
     ...(invoice?.id ? { invoiceId: invoice.id } : {}),
     ratingScaleMax: config.ratingScaleMax,
     overallRating: Math.round(derivedOverall),
     aspectRatings: cleanedAspects,
     ...(cleanComment ? { comments: cleanComment } : {}),
+    ...(consentSnapshot ? { consentSnapshot: { ...consentSnapshot, recordedAt: consentSnapshot.recordedAt || nowIso } } : {}),
     submissionDate,
     status: 'Submitted',
     ...(idempotencyKey ? { idempotencyKey } : {}),
@@ -473,6 +629,16 @@ export function buildPatientFeedbackRecord(params: {
   };
 
   return { record, wasIdempotentHit: false, isCorrectionResubmission: false };
+}
+
+export function redactFeedbackForStaff(feedback: PatientFeedbackRecord): PatientFeedbackRecord {
+  if (!feedback.anonymous) return feedback;
+  return {
+    ...feedback,
+    patientId: 'ANONYMOUS',
+    patientUid: 'anonymous',
+    patientCode: 'Anonymous',
+  };
 }
 
 export function enableFeedbackCorrectionHelper(params: {
@@ -507,14 +673,89 @@ export function enableFeedbackCorrectionHelper(params: {
 // ---------------------------------------------------------------------------
 
 export const VALID_COMPLAINT_TRANSITIONS: Record<ComplaintStatus, ComplaintStatus[]> = {
-  Submitted: ['Under Review', 'Assigned', 'In Progress', 'Waiting for Patient', 'Resolved', 'Closed'],
-  'Under Review': ['Assigned', 'In Progress', 'Waiting for Patient', 'Resolved', 'Closed'],
-  Assigned: ['Under Review', 'In Progress', 'Waiting for Patient', 'Resolved', 'Closed'],
-  'In Progress': ['Assigned', 'Waiting for Patient', 'Resolved', 'Closed'],
-  'Waiting for Patient': ['Under Review', 'In Progress', 'Resolved', 'Closed'],
+  Submitted: [
+    'Acknowledged',
+    'Under Review',
+    'Additional Information Required',
+    'Assigned',
+    'In Progress',
+    'Waiting for Patient',
+    'Resolution Proposed',
+    'Resolved',
+    'Closed',
+  ],
+  Acknowledged: [
+    'Under Review',
+    'Additional Information Required',
+    'Assigned',
+    'In Progress',
+    'Waiting for Patient',
+    'Resolution Proposed',
+    'Resolved',
+    'Closed',
+  ],
+  'Under Review': [
+    'Acknowledged',
+    'Additional Information Required',
+    'Assigned',
+    'In Progress',
+    'Waiting for Patient',
+    'Resolution Proposed',
+    'Resolved',
+    'Closed',
+  ],
+  'Additional Information Required': [
+    'Under Review',
+    'In Progress',
+    'Resolution Proposed',
+    'Resolved',
+    'Closed',
+  ],
+  Assigned: [
+    'Acknowledged',
+    'Under Review',
+    'Additional Information Required',
+    'In Progress',
+    'Waiting for Patient',
+    'Resolution Proposed',
+    'Resolved',
+    'Closed',
+  ],
+  'In Progress': [
+    'Assigned',
+    'Additional Information Required',
+    'Waiting for Patient',
+    'Resolution Proposed',
+    'Resolved',
+    'Closed',
+  ],
+  'Waiting for Patient': [
+    'Under Review',
+    'In Progress',
+    'Resolution Proposed',
+    'Resolved',
+    'Closed',
+  ],
+  'Resolution Proposed': [
+    'Under Review',
+    'In Progress',
+    'Additional Information Required',
+    'Waiting for Patient',
+    'Resolved',
+    'Closed',
+  ],
   Resolved: ['Closed', 'Reopened'],
   Closed: ['Reopened'],
-  Reopened: ['Under Review', 'Assigned', 'In Progress', 'Waiting for Patient', 'Resolved'],
+  Reopened: [
+    'Acknowledged',
+    'Under Review',
+    'Additional Information Required',
+    'Assigned',
+    'In Progress',
+    'Waiting for Patient',
+    'Resolution Proposed',
+    'Resolved',
+  ],
 };
 
 function addHoursIso(baseIso: string, hours: number): string {
@@ -532,12 +773,16 @@ export function buildPatientComplaintRecord(params: {
   patient: Patient;
   patientUid: string;
   branchId: string;
+  department?: string;
   category: ComplaintCategoryConfig;
   description: string;
   priority?: ComplaintPriority;
   relatedServiceType?: ComplaintRelatedServiceType;
   relatedAppointmentId?: string;
   relatedReferenceId?: string;
+  confidential?: boolean;
+  sensitivityLevel?: GrievanceSensitivityLevel;
+  submissionChannel?: GrievanceSubmissionChannel;
   policies?: ComplaintEscalationPolicy[];
   config?: FeedbackConfig;
   existingComplaints: PatientComplaintRecord[];
@@ -549,6 +794,7 @@ export function buildPatientComplaintRecord(params: {
     patient,
     patientUid,
     branchId,
+    department,
     category,
     description,
     relatedServiceType,
@@ -596,10 +842,21 @@ export function buildPatientComplaintRecord(params: {
 
   const resolvedPriority = params.priority || category.defaultPriority || 'Medium';
   const matchedPolicy = policies.find((p) => p.active && p.priority === resolvedPriority);
+  const acknowledgementDueAt = matchedPolicy
+    ? addHoursIso(nowIso, matchedPolicy.slaResponseHours)
+    : addHoursIso(nowIso, 24);
   const slaDueAt = matchedPolicy
     ? addHoursIso(nowIso, matchedPolicy.slaResolutionHours)
     : addHoursIso(nowIso, 72);
   const retentionUntil = addDaysIsoStr(nowIso, config.retentionPolicyDays);
+
+  const sensitivityLevel: GrievanceSensitivityLevel =
+    params.sensitivityLevel ||
+    (category.id === 'ccat-privacy' ? 'Privacy' : 'Standard');
+  const confidential = Boolean(params.confidential || sensitivityLevel !== 'Standard');
+  const submissionChannel: GrievanceSubmissionChannel = params.submissionChannel || 'Patient Portal';
+  const resolvedServiceType: ComplaintRelatedServiceType = relatedServiceType || 'General';
+  const resolvedDept = department?.trim() || undefined;
 
   const recordId = idempotencyKey
     ? `cmp_${idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)}`
@@ -623,20 +880,193 @@ export function buildPatientComplaintRecord(params: {
     patientUid,
     patientCode: patient.patientId,
     branchId: resolveRecordBranchId(branchId || DEFAULT_BRANCH_ID),
+    ...(resolvedDept ? { department: resolvedDept } : {}),
     categoryId: category.id,
     categoryName: category.name,
     description: cleanDesc,
-    relatedServiceType: relatedServiceType || 'General',
+    relatedServiceType: resolvedServiceType,
     ...(relatedAppointmentId ? { relatedAppointmentId } : {}),
     ...(relatedReferenceId?.trim() ? { relatedReferenceId: relatedReferenceId.trim() } : {}),
     submissionDate: nowIso.slice(0, 10),
+    submissionChannel,
+    submittedByRole: 'Patient',
+    submittedByUid: patientUid,
+    submittedByName: patient.name,
+    confidential,
+    sensitivityLevel,
     priority: resolvedPriority,
     status: 'Submitted',
+    acknowledgementDueAt,
     slaDueAt,
+    originalSubmissionSnapshot: {
+      description: cleanDesc,
+      categoryId: category.id,
+      categoryName: category.name,
+      relatedServiceType: resolvedServiceType,
+      ...(resolvedDept ? { department: resolvedDept } : {}),
+      submissionChannel,
+      confidential,
+      sensitivityLevel,
+      capturedAt: nowIso,
+    },
     reopenCount: 0,
     retentionUntil,
     internalNotes: [],
     patientResponses: [],
+    statusHistory: [initialHistory],
+    ...(idempotencyKey ? { idempotencyKey } : {}),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  return { record, wasIdempotentHit: false };
+}
+
+export function buildStaffLoggedGrievanceRecord(params: {
+  complaintNumber: string;
+  staffActor: ServiceQualityActor;
+  patient: Patient;
+  branchId: string;
+  department?: string;
+  category: ComplaintCategoryConfig;
+  description: string;
+  priority?: ComplaintPriority;
+  relatedServiceType?: ComplaintRelatedServiceType;
+  relatedAppointmentId?: string;
+  relatedReferenceId?: string;
+  submissionChannel: Exclude<GrievanceSubmissionChannel, 'Patient Portal'>;
+  confidential?: boolean;
+  sensitivityLevel?: GrievanceSensitivityLevel;
+  policies?: ComplaintEscalationPolicy[];
+  config?: FeedbackConfig;
+  existingComplaints: PatientComplaintRecord[];
+  idempotencyKey?: string;
+  nowIso?: string;
+}): { record: PatientComplaintRecord; wasIdempotentHit: boolean } {
+  const {
+    complaintNumber,
+    staffActor,
+    patient,
+    branchId,
+    department,
+    category,
+    description,
+    relatedServiceType,
+    relatedAppointmentId,
+    relatedReferenceId,
+    submissionChannel,
+    policies = DEFAULT_ESCALATION_POLICIES,
+    config = DEFAULT_FEEDBACK_CONFIG,
+    existingComplaints,
+    idempotencyKey,
+  } = params;
+
+  if (!canManageComplaints(staffActor)) {
+    throw new Error('Unauthorized: Staff role lacks permission to log patient grievances.');
+  }
+  const resolvedBranch = resolveRecordBranchId(branchId || DEFAULT_BRANCH_ID);
+  if (!canStaffAccessBranch(staffActor, resolvedBranch)) {
+    throw new Error('Branch Access Denied: Cannot log grievances for another clinic branch.');
+  }
+  if (!patient.id || patient.status === 'Archived') {
+    throw new Error('A valid active patient profile is required to log a service grievance.');
+  }
+  if (!category.active) {
+    throw new Error(`Grievance category "${category.name}" is inactive.`);
+  }
+  const cleanDesc = description.trim();
+  if (cleanDesc.length < 10 || cleanDesc.length > 1500) {
+    throw new Error('Grievance description must be between 10 and 1500 characters.');
+  }
+
+  const nowIso = params.nowIso || new Date().toISOString();
+  if (idempotencyKey) {
+    const hit = existingComplaints.find((c) => c.idempotencyKey === idempotencyKey);
+    if (hit) return { record: hit, wasIdempotentHit: true };
+  }
+
+  const resolvedPriority = params.priority || category.defaultPriority || 'Medium';
+  const matchedPolicy = policies.find((p) => p.active && p.priority === resolvedPriority);
+  const acknowledgementDueAt = matchedPolicy
+    ? addHoursIso(nowIso, matchedPolicy.slaResponseHours)
+    : addHoursIso(nowIso, 24);
+  const slaDueAt = matchedPolicy
+    ? addHoursIso(nowIso, matchedPolicy.slaResolutionHours)
+    : addHoursIso(nowIso, 72);
+  const retentionUntil = addDaysIsoStr(nowIso, config.retentionPolicyDays);
+
+  const sensitivityLevel: GrievanceSensitivityLevel =
+    params.sensitivityLevel ||
+    (category.id === 'ccat-privacy' ? 'Privacy' : 'Standard');
+  const confidential = Boolean(params.confidential || sensitivityLevel !== 'Standard');
+  const resolvedServiceType: ComplaintRelatedServiceType = relatedServiceType || 'General';
+  const resolvedDept = department?.trim() || undefined;
+  const patientUid = patient.portalUid || `offline-${patient.id}`;
+
+  const recordId = idempotencyKey
+    ? `cmp_${idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)}`
+    : `cmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const initialHistory: ComplaintHistoryEntry = {
+    id: `cmph-${Date.now()}`,
+    timestamp: nowIso,
+    newStatus: 'Submitted',
+    actorUid: staffActor.uid,
+    actorName: staffActor.name,
+    actorRole: staffActor.role,
+    action: `Logged via ${submissionChannel}`,
+    summary: `Grievance registered via ${submissionChannel} under "${category.name}" (${resolvedPriority} priority).`,
+  };
+
+  const record: PatientComplaintRecord = {
+    id: recordId,
+    complaintNumber,
+    patientId: patient.id,
+    patientUid,
+    patientCode: patient.patientId,
+    branchId: resolvedBranch,
+    ...(resolvedDept ? { department: resolvedDept } : {}),
+    categoryId: category.id,
+    categoryName: category.name,
+    description: cleanDesc,
+    relatedServiceType: resolvedServiceType,
+    ...(relatedAppointmentId ? { relatedAppointmentId } : {}),
+    ...(relatedReferenceId?.trim() ? { relatedReferenceId: relatedReferenceId.trim() } : {}),
+    submissionDate: nowIso.slice(0, 10),
+    submissionChannel,
+    submittedByRole: staffActor.role,
+    submittedByUid: staffActor.uid,
+    submittedByName: staffActor.name,
+    confidential,
+    sensitivityLevel,
+    priority: resolvedPriority,
+    status: 'Submitted',
+    acknowledgementDueAt,
+    slaDueAt,
+    originalSubmissionSnapshot: {
+      description: cleanDesc,
+      categoryId: category.id,
+      categoryName: category.name,
+      relatedServiceType: resolvedServiceType,
+      ...(resolvedDept ? { department: resolvedDept } : {}),
+      submissionChannel,
+      confidential,
+      sensitivityLevel,
+      capturedAt: nowIso,
+    },
+    reopenCount: 0,
+    retentionUntil,
+    internalNotes: [],
+    patientResponses: [
+      {
+        id: `resp-ack-init-${Date.now()}`,
+        createdAt: nowIso,
+        authorType: 'Staff',
+        authorDisplayName: 'Clinic Quality Team',
+        message: `Your service grievance (${complaintNumber}) was registered via ${submissionChannel} for review.`,
+        kind: 'response',
+      },
+    ],
     statusHistory: [initialHistory],
     ...(idempotencyKey ? { idempotencyKey } : {}),
     createdAt: nowIso,
@@ -685,7 +1115,10 @@ export function assignComplaintHelper(params: {
 
   const nowIso = params.nowIso || new Date().toISOString();
   const nextStatus: ComplaintStatus =
-    complaint.status === 'Submitted' || complaint.status === 'Under Review' || complaint.status === 'Reopened'
+    complaint.status === 'Submitted' ||
+    complaint.status === 'Acknowledged' ||
+    complaint.status === 'Under Review' ||
+    complaint.status === 'Reopened'
       ? 'Assigned'
       : complaint.status;
 
@@ -722,7 +1155,7 @@ export function addComplaintInternalNoteHelper(params: {
   nowIso?: string;
 }): PatientComplaintRecord {
   const { complaint, staffActor, note } = params;
-  if (!canManageComplaints(staffActor)) {
+  if (!canManageComplaints(staffActor) || !canViewComplaintDetail(staffActor, complaint)) {
     throw new Error('Unauthorized: Staff lacks permission to add internal complaint notes.');
   }
   if (!canStaffAccessBranch(staffActor, resolveRecordBranchId(complaint.branchId))) {
@@ -758,7 +1191,7 @@ export function transitionComplaintStatusHelper(params: {
   nowIso?: string;
 }): PatientComplaintRecord {
   const { complaint, staffActor, nextStatus, patientVisibleMessage, resolutionSummary } = params;
-  if (!canManageComplaints(staffActor)) {
+  if (!canManageComplaints(staffActor) || !canViewComplaintDetail(staffActor, complaint)) {
     throw new Error('Unauthorized: Staff role cannot update complaint workflow status.');
   }
   if (!canStaffAccessBranch(staffActor, resolveRecordBranchId(complaint.branchId))) {
@@ -773,7 +1206,10 @@ export function transitionComplaintStatusHelper(params: {
   }
 
   const cleanVisible = (patientVisibleMessage || '').trim();
-  if (nextStatus === 'Waiting for Patient' && cleanVisible.length < 5) {
+  if (
+    (nextStatus === 'Waiting for Patient' || nextStatus === 'Additional Information Required') &&
+    cleanVisible.length < 5
+  ) {
     throw new Error('A clear patient-visible question (>= 5 chars) is required when requesting clarification.');
   }
 
@@ -781,15 +1217,18 @@ export function transitionComplaintStatusHelper(params: {
   if (nextStatus === 'Resolved' && cleanResolution.length < 5) {
     throw new Error('A documented resolution summary (>= 5 chars) is required to resolve a complaint.');
   }
+  if (nextStatus === 'Resolution Proposed' && cleanResolution.length < 5 && cleanVisible.length < 5) {
+    throw new Error('A proposed resolution summary (>= 5 chars) is required.');
+  }
 
   const nowIso = params.nowIso || new Date().toISOString();
   const updatedResponses = [...complaint.patientResponses];
 
   if (cleanVisible.length > 0) {
     const responseKind: ComplaintPatientVisibleResponse['kind'] =
-      nextStatus === 'Waiting for Patient'
+      nextStatus === 'Waiting for Patient' || nextStatus === 'Additional Information Required'
         ? 'clarification_request'
-        : nextStatus === 'Resolved'
+        : nextStatus === 'Resolved' || nextStatus === 'Resolution Proposed'
         ? 'resolution'
         : 'response';
     updatedResponses.push({
@@ -819,29 +1258,393 @@ export function transitionComplaintStatusHelper(params: {
     actorUid: staffActor.uid,
     actorName: staffActor.name,
     actorRole: staffActor.role,
-    action: nextStatus === 'Waiting for Patient' ? 'Clarification Requested' : nextStatus,
+    action:
+      nextStatus === 'Waiting for Patient' || nextStatus === 'Additional Information Required'
+        ? 'Clarification Requested'
+        : nextStatus,
     summary:
       nextStatus === 'Resolved'
         ? `Resolved: ${cleanResolution}`
-        : nextStatus === 'Waiting for Patient'
+        : nextStatus === 'Resolution Proposed'
+        ? `Resolution Proposed: ${cleanResolution || cleanVisible}`
+        : nextStatus === 'Waiting for Patient' || nextStatus === 'Additional Information Required'
         ? `Clarification requested from patient.`
         : `Status updated from ${complaint.status} to ${nextStatus}.`,
   };
 
+  const versionBase = complaint.currentResolutionVersion || (complaint.resolutionVersions?.length || 0);
+  const nextResolutionVersions =
+    nextStatus === 'Resolved' || nextStatus === 'Resolution Proposed'
+      ? [
+          ...(complaint.resolutionVersions || []),
+          {
+            version: versionBase + 1,
+            status: nextStatus === 'Resolved' ? ('Finalized' as const) : ('Proposed' as const),
+            summary: cleanResolution || cleanVisible,
+            ...(complaint.correctiveActionNotes
+              ? { correctiveActionsSummary: complaint.correctiveActionNotes }
+              : {}),
+            authoredByUid: staffActor.uid,
+            authoredByName: staffActor.name,
+            authoredByRole: staffActor.role,
+            createdAt: nowIso,
+          },
+        ]
+      : complaint.resolutionVersions;
+
   return {
     ...complaint,
     status: nextStatus,
+    ...(nextStatus === 'Acknowledged' && !complaint.acknowledgedAt
+      ? {
+          acknowledgedAt: nowIso,
+          acknowledgedByUid: staffActor.uid,
+          acknowledgedByName: staffActor.name,
+        }
+      : {}),
+    ...(nextStatus === 'Resolution Proposed'
+      ? {
+          proposedResolutionSummary: cleanResolution || cleanVisible,
+          proposedAt: nowIso,
+          proposedByUid: staffActor.uid,
+          proposedByName: staffActor.name,
+          currentResolutionVersion: versionBase + 1,
+          resolutionVersions: nextResolutionVersions,
+        }
+      : {}),
     ...(nextStatus === 'Resolved'
       ? {
           resolutionSummary: cleanResolution,
           resolvedAt: nowIso,
           resolvedByUid: staffActor.uid,
           resolvedByName: staffActor.name,
+          currentResolutionVersion: versionBase + 1,
+          resolutionVersions: nextResolutionVersions,
         }
       : {}),
     ...(nextStatus === 'Closed' ? { closedAt: nowIso } : {}),
     patientResponses: updatedResponses,
     statusHistory: [...complaint.statusHistory, historyEntry],
+    updatedAt: nowIso,
+  };
+}
+
+export function acknowledgeGrievanceHelper(params: {
+  complaint: PatientComplaintRecord;
+  staffActor: ServiceQualityActor;
+  patientVisibleMessage?: string;
+  nowIso?: string;
+}): PatientComplaintRecord {
+  const { complaint, staffActor, patientVisibleMessage } = params;
+  if (!canManageComplaints(staffActor) || !canViewComplaintDetail(staffActor, complaint)) {
+    throw new Error('Unauthorized: Staff role cannot acknowledge this grievance.');
+  }
+  if (!canStaffAccessBranch(staffActor, resolveRecordBranchId(complaint.branchId))) {
+    throw new Error('Branch Access Denied: Cannot acknowledge grievances from another branch.');
+  }
+  if (complaint.status === 'Closed' || complaint.status === 'Resolved') {
+    throw new Error(`Grievance ${complaint.complaintNumber} is already ${complaint.status}.`);
+  }
+  const nowIso = params.nowIso || new Date().toISOString();
+  const ackMsg =
+    patientVisibleMessage?.trim() ||
+    `Your service grievance ${complaint.complaintNumber} has been formally acknowledged and is being reviewed.`;
+  const nextStatus: ComplaintStatus =
+    complaint.status === 'Submitted' || complaint.status === 'Reopened'
+      ? 'Acknowledged'
+      : complaint.status;
+
+  const historyEntry: ComplaintHistoryEntry = {
+    id: `cmph-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    timestamp: nowIso,
+    previousStatus: complaint.status,
+    newStatus: nextStatus,
+    actorUid: staffActor.uid,
+    actorName: staffActor.name,
+    actorRole: staffActor.role,
+    action: 'Acknowledged',
+    summary: `Grievance formally acknowledged by ${staffActor.name} (${staffActor.role}).`,
+  };
+
+  return {
+    ...complaint,
+    status: nextStatus,
+    acknowledgedAt: complaint.acknowledgedAt || nowIso,
+    acknowledgedByUid: complaint.acknowledgedByUid || staffActor.uid,
+    acknowledgedByName: complaint.acknowledgedByName || staffActor.name,
+    patientResponses: [
+      ...complaint.patientResponses,
+      {
+        id: `resp-ack-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        createdAt: nowIso,
+        authorType: 'Staff',
+        authorDisplayName: 'Clinic Quality Team',
+        message: ackMsg,
+        kind: 'response',
+      },
+    ],
+    statusHistory: [...complaint.statusHistory, historyEntry],
+    updatedAt: nowIso,
+  };
+}
+
+export function proposeOrAmendGrievanceResolutionHelper(params: {
+  complaint: PatientComplaintRecord;
+  staffActor: ServiceQualityActor;
+  mode: 'Proposed' | 'Finalized' | 'Amended';
+  summary: string;
+  correctiveActionsSummary?: string;
+  nowIso?: string;
+}): PatientComplaintRecord {
+  const { complaint, staffActor, mode, summary, correctiveActionsSummary } = params;
+  if (!canManageComplaints(staffActor) || !canViewComplaintDetail(staffActor, complaint)) {
+    throw new Error('Unauthorized: Staff role cannot record grievance resolution updates.');
+  }
+  if (!canStaffAccessBranch(staffActor, resolveRecordBranchId(complaint.branchId))) {
+    throw new Error('Branch Access Denied: Cannot update grievances from another branch.');
+  }
+  const cleanSummary = summary.trim();
+  if (cleanSummary.length < 5 || cleanSummary.length > 2000) {
+    throw new Error('Resolution summary must be between 5 and 2000 characters.');
+  }
+  const nowIso = params.nowIso || new Date().toISOString();
+  const prevVersions = complaint.resolutionVersions || [];
+  const nextVersionNumber = (complaint.currentResolutionVersion || prevVersions.length) + 1;
+  const cleanCapa = correctiveActionsSummary?.trim() || complaint.correctiveActionNotes;
+
+  const newVersion: GrievanceResolutionVersion = {
+    version: nextVersionNumber,
+    status: mode,
+    summary: cleanSummary,
+    ...(cleanCapa ? { correctiveActionsSummary: cleanCapa } : {}),
+    authoredByUid: staffActor.uid,
+    authoredByName: staffActor.name,
+    authoredByRole: staffActor.role,
+    createdAt: nowIso,
+  };
+
+  let nextStatus: ComplaintStatus = complaint.status;
+  if (mode === 'Proposed') {
+    if (complaint.status === 'Closed' || complaint.status === 'Resolved') {
+      throw new Error(`Cannot propose a new resolution on a ${complaint.status} grievance without reopening.`);
+    }
+    nextStatus = 'Resolution Proposed';
+  } else if (mode === 'Finalized') {
+    if (complaint.status === 'Closed') {
+      throw new Error('Cannot finalize a Closed grievance; reopen first.');
+    }
+    nextStatus = 'Resolved';
+  } else if (mode === 'Amended') {
+    // Amending preserves history and keeps Resolved/Resolution Proposed status
+    if (complaint.status === 'Closed') {
+      throw new Error('Reopen a Closed grievance before issuing an amended resolution.');
+    }
+  }
+
+  const historyEntry: ComplaintHistoryEntry = {
+    id: `cmph-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    timestamp: nowIso,
+    previousStatus: complaint.status,
+    newStatus: nextStatus,
+    actorUid: staffActor.uid,
+    actorName: staffActor.name,
+    actorRole: staffActor.role,
+    action: `Resolution ${mode} (v${nextVersionNumber})`,
+    summary: `Resolution v${nextVersionNumber} (${mode}): ${cleanSummary.slice(0, 120)}`,
+  };
+
+  return {
+    ...complaint,
+    status: nextStatus,
+    ...(mode === 'Proposed'
+      ? {
+          proposedResolutionSummary: cleanSummary,
+          proposedAt: nowIso,
+          proposedByUid: staffActor.uid,
+          proposedByName: staffActor.name,
+        }
+      : {}),
+    ...(mode === 'Finalized'
+      ? {
+          resolutionSummary: cleanSummary,
+          resolvedAt: nowIso,
+          resolvedByUid: staffActor.uid,
+          resolvedByName: staffActor.name,
+        }
+      : {}),
+    ...(mode === 'Amended'
+      ? complaint.status === 'Resolved'
+        ? { resolutionSummary: cleanSummary }
+        : { proposedResolutionSummary: cleanSummary }
+      : {}),
+    ...(cleanCapa ? { correctiveActionNotes: cleanCapa } : {}),
+    currentResolutionVersion: nextVersionNumber,
+    resolutionVersions: [...prevVersions, newVersion],
+    patientResponses: [
+      ...complaint.patientResponses,
+      {
+        id: `resp-res-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        createdAt: nowIso,
+        authorType: 'Staff',
+        authorDisplayName: 'Clinic Quality Team',
+        message: `[Resolution v${nextVersionNumber} — ${mode}] ${cleanSummary}`,
+        kind: 'resolution',
+      },
+    ],
+    statusHistory: [...complaint.statusHistory, historyEntry],
+    updatedAt: nowIso,
+  };
+}
+
+export function updateGrievanceCorrectiveActionsHelper(params: {
+  complaint: PatientComplaintRecord;
+  staffActor: ServiceQualityActor;
+  correctiveActionNotes: string;
+  linkedCapaRef?: string;
+  nowIso?: string;
+}): PatientComplaintRecord {
+  const { complaint, staffActor, correctiveActionNotes, linkedCapaRef } = params;
+  if (!canManageComplaints(staffActor) || !canViewComplaintDetail(staffActor, complaint)) {
+    throw new Error('Unauthorized: Staff role cannot update corrective action notes.');
+  }
+  const cleanNotes = correctiveActionNotes.trim();
+  if (cleanNotes.length < 5 || cleanNotes.length > 1500) {
+    throw new Error('Corrective action notes must be between 5 and 1500 characters.');
+  }
+  const nowIso = params.nowIso || new Date().toISOString();
+  const cleanCapa = linkedCapaRef?.trim() || complaint.linkedCapaRef;
+  const historyEntry: ComplaintHistoryEntry = {
+    id: `cmph-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    timestamp: nowIso,
+    previousStatus: complaint.status,
+    newStatus: complaint.status,
+    actorUid: staffActor.uid,
+    actorName: staffActor.name,
+    actorRole: staffActor.role,
+    action: 'Corrective Action Updated',
+    summary: `Corrective actions logged${cleanCapa ? ` (CAPA Ref: ${cleanCapa})` : ''}.`,
+  };
+
+  return {
+    ...complaint,
+    correctiveActionNotes: cleanNotes,
+    ...(cleanCapa ? { linkedCapaRef: cleanCapa } : {}),
+    statusHistory: [...complaint.statusHistory, historyEntry],
+    updatedAt: nowIso,
+  };
+}
+
+export function buildGrievanceRecoveryCrmTask(params: {
+  complaint: PatientComplaintRecord;
+  patient: Patient;
+  staffActor: ServiceQualityActor;
+  assignee: StaffMember;
+  dueDate: string;
+  preferences?: PatientCommunicationPreferences | null;
+  consents?: PatientConsentRecord[];
+  taskCode: string;
+  nowIso?: string;
+}): { task: CrmEngagementTask; updatedComplaint: PatientComplaintRecord } {
+  const {
+    complaint,
+    patient,
+    staffActor,
+    assignee,
+    dueDate,
+    preferences,
+    consents,
+    taskCode,
+  } = params;
+  if (!canManageComplaints(staffActor) || !canViewComplaintDetail(staffActor, complaint)) {
+    throw new Error('Unauthorized: Staff cannot create service recovery tasks for this grievance.');
+  }
+  if (!canStaffAccessBranch(staffActor, resolveRecordBranchId(complaint.branchId))) {
+    throw new Error('Branch Access Denied: Cannot schedule service recovery across branches.');
+  }
+  if (assignee.employmentStatus !== 'Active') {
+    throw new Error(`Assignee ${assignee.name} is inactive.`);
+  }
+  // Consent-gated service follow-up check (never unsolicited marketing)
+  if (preferences || (consents && consents.length > 0)) {
+    const eligibility = evaluatePatientCommunicationEligibility({
+      patientUid: complaint.patientUid,
+      type: 'complaint_resolved',
+      preferences,
+      consents,
+    });
+    if (!eligibility.allowed) {
+      throw new Error(
+        `Consent Required: Patient has opted out or lacks active consent for follow-up outreach (${eligibility.deliveryStatus}).`
+      );
+    }
+  }
+
+  const nowIso = params.nowIso || new Date().toISOString();
+  const taskId = `crm-rec-${complaint.id}-${Date.now()}`;
+  const task: CrmEngagementTask = {
+    id: taskId,
+    taskCode,
+    patientId: patient.id,
+    patientName: patient.name,
+    patientCode: patient.patientId,
+    branchId: resolveRecordBranchId(complaint.branchId),
+    category: 'Feedback Follow-Up',
+    priority: complaint.priority,
+    dueDate,
+    assignedStaffUid: assignee.uid || assignee.id,
+    assignedStaffName: assignee.name,
+    assignedStaffRole: assignee.role,
+    status: 'Pending',
+    outcome: 'Pending Contact',
+    contactAttempts: [],
+    linkedComplaintId: complaint.id,
+    isNonMarketingServiceRecovery: true,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  const historyEntry: ComplaintHistoryEntry = {
+    id: `cmph-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    timestamp: nowIso,
+    previousStatus: complaint.status,
+    newStatus: complaint.status,
+    actorUid: staffActor.uid,
+    actorName: staffActor.name,
+    actorRole: staffActor.role,
+    action: 'Service Recovery Task Linked',
+    summary: `Non-marketing CRM Feedback Follow-Up task ${taskCode} assigned to ${assignee.name}.`,
+  };
+
+  const updatedComplaint: PatientComplaintRecord = {
+    ...complaint,
+    linkedRecoveryTaskId: task.id,
+    statusHistory: [...complaint.statusHistory, historyEntry],
+    updatedAt: nowIso,
+  };
+
+  return { task, updatedComplaint };
+}
+
+export function linkPostResolutionSatisfactionHelper(params: {
+  complaint: PatientComplaintRecord;
+  feedback: PatientFeedbackRecord;
+  nowIso?: string;
+}): PatientComplaintRecord {
+  const { complaint, feedback } = params;
+  if (complaint.status !== 'Resolved' && complaint.status !== 'Closed') {
+    throw new Error('Post-resolution satisfaction feedback can only be linked to Resolved or Closed grievances.');
+  }
+  if (complaint.patientId !== feedback.patientId && complaint.patientUid !== feedback.patientUid) {
+    throw new Error('Ownership Violation: Feedback does not match grievance patient.');
+  }
+  if (complaint.postResolutionFeedbackId) {
+    throw new Error('Resolution satisfaction rating has already been recorded for this grievance.');
+  }
+  const nowIso = params.nowIso || new Date().toISOString();
+  return {
+    ...complaint,
+    postResolutionFeedbackId: feedback.id,
+    postResolutionSatisfactionRating: feedback.overallRating,
     updatedAt: nowIso,
   };
 }
@@ -870,7 +1673,10 @@ export function submitPatientClarificationHelper(params: {
 
   const nowIso = params.nowIso || new Date().toISOString();
   const nextStatus: ComplaintStatus =
-    complaint.status === 'Waiting for Patient' ? 'Under Review' : complaint.status;
+    complaint.status === 'Waiting for Patient' ||
+    complaint.status === 'Additional Information Required'
+      ? 'Under Review'
+      : complaint.status;
 
   const updatedResponses: ComplaintPatientVisibleResponse[] = [
     ...complaint.patientResponses,
@@ -1057,11 +1863,32 @@ export function sanitizeComplaintForPatient(
     assignedToUid: _assignedToUid,
     escalatedByUid: _escalatedByUid,
     resolvedByUid: _resolvedByUid,
+    proposedByUid: _proposedByUid,
+    acknowledgedByUid: _acknowledgedByUid,
+    submittedByUid: _submittedByUid,
+    linkedRecoveryTaskId: _linkedRecoveryTaskId,
+    linkedCapaRef: _linkedCapaRef,
+    correctiveActionNotes: _correctiveActionNotes,
+    reminderLastSentAt: _reminderLastSentAt,
     idempotencyKey: _idempotencyKey,
     ...safeFields
   } = complaint;
+  const confidential = isComplaintConfidential(complaint);
   return {
     ...safeFields,
+    ...(confidential && complaint.assignedToName
+      ? { assignedToName: 'Confidential Review Desk' }
+      : {}),
+    ...(complaint.resolutionVersions
+      ? {
+          resolutionVersions: complaint.resolutionVersions.map((ver) => ({
+            ...ver,
+            authoredByUid: 'clinic-staff',
+            authoredByName: 'Clinic Quality Team',
+            correctiveActionsSummary: undefined,
+          })),
+        }
+      : {}),
     // Also remove internal staff actor UIDs from statusHistory shown in portal
     statusHistory: (complaint.statusHistory || []).map((entry) => ({
       ...entry,
@@ -1103,6 +1930,27 @@ export function filterComplaintsForStaff(
   });
 }
 
+export function findOverdueGrievances(params: {
+  complaints: PatientComplaintRecord[];
+  actor: ServiceQualityActor | null | undefined;
+  branchFilterId?: string;
+  nowIso?: string;
+}): PatientComplaintRecord[] {
+  const nowMs = Date.parse(params.nowIso || new Date().toISOString()) || Date.now();
+  return filterComplaintsForStaff(params.complaints, params.actor, params.branchFilterId).filter(
+    (c) => {
+      if (c.status === 'Resolved' || c.status === 'Closed') return false;
+      const slaDueMs = c.slaDueAt ? Date.parse(c.slaDueAt) : NaN;
+      const ackDueMs =
+        !c.acknowledgedAt && c.acknowledgementDueAt ? Date.parse(c.acknowledgementDueAt) : NaN;
+      return (
+        (!isNaN(slaDueMs) && nowMs > slaDueMs) ||
+        (!isNaN(ackDueMs) && nowMs > ackDueMs)
+      );
+    }
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 6. AGGREGATED SERVICE QUALITY DASHBOARD METRICS (ZERO PII / NO STAFF RANKING)
 // ---------------------------------------------------------------------------
@@ -1115,6 +1963,14 @@ export interface ServiceQualityBranchSummary {
   complaintCount: number;
   openComplaints: number;
   overdueComplaints: number;
+  reopenedComplaints: number;
+  averageResolutionHours: number | null;
+  postResolutionSatisfactionAvg: number | null;
+}
+
+export interface ResolutionTimeTrendBucket {
+  period: string; // YYYY-MM
+  resolvedCount: number;
   averageResolutionHours: number | null;
 }
 
@@ -1128,9 +1984,13 @@ export interface ServiceQualityMetricsSummary {
   openComplaints: number;
   overdueComplaints: number;
   escalatedComplaints: number;
+  reopenedComplaints: number;
   resolvedOrClosedCount: number;
   averageResolutionHours: number | null;
+  postResolutionSatisfactionAvg: number | null;
+  acknowledgedRatePercentage: number | null;
   categoryDistribution: Array<{ categoryId: string; categoryName: string; count: number }>;
+  resolutionTimeTrends: ResolutionTimeTrendBucket[];
   branchBreakdown: ServiceQualityBranchSummary[];
 }
 
@@ -1177,15 +2037,8 @@ export function computeServiceQualityMetrics(params: {
         )
       : null;
 
-  const aspects: FeedbackExperienceAspect[] = [
-    'appointment_experience',
-    'waiting_time',
-    'reception_service',
-    'pharmacy_service',
-    'overall_experience',
-  ];
   const aspectAverages = {} as Record<FeedbackExperienceAspect, number | null>;
-  for (const aspect of aspects) {
+  for (const aspect of ALL_FEEDBACK_ASPECTS) {
     const values = scopedFeedback
       .map((f) => f.aspectRatings?.[aspect])
       .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
@@ -1223,6 +2076,47 @@ export function computeServiceQualityMetrics(params: {
           ).toFixed(1)
         )
       : null;
+
+  const postSatRatings = scopedComplaints
+    .map((c) => c.postResolutionSatisfactionRating)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const postResolutionSatisfactionAvg =
+    postSatRatings.length > 0
+      ? Number(
+          (postSatRatings.reduce((sum, v) => sum + v, 0) / postSatRatings.length).toFixed(2)
+        )
+      : null;
+
+  const acknowledgedCount = scopedComplaints.filter(
+    (c) => Boolean(c.acknowledgedAt) || c.status !== 'Submitted'
+  ).length;
+  const acknowledgedRatePercentage =
+    scopedComplaints.length > 0
+      ? Number(((acknowledgedCount / scopedComplaints.length) * 100).toFixed(1))
+      : null;
+
+  // Resolution time trends grouped by month YYYY-MM
+  const trendBuckets = new Map<string, number[]>();
+  for (const c of scopedComplaints) {
+    if (!c.resolvedAt || !c.createdAt) continue;
+    const start = Date.parse(c.createdAt);
+    const end = Date.parse(c.resolvedAt);
+    if (isNaN(start) || isNaN(end) || end < start) continue;
+    const period = c.resolvedAt.slice(0, 7);
+    const list = trendBuckets.get(period) || [];
+    list.push((end - start) / 3600000);
+    trendBuckets.set(period, list);
+  }
+  const resolutionTimeTrends: ResolutionTimeTrendBucket[] = Array.from(trendBuckets.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([period, hours]) => ({
+      period,
+      resolvedCount: hours.length,
+      averageResolutionHours:
+        hours.length > 0
+          ? Number((hours.reduce((s, h) => s + h, 0) / hours.length).toFixed(1))
+          : null,
+    }));
 
   // Category distribution
   const catMap = new Map<string, { categoryId: string; categoryName: string; count: number }>();
@@ -1263,6 +2157,10 @@ export function computeServiceQualityMetrics(params: {
       })
       .filter((h): h is number => h !== null);
 
+    const bPostSat = bComplaints
+      .map((c) => c.postResolutionSatisfactionRating)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+
     return {
       branchId: b.id,
       branchName: b.name,
@@ -1278,9 +2176,14 @@ export function computeServiceQualityMetrics(params: {
       complaintCount: bComplaints.length,
       openComplaints: bOpen.length,
       overdueComplaints: bOverdue.length,
+      reopenedComplaints: bComplaints.filter((c) => (c.reopenCount || 0) > 0).length,
       averageResolutionHours:
         bResHours.length > 0
           ? Number((bResHours.reduce((sum, h) => sum + h, 0) / bResHours.length).toFixed(1))
+          : null,
+      postResolutionSatisfactionAvg:
+        bPostSat.length > 0
+          ? Number((bPostSat.reduce((sum, v) => sum + v, 0) / bPostSat.length).toFixed(2))
           : null,
     };
   });
@@ -1295,11 +2198,146 @@ export function computeServiceQualityMetrics(params: {
     openComplaints: openComplaintsList.length,
     overdueComplaints: overdueComplaintsList.length,
     escalatedComplaints: scopedComplaints.filter((c) => c.escalated).length,
+    reopenedComplaints: scopedComplaints.filter((c) => (c.reopenCount || 0) > 0).length,
     resolvedOrClosedCount: scopedComplaints.filter(
       (c) => c.status === 'Resolved' || c.status === 'Closed'
     ).length,
     averageResolutionHours,
+    postResolutionSatisfactionAvg,
+    acknowledgedRatePercentage,
     categoryDistribution: Array.from(catMap.values()).sort((a, b) => b.count - a.count),
+    resolutionTimeTrends,
     branchBreakdown,
   };
+}
+
+function escapeCsvCell(val: unknown): string {
+  const s = String(val ?? '').replace(/\r?\n/g, ' ');
+  if (/[",]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+export function exportServiceFeedbackCsv(params: {
+  feedbackList: PatientFeedbackRecord[];
+  branches: ClinicBranch[];
+  actor: ServiceQualityActor | null | undefined;
+  branchFilterId?: string;
+}): string {
+  const { feedbackList, branches, actor, branchFilterId = 'all' } = params;
+  if (!canViewQualityDashboard(actor)) {
+    throw new Error('Unauthorized: Staff role cannot export service quality metrics.');
+  }
+  const branchName = (id: string) =>
+    branches.find((b) => resolveRecordBranchId(b.id) === resolveRecordBranchId(id))?.name ||
+    resolveRecordBranchId(id);
+
+  const scoped = feedbackList.filter((f) => {
+    const resolved = resolveRecordBranchId(f.branchId);
+    if (!canStaffAccessBranch(actor, resolved)) return false;
+    if (branchFilterId !== 'all' && resolveRecordBranchId(branchFilterId) !== resolved) {
+      return false;
+    }
+    return true;
+  });
+
+  const headers = [
+    'FeedbackNumber',
+    'SubmissionDate',
+    'Branch',
+    'Department',
+    'FeedbackType',
+    'Anonymous',
+    'RatingScaleMax',
+    'OverallRating',
+    'AppointmentRating',
+    'WaitingTimeRating',
+    'ReceptionRating',
+    'DoctorConsultationRating',
+    'PharmacyRating',
+    'LabRadiologyRating',
+    'Status',
+  ];
+
+  const rows = scoped.map((f) => [
+    f.feedbackNumber,
+    f.submissionDate,
+    branchName(f.branchId),
+    f.department || '',
+    f.feedbackType || 'post_visit',
+    f.anonymous ? 'Yes' : 'No',
+    f.ratingScaleMax,
+    f.overallRating,
+    f.aspectRatings.appointment_experience ?? '',
+    f.aspectRatings.waiting_time ?? '',
+    f.aspectRatings.reception_service ?? '',
+    f.aspectRatings.doctor_consultation_experience ?? '',
+    f.aspectRatings.pharmacy_service ?? '',
+    f.aspectRatings.laboratory_radiology_experience ?? '',
+    f.status,
+  ]);
+
+  return [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join(
+    '\n'
+  );
+}
+
+export function exportGrievanceSummaryCsv(params: {
+  complaints: PatientComplaintRecord[];
+  branches: ClinicBranch[];
+  actor: ServiceQualityActor | null | undefined;
+  branchFilterId?: string;
+}): string {
+  const { complaints, branches, actor, branchFilterId = 'all' } = params;
+  if (!canViewQualityDashboard(actor)) {
+    throw new Error('Unauthorized: Staff role cannot export grievance summary.');
+  }
+  const branchName = (id: string) =>
+    branches.find((b) => resolveRecordBranchId(b.id) === resolveRecordBranchId(id))?.name ||
+    resolveRecordBranchId(id);
+
+  const scoped = filterComplaintsForStaff(complaints, actor, branchFilterId);
+
+  const headers = [
+    'GrievanceNumber',
+    'SubmissionDate',
+    'Branch',
+    'Department',
+    'Category',
+    'ServiceType',
+    'SubmissionChannel',
+    'Priority',
+    'Status',
+    'Confidential',
+    'Escalated',
+    'ReopenCount',
+    'AcknowledgedAt',
+    'SlaDueAt',
+    'ResolvedAt',
+    'PostResolutionSatisfactionRating',
+  ];
+
+  const rows = scoped.map((c) => [
+    c.complaintNumber,
+    c.submissionDate,
+    branchName(c.branchId),
+    c.department || '',
+    c.categoryName,
+    c.relatedServiceType || 'General',
+    c.submissionChannel || 'Patient Portal',
+    c.priority,
+    c.status,
+    isComplaintConfidential(c) ? 'Yes' : 'No',
+    c.escalated ? 'Yes' : 'No',
+    c.reopenCount || 0,
+    c.acknowledgedAt || '',
+    c.slaDueAt || '',
+    c.resolvedAt || '',
+    c.postResolutionSatisfactionRating ?? '',
+  ]);
+
+  return [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))].join(
+    '\n'
+  );
 }

@@ -55,10 +55,13 @@ const PRIORITY_COLORS: Record<ComplaintPriority, string> = {
 
 const STATUS_DOT_COLORS: Record<ComplaintStatus, string> = {
   Submitted: 'bg-sky-500',
+  Acknowledged: 'bg-blue-500',
   'Under Review': 'bg-indigo-500',
+  'Additional Information Required': 'bg-purple-500',
   Assigned: 'bg-teal-500',
   'In Progress': 'bg-amber-500',
   'Waiting for Patient': 'bg-orange-500',
+  'Resolution Proposed': 'bg-cyan-600',
   Resolved: 'bg-emerald-500',
   Closed: 'bg-slate-400',
   Reopened: 'bg-rose-500',

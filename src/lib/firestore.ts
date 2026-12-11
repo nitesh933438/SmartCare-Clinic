@@ -212,6 +212,15 @@ import {
   PatientSafetyCapaRecord,
   ClinicalHandoverRecord,
   PatientSafetyAlert,
+  ClinicalQualityIndicatorDefinition,
+  ClinicalQualityAuditRecord,
+  ClinicalQualityImprovementPlan,
+  ClinicalGovernancePolicyRecord,
+  GovernanceCommitteeRecord,
+  CommitteeMeetingRecord,
+  InternalComplianceReviewRecord,
+  StaffPolicyAcknowledgementRecord,
+  GovernanceActionRecord,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -1520,6 +1529,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   chronicReviews: ChronicReviewRecord[];
   selfMeasurements: PatientSelfMeasurementRecord[];
   safetyNotices: PatientPortalSafetyNotice[];
+  safetyAlerts: PatientSafetyAlert[];
   dischargeSummaries: DischargeSummaryRecord[];
   visitInstructions: PatientVisitInstruction[];
 }> {
@@ -1564,6 +1574,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       chronicReviews: [],
       selfMeasurements: [],
       safetyNotices: [],
+      safetyAlerts: [],
       dischargeSummaries: [],
       visitInstructions: [],
     };
@@ -1613,6 +1624,7 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     dataRequests,
     disclosures,
     visitInstructions,
+    safetyAlertsRaw,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch(() => null),
     safeQuery<Appointment>('appointments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
@@ -1732,6 +1744,13 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       where('status', '==', 'Published'),
       limit(100),
     ]),
+    safeQuery<PatientSafetyAlert>('patientSafetyAlerts', [
+      where('patientId', '==', linkedPatientDocId),
+      where('patientPortalApproved', '==', true),
+      where('isCurrentVersion', '==', true),
+      where('status', 'in', ['Active', 'Verified']),
+      limit(50),
+    ]),
   ]);
 
   const rawPrefs = prefsSnap && prefsSnap.exists() ? (prefsSnap.data() as PatientCommunicationPreferences) : undefined;
@@ -1780,6 +1799,9 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     safetyNotices: safetyObservationsRaw
       .map((obs) => sanitizeSafetyRecordForPatientPortal(obs))
       .filter((notice): notice is NonNullable<typeof notice> => Boolean(notice)),
+    safetyAlerts: safetyAlertsRaw.filter(
+      (a) => a.status === 'Active' || a.status === 'Verified'
+    ),
     dischargeSummaries,
     visitInstructions,
   };
@@ -3138,11 +3160,35 @@ export async function savePatientFeedbackInFirestore(
 }
 
 export async function listPatientComplaintsFromFirestore(
-  maxResults: number = 250
+  maxResults: number = 250,
+  role?: StaffRole,
+  uid?: string
 ): Promise<PatientComplaintRecord[]> {
   if (!db) return [];
   try {
-    const snap = await getDocs(query(collection(db, 'patientComplaints'), limit(maxResults)));
+    const col = collection(db, 'patientComplaints');
+    let q = query(col, limit(maxResults));
+    if (role === 'Accountant') {
+      q = query(
+        col,
+        where('relatedServiceType', '==', 'Billing'),
+        where('confidential', '==', false),
+        limit(maxResults)
+      );
+    } else if (role === 'Pharmacist') {
+      q = query(
+        col,
+        where('confidential', '==', false),
+        where('relatedServiceType', 'in', ['Pharmacy', 'General']),
+        limit(maxResults)
+      );
+    } else if (role === 'Receptionist') {
+      q = query(col, where('confidential', '==', false), limit(maxResults));
+    } else if (role === 'Doctor' && uid) {
+      // Doctors can read non-Billing and Clinical/Privacy complaints; query without Staff-Related confidential items if filtered
+      q = query(col, limit(maxResults));
+    }
+    const snap = await getDocs(q);
     return snap.docs.map((d) => d.data() as PatientComplaintRecord);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'patientComplaints');
@@ -8096,12 +8142,18 @@ export async function acknowledgeHandoverWithTasksAtomicInFirestore(params: {
 // ============================================================================
 
 export async function fetchPatientSafetyAlertsFromFirestore(
-  maxRecords = 500
+  maxRecords = 500,
+  role?: StaffRole
 ): Promise<PatientSafetyAlert[]> {
   if (!db) return [];
   try {
+    if (role === 'Accountant') return [];
+    const constraints: QueryConstraint[] = [limit(maxRecords)];
+    if (role === 'Receptionist') {
+      constraints.unshift(where('category', '==', 'Fall and mobility risks'));
+    }
     const snap = await getDocs(
-      query(collection(db, 'patientSafetyAlerts'), limit(maxRecords))
+      query(collection(db, 'patientSafetyAlerts'), ...constraints)
     );
     return snap.docs.map(
       (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientSafetyAlert
@@ -8141,4 +8193,332 @@ export async function savePatientSafetyAlertInFirestore(
     return false;
   }
 }
+
+// ============================================================================
+// Phase 81: Clinical Quality Indicators, Audits & Continuous Improvement
+// ============================================================================
+
+export async function fetchClinicalQualityIndicatorsFromFirestore(
+  maxRecords = 200
+): Promise<ClinicalQualityIndicatorDefinition[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'clinicalQualityIndicators'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ClinicalQualityIndicatorDefinition
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalQualityIndicators');
+    return [];
+  }
+}
+
+export async function saveClinicalQualityIndicatorInFirestore(
+  indicator: ClinicalQualityIndicatorDefinition
+): Promise<boolean> {
+  if (!db || !indicator.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'clinicalQualityIndicators', indicator.id),
+      stripUndefinedFields(indicator)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `clinicalQualityIndicators/${indicator.id}`
+    );
+    return false;
+  }
+}
+
+export async function fetchClinicalQualityAuditsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<ClinicalQualityAuditRecord[]> {
+  if (!db) return [];
+  try {
+    if (role === 'Accountant') return [];
+    const snap = await getDocs(
+      query(collection(db, 'clinicalQualityAudits'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ClinicalQualityAuditRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalQualityAudits');
+    return [];
+  }
+}
+
+export async function saveClinicalQualityAuditInFirestore(
+  audit: ClinicalQualityAuditRecord
+): Promise<boolean> {
+  if (!db || !audit.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'clinicalQualityAudits', audit.id);
+      const existingSnap = await tx.get(ref);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data() as ClinicalQualityAuditRecord;
+        if (existingData.status === 'Closed' || existingData.immutableClosed) {
+          throw new Error('Closed quality audit records are immutable in Firestore.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(audit));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `clinicalQualityAudits/${audit.id}`);
+    return false;
+  }
+}
+
+export async function fetchClinicalQualityPlansFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<ClinicalQualityImprovementPlan[]> {
+  if (!db) return [];
+  try {
+    if (role === 'Accountant') return [];
+    const snap = await getDocs(
+      query(collection(db, 'clinicalQualityImprovementPlans'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ClinicalQualityImprovementPlan
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalQualityImprovementPlans');
+    return [];
+  }
+}
+
+export async function saveClinicalQualityPlanInFirestore(
+  plan: ClinicalQualityImprovementPlan
+): Promise<boolean> {
+  if (!db || !plan.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'clinicalQualityImprovementPlans', plan.id);
+      const existingSnap = await tx.get(ref);
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data() as ClinicalQualityImprovementPlan;
+        if (existingData.status === 'Closed') {
+          throw new Error('Closed improvement plans cannot be overwritten.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(plan));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `clinicalQualityImprovementPlans/${plan.id}`
+    );
+    return false;
+  }
+}
+
+// --- Phase 83: Clinical Governance, Medical Policy & Compliance ---
+
+export async function fetchClinicalGovernancePoliciesFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<ClinicalGovernancePolicyRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'clinicalGovernancePolicies'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ClinicalGovernancePolicyRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'clinicalGovernancePolicies');
+    return [];
+  }
+}
+
+export async function saveClinicalGovernancePolicyInFirestore(
+  policy: ClinicalGovernancePolicyRecord
+): Promise<boolean> {
+  if (!db || !policy.id) return false;
+  try {
+    await setDoc(doc(db, 'clinicalGovernancePolicies', policy.id), stripUndefinedFields(policy));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `clinicalGovernancePolicies/${policy.id}`);
+    return false;
+  }
+}
+
+export async function fetchGovernanceCommitteesFromFirestore(
+  maxRecords = 100,
+  role?: StaffRole
+): Promise<GovernanceCommitteeRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'governanceCommittees'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as GovernanceCommitteeRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'governanceCommittees');
+    return [];
+  }
+}
+
+export async function saveGovernanceCommitteeInFirestore(
+  committee: GovernanceCommitteeRecord
+): Promise<boolean> {
+  if (!db || !committee.id) return false;
+  try {
+    await setDoc(doc(db, 'governanceCommittees', committee.id), stripUndefinedFields(committee));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `governanceCommittees/${committee.id}`);
+    return false;
+  }
+}
+
+export async function fetchCommitteeMeetingsFromFirestore(
+  maxRecords = 200,
+  role?: StaffRole
+): Promise<CommitteeMeetingRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'committeeMeetings'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as CommitteeMeetingRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'committeeMeetings');
+    return [];
+  }
+}
+
+export async function saveCommitteeMeetingInFirestore(
+  meeting: CommitteeMeetingRecord
+): Promise<boolean> {
+  if (!db || !meeting.id) return false;
+  try {
+    await setDoc(doc(db, 'committeeMeetings', meeting.id), stripUndefinedFields(meeting));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `committeeMeetings/${meeting.id}`);
+    return false;
+  }
+}
+
+export async function fetchInternalComplianceReviewsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<InternalComplianceReviewRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'internalComplianceReviews'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as InternalComplianceReviewRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'internalComplianceReviews');
+    return [];
+  }
+}
+
+export async function saveInternalComplianceReviewInFirestore(
+  review: InternalComplianceReviewRecord
+): Promise<boolean> {
+  if (!db || !review.id) return false;
+  try {
+    await setDoc(doc(db, 'internalComplianceReviews', review.id), stripUndefinedFields(review));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `internalComplianceReviews/${review.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffPolicyAcknowledgementsFromFirestore(
+  maxRecords = 500,
+  role?: StaffRole
+): Promise<StaffPolicyAcknowledgementRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'staffPolicyAcknowledgements'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffPolicyAcknowledgementRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffPolicyAcknowledgements');
+    return [];
+  }
+}
+
+export async function saveStaffPolicyAcknowledgementInFirestore(
+  ack: StaffPolicyAcknowledgementRecord
+): Promise<boolean> {
+  if (!db || !ack.id) return false;
+  try {
+    await setDoc(doc(db, 'staffPolicyAcknowledgements', ack.id), stripUndefinedFields(ack));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffPolicyAcknowledgements/${ack.id}`);
+    return false;
+  }
+}
+
+export async function fetchGovernanceActionsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<GovernanceActionRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'governanceActions'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as GovernanceActionRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'governanceActions');
+    return [];
+  }
+}
+
+export async function saveGovernanceActionInFirestore(
+  action: GovernanceActionRecord
+): Promise<boolean> {
+  if (!db || !action.id) return false;
+  try {
+    await setDoc(doc(db, 'governanceActions', action.id), stripUndefinedFields(action));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `governanceActions/${action.id}`);
+    return false;
+  }
+}
+
+
 

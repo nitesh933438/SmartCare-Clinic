@@ -183,6 +183,21 @@ const ClinicalHandoversPage = lazy(() =>
     default: m.ClinicalHandoversPage,
   }))
 );
+const PatientSafetyAlertsPage = lazy(() =>
+  import('./pages/PatientSafetyAlertsPage').then((m) => ({
+    default: m.PatientSafetyAlertsPage,
+  }))
+);
+const ClinicalQualityIndicatorsPage = lazy(() =>
+  import('./pages/ClinicalQualityIndicatorsPage').then((m) => ({
+    default: m.ClinicalQualityIndicatorsPage,
+  }))
+);
+const ClinicalGovernancePage = lazy(() =>
+  import('./pages/ClinicalGovernancePage').then((m) => ({
+    default: m.ClinicalGovernancePage,
+  }))
+);
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -511,6 +526,12 @@ const ClinicPortal: React.FC = () => {
         return <PatientSafetyIncidentsPage />;
       case 'clinicalHandovers':
         return <ClinicalHandoversPage />;
+      case 'patientSafetyAlerts':
+        return <PatientSafetyAlertsPage />;
+      case 'clinicalQualityIndicators':
+        return <ClinicalQualityIndicatorsPage />;
+      case 'clinicalGovernance':
+        return <ClinicalGovernancePage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:

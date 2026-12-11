@@ -25,6 +25,7 @@ import {
   DoctorWorkspaceSubView,
   DoctorWorkspaceView,
 } from '../components/consultations/DoctorWorkspaceView';
+import { PatientSafetyAlertBanner } from '../components/safety/PatientSafetyAlertBanner';
 import {
   Stethoscope,
   Plus,
@@ -1174,6 +1175,12 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 </div>
               </div>
 
+              <PatientSafetyAlertBanner
+                patientId={activeConsultation.patientId}
+                encounterReference={activeConsultation.id}
+                contextLabel="OPD Consultation EMR"
+              />
+
               {/* Phase 45: Patient Allergy & ADR Clinical Safety Banner */}
               {(activeConsultationAllergies.length > 0 ||
                 activeConsultationAdrs.length > 0 ||
@@ -1873,6 +1880,16 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                     : ''}
                 </span>
               </label>
+
+              {/* Phase 80: Active Patient Safety Alerts Banner */}
+              {patientId && (
+                <PatientSafetyAlertBanner
+                  patientId={patientId}
+                  encounterReference={linkedAppointmentId || 'NEW-CONSULTATION'}
+                  contextLabel="New Consultation Composer"
+                  compact
+                />
+              )}
 
               {/* Phase 76: Read-Only Historical Context Separation (Never Auto-Copied) */}
               {newModalClinicalContext && (

@@ -51,6 +51,7 @@ import {
   BookOpenCheck,
   ArrowLeftRight,
   BellRing,
+  Gauge,
 } from 'lucide-react';
 
 export type NavModule =
@@ -102,6 +103,8 @@ export type NavModule =
   | 'patientSafetyIncidents'
   | 'clinicalHandovers'
   | 'patientSafetyAlerts'
+  | 'clinicalQualityIndicators'
+  | 'clinicalGovernance'
   | 'settings';
 
 interface SidebarProps {
@@ -175,6 +178,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'patientSafetyIncidents', label: t.nav.patientSafetyIncidents, icon: ShieldAlert },
     { id: 'clinicalHandovers', label: t.nav.clinicalHandovers, icon: ArrowLeftRight },
     { id: 'patientSafetyAlerts', label: t.nav.patientSafetyAlerts, icon: BellRing },
+    { id: 'clinicalQualityIndicators', label: t.nav.clinicalQualityIndicators, icon: Gauge },
+    { id: 'clinicalGovernance', label: t.nav.clinicalGovernance, icon: FileCheck },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];

@@ -13,6 +13,7 @@ import {
 } from '../lib/clinicalHandovers';
 import { canStaffAccessBranch } from '../lib/branchIsolation';
 import { getTodayInTimezone } from '../lib/clinicFormatting';
+import { PatientSafetyAlertBanner } from '../components/safety/PatientSafetyAlertBanner';
 import {
   ClinicalHandoverPriority,
   ClinicalHandoverRecord,
@@ -1724,6 +1725,15 @@ export const ClinicalHandoversPage: React.FC = () => {
                         {selectedHandover.patientIdentityConfirmation.confirmedByName}
                       </span>
                     </div>
+                  )}
+
+                  {!selectedHandover.operationalOnly && selectedHandover.patientReferenceId && (
+                    <PatientSafetyAlertBanner
+                      patientId={selectedHandover.patientReferenceId}
+                      encounterReference={selectedHandover.handoverReference}
+                      contextLabel="Clinical Handover"
+                      compact
+                    />
                   )}
 
                   {/* Structured SBAR */}

@@ -682,6 +682,9 @@ export function amendPatientSafetyAlertRecord(params: {
     reviewDueDate?: string;
     patientPortalApproved?: boolean;
     patientFacingSummary?: string;
+    assignedReviewerUid?: string;
+    assignedReviewerName?: string;
+    requireReverification?: boolean;
   };
   nowIso?: string;
 }): { updated?: PatientSafetyAlert; error?: string } {
@@ -722,9 +725,27 @@ export function amendPatientSafetyAlertRecord(params: {
 
   const nextVersion = alert.version + 1;
   const newSeverity = changes.severity || alert.severity;
+  const materialChange =
+    (changes.title !== undefined && changes.title.trim() !== alert.title) ||
+    (changes.description !== undefined && changes.description.trim() !== alert.description) ||
+    (changes.category !== undefined && changes.category !== alert.category) ||
+    (changes.severity !== undefined && changes.severity !== alert.severity);
+
+  // Pharmacists amending active/verified medication warnings or callers requesting re-verification
+  // trigger re-verification so unverified material clinical edits are reviewed by a Doctor/Admin.
+  const shouldTriggerReverification =
+    Boolean(changes.requireReverification) ||
+    (actor.role === 'Pharmacist' &&
+      materialChange &&
+      (alert.status === 'Active' || alert.status === 'Verified' || alert.status === 'Review Required'));
+
+  const nextStatus: PatientSafetyAlertStatus = shouldTriggerReverification
+    ? 'Submitted for Verification'
+    : alert.status;
 
   const updated: PatientSafetyAlert = {
     ...alert,
+    status: nextStatus,
     version: nextVersion,
     title: changes.title ? changes.title.trim() : alert.title,
     description: changes.description ? changes.description.trim() : alert.description,
@@ -736,6 +757,10 @@ export function amendPatientSafetyAlertRecord(params: {
         : alert.clinicalRationale,
     branchVisibility: changes.branchVisibility || alert.branchVisibility,
     reviewDueDate: changes.reviewDueDate || alert.reviewDueDate,
+    assignedReviewerUid:
+      changes.assignedReviewerUid !== undefined ? changes.assignedReviewerUid : alert.assignedReviewerUid,
+    assignedReviewerName:
+      changes.assignedReviewerName !== undefined ? changes.assignedReviewerName : alert.assignedReviewerName,
     patientPortalApproved:
       changes.patientPortalApproved !== undefined
         ? changes.patientPortalApproved
@@ -758,7 +783,9 @@ export function amendPatientSafetyAlertRecord(params: {
         actorName: actor.name,
         actorRole: actor.role as StaffRole,
         timestamp: nowIso,
-        details: `Amended to v${nextVersion}. Reason: ${amendmentReason.trim()}`,
+        details: `Amended to v${nextVersion}${
+          shouldTriggerReverification ? ' (re-verification required)' : ''
+        }. Reason: ${amendmentReason.trim()}`,
         reason: amendmentReason.trim(),
       },
     ],
@@ -889,6 +916,8 @@ export function recordAlertPeriodicReview(params: {
   decision: PatientSafetyAlertReviewDecision;
   comments: string;
   newReviewDueDate?: string;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
   nowIso?: string;
 }): { updated?: PatientSafetyAlert; error?: string } {
   const { alert, actor, decision, comments } = params;
@@ -938,6 +967,10 @@ export function recordAlertPeriodicReview(params: {
     reviewComments: comments.trim(),
     reviewDecision: decision,
     reviewDueDate: newDueDate,
+    assignedReviewerUid:
+      params.assignedReviewerUid !== undefined ? params.assignedReviewerUid : alert.assignedReviewerUid,
+    assignedReviewerName:
+      params.assignedReviewerName !== undefined ? params.assignedReviewerName : alert.assignedReviewerName,
     updatedByUid: actor.uid,
     updatedByName: actor.name,
     updatedAt: nowIso,
@@ -1079,7 +1112,7 @@ export function buildPatientSafetyAlertDashboardSummary(params: {
   }
 
   const nowIso = params.nowIso || new Date().toISOString();
-  const accessible = alerts
+  const accessible = params.alerts
     .filter((a) => a.isCurrentVersion)
     .filter((a) => canStaffAccessAlertBranch(actor, a));
 

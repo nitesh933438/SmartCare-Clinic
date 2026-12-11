@@ -55,6 +55,7 @@ import { CertificatePrintModal } from '../certificates/CertificatePrintModal';
 import { PatientJourneyTimelineModal } from '../appointments/PatientJourneyPanel';
 import { getVisibleInstructionsForAppointment } from '../../lib/patientJourney';
 import { PatientVisitSummarySection } from './PatientVisitSummarySection';
+import { PatientSafetyAlertBanner } from '../safety/PatientSafetyAlertBanner';
 import { ChronicTrendChart } from '../patients/ChronicTrendChart';
 import {
   aggregateLongitudinalPatientObservations,
@@ -1069,6 +1070,11 @@ export const PatientPortalShell: React.FC = () => {
                   </button>
                 </div>
               )}
+
+              <PatientSafetyAlertBanner
+                patientId={myPatientRecord?.id}
+                contextLabel="Patient Portal Overview"
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">

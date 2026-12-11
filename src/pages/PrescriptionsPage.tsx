@@ -11,6 +11,7 @@ import {
   PrescriptionReviewStatus,
 } from '../types/clinic';
 import { Search, Printer, X, ShieldCheck, ShieldAlert, Clock, AlertTriangle, Ban, Package } from 'lucide-react';
+import { PatientSafetyAlertBanner } from '../components/safety/PatientSafetyAlertBanner';
 
 interface UnifiedRxView {
   id: string;
@@ -223,7 +224,16 @@ export const PrescriptionsPage: React.FC = () => {
                           Rev #{c.revisionNumber}
                         </span>
                       )}
-                      {warnings.length > 0 && (
+                      <div className="mt-3">
+                  <PatientSafetyAlertBanner
+                    patientId={c.patientId}
+                    encounterReference={c.rxNumber}
+                    contextLabel="Prescription Order"
+                    compact
+                  />
+                </div>
+
+                {warnings.length > 0 && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 font-semibold flex items-center gap-1">
                           <ShieldAlert className="w-3 h-3" />
                           {warnings.length} Allergy Alert
@@ -436,6 +446,13 @@ export const PrescriptionsPage: React.FC = () => {
                 <span>Patient: <strong>{selectedRx.patientName}</strong></span>
                 <span>Diagnosis: <strong>{selectedRx.diagnosis}</strong></span>
               </div>
+
+              <PatientSafetyAlertBanner
+                patientId={selectedRx.patientId}
+                encounterReference={selectedRx.rxNumber}
+                contextLabel="Prescription Preview"
+                compact
+              />
 
               <div className="space-y-3 pt-2">
                 <span className="text-xl font-bold font-serif text-teal-600">℞</span>

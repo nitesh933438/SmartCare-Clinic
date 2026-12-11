@@ -56,6 +56,8 @@ export const hi: TranslationKey = {
     patientSafetyIncidents: 'रोगी सुरक्षा घटनाएं एवं CAPA',
     clinicalHandovers: 'क्लिनिकल हैंडओवर एवं देखभाल निरंतरता',
     patientSafetyAlerts: 'सुरक्षा अलर्ट एवं क्लिनिकल चेतावनियां',
+    clinicalQualityIndicators: 'क्लिनिकल गुणवत्ता संकेतक एवं ऑडिट',
+    clinicalGovernance: 'क्लिनिकल गवर्नेंस एवं चिकित्सा नीति',
     auditLogs: 'ऑडिट लॉग्स',
     settings: 'सेटिंग्स',
   },
@@ -428,5 +430,57 @@ export const hi: TranslationKey = {
     publishDoc: 'संस्करण प्रकाशित करें',
     archiveDoc: 'दस्तावेज़ संग्रहीत (Archive) करें',
     newVersionDraft: 'नया ड्राफ्ट संशोधन बनाएं',
+  },
+
+  patientSafetyAlerts: {
+    title: 'मरीज़ सुरक्षा अलर्ट एवं क्लिनिकल चेतावनियाँ',
+    subtitle:
+      'सत्यापित मरीज़-विशिष्ट क्लिनिकल चेतावनियाँ, एलर्जी और ADR सावधानियाँ, संक्रमण व गतिशीलता अलर्ट, एनकाउंटर पावती और समीक्षा शासन',
+    safetyBoundary:
+      'केवल क्लिनिकल स्थितिजन्य जागरूकता सहायता — असत्यापित ड्राफ्ट कभी स्वतः क्लिनिकल तथ्य नहीं बनते, अलर्ट कभी स्वायत्त निदान या प्रिस्क्रिप्शन निर्णय नहीं लेते, और पावती केवल जागरूकता दर्ज करती है।',
+    overviewTab: 'सुरक्षा सारांश',
+    activeAlertsTab: 'सक्रिय एवं सत्यापित अलर्ट',
+    verificationQueueTab: 'सत्यापन कतार',
+    reviewsTab: 'समीक्षा एवं समाप्ति अनुसूची',
+    historyTab: 'समाधानित, अस्वीकृत एवं संग्रहीत',
+    newAlertBtn: 'नया सुरक्षा अलर्ट',
+    searchPlaceholder: 'अलर्ट संदर्भ, मरीज़ ID/नाम, श्रेणी या चेतावनी खोजें...',
+    exportCsvBtn: 'गवर्नेंस CSV निर्यात करें (Zero PII)',
+    sendRemindersBtn: 'समीक्षा अनुस्मारक भेजें',
+    acknowledgeBtn: 'अलर्ट स्वीकार करें',
+    acknowledgedLabel: 'स्वीकृत',
+    verifyBtn: 'सत्यापित एवं सक्रिय करें',
+    rejectBtn: 'अस्वीकार करें',
+    amendBtn: 'संशोधन (नया संस्करण)',
+    reviewBtn: 'नियमित समीक्षा दर्ज करें',
+    resolveBtn: 'अलर्ट समाधानित करें',
+    archiveBtn: 'संग्रहीत (Archive) करें',
+    restrictedTitle: 'क्लिनिकल सुरक्षा अलर्ट एक्सेस प्रतिबंधित',
+    restrictedDesc:
+      'बिलिंग और लेखा भूमिकाओं के पास मरीज़ क्लिनिकल सुरक्षा अलर्ट देखने की अनुमति नहीं है।',
+  },
+
+  clinicalQualityIndicators: {
+    title: 'क्लिनिकल गुणवत्ता संकेतक, ऑडिट एवं निरंतर सुधार',
+    subtitle:
+      'क्लिनिक-निर्धारित लक्ष्यों के विरुद्ध लाइव गुणवत्ता मापदंड, संरचित गुणवत्ता ऑडिट और PDSA सुधार चक्र',
+    governanceNotice:
+      'केवल क्लिनिक-निर्धारित परिचालन लक्ष्य — कोई बाहरी क्लिनिकल बेंचमार्क नहीं बनाए जाते। ऑडिट व PDSA समीक्षा केवल अधिकृत कर्मचारियों द्वारा होती है और निर्यात में कोई मरीज़ PII नहीं होता।',
+    dashboardTab: 'गुणवत्ता डैशबोर्ड',
+    indicatorsTab: 'क्लिनिकल संकेतक',
+    auditsTab: 'गुणवत्ता ऑडिट',
+    improvementTab: 'सुधार योजनाएं (PDSA)',
+    reportsTab: 'रिपोर्ट एवं निर्यात',
+    newIndicatorBtn: 'नया कस्टम संकेतक',
+    newAuditBtn: 'गुणवत्ता ऑडिट योजना बनाएं',
+    newPlanBtn: 'नई PDSA सुधार योजना',
+    exportIndicatorsCsv: 'संकेतक CSV निर्यात (Zero PII)',
+    exportAuditsCsv: 'ऑडिट सारांश CSV निर्यात (Zero PII)',
+    exportPlansCsv: 'सुधार योजना CSV निर्यात (Zero PII)',
+    sendRemindersBtn: 'अतिदेय जांचें व अनुस्मारक भेजें',
+    zeroDenominatorLabel: 'लागू नहीं (0 हर)',
+    clinicDefinedTargetLabel: 'क्लिनिक-निर्धारित लक्ष्य',
+    accountantRestrictedBanner:
+      'वित्तीय एवं शासन सारांश दृश्य: समेकित संकेतक व परिचालन रिपोर्ट उपलब्ध हैं। क्लिनिकल ऑडिट निष्कर्ष और मरीज़ विवरण प्रतिबंधित हैं।',
   },
 };

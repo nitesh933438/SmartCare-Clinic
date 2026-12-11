@@ -1471,6 +1471,7 @@ service cloud.firestore {
         data.ratingScaleMax is int && data.ratingScaleMax >= 3 && data.ratingScaleMax <= 10 &&
         data.ratingScaleMin < data.ratingScaleMax &&
         data.allowOptionalComments is bool &&
+        (!('allowAnonymousFeedback' in data) || data.allowAnonymousFeedback is bool) &&
         data.maxCommentLength is int && data.maxCommentLength >= 50 && data.maxCommentLength <= 2000 &&
         data.throttleWindowMinutes is int && data.throttleWindowMinutes >= 1 && data.throttleWindowMinutes <= 1440 &&
         data.maxSubmissionsPerWindow is int && data.maxSubmissionsPerWindow >= 1 && data.maxSubmissionsPerWindow <= 50 &&
@@ -1503,6 +1504,12 @@ service cloud.firestore {
         data.patientId is string &&
         data.patientUid is string &&
         isValidBranchId(data.branchId) &&
+        (!('department' in data) || data.department is string) &&
+        (!('relatedServiceArea' in data) || data.relatedServiceArea is string) &&
+        (!('feedbackType' in data) || data.feedbackType in ['post_visit', 'service_specific', 'grievance_resolution']) &&
+        (!('anonymous' in data) || data.anonymous is bool) &&
+        (!('feedbackRequestId' in data) || data.feedbackRequestId is string) &&
+        (!('linkedComplaintId' in data) || data.linkedComplaintId is string) &&
         data.ratingScaleMax is int && data.ratingScaleMax >= 3 && data.ratingScaleMax <= 10 &&
         data.overallRating is number && data.overallRating >= 1 && data.overallRating <= data.ratingScaleMax &&
         data.aspectRatings is map &&
@@ -1522,21 +1529,59 @@ service cloud.firestore {
         data.patientId is string &&
         data.patientUid is string &&
         isValidBranchId(data.branchId) &&
+        (!('department' in data) || data.department is string) &&
         data.categoryId is string &&
         data.categoryName is string &&
         data.description is string && data.description.size() >= 10 && data.description.size() <= 2000 &&
-        (!('relatedServiceType' in data) || data.relatedServiceType in ['Appointment', 'Reception', 'Pharmacy', 'Billing', 'Laboratory', 'General']) &&
+        (!('relatedServiceType' in data) || data.relatedServiceType in ['Appointment', 'Reception', 'Consultation', 'Pharmacy', 'Billing', 'Laboratory', 'Radiology', 'General']) &&
+        (!('submissionChannel' in data) || data.submissionChannel in ['Patient Portal', 'Front Desk / Walk-In', 'Phone Desk', 'Staff Assisted']) &&
+        (!('confidential' in data) || data.confidential is bool) &&
+        (!('sensitivityLevel' in data) || data.sensitivityLevel in ['Standard', 'Clinical', 'Privacy', 'Staff-Related']) &&
         (!('relatedAppointmentId' in data) || (data.relatedAppointmentId is string)) &&
         (!('relatedReferenceId' in data) || (data.relatedReferenceId is string)) &&
         data.submissionDate is string &&
         data.priority in ['Low', 'Medium', 'High', 'Urgent'] &&
-        data.status in ['Submitted', 'Under Review', 'Assigned', 'In Progress', 'Waiting for Patient', 'Resolved', 'Closed', 'Reopened'] &&
+        data.status in ['Submitted', 'Acknowledged', 'Under Review', 'Additional Information Required', 'Assigned', 'In Progress', 'Waiting for Patient', 'Resolution Proposed', 'Resolved', 'Closed', 'Reopened'] &&
         data.reopenCount is int && data.reopenCount >= 0 && data.reopenCount <= 20 &&
         data.internalNotes is list && data.internalNotes.size() == 0 &&
         data.patientResponses is list && data.patientResponses.size() <= 100 &&
         data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 100 &&
+        (!('resolutionVersions' in data) || data.resolutionVersions is list) &&
         data.createdAt is string &&
         data.updatedAt is string;
+    }
+
+    function isConfidentialComplaintData(data) {
+      return ('confidential' in data && data.confidential == true) ||
+        ('sensitivityLevel' in data && data.sensitivityLevel != 'Standard');
+    }
+
+    function staffCanAccessComplaintDoc(data) {
+      return isAdmin() || (
+        staffCanAccessRecordBranch(data.branchId) && (
+          isConfidentialComplaintData(data)
+            ? (
+                ('assignedToUid' in data && data.assignedToUid == request.auth.uid) ||
+                (
+                  isDoctorRoleOnly() &&
+                  (!('sensitivityLevel' in data) || data.sensitivityLevel != 'Staff-Related') &&
+                  (
+                    ('sensitivityLevel' in data && data.sensitivityLevel in ['Clinical', 'Privacy']) ||
+                    ('relatedServiceType' in data && data.relatedServiceType in ['Consultation', 'Laboratory', 'Radiology'])
+                  )
+                )
+              )
+            : (
+                hasRole('Accountant')
+                  ? ('relatedServiceType' in data && data.relatedServiceType == 'Billing' && (!('assignedToUid' in data) || data.assignedToUid == '' || data.assignedToUid == request.auth.uid))
+                  : hasRole('Pharmacist')
+                  ? (('assignedToUid' in data && data.assignedToUid == request.auth.uid) || !('relatedServiceType' in data) || data.relatedServiceType in ['Pharmacy', 'General'])
+                  : isDoctorRoleOnly()
+                  ? (('assignedToUid' in data && data.assignedToUid == request.auth.uid) || !('relatedServiceType' in data) || data.relatedServiceType != 'Billing')
+                  : isNonAccountantStaff()
+              )
+        )
+      );
     }
 
     function isValidComplaintInternalNote(data) {
@@ -3254,6 +3299,10 @@ service cloud.firestore {
         (!('invoiceId' in incoming()) || incoming().invoiceId == '' || (
           exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId)) &&
           matchesOwnPatient(get(/databases/$(database)/documents/invoices/$(incoming().invoiceId)).data)
+        )) &&
+        (!('linkedComplaintId' in incoming()) || incoming().linkedComplaintId == '' || (
+          exists(/databases/$(database)/documents/patientComplaints/$(incoming().linkedComplaintId)) &&
+          matchesOwnPatient(get(/databases/$(database)/documents/patientComplaints/$(incoming().linkedComplaintId)).data)
         ));
       allow update: if isValidId(feedbackId) &&
         incoming().id == existing().id &&
@@ -3292,12 +3341,9 @@ service cloud.firestore {
 
     match /patientComplaints/{complaintId} {
       allow read: if (isVerifiedActivePatient() && resource.data.patientUid == request.auth.uid) ||
-        (isNonAccountantStaff() && staffCanAccessRecordBranch(resource.data.branchId)) ||
-        (hasRole('Accountant') &&
-          staffCanAccessRecordBranch(resource.data.branchId) &&
-          'relatedServiceType' in resource.data &&
-          resource.data.relatedServiceType == 'Billing');
-      allow create: if isVerifiedActivePatient() &&
+        (isStaffUser() && staffCanAccessComplaintDoc(resource.data));
+      allow create: if (
+        isVerifiedActivePatient() &&
         isValidId(complaintId) &&
         isValidPatientComplaint(incoming()) &&
         incoming().id == complaintId &&
@@ -3309,18 +3355,33 @@ service cloud.firestore {
         (!('relatedAppointmentId' in incoming()) || incoming().relatedAppointmentId == '' || (
           exists(/databases/$(database)/documents/appointments/$(incoming().relatedAppointmentId)) &&
           matchesOwnPatient(get(/databases/$(database)/documents/appointments/$(incoming().relatedAppointmentId)).data)
-        ));
+        ))
+      ) || (
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidId(complaintId) &&
+        isValidPatientComplaint(incoming()) &&
+        incoming().id == complaintId &&
+        incoming().status == 'Submitted' &&
+        incoming().reopenCount == 0 &&
+        incoming().internalNotes.size() == 0 &&
+        'submissionChannel' in incoming() &&
+        incoming().submissionChannel in ['Front Desk / Walk-In', 'Phone Desk', 'Staff Assisted'] &&
+        'submittedByUid' in incoming() &&
+        incoming().submittedByUid == request.auth.uid
+      );
       allow update: if isValidId(complaintId) &&
         incoming().id == existing().id &&
         incoming().patientUid == existing().patientUid &&
         incoming().patientId == existing().patientId &&
         incoming().branchId == existing().branchId &&
         incoming().createdAt == existing().createdAt &&
+        (!('originalSubmissionSnapshot' in existing()) || incoming().originalSubmissionSnapshot == existing().originalSubmissionSnapshot) &&
         incoming().internalNotes.size() == 0 && (
-          // Path A: Staff workflow updates (assignment restricted to Admin/Doctor/Receptionist; Pharmacist handles status/escalation/resolution)
+          // Path A: Staff workflow updates respecting confidentiality & branch isolation
           (
             isNonAccountantStaff() &&
-            staffCanAccessRecordBranch(existing().branchId) &&
+            staffCanAccessComplaintDoc(existing()) &&
             (
               !incoming().diff(existing()).affectedKeys().hasAny(['assignedToUid', 'assignedToName', 'assignedToRole', 'assignedAt']) ||
               isAdmin() || isDoctorRoleOnly() || hasRole('Receptionist')
@@ -3344,7 +3405,7 @@ service cloud.firestore {
             existing().patientUid == request.auth.uid &&
             existing().status != 'Resolved' &&
             existing().status != 'Closed' &&
-            incoming().status in [existing().status, 'In Progress'] &&
+            incoming().status in [existing().status, 'Under Review', 'In Progress'] &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'patientResponses', 'statusHistory', 'updatedAt'])
           ) ||
           // Path C: Owning verified patient reopens a Resolved or Closed complaint with incremented counter
@@ -3355,13 +3416,24 @@ service cloud.firestore {
             incoming().status == 'Reopened' &&
             incoming().reopenCount == existing().reopenCount + 1 &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reopenCount', 'patientResponses', 'statusHistory', 'updatedAt'])
+          ) ||
+          // Path D: Owning verified patient links post-resolution satisfaction feedback
+          (
+            isVerifiedActivePatient() &&
+            existing().patientUid == request.auth.uid &&
+            existing().status in ['Resolved', 'Closed'] &&
+            !('postResolutionFeedbackId' in existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['postResolutionFeedbackId', 'postResolutionSatisfactionRating', 'updatedAt'])
           )
         );
       allow delete: if false;
     }
 
     match /complaintInternalNotes/{noteId} {
-      allow read: if isNonAccountantStaff() && staffCanAccessRecordBranch(resource.data.branchId);
+      allow read: if isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(resource.data.branchId) &&
+        exists(/databases/$(database)/documents/patientComplaints/$(resource.data.complaintId)) &&
+        staffCanAccessComplaintDoc(get(/databases/$(database)/documents/patientComplaints/$(resource.data.complaintId)).data);
       allow create: if isNonAccountantStaff() &&
         staffCanAccessRecordBranch(incoming().branchId) &&
         isValidId(noteId) &&
@@ -3369,7 +3441,8 @@ service cloud.firestore {
         incoming().id == noteId &&
         incoming().authorUid == request.auth.uid &&
         exists(/databases/$(database)/documents/patientComplaints/$(incoming().complaintId)) &&
-        get(/databases/$(database)/documents/patientComplaints/$(incoming().complaintId)).data.branchId == incoming().branchId;
+        get(/databases/$(database)/documents/patientComplaints/$(incoming().complaintId)).data.branchId == incoming().branchId &&
+        staffCanAccessComplaintDoc(get(/databases/$(database)/documents/patientComplaints/$(incoming().complaintId)).data);
       allow update, delete: if false;
     }
 
@@ -7838,7 +7911,396 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // --- Phase 80: Patient Safety Alerts & Clinical Warnings (Local Rules — Not Deployed) ---
+    function isValidSafetyAlertCategory(val) {
+      return val in [
+        'Known allergies',
+        'Adverse drug reactions',
+        'Medication safety warnings',
+        'Critical clinical history',
+        'Infection prevention precautions',
+        'Fall and mobility risks',
+        'Relevant procedure-related precautions',
+        'Other doctor-verified safety concerns'
+      ];
+    }
+
+    function isValidSafetyAlertSeverity(val) {
+      return val in ['Low', 'Moderate', 'High', 'Critical / STAT'];
+    }
+
+    function isValidSafetyAlertStatus(val) {
+      return val in [
+        'Draft',
+        'Submitted for Verification',
+        'Verified',
+        'Active',
+        'Review Required',
+        'Resolved',
+        'Archived',
+        'Rejected'
+      ];
+    }
+
+    function isPharmacistAllowedAlertCategory(val) {
+      return val in [
+        'Known allergies',
+        'Adverse drug reactions',
+        'Medication safety warnings'
+      ];
+    }
+
+    function isValidPatientSafetyAlert(data) {
+      return data.id is string && data.id.size() >= 3 && data.id.size() <= 128 &&
+        data.alertReference is string && data.alertReference.size() >= 4 && data.alertReference.size() <= 64 &&
+        isValidId(data.patientId) &&
+        data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 160 &&
+        isValidSafetyAlertCategory(data.category) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 200 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 4000 &&
+        isValidSafetyAlertSeverity(data.severity) &&
+        data.source is string && data.source.size() >= 3 && data.source.size() <= 100 &&
+        isValidBranchId(data.branchId) &&
+        data.branchVisibility in ['Single Branch', 'All Branches'] &&
+        isValidSafetyAlertStatus(data.status) &&
+        data.version is int && data.version >= 1 &&
+        data.isCurrentVersion is bool &&
+        data.safetyNotice == true &&
+        data.noAutoFactNotice == true &&
+        data.acknowledgements is list && data.acknowledgements.size() <= 500 &&
+        data.versionHistory is list && data.versionHistory.size() <= 100 &&
+        data.auditHistory is list && data.auditHistory.size() >= 1 && data.auditHistory.size() <= 400 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function canStaffReadSafetyAlert(data) {
+      return isNonAccountantStaff() &&
+        (data.branchVisibility == 'All Branches' || staffCanAccessRecordBranch(data.branchId)) && (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          hasRole('Pharmacist') ||
+          (hasRole('Receptionist') && data.category == 'Fall and mobility risks')
+        );
+    }
+
+    match /patientSafetyAlerts/{alertId} {
+      // Clinical staff (Admin, Doctor, Pharmacist) + Receptionist strictly for Fall/Mobility operational precautions;
+      // Accountant denied; Patient permitted only for own portal-approved Active/Verified alerts.
+      allow get: if isValidId(alertId) && (
+        canStaffReadSafetyAlert(existing()) ||
+        (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(existing()) &&
+          existing().patientPortalApproved == true &&
+          existing().isCurrentVersion == true &&
+          existing().status in ['Active', 'Verified']
+        )
+      );
+      allow list: if canStaffReadSafetyAlert(existing()) || (
+        isVerifiedActivePatient() &&
+        matchesOwnPatient(existing()) &&
+        existing().patientPortalApproved == true &&
+        existing().isCurrentVersion == true &&
+        existing().status in ['Active', 'Verified']
+      );
+
+      allow create: if isValidId(alertId) &&
+        isNonAccountantStaff() &&
+        !hasRole('Receptionist') &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidPatientSafetyAlert(incoming()) &&
+        incoming().id == alertId &&
+        incoming().version == 1 &&
+        incoming().isCurrentVersion == true &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid && (
+          (
+            (isAdmin() || isDoctorRoleOnly()) &&
+            incoming().status in ['Draft', 'Submitted for Verification', 'Active'] &&
+            (incoming().status != 'Active' || incoming().verifiedByUid == request.auth.uid)
+          ) || (
+            hasRole('Pharmacist') &&
+            isPharmacistAllowedAlertCategory(incoming().category) &&
+            incoming().status in ['Draft', 'Submitted for Verification']
+          )
+        );
+
+      allow update: if isValidId(alertId) &&
+        isNonAccountantStaff() &&
+        existing().status != 'Archived' &&
+        (existing().branchVisibility == 'All Branches' || staffCanAccessRecordBranch(existing().branchId)) &&
+        isValidPatientSafetyAlert(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().alertReference == existing().alertReference &&
+        incoming().patientId == existing().patientId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().version >= existing().version &&
+        incoming().auditHistory.size() >= existing().auditHistory.size() &&
+        incoming().versionHistory.size() >= existing().versionHistory.size() &&
+        incoming().updatedByUid == request.auth.uid &&
+        (!('verifiedAt' in existing() && existing().verifiedAt != null) || ('verifiedAt' in incoming() && incoming().verifiedAt == existing().verifiedAt)) && (
+          (
+            (isAdmin() || isDoctorRoleOnly()) && (
+              !(incoming().status in ['Verified', 'Active'] && !(existing().status in ['Verified', 'Active', 'Review Required'])) ||
+              incoming().verifiedByUid == request.auth.uid
+            )
+          ) || (
+            hasRole('Pharmacist') && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgements', 'auditHistory', 'updatedByUid', 'updatedByName', 'updatedAt']) &&
+                incoming().acknowledgements.size() >= existing().acknowledgements.size()
+              ) || (
+                isPharmacistAllowedAlertCategory(existing().category) &&
+                isPharmacistAllowedAlertCategory(incoming().category) &&
+                !(incoming().status in ['Verified', 'Active', 'Resolved', 'Archived', 'Rejected'])
+              )
+            )
+          ) || (
+            hasRole('Receptionist') &&
+            existing().category == 'Fall and mobility risks' &&
+            existing().status in ['Active', 'Verified', 'Review Required'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgements', 'auditHistory', 'updatedByUid', 'updatedByName', 'updatedAt']) &&
+            incoming().acknowledgements.size() == existing().acknowledgements.size() + 1
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Phase 81: Clinical Quality Indicators, Audits & Continuous Improvement (Local Rules — Not Deployed) ---
+    function isValidClinicalQualityIndicatorDef(data) {
+      return data.id is string && data.id.size() >= 3 && data.id.size() <= 128 &&
+        data.indicatorCode is string && data.indicatorCode.size() >= 4 && data.indicatorCode.size() <= 64 &&
+        data.indicatorKey is string && data.indicatorKey.size() >= 3 && data.indicatorKey.size() <= 80 &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 200 &&
+        data.category is string && data.category.size() >= 3 && data.category.size() <= 80 &&
+        data.measurementDefinition is string && data.measurementDefinition.size() >= 5 && data.measurementDefinition.size() <= 1000 &&
+        data.unit in ['%', 'count'] &&
+        data.targetValue is number && data.targetValue >= 0 &&
+        data.clinicDefinedTarget == true &&
+        data.branchId is string && data.branchId.size() >= 1 && data.branchId.size() <= 64 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 128 &&
+        data.active is bool &&
+        data.version is int && data.version >= 1 &&
+        data.definitionHistory is list && data.definitionHistory.size() <= 200 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128;
+    }
+
+    match /clinicalQualityIndicators/{indicatorId} {
+      // Active clinic staff (including Accountant for aggregate indicator definitions) can read; Patients denied.
+      allow read: if isValidId(indicatorId) && isVerifiedActiveStaff();
+      allow create, update: if isValidId(indicatorId) &&
+        isAdmin() &&
+        isValidClinicalQualityIndicatorDef(incoming()) &&
+        incoming().id == indicatorId &&
+        incoming().updatedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    function isValidClinicalQualityAuditRecord(data) {
+      return data.id is string && data.id.size() >= 3 && data.id.size() <= 128 &&
+        data.auditCode is string && data.auditCode.size() >= 4 && data.auditCode.size() <= 64 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 240 &&
+        data.auditType in [
+          'Clinical documentation audits',
+          'Pharmacy process audits',
+          'Laboratory workflow audits',
+          'Patient safety audits',
+          'Infection prevention audits',
+          'Operational quality audits'
+        ] &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 128 &&
+        data.status in [
+          'Planned',
+          'Checklist Ready',
+          'In Progress',
+          'Submitted for Review',
+          'Returned for Revision',
+          'Reviewed',
+          'Approved',
+          'Closed'
+        ] &&
+        data.checklistItems is list && data.checklistItems.size() <= 100 &&
+        data.evidenceStorageKeys is list && data.evidenceStorageKeys.size() <= 25 &&
+        data.findings is list && data.findings.size() <= 100 &&
+        data.auditorUid is string && data.auditorUid.size() >= 1 && data.auditorUid.size() <= 128 &&
+        data.immutableClosed is bool &&
+        data.noAutoJudgmentNotice == true &&
+        data.zeroPatientPiiNotice == true &&
+        data.auditHistory is list && data.auditHistory.size() >= 1 && data.auditHistory.size() <= 400 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128;
+    }
+
+    function canNonAccountantReadClinicalQualityAudit(data) {
+      return isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(data.branchId) && (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          (hasRole('Pharmacist') && (data.auditType == 'Pharmacy process audits' || data.auditorUid == request.auth.uid)) ||
+          (hasRole('Receptionist') && (data.auditType == 'Operational quality audits' || data.auditorUid == request.auth.uid))
+        );
+    }
+
+    match /clinicalQualityAudits/{auditId} {
+      // Strictly denied for Patient and Accountant; branch- and role-scoped for clinical/operational staff.
+      allow get: if isValidId(auditId) && canNonAccountantReadClinicalQualityAudit(existing());
+      allow list: if canNonAccountantReadClinicalQualityAudit(existing());
+
+      allow create: if isValidId(auditId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidClinicalQualityAuditRecord(incoming()) &&
+        incoming().id == auditId &&
+        incoming().immutableClosed == false &&
+        incoming().status in ['Planned', 'Checklist Ready', 'In Progress'] &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid && (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          (hasRole('Pharmacist') && incoming().auditType == 'Pharmacy process audits') ||
+          (hasRole('Receptionist') && incoming().auditType == 'Operational quality audits')
+        );
+
+      allow update: if isValidId(auditId) &&
+        isNonAccountantStaff() &&
+        existing().status != 'Closed' &&
+        existing().immutableClosed == false &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidClinicalQualityAuditRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().auditCode == existing().auditCode &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().auditHistory.size() >= existing().auditHistory.size() &&
+        incoming().updatedByUid == request.auth.uid && (
+          (
+            (isAdmin() || isDoctorRoleOnly()) &&
+            (
+              !(incoming().status in ['Reviewed', 'Approved', 'Closed'] && existing().status != incoming().status) ||
+              incoming().auditorUid != request.auth.uid
+            )
+          ) || (
+            hasRole('Pharmacist') &&
+            existing().auditType == 'Pharmacy process audits' &&
+            incoming().auditType == 'Pharmacy process audits' &&
+            incoming().status in ['Planned', 'Checklist Ready', 'In Progress', 'Submitted for Review', 'Returned for Revision']
+          ) || (
+            hasRole('Receptionist') &&
+            existing().auditType == 'Operational quality audits' &&
+            incoming().auditType == 'Operational quality audits' &&
+            incoming().status in ['Planned', 'Checklist Ready', 'In Progress', 'Submitted for Review', 'Returned for Revision']
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    function isValidClinicalQualityImprovementPlan(data) {
+      return data.id is string && data.id.size() >= 3 && data.id.size() <= 128 &&
+        data.planCode is string && data.planCode.size() >= 4 && data.planCode.size() <= 64 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 240 &&
+        data.sourceType in ['Quality Audit Finding', 'Quality Indicator', 'Combined'] &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 128 &&
+        data.pdsaStage in ['Plan', 'Do', 'Study', 'Act'] &&
+        data.status in ['Draft', 'Active', 'Verification Pending', 'On Hold', 'Closed'] &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        data.versionHistory is list && data.versionHistory.size() <= 100 &&
+        data.progressUpdates is list && data.progressUpdates.size() <= 200 &&
+        data.noAutoEffectivenessNotice == true &&
+        data.zeroPatientPiiNotice == true &&
+        data.auditHistory is list && data.auditHistory.size() >= 1 && data.auditHistory.size() <= 400 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128;
+    }
+
+    match /clinicalQualityImprovementPlans/{planId} {
+      // Strictly denied for Patient and Accountant.
+      allow get: if isValidId(planId) && isNonAccountantStaff() && staffCanAccessRecordBranch(existing().branchId);
+      allow list: if isNonAccountantStaff() && staffCanAccessRecordBranch(existing().branchId);
+
+      allow create: if isValidId(planId) &&
+        isNonAccountantStaff() &&
+        !hasRole('Receptionist') &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidClinicalQualityImprovementPlan(incoming()) &&
+        incoming().id == planId &&
+        incoming().versionNumber == 1 &&
+        incoming().status != 'Closed' &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().updatedByUid == request.auth.uid;
+
+      allow update: if isValidId(planId) &&
+        isNonAccountantStaff() &&
+        existing().status != 'Closed' &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        isValidClinicalQualityImprovementPlan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().planCode == existing().planCode &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().versionNumber >= existing().versionNumber &&
+        incoming().versionHistory.size() >= existing().versionHistory.size() &&
+        incoming().auditHistory.size() >= existing().auditHistory.size() &&
+        incoming().updatedByUid == request.auth.uid && (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          (
+            (hasRole('Pharmacist') || hasRole('Receptionist')) &&
+            incoming().status != 'Closed'
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Phase 83: Clinical Governance, Medical Policy & Compliance Oversight ---
+    match /clinicalGovernancePolicies/{policyId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist'));
+      allow delete: if false;
+    }
+
+    match /governanceCommittees/{committeeId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && isAdmin();
+      allow delete: if false;
+    }
+
+    match /committeeMeetings/{meetingId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && (isAdmin() || isDoctorRoleOnly());
+      allow delete: if false;
+    }
+
+    match /internalComplianceReviews/{reviewId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist'));
+      allow delete: if false;
+    }
+
+    match /staffPolicyAcknowledgements/{ackId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser();
+      allow delete: if false;
+    }
+
+    match /governanceActions/{actionId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser();
+      allow delete: if false;
+    }
   }
 }
+
 
 

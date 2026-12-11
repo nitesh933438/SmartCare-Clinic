@@ -145,7 +145,11 @@ import {
   VaccinationDoseStatus,
   VaccineAdministrationRoute,
   FeedbackConfig,
+  FeedbackConsentSnapshot,
   FeedbackExperienceAspect,
+  FeedbackSubmissionType,
+  GrievanceSensitivityLevel,
+  GrievanceSubmissionChannel,
   PatientFeedbackRecord,
   ComplaintCategoryConfig,
   ComplaintEscalationPolicy,
@@ -494,6 +498,35 @@ import {
   PatientSafetyAlertAcknowledgement,
   PatientSafetyAlertVersionEntry,
   PatientSafetyAlertDashboardSummary,
+  ClinicalQualityIndicatorDefinition,
+  ClinicalQualityIndicatorComputedResult,
+  ClinicalQualityIndicatorCategory,
+  ClinicalQualityAuditRecord,
+  ClinicalQualityAuditType,
+  ClinicalQualityAuditChecklistItem,
+  AuditFindingSeverity,
+  ClinicalQualityImprovementPlan,
+  PdsaStage,
+  ImprovementClosureDecision,
+  ClinicalQualityDashboardSummary,
+  ClinicalGovernancePolicyCategory,
+  ClinicalGovernancePolicyStatus,
+  ClinicalGovernancePolicyVersion,
+  ClinicalGovernancePolicyRecord,
+  GovernanceCommitteeMember,
+  GovernanceCommitteeRecord,
+  CommitteeMeetingAgendaItem,
+  CommitteeMeetingDecision,
+  CommitteeMeetingRecord,
+  InternalComplianceChecklistItem,
+  InternalComplianceOutcome,
+  InternalComplianceApprovalStatus,
+  InternalComplianceReviewRecord,
+  StaffPolicyAcknowledgementStatus,
+  StaffPolicyAcknowledgementRecord,
+  GovernanceActionStatus,
+  GovernanceActionProgressUpdate,
+  GovernanceActionRecord,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -650,6 +683,15 @@ import {
   INITIAL_PATIENT_SAFETY_CAPAS,
   INITIAL_CLINICAL_HANDOVERS,
   INITIAL_PATIENT_SAFETY_ALERTS,
+  INITIAL_CLINICAL_QUALITY_INDICATORS,
+  INITIAL_CLINICAL_QUALITY_AUDITS,
+  INITIAL_CLINICAL_QUALITY_PLANS,
+  mockClinicalGovernancePolicies,
+  mockGovernanceCommittees,
+  mockCommitteeMeetings,
+  mockInternalComplianceReviews,
+  mockStaffPolicyAcknowledgements,
+  mockGovernanceActions,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -1036,6 +1078,24 @@ import {
   acknowledgeHandoverWithTasksAtomicInFirestore,
   fetchPatientSafetyAlertsFromFirestore,
   savePatientSafetyAlertInFirestore,
+  fetchClinicalQualityIndicatorsFromFirestore,
+  saveClinicalQualityIndicatorInFirestore,
+  fetchClinicalQualityAuditsFromFirestore,
+  saveClinicalQualityAuditInFirestore,
+  fetchClinicalQualityPlansFromFirestore,
+  saveClinicalQualityPlanInFirestore,
+  fetchClinicalGovernancePoliciesFromFirestore,
+  saveClinicalGovernancePolicyInFirestore,
+  fetchGovernanceCommitteesFromFirestore,
+  saveGovernanceCommitteeInFirestore,
+  fetchCommitteeMeetingsFromFirestore,
+  saveCommitteeMeetingInFirestore,
+  fetchInternalComplianceReviewsFromFirestore,
+  saveInternalComplianceReviewInFirestore,
+  fetchStaffPolicyAcknowledgementsFromFirestore,
+  saveStaffPolicyAcknowledgementInFirestore,
+  fetchGovernanceActionsFromFirestore,
+  saveGovernanceActionInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -1390,14 +1450,23 @@ import {
   validateComplaintCategoryInput,
   validateEscalationPolicyInput,
   buildPatientFeedbackRecord,
+  redactFeedbackForStaff,
   enableFeedbackCorrectionHelper,
   buildPatientComplaintRecord,
+  buildStaffLoggedGrievanceRecord,
   assignComplaintHelper,
   addComplaintInternalNoteHelper,
   transitionComplaintStatusHelper,
+  acknowledgeGrievanceHelper,
+  proposeOrAmendGrievanceResolutionHelper,
+  updateGrievanceCorrectiveActionsHelper,
+  buildGrievanceRecoveryCrmTask,
+  linkPostResolutionSatisfactionHelper,
   submitPatientClarificationHelper,
   escalateComplaintHelper,
   reopenComplaintHelper,
+  findOverdueGrievances,
+  isComplaintConfidential,
   filterFeedbackForPatient,
   filterComplaintsForPatient,
   filterComplaintsForStaff,
@@ -1541,6 +1610,10 @@ import {
   buildKnowledgeBaseNotification,
   buildSafetyIncidentManagementNotification,
   createClinicalHandoverNotification,
+  createPatientSafetyAlertNotification,
+  createClinicalQualityNotification,
+  createClinicalGovernanceNotification,
+  createServiceQualityNotification,
   canUserViewNotification,
   createSafeNotification,
   isNotificationReadByUser,
@@ -1852,6 +1925,8 @@ import {
   exportScrubbedHandoverSummaryCsv,
 } from '../lib/clinicalHandovers';
 import {
+  SafetyAlertActorContext,
+  calculateDefaultReviewDueDate,
   canActorAccessAlertsModule,
   canActorCreateAlert,
   canActorVerifyAlert,
@@ -1873,7 +1948,57 @@ import {
   getClinicalEncounterAlertSummary,
   buildPatientSafetyAlertDashboardSummary,
   exportScrubbedPatientSafetyAlertsCsv,
+  isAlertReviewOverdue,
+  isAlertReviewDueSoon,
 } from '../lib/patientSafetyAlerts';
+import {
+  ClinicalQualityActorContext,
+  buildDefaultClinicalQualityIndicators,
+  canRoleAccessClinicalQualityModule,
+  canActorConfigureIndicators,
+  canActorViewQualityAudits,
+  canActorCreateAudit,
+  canActorEditAuditRecord,
+  canActorReviewAudit,
+  canActorApproveOrCloseAudit,
+  canActorCreateImprovementPlan,
+  canActorUpdateImprovementPlan,
+  canActorVerifyOrCloseImprovementPlan,
+  canActorExportQualityReport,
+  createIndicatorDefinition as createIndicatorDefHelper,
+  updateIndicatorDefinition as updateIndicatorDefHelper,
+  calculateQualityIndicators as calculateQualityIndicatorsHelper,
+  createQualityAuditPlan as createQualityAuditPlanHelper,
+  updateAuditChecklistAndFindings as updateAuditChecklistHelper,
+  submitAuditForReview as submitAuditForReviewHelper,
+  reviewQualityAudit as reviewQualityAuditHelper,
+  approveQualityAudit as approveQualityAuditHelper,
+  closeQualityAudit as closeQualityAuditHelper,
+  filterQualityAuditsForActor,
+  createImprovementPlan as createImprovementPlanHelper,
+  advancePdsaStage as advancePdsaStageHelper,
+  addImprovementProgressUpdate as addImprovementProgressHelper,
+  amendImprovementPlanVersion as amendImprovementPlanHelper,
+  verifyAndCloseImprovementPlan as verifyAndCloseImprovementPlanHelper,
+  filterImprovementPlansForActor,
+  isImprovementPlanOverdue,
+  isImprovementPlanDueSoon,
+  buildClinicalQualityDashboardSummary,
+  exportQualityIndicatorsCsv as exportCqiIndicatorsCsvHelper,
+  exportQualityAuditSummariesCsv as exportCqiAuditsCsvHelper,
+  exportImprovementPlansCsv as exportCqiPlansCsvHelper,
+} from '../lib/clinicalQualityIndicators';
+import {
+  generatePolicyCode,
+  generateCommitteeCode,
+  generateComplianceReviewCode,
+  generateGovernanceActionCode,
+  exportPoliciesToCSV,
+  exportComplianceReviewsToCSV,
+  exportGovernanceActionsToCSV,
+  isPolicyReviewDueOrOverdue,
+  isActionOverdue,
+} from '../lib/clinicalGovernance';
 
 const DEFAULT_EXPENSE_POLICY: ExpenseApprovalPolicy = {
   autoApproveLimit: 1000,
@@ -3136,6 +3261,13 @@ interface DataContextType {
   ) => Promise<ComplaintEscalationPolicy>;
   submitPatientFeedback: (params: {
     branchId?: string;
+    department?: string;
+    relatedServiceArea?: string;
+    feedbackType?: FeedbackSubmissionType;
+    anonymous?: boolean;
+    feedbackRequestId?: string;
+    linkedComplaintId?: string;
+    consentSnapshot?: FeedbackConsentSnapshot;
     appointmentId?: string;
     invoiceId?: string;
     aspectRatings: Partial<Record<FeedbackExperienceAspect, number>>;
@@ -3150,14 +3282,32 @@ interface DataContextType {
   markFeedbackReviewed: (feedbackId: string) => Promise<PatientFeedbackRecord>;
   submitPatientComplaint: (params: {
     branchId?: string;
+    department?: string;
     categoryId: string;
     description: string;
     priority?: ComplaintPriority;
     relatedServiceType?: ComplaintRelatedServiceType;
     relatedAppointmentId?: string;
     relatedReferenceId?: string;
+    confidential?: boolean;
+    sensitivityLevel?: GrievanceSensitivityLevel;
     idempotencyKey?: string;
   }) => Promise<PatientComplaintPortalView>;
+  createStaffLoggedGrievance: (params: {
+    patientId: string;
+    branchId?: string;
+    department?: string;
+    categoryId: string;
+    description: string;
+    priority?: ComplaintPriority;
+    relatedServiceType?: ComplaintRelatedServiceType;
+    relatedAppointmentId?: string;
+    relatedReferenceId?: string;
+    submissionChannel: Exclude<GrievanceSubmissionChannel, 'Patient Portal'>;
+    confidential?: boolean;
+    sensitivityLevel?: GrievanceSensitivityLevel;
+    idempotencyKey?: string;
+  }) => Promise<PatientComplaintRecord>;
   assignPatientComplaint: (params: {
     complaintId: string;
     assigneeStaffId: string;
@@ -3167,12 +3317,33 @@ interface DataContextType {
     complaintId: string;
     note: string;
   }) => Promise<PatientComplaintRecord>;
+  acknowledgePatientComplaint: (params: {
+    complaintId: string;
+    patientVisibleMessage?: string;
+  }) => Promise<PatientComplaintRecord>;
   transitionComplaintStatus: (params: {
     complaintId: string;
     nextStatus: Exclude<ComplaintStatus, 'Submitted' | 'Reopened'>;
     patientVisibleMessage?: string;
     resolutionSummary?: string;
   }) => Promise<PatientComplaintRecord>;
+  proposeOrAmendGrievanceResolution: (params: {
+    complaintId: string;
+    mode: 'Proposed' | 'Finalized' | 'Amended';
+    summary: string;
+    correctiveActionsSummary?: string;
+  }) => Promise<PatientComplaintRecord>;
+  updateGrievanceCorrectiveActions: (params: {
+    complaintId: string;
+    correctiveActionNotes: string;
+    linkedCapaRef?: string;
+  }) => Promise<PatientComplaintRecord>;
+  createGrievanceRecoveryTask: (params: {
+    complaintId: string;
+    assigneeStaffId: string;
+    dueDate: string;
+  }) => Promise<{ task: CrmEngagementTask; complaint: PatientComplaintRecord }>;
+  dispatchOverdueGrievanceReminders: () => Promise<number>;
   submitPatientComplaintClarification: (params: {
     complaintId: string;
     message: string;
@@ -5789,15 +5960,22 @@ interface DataContextType {
   createPatientSafetyAlert: (params: {
     patientId: string;
     category: PatientSafetyAlertCategory;
+    title?: string;
     description: string;
     severity: PatientSafetyAlertSeverity;
     source: PatientSafetyAlertSource;
+    supportingReference?: string;
     branchId?: string;
     isBranchRestricted?: boolean;
     reviewDueDays?: number;
+    reviewDueDate?: string;
     requiresVerification?: boolean;
+    verifyImmediately?: boolean;
+    verificationNotes?: string;
     clinicalNotes?: string;
+    assignedReviewerUid?: string;
     patientPortalApproved?: boolean;
+    patientFacingSummary?: string;
   }) => Promise<PatientSafetyAlert>;
   submitPatientSafetyAlertForVerification: (
     alertId: string,
@@ -5819,12 +5997,17 @@ interface DataContextType {
   amendPatientSafetyAlert: (params: {
     alertId: string;
     amendmentReason: string;
+    title?: string;
     category?: PatientSafetyAlertCategory;
     description?: string;
     severity?: PatientSafetyAlertSeverity;
     clinicalNotes?: string;
+    isBranchRestricted?: boolean;
     reviewDueDate?: string;
+    assignedReviewerUid?: string;
     patientPortalApproved?: boolean;
+    patientFacingSummary?: string;
+    requireReverification?: boolean;
   }) => Promise<PatientSafetyAlert>;
   resolvePatientSafetyAlert: (
     alertId: string,
@@ -5846,7 +6029,249 @@ interface DataContextType {
     patientId: string,
     encounterRef?: string
   ) => ReturnType<typeof getClinicalEncounterAlertSummary>;
+  dispatchSafetyAlertReviewReminders: () => Promise<number>;
   exportScrubbedPatientSafetyAlertsCsvReport: () => Promise<string>;
+  // Phase 81: Clinical Quality Indicators, Audits & Continuous Improvement
+  clinicalQualityIndicatorDefs: ClinicalQualityIndicatorDefinition[];
+  clinicalQualityIndicators: ClinicalQualityIndicatorComputedResult[];
+  computeClinicalQualityIndicatorsForFilter: (params: {
+    periodStart: string;
+    periodEnd: string;
+    branchId?: string;
+    department?: string;
+  }) => ClinicalQualityIndicatorComputedResult[];
+  clinicalQualityAudits: ClinicalQualityAuditRecord[];
+  clinicalQualityImprovementPlans: ClinicalQualityImprovementPlan[];
+  clinicalQualityDashboard: ClinicalQualityDashboardSummary;
+  createClinicalQualityIndicatorDef: (params: {
+    name: string;
+    description: string;
+    category: ClinicalQualityIndicatorCategory;
+    measurementDefinition: string;
+    numeratorDefinition: string;
+    denominatorDefinition: string;
+    unit?: '%' | 'count';
+    targetValue: number;
+    targetDirection?: 'higher_is_better' | 'lower_is_better';
+    targetRationale: string;
+    branchId?: string;
+    department?: string;
+    dataSource: string;
+  }) => Promise<ClinicalQualityIndicatorDefinition>;
+  updateClinicalQualityIndicatorDef: (params: {
+    indicatorId: string;
+    targetValue: number;
+    targetRationale: string;
+    measurementDefinition?: string;
+    numeratorDefinition?: string;
+    denominatorDefinition?: string;
+    branchId?: string;
+    department?: string;
+    active?: boolean;
+    reason: string;
+  }) => Promise<ClinicalQualityIndicatorDefinition>;
+  createClinicalQualityAudit: (params: {
+    title: string;
+    auditType: ClinicalQualityAuditType;
+    branchId: string;
+    department: string;
+    scheduledDate: string;
+    periodStart: string;
+    periodEnd: string;
+    scopeSummary: string;
+    auditorUid?: string;
+    reviewerUid?: string;
+    checklistItems?: Array<{
+      section: string;
+      criterion: string;
+      guidance?: string;
+      required?: boolean;
+    }>;
+    evidenceStorageKeys?: string[];
+  }) => Promise<ClinicalQualityAuditRecord>;
+  updateClinicalQualityAuditExecution: (params: {
+    auditId: string;
+    checklistItems?: ClinicalQualityAuditChecklistItem[];
+    findings?: Array<{
+      id?: string;
+      findingCode?: string;
+      severity: AuditFindingSeverity;
+      summary: string;
+      affectedProcess: string;
+      requiresCorrectiveAction: boolean;
+      linkedCapaId?: string;
+      linkedImprovementPlanId?: string;
+    }>;
+    evidenceStorageKeys?: string[];
+    notes?: string;
+  }) => Promise<ClinicalQualityAuditRecord>;
+  submitClinicalQualityAuditForReview: (params: {
+    auditId: string;
+    reviewerUid?: string;
+    notes?: string;
+  }) => Promise<ClinicalQualityAuditRecord>;
+  reviewClinicalQualityAudit: (params: {
+    auditId: string;
+    decision: 'Reviewed' | 'Returned for Revision';
+    reviewerComments: string;
+  }) => Promise<ClinicalQualityAuditRecord>;
+  approveClinicalQualityAudit: (params: {
+    auditId: string;
+    approvalNotes: string;
+  }) => Promise<ClinicalQualityAuditRecord>;
+  closeClinicalQualityAudit: (params: {
+    auditId: string;
+    closureNotes: string;
+  }) => Promise<ClinicalQualityAuditRecord>;
+  createClinicalQualityImprovementPlan: (params: {
+    title: string;
+    sourceType: 'Quality Audit Finding' | 'Quality Indicator' | 'Combined';
+    linkedAuditId?: string;
+    linkedFindingId?: string;
+    linkedIndicatorId?: string;
+    branchId: string;
+    department: string;
+    identifiedOpportunity: string;
+    objective: string;
+    plannedAction: string;
+    responsibleUid: string;
+    dueDate: string;
+    successMeasurement: string;
+    planStageNotes?: string;
+  }) => Promise<ClinicalQualityImprovementPlan>;
+  advanceClinicalQualityPlanStage: (params: {
+    planId: string;
+    nextStage: PdsaStage;
+    stageNotes: string;
+  }) => Promise<ClinicalQualityImprovementPlan>;
+  addClinicalQualityPlanProgress: (params: {
+    planId: string;
+    progressPct: number;
+    summary: string;
+    evidenceStorageKeys?: string[];
+  }) => Promise<ClinicalQualityImprovementPlan>;
+  amendClinicalQualityPlanVersion: (params: {
+    planId: string;
+    amendmentReason: string;
+    title?: string;
+    identifiedOpportunity?: string;
+    objective?: string;
+    plannedAction?: string;
+    dueDate?: string;
+    successMeasurement?: string;
+    responsibleUid?: string;
+  }) => Promise<ClinicalQualityImprovementPlan>;
+  verifyAndCloseClinicalQualityPlan: (params: {
+    planId: string;
+    closureDecision: ImprovementClosureDecision;
+    verificationNotes: string;
+    verificationEvidenceRefs?: string[];
+    closureNotes?: string;
+  }) => Promise<ClinicalQualityImprovementPlan>;
+  dispatchClinicalQualityOverdueReminders: () => Promise<number>;
+  exportClinicalQualityIndicatorsCsv: (
+    results?: ClinicalQualityIndicatorComputedResult[]
+  ) => Promise<string>;
+  exportClinicalQualityAuditsCsv: () => Promise<string>;
+  exportClinicalQualityPlansCsv: () => Promise<string>;
+
+  // Phase 83: Clinical Governance, Medical Policy & Compliance Oversight
+  clinicalGovernancePolicies: ClinicalGovernancePolicyRecord[];
+  governanceCommittees: GovernanceCommitteeRecord[];
+  committeeMeetings: CommitteeMeetingRecord[];
+  internalComplianceReviews: InternalComplianceReviewRecord[];
+  staffPolicyAcknowledgements: StaffPolicyAcknowledgementRecord[];
+  governanceActions: GovernanceActionRecord[];
+  createClinicalGovernancePolicy: (params: {
+    title: string;
+    category: ClinicalGovernancePolicyCategory;
+    purpose: string;
+    scope: string;
+    department: string;
+    applicableBranches: string[];
+    content: string;
+    effectiveDate: string;
+    reviewDate: string;
+  }) => Promise<ClinicalGovernancePolicyRecord>;
+  updateClinicalGovernancePolicy: (params: {
+    policyId: string;
+    content?: string;
+    title?: string;
+    purpose?: string;
+    scope?: string;
+    reviewDate?: string;
+    changeNote?: string;
+    status?: ClinicalGovernancePolicyStatus;
+  }) => Promise<ClinicalGovernancePolicyRecord>;
+  approveOrRejectClinicalGovernancePolicy: (params: {
+    policyId: string;
+    decision: 'Approve' | 'Reject' | 'Archive';
+    reason?: string;
+  }) => Promise<ClinicalGovernancePolicyRecord>;
+  createGovernanceCommittee: (params: {
+    name: string;
+    purpose: string;
+    chairpersonUid: string;
+    chairpersonName: string;
+    members: GovernanceCommitteeMember[];
+    meetingSchedule: string;
+    branchId?: string;
+  }) => Promise<GovernanceCommitteeRecord>;
+  createCommitteeMeeting: (params: {
+    committeeId: string;
+    committeeName: string;
+    meetingDate: string;
+    agendaItems: CommitteeMeetingAgendaItem[];
+    decisions: CommitteeMeetingDecision[];
+    minutes: string;
+    branchId?: string;
+  }) => Promise<CommitteeMeetingRecord>;
+  createInternalComplianceReview: (params: {
+    scope: string;
+    linkedPolicyId?: string;
+    linkedPolicyTitle?: string;
+    branchId: string;
+    department: string;
+    checklist: InternalComplianceChecklistItem[];
+    evidenceReferences?: string;
+    findings: string;
+    linkedCapaId?: string;
+    outcome: InternalComplianceOutcome;
+    approvalStatus?: InternalComplianceApprovalStatus;
+  }) => Promise<InternalComplianceReviewRecord>;
+  updateInternalComplianceReview: (params: {
+    reviewId: string;
+    checklist?: InternalComplianceChecklistItem[];
+    findings?: string;
+    outcome?: InternalComplianceOutcome;
+    approvalStatus?: InternalComplianceApprovalStatus;
+    approvalDecision?: 'Approve' | 'Close';
+  }) => Promise<InternalComplianceReviewRecord>;
+  acknowledgeStaffPolicy: (policyId: string) => Promise<StaffPolicyAcknowledgementRecord>;
+  dispatchStaffPolicyAcknowledgementReminders: (policyId: string) => Promise<number>;
+  createGovernanceAction: (params: {
+    title: string;
+    description: string;
+    category?: string;
+    priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+    dueDate: string;
+    assignedStaffUid: string;
+    assignedStaffName: string;
+    assignedStaffRole: StaffRole;
+    branchId: string;
+  }) => Promise<GovernanceActionRecord>;
+  updateGovernanceActionProgress: (params: {
+    actionId: string;
+    updateText: string;
+    evidenceReferences?: string;
+    status?: GovernanceActionStatus;
+  }) => Promise<GovernanceActionRecord>;
+  verifyAndCloseGovernanceAction: (params: {
+    actionId: string;
+  }) => Promise<GovernanceActionRecord>;
+  exportClinicalGovernancePoliciesCsv: () => Promise<void>;
+  exportInternalComplianceReviewsCsv: () => Promise<void>;
+  exportGovernanceActionsCsv: () => Promise<void>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -7427,24 +7852,301 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [patientSafetyAlertsRaw, setPatientSafetyAlertsRaw] = useState<PatientSafetyAlert[]>(
     INITIAL_PATIENT_SAFETY_ALERTS
   );
+  const [patientScopedSafetyAlertsRaw, setPatientScopedSafetyAlertsRaw] = useState<PatientSafetyAlert[]>(
+    []
+  );
+
+  const buildSafetyAlertActor = useCallback((): SafetyAlertActorContext | null => {
+    if (isPatientSession) {
+      if (!patientAccount) return null;
+      return {
+        uid: firebaseUser?.uid || patientAccount.uid,
+        name: patientAccount.name || 'Patient',
+        role: 'Patient',
+        isPatientSession: true,
+        patientRecordId: myPatientRecord?.id || patientAccount.linkedPatientDocId,
+      };
+    }
+    if (!currentUser) return null;
+    const matchedStaff = staff.find(
+      (s) => s.uid === (currentUser.uid || currentUser.id) || s.id === currentUser.id
+    );
+    return {
+      uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      branchId: currentUser.branchId || matchedStaff?.branchId || activeBranchId,
+      branchIds: currentUser.branchIds || matchedStaff?.branchIds,
+      status: currentUser.status,
+      isPatientSession: false,
+    };
+  }, [
+    isPatientSession,
+    patientAccount,
+    firebaseUser?.uid,
+    myPatientRecord?.id,
+    currentUser,
+    staff,
+    activeBranchId,
+  ]);
 
   const patientSafetyAlerts = useMemo(() => {
     if (isPatientSession) {
-      return filterAlertsForPatientPortal(
-        patientSafetyAlertsRaw,
-        patientAccount?.patientId || ''
-      );
+      const targetPatientId =
+        myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const source =
+        firebaseUser && !isDemoMode
+          ? patientScopedSafetyAlertsRaw
+          : patientSafetyAlertsRaw;
+      return filterAlertsForPatientPortal(source, targetPatientId);
     }
-    return filterAlertsForActor(patientSafetyAlertsRaw, currentUser);
-  }, [patientSafetyAlertsRaw, currentUser, isPatientSession, patientAccount]);
+    return filterAlertsForActor(patientSafetyAlertsRaw, buildSafetyAlertActor());
+  }, [
+    patientSafetyAlertsRaw,
+    patientScopedSafetyAlertsRaw,
+    isPatientSession,
+    myPatientRecord?.id,
+    patientAccount?.linkedPatientDocId,
+    firebaseUser,
+    isDemoMode,
+    buildSafetyAlertActor,
+  ]);
 
   const patientSafetyAlertDashboard = useMemo(() => {
     return buildPatientSafetyAlertDashboardSummary({
       alerts: patientSafetyAlertsRaw,
-      viewer: currentUser,
+      actor: buildSafetyAlertActor(),
       branches,
     });
-  }, [patientSafetyAlertsRaw, currentUser, branches]);
+  }, [patientSafetyAlertsRaw, buildSafetyAlertActor, branches]);
+
+  // Phase 81: Clinical Quality Indicators, Audits & Continuous Improvement State
+  const [clinicalQualityIndicatorDefsRaw, setClinicalQualityIndicatorDefsRaw] = useState<
+    ClinicalQualityIndicatorDefinition[]
+  >(INITIAL_CLINICAL_QUALITY_INDICATORS);
+  const [clinicalQualityAuditsRaw, setClinicalQualityAuditsRaw] = useState<
+    ClinicalQualityAuditRecord[]
+  >(INITIAL_CLINICAL_QUALITY_AUDITS);
+  const [clinicalQualityPlansRaw, setClinicalQualityPlansRaw] = useState<
+    ClinicalQualityImprovementPlan[]
+  >(INITIAL_CLINICAL_QUALITY_PLANS);
+
+  const buildClinicalQualityActor = useCallback((): ClinicalQualityActorContext | null => {
+    if (isPatientSession) {
+      return {
+        uid: firebaseUser?.uid || patientAccount?.uid || 'patient',
+        name: patientAccount?.name || 'Patient',
+        role: 'Patient',
+        isPatientSession: true,
+      };
+    }
+    if (!currentUser) return null;
+    const matchedStaff = staff.find(
+      (s) => s.uid === (currentUser.uid || currentUser.id) || s.id === currentUser.id
+    );
+    return {
+      uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId || matchedStaff?.branchId || activeBranchId,
+      branchIds: currentUser.branchIds || matchedStaff?.branchIds,
+      department: currentUser.department || matchedStaff?.department,
+      isPatientSession: false,
+    };
+  }, [isPatientSession, firebaseUser?.uid, patientAccount, currentUser, staff, activeBranchId]);
+
+  const clinicalQualityIndicatorDefs = useMemo(() => {
+    const actor = buildClinicalQualityActor();
+    if (!canRoleAccessClinicalQualityModule(actor)) return [];
+    return clinicalQualityIndicatorDefsRaw;
+  }, [buildClinicalQualityActor, clinicalQualityIndicatorDefsRaw]);
+
+  const computeClinicalQualityIndicatorsForFilter = useCallback(
+    (params: {
+      periodStart: string;
+      periodEnd: string;
+      branchId?: string;
+      department?: string;
+    }): ClinicalQualityIndicatorComputedResult[] => {
+      const actor = buildClinicalQualityActor();
+      if (!canRoleAccessClinicalQualityModule(actor)) return [];
+      return calculateQualityIndicatorsHelper({
+        definitions: clinicalQualityIndicatorDefsRaw,
+        periodStart: params.periodStart,
+        periodEnd: params.periodEnd,
+        branchId: params.branchId || 'all',
+        department: params.department || 'all',
+        consultations,
+        appointments,
+        prescriptions,
+        patients,
+        patientAllergies,
+        adverseDrugReactions,
+        followUps,
+        diagnosticResults,
+        imagingReports,
+        clinicalHandovers: clinicalHandoversRaw,
+        cleaningTasks: ipcCleaningTasks,
+        infectionControlAudits: ipcAudits,
+        patientComplaints,
+        patientFeedback,
+        patientSafetyCapas: patientSafetyCapasRaw,
+        qualityCapas: qualityCapaPlans,
+        doctors,
+        qualityAudits: clinicalQualityAuditsRaw,
+      });
+    },
+    [
+      buildClinicalQualityActor,
+      clinicalQualityIndicatorDefsRaw,
+      consultations,
+      appointments,
+      prescriptions,
+      patients,
+      patientAllergies,
+      adverseDrugReactions,
+      followUps,
+      diagnosticResults,
+      imagingReports,
+      clinicalHandoversRaw,
+      ipcCleaningTasks,
+      ipcAudits,
+      patientComplaints,
+      patientFeedback,
+      patientSafetyCapasRaw,
+      qualityCapaPlans,
+      doctors,
+      clinicalQualityAuditsRaw,
+    ]
+  );
+
+  const clinicalQualityIndicators = useMemo(() => {
+    const actor = buildClinicalQualityActor();
+    if (!canRoleAccessClinicalQualityModule(actor)) return [];
+    return computeClinicalQualityIndicatorsForFilter({
+      periodStart: '2026-01-01',
+      periodEnd: '2099-12-31',
+      branchId: actor?.role === 'Admin' ? 'all' : activeBranchId || 'all',
+      department: 'all',
+    });
+  }, [buildClinicalQualityActor, computeClinicalQualityIndicatorsForFilter, activeBranchId]);
+
+  const clinicalQualityAudits = useMemo(() => {
+    return filterQualityAuditsForActor(clinicalQualityAuditsRaw, buildClinicalQualityActor());
+  }, [clinicalQualityAuditsRaw, buildClinicalQualityActor]);
+
+  const clinicalQualityImprovementPlans = useMemo(() => {
+    return filterImprovementPlansForActor(clinicalQualityPlansRaw, buildClinicalQualityActor());
+  }, [clinicalQualityPlansRaw, buildClinicalQualityActor]);
+
+  const clinicalQualityDashboard = useMemo(() => {
+    return buildClinicalQualityDashboardSummary({
+      actor: buildClinicalQualityActor(),
+      indicatorResults: clinicalQualityIndicators,
+      definitions: clinicalQualityIndicatorDefsRaw,
+      audits: clinicalQualityAuditsRaw,
+      improvementPlans: clinicalQualityPlansRaw,
+      branches,
+      calculateForBranchInput: {
+        periodStart: '2026-01-01',
+        periodEnd: '2099-12-31',
+        department: 'all',
+        consultations,
+        appointments,
+        prescriptions,
+        patients,
+        patientAllergies,
+        adverseDrugReactions,
+        followUps,
+        diagnosticResults,
+        imagingReports,
+        clinicalHandovers: clinicalHandoversRaw,
+        cleaningTasks: ipcCleaningTasks,
+        infectionControlAudits: ipcAudits,
+        patientComplaints,
+        patientFeedback,
+        patientSafetyCapas: patientSafetyCapasRaw,
+        qualityCapas: qualityCapaPlans,
+        doctors,
+        qualityAudits: clinicalQualityAuditsRaw,
+      },
+    });
+  }, [
+    buildClinicalQualityActor,
+    clinicalQualityIndicators,
+    clinicalQualityIndicatorDefsRaw,
+    clinicalQualityAuditsRaw,
+    clinicalQualityPlansRaw,
+    branches,
+    consultations,
+    appointments,
+    prescriptions,
+    patients,
+    patientAllergies,
+    adverseDrugReactions,
+    followUps,
+    diagnosticResults,
+    imagingReports,
+    clinicalHandoversRaw,
+    ipcCleaningTasks,
+    ipcAudits,
+    patientComplaints,
+    patientFeedback,
+    patientSafetyCapasRaw,
+    qualityCapaPlans,
+    doctors,
+  ]);
+
+  // Phase 83: Clinical Governance, Medical Policy & Compliance Oversight State
+  const [clinicalGovernancePoliciesRaw, setClinicalGovernancePoliciesRaw] = useState<
+    ClinicalGovernancePolicyRecord[]
+  >(mockClinicalGovernancePolicies);
+  const [governanceCommitteesRaw, setGovernanceCommitteesRaw] = useState<
+    GovernanceCommitteeRecord[]
+  >(mockGovernanceCommittees);
+  const [committeeMeetingsRaw, setCommitteeMeetingsRaw] = useState<
+    CommitteeMeetingRecord[]
+  >(mockCommitteeMeetings);
+  const [internalComplianceReviewsRaw, setInternalComplianceReviewsRaw] = useState<
+    InternalComplianceReviewRecord[]
+  >(mockInternalComplianceReviews);
+  const [staffPolicyAcknowledgementsRaw, setStaffPolicyAcknowledgementsRaw] = useState<
+    StaffPolicyAcknowledgementRecord[]
+  >(mockStaffPolicyAcknowledgements);
+  const [governanceActionsRaw, setGovernanceActionsRaw] = useState<
+    GovernanceActionRecord[]
+  >(mockGovernanceActions);
+
+  const clinicalGovernancePolicies = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return clinicalGovernancePoliciesRaw;
+  }, [isPatientSession, currentUser, clinicalGovernancePoliciesRaw]);
+
+  const governanceCommittees = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return governanceCommitteesRaw;
+  }, [isPatientSession, currentUser, governanceCommitteesRaw]);
+
+  const committeeMeetings = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return committeeMeetingsRaw;
+  }, [isPatientSession, currentUser, committeeMeetingsRaw]);
+
+  const internalComplianceReviews = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return internalComplianceReviewsRaw;
+  }, [isPatientSession, currentUser, internalComplianceReviewsRaw]);
+
+  const staffPolicyAcknowledgements = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return staffPolicyAcknowledgementsRaw;
+  }, [isPatientSession, currentUser, staffPolicyAcknowledgementsRaw]);
+
+  const governanceActions = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return governanceActionsRaw;
+  }, [isPatientSession, currentUser, governanceActionsRaw]);
 
   const clinicalDocTemplates = useMemo(() => {
     if (!currentUser || isPatientSession) return [];
@@ -7938,7 +8640,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientSafetyIncidentsRaw([]);
       setPatientSafetyCapasRaw([]);
       setClinicalHandoversRaw([]);
-      setClinicalHandoversRaw([]);
+      setPatientSafetyAlertsRaw([]);
+      setPatientScopedSafetyAlertsRaw([]);
+      setClinicalQualityIndicatorDefsRaw([]);
+      setClinicalQualityAuditsRaw([]);
+      setClinicalQualityPlansRaw([]);
       return;
     }
 
@@ -8041,6 +8747,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 (ds) =>
                   ds.status === 'Approved' &&
                   isRecordOwnedByPatient(ds.patientId, demoPatient.id, demoPatient.patientId)
+              )
+            );
+            setPatientScopedSafetyAlertsRaw(
+              INITIAL_PATIENT_SAFETY_ALERTS.filter((a) =>
+                isRecordOwnedByPatient(a.patientId, demoPatient.id, demoPatient.patientId)
               )
             );
             const initialDemoPrefs = INITIAL_PATIENT_COMM_PREFERENCES.find(
@@ -8257,6 +8968,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 );
                 setPatientScopedDataRequestsRaw(scoped.dataRequests);
                 setPatientScopedDisclosuresRaw(scoped.disclosures);
+                setPatientScopedSafetyAlertsRaw(scoped.safetyAlerts || []);
                 if (scoped.visitInstructions && scoped.visitInstructions.length > 0) {
                   setPatientVisitInstructionsRaw(scoped.visitInstructions);
                 }
@@ -8295,6 +9007,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setPatientScopedAllergiesRaw([]);
               setPatientScopedAdrsRaw([]);
               setPatientScopedDischargeSummariesRaw([]);
+              setPatientScopedSafetyAlertsRaw([]);
             }
             reportConnectivitySuccess();
           }
@@ -8581,6 +9294,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientSafetyIncidentsRaw(INITIAL_PATIENT_SAFETY_INCIDENTS);
       setPatientSafetyCapasRaw(INITIAL_PATIENT_SAFETY_CAPAS);
       setClinicalHandoversRaw(INITIAL_CLINICAL_HANDOVERS);
+      setPatientSafetyAlertsRaw(INITIAL_PATIENT_SAFETY_ALERTS);
+      setClinicalQualityIndicatorDefsRaw(INITIAL_CLINICAL_QUALITY_INDICATORS);
+      setClinicalQualityAuditsRaw(INITIAL_CLINICAL_QUALITY_AUDITS);
+      setClinicalQualityPlansRaw(INITIAL_CLINICAL_QUALITY_PLANS);
       setBackupExecutionJobsRaw(INITIAL_BACKUP_EXECUTION_JOBS);
       setDrPlansRaw(INITIAL_DR_PLANS);
       setRecoveryDrillsRaw(INITIAL_RECOVERY_DRILLS);
@@ -8694,6 +9411,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setClinicalKnowledgeDocsRaw([]);
       setPatientSafetyIncidentsRaw([]);
       setPatientSafetyCapasRaw([]);
+      setClinicalHandoversRaw([]);
+      setPatientSafetyAlertsRaw([]);
+      setClinicalQualityIndicatorDefsRaw([]);
+      setClinicalQualityAuditsRaw([]);
+      setClinicalQualityPlansRaw([]);
       setDataDisclosuresRaw([]);
       setPatientScopedDisclosuresRaw([]);
       setRetentionPoliciesRaw([]);
@@ -8992,6 +9714,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteSafetyIncidents,
           remoteSafetyCapas,
           remoteClinicalHandovers,
+          remotePatientSafetyAlerts,
+          remoteCqiDefs,
+          remoteCqiAudits,
+          remoteCqiPlans,
         ] = await Promise.all([
           listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
           listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -9028,7 +9754,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           listComplaintCategoriesFromFirestore(100).catch(() => []),
           listComplaintEscalationPoliciesFromFirestore(25).catch(() => []),
           listPatientFeedbackFromFirestore(250).catch(() => []),
-          listPatientComplaintsFromFirestore(250).catch(() => []),
+          listPatientComplaintsFromFirestore(250, role, firebaseUser?.uid || '').catch(() => []),
           listComplaintInternalNotesFromFirestore(role, 300).catch(() => []),
           listCertificateTemplatesFromFirestore(50).catch(() => []),
           listMedicalCertificatesFromFirestore(role, 250).catch(() => []),
@@ -9197,6 +9923,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : Promise.resolve([]),
           role !== 'Accountant'
             ? listClinicalHandoversFromFirestore(300).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? fetchPatientSafetyAlertsFromFirestore(400, role).catch(() => [])
+            : Promise.resolve([]),
+          fetchClinicalQualityIndicatorsFromFirestore(200).catch(() => []),
+          role !== 'Accountant'
+            ? fetchClinicalQualityAuditsFromFirestore(300, role).catch(() => [])
+            : Promise.resolve([]),
+          role !== 'Accountant'
+            ? fetchClinicalQualityPlansFromFirestore(300, role).catch(() => [])
             : Promise.resolve([]),
         ]);
 
@@ -9423,6 +10159,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPatientSafetyIncidentsRaw(remoteSafetyIncidents);
           setPatientSafetyCapasRaw(remoteSafetyCapas);
           setClinicalHandoversRaw(remoteClinicalHandovers);
+          setPatientSafetyAlertsRaw(remotePatientSafetyAlerts);
+          setClinicalQualityIndicatorDefsRaw(
+            remoteCqiDefs.length > 0 ? remoteCqiDefs : buildDefaultClinicalQualityIndicators()
+          );
+          setClinicalQualityAuditsRaw(remoteCqiAudits);
+          setClinicalQualityPlansRaw(remoteCqiPlans);
         }
 
         const remoteStaff = await listStaffMembersFromFirestore(100);
@@ -9870,6 +10612,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteSafetyIncidents,
         remoteSafetyCapas,
         remoteClinicalHandovers,
+        remotePatientSafetyAlerts,
+        remoteCqiDefs,
+        remoteCqiAudits,
+        remoteCqiPlans,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -9902,7 +10648,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         listComplaintCategoriesFromFirestore(100).catch(() => []),
         listComplaintEscalationPoliciesFromFirestore(25).catch(() => []),
         listPatientFeedbackFromFirestore(250).catch(() => []),
-        listPatientComplaintsFromFirestore(250).catch(() => []),
+        listPatientComplaintsFromFirestore(250, role, currentUser?.uid || currentUser?.id).catch(() => []),
         listComplaintInternalNotesFromFirestore(role, 300).catch(() => []),
         listCertificateTemplatesFromFirestore(50).catch(() => []),
         listMedicalCertificatesFromFirestore(role, 250).catch(() => []),
@@ -9985,6 +10731,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : Promise.resolve([]),
         role !== 'Accountant'
           ? listClinicalHandoversFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchPatientSafetyAlertsFromFirestore(400, role).catch(() => [])
+          : Promise.resolve([]),
+        fetchClinicalQualityIndicatorsFromFirestore(200).catch(() => []),
+        role !== 'Accountant'
+          ? fetchClinicalQualityAuditsFromFirestore(300, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchClinicalQualityPlansFromFirestore(300, role).catch(() => [])
           : Promise.resolve([]),
       ]);
       const refreshLabActor: LabActorContext = {
@@ -10143,6 +10899,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPatientSafetyIncidentsRaw(remoteSafetyIncidents);
       setPatientSafetyCapasRaw(remoteSafetyCapas);
       setClinicalHandoversRaw(remoteClinicalHandovers);
+      setPatientSafetyAlertsRaw(remotePatientSafetyAlerts);
+      setClinicalQualityIndicatorDefsRaw(
+        remoteCqiDefs.length > 0 ? remoteCqiDefs : buildDefaultClinicalQualityIndicators()
+      );
+      setClinicalQualityAuditsRaw(remoteCqiAudits);
+      setClinicalQualityPlansRaw(remoteCqiPlans);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -34025,6 +34787,2159 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return csv;
   };
 
+  // ==========================================================================
+  // Phase 80: Patient Safety Alerts & Clinical Warning Management Actions
+  // ==========================================================================
+
+  const persistPatientSafetyAlertSafe = async (record: PatientSafetyAlert) => {
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePatientSafetyAlertInFirestore(record);
+      if (!ok) {
+        throw new Error('Failed to persist patient safety alert to Firestore.');
+      }
+      reportConnectivitySuccess();
+    }
+    setPatientSafetyAlertsRaw((prev) => {
+      const exists = prev.some((item) => item.id === record.id);
+      return exists
+        ? prev.map((item) => (item.id === record.id ? record : item))
+        : [record, ...prev];
+    });
+  };
+
+  const createPatientSafetyAlert: DataContextType['createPatientSafetyAlert'] = async (params) => {
+    assertOnlineForLiveWrite('create patient safety alert');
+    const actor = buildSafetyAlertActor();
+    if (!actor || !canActorAccessAlertsModule(actor)) {
+      await logAccessDenied('patientSafetyAlerts', 'create', params.patientId);
+      throw new Error('You are not authorized to access patient safety alerts.');
+    }
+    const authCheck = canActorCreateAlert(actor, params.category);
+    if (!authCheck.allowed) {
+      await logAccessDenied('patientSafetyAlerts', 'create', params.patientId);
+      throw new Error(authCheck.reason || 'Role not permitted to create this safety alert category.');
+    }
+    const patient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    if (!patient) {
+      throw new Error('Selected permanent patient record not found.');
+    }
+
+    const reviewer = params.assignedReviewerUid
+      ? staff.find(
+          (s) => s.uid === params.assignedReviewerUid || s.id === params.assignedReviewerUid
+        )
+      : undefined;
+
+    const nowIso = new Date().toISOString();
+    let computedDueDate = params.reviewDueDate;
+    if (!computedDueDate && params.reviewDueDays && params.reviewDueDays > 0) {
+      const d = new Date(Date.now() + params.reviewDueDays * 24 * 60 * 60 * 1000);
+      computedDueDate = d.toISOString().slice(0, 10);
+    }
+
+    const cleanDesc = params.description.trim();
+    const resolvedTitle =
+      (params.title && params.title.trim()) ||
+      (cleanDesc.length > 72 ? `${cleanDesc.slice(0, 69)}...` : cleanDesc) ||
+      params.category;
+
+    const isDoctorOrAdmin = actor.role === 'Doctor' || actor.role === 'Admin';
+    const verifyImmediately =
+      Boolean(params.verifyImmediately) ||
+      (isDoctorOrAdmin && params.requiresVerification === false);
+    const submitForVerification =
+      !verifyImmediately && params.requiresVerification !== false;
+
+    const res = createPatientSafetyAlertRecord({
+      actor,
+      patient,
+      category: params.category,
+      title: resolvedTitle,
+      description: cleanDesc,
+      clinicalRationale: params.clinicalNotes,
+      severity: params.severity,
+      source: params.source,
+      supportingReference: params.supportingReference,
+      branchId: params.branchId || activeBranchId,
+      branchVisibility: params.isBranchRestricted ? 'Single Branch' : 'All Branches',
+      submitForVerification,
+      verifyImmediately,
+      verificationNotes: params.verificationNotes,
+      assignedReviewerUid: reviewer ? reviewer.uid || reviewer.id : undefined,
+      assignedReviewerName: reviewer?.name,
+      reviewDueDate:
+        computedDueDate || calculateDefaultReviewDueDate(params.severity, nowIso),
+      patientPortalApproved: isDoctorOrAdmin ? Boolean(params.patientPortalApproved) : false,
+      patientFacingSummary: params.patientFacingSummary,
+      existingAlertsCount: patientSafetyAlertsRaw.length,
+      nowIso,
+    });
+
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Failed to build patient safety alert record.');
+    }
+
+    await persistPatientSafetyAlertSafe(res.record);
+
+    if (res.record.status === 'Submitted for Verification') {
+      await createNotification(
+        createPatientSafetyAlertNotification({
+          type: 'psa_verification_requested',
+          alertId: res.record.id,
+          alertReference: res.record.alertReference,
+          category: res.record.category,
+          severity: res.record.severity,
+          recipientUid: res.record.assignedReviewerUid,
+          recipientRoles: ['Admin', 'Doctor'],
+          branchId: res.record.branchId,
+          createdByUid: actor.uid,
+        })
+      ).catch(() => {});
+    } else if (
+      (res.record.status === 'Active' || res.record.status === 'Verified') &&
+      (res.record.severity === 'Critical / STAT' || res.record.severity === 'High')
+    ) {
+      await createNotification(
+        createPatientSafetyAlertNotification({
+          type: 'psa_alert_verified',
+          alertId: res.record.id,
+          alertReference: res.record.alertReference,
+          category: res.record.category,
+          severity: res.record.severity,
+          recipientRoles: ['Admin', 'Doctor', 'Pharmacist'],
+          branchId: res.record.branchId,
+          createdByUid: actor.uid,
+        })
+      ).catch(() => {});
+    }
+
+    if (reviewer && (reviewer.uid || reviewer.id) !== actor.uid) {
+      await createNotification(
+        createPatientSafetyAlertNotification({
+          type: 'psa_reviewer_assigned',
+          alertId: res.record.id,
+          alertReference: res.record.alertReference,
+          category: res.record.category,
+          severity: res.record.severity,
+          recipientUid: reviewer.uid || reviewer.id,
+          branchId: res.record.branchId,
+          createdByUid: actor.uid,
+        })
+      ).catch(() => {});
+    }
+
+    await logAction(
+      'CREATE_PATIENT_SAFETY_ALERT',
+      'patientSafetyAlerts',
+      `Created safety alert ${res.record.alertReference} (${res.record.category}, ${res.record.severity}) with status ${res.record.status}.`,
+      actor.name,
+      { targetId: res.record.id, metadata: { branchId: res.record.branchId } }
+    );
+
+    return res.record;
+  };
+
+  const submitPatientSafetyAlertForVerification: DataContextType['submitPatientSafetyAlertForVerification'] =
+    async (alertId, notes) => {
+      assertOnlineForLiveWrite('submit safety alert for verification');
+      const actor = buildSafetyAlertActor();
+      if (!actor || !canActorAccessAlertsModule(actor)) {
+        await logAccessDenied('patientSafetyAlerts', 'submit_verification', alertId);
+        throw new Error('Unauthorized.');
+      }
+      const existing = patientSafetyAlertsRaw.find((a) => a.id === alertId);
+      if (!existing) throw new Error('Safety alert not found.');
+
+      const res = submitAlertForVerification({ alert: existing, actor, notes });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Unable to submit alert for verification.');
+      }
+
+      await persistPatientSafetyAlertSafe(res.updated);
+      await createNotification(
+        createPatientSafetyAlertNotification({
+          type: 'psa_verification_requested',
+          alertId: res.updated.id,
+          alertReference: res.updated.alertReference,
+          category: res.updated.category,
+          severity: res.updated.severity,
+          recipientUid: res.updated.assignedReviewerUid,
+          recipientRoles: ['Admin', 'Doctor'],
+          branchId: res.updated.branchId,
+          createdByUid: actor.uid,
+        })
+      ).catch(() => {});
+
+      await logAction(
+        'SUBMIT_PATIENT_SAFETY_ALERT',
+        'patientSafetyAlerts',
+        `Submitted safety alert ${res.updated.alertReference} for doctor verification.`,
+        actor.name,
+        { targetId: res.updated.id, metadata: { branchId: res.updated.branchId } }
+      );
+      return res.updated;
+    };
+
+  const verifyPatientSafetyAlert: DataContextType['verifyPatientSafetyAlert'] = async (
+    alertId,
+    verificationNotes
+  ) => {
+    assertOnlineForLiveWrite('verify patient safety alert');
+    const actor = buildSafetyAlertActor();
+    const existing = patientSafetyAlertsRaw.find((a) => a.id === alertId);
+    if (!existing) throw new Error('Safety alert not found.');
+
+    const authCheck = canActorVerifyAlert(actor, existing);
+    if (!authCheck.allowed || !actor) {
+      await logAccessDenied('patientSafetyAlerts', 'verify', alertId);
+      throw new Error(authCheck.reason || 'Only Doctors or Admins can verify alerts.');
+    }
+
+    const res = verifyPatientSafetyAlertRecord({
+      alert: existing,
+      actor,
+      verificationNotes,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Verification failed.');
+    }
+
+    await persistPatientSafetyAlertSafe(res.updated);
+
+    if (res.updated.severity === 'Critical / STAT' || res.updated.severity === 'High') {
+      await createNotification(
+        createPatientSafetyAlertNotification({
+          type: 'psa_alert_verified',
+          alertId: res.updated.id,
+          alertReference: res.updated.alertReference,
+          category: res.updated.category,
+          severity: res.updated.severity,
+          recipientRoles: ['Admin', 'Doctor', 'Pharmacist'],
+          branchId: res.updated.branchId,
+          createdByUid: actor.uid,
+        })
+      ).catch(() => {});
+    }
+
+    await logAction(
+      'VERIFY_PATIENT_SAFETY_ALERT',
+      'patientSafetyAlerts',
+      `Verified and activated safety alert ${res.updated.alertReference}.`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.branchId } }
+    );
+    return res.updated;
+  };
+
+  const rejectPatientSafetyAlert: DataContextType['rejectPatientSafetyAlert'] = async (
+    alertId,
+    rejectionReason
+  ) => {
+    assertOnlineForLiveWrite('reject patient safety alert');
+    const actor = buildSafetyAlertActor();
+    if (!actor || (actor.role !== 'Doctor' && actor.role !== 'Admin')) {
+      await logAccessDenied('patientSafetyAlerts', 'reject', alertId);
+      throw new Error('Only authorized medical doctors or admins can reject safety alerts.');
+    }
+    const existing = patientSafetyAlertsRaw.find((a) => a.id === alertId);
+    if (!existing) throw new Error('Safety alert not found.');
+
+    const res = rejectPatientSafetyAlertRecord({
+      alert: existing,
+      actor,
+      rejectionReason,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Rejection failed.');
+    }
+
+    await persistPatientSafetyAlertSafe(res.updated);
+    await logAction(
+      'REJECT_PATIENT_SAFETY_ALERT',
+      'patientSafetyAlerts',
+      `Rejected safety alert ${res.updated.alertReference}. Reason: ${rejectionReason}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.branchId } }
+    );
+    return res.updated;
+  };
+
+  const acknowledgePatientSafetyAlertAction: DataContextType['acknowledgePatientSafetyAlertAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('acknowledge patient safety alert');
+      const actor = buildSafetyAlertActor();
+      const existing = patientSafetyAlertsRaw.find((a) => a.id === params.alertId);
+      if (!existing) throw new Error('Safety alert not found.');
+
+      const authCheck = canActorAcknowledgeAlert(actor, existing);
+      if (!authCheck.allowed || !actor) {
+        await logAccessDenied('patientSafetyAlerts', 'acknowledge', params.alertId);
+        throw new Error(authCheck.reason || 'Unauthorized to acknowledge this alert.');
+      }
+
+      const res = acknowledgePatientSafetyAlert({
+        alert: existing,
+        actor,
+        encounterReference: params.encounterReference,
+        notes: params.acknowledgementNotes,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Acknowledgement failed.');
+      }
+
+      if (res.alreadyAcknowledged) {
+        return { success: true, duplicateIgnored: true, alert: res.updated };
+      }
+
+      await persistPatientSafetyAlertSafe(res.updated);
+      await logAction(
+        'ACKNOWLEDGE_PATIENT_SAFETY_ALERT',
+        'patientSafetyAlerts',
+        `Acknowledged safety alert ${res.updated.alertReference} v${res.updated.version}${
+          params.encounterReference ? ` (Encounter ${params.encounterReference})` : ''
+        }.`,
+        actor.name,
+        { targetId: res.updated.id, metadata: { branchId: res.updated.branchId } }
+      );
+      return { success: true, duplicateIgnored: false, alert: res.updated };
+    };
+
+  const amendPatientSafetyAlert: DataContextType['amendPatientSafetyAlert'] = async (params) => {
+    assertOnlineForLiveWrite('amend patient safety alert');
+    const actor = buildSafetyAlertActor();
+    const existing = patientSafetyAlertsRaw.find((a) => a.id === params.alertId);
+    if (!existing) throw new Error('Safety alert not found.');
+
+    const authCheck = canActorAmendAlert(actor, existing);
+    if (!authCheck.allowed || !actor) {
+      await logAccessDenied('patientSafetyAlerts', 'amend', params.alertId);
+      throw new Error(authCheck.reason || 'Not authorized to amend this safety alert.');
+    }
+
+    const reviewer = params.assignedReviewerUid
+      ? staff.find(
+          (s) => s.uid === params.assignedReviewerUid || s.id === params.assignedReviewerUid
+        )
+      : undefined;
+
+    const res = amendPatientSafetyAlertRecord({
+      alert: existing,
+      actor,
+      amendmentReason: params.amendmentReason,
+      changes: {
+        title: params.title,
+        category: params.category,
+        description: params.description,
+        severity: params.severity,
+        clinicalRationale: params.clinicalNotes,
+        branchVisibility:
+          params.isBranchRestricted !== undefined
+            ? params.isBranchRestricted
+              ? 'Single Branch'
+              : 'All Branches'
+            : undefined,
+        reviewDueDate: params.reviewDueDate,
+        assignedReviewerUid: reviewer ? reviewer.uid || reviewer.id : params.assignedReviewerUid,
+        assignedReviewerName: reviewer ? reviewer.name : undefined,
+        patientPortalApproved:
+          actor.role === 'Doctor' || actor.role === 'Admin'
+            ? params.patientPortalApproved
+            : undefined,
+        patientFacingSummary:
+          actor.role === 'Doctor' || actor.role === 'Admin'
+            ? params.patientFacingSummary
+            : undefined,
+        requireReverification: params.requireReverification,
+      },
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Amendment failed.');
+    }
+
+    await persistPatientSafetyAlertSafe(res.updated);
+
+    if (res.updated.status === 'Submitted for Verification') {
+      await createNotification(
+        createPatientSafetyAlertNotification({
+          type: 'psa_verification_requested',
+          alertId: res.updated.id,
+          alertReference: res.updated.alertReference,
+          category: res.updated.category,
+          severity: res.updated.severity,
+          recipientUid: res.updated.assignedReviewerUid,
+          recipientRoles: ['Admin', 'Doctor'],
+          branchId: res.updated.branchId,
+          createdByUid: actor.uid,
+          dedupKey: `psa_reverify__${res.updated.id}__v${res.updated.version}`,
+        })
+      ).catch(() => {});
+    }
+
+    await logAction(
+      'AMEND_PATIENT_SAFETY_ALERT',
+      'patientSafetyAlerts',
+      `Amended safety alert ${res.updated.alertReference} to v${res.updated.version}. Reason: ${params.amendmentReason}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.branchId } }
+    );
+    return res.updated;
+  };
+
+  const resolvePatientSafetyAlert: DataContextType['resolvePatientSafetyAlert'] = async (
+    alertId,
+    resolutionReason
+  ) => {
+    assertOnlineForLiveWrite('resolve patient safety alert');
+    const actor = buildSafetyAlertActor();
+    const auth = canActorResolveOrArchive(actor);
+    if (!auth.allowed || !actor) {
+      await logAccessDenied('patientSafetyAlerts', 'resolve', alertId);
+      throw new Error(auth.reason || 'Unauthorized to resolve safety alert.');
+    }
+    const existing = patientSafetyAlertsRaw.find((a) => a.id === alertId);
+    if (!existing) throw new Error('Safety alert not found.');
+
+    const res = resolvePatientSafetyAlertRecord({
+      alert: existing,
+      actor,
+      resolutionReason,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Resolution failed.');
+    }
+
+    await persistPatientSafetyAlertSafe(res.updated);
+    await logAction(
+      'RESOLVE_PATIENT_SAFETY_ALERT',
+      'patientSafetyAlerts',
+      `Resolved safety alert ${res.updated.alertReference}. Reason: ${resolutionReason}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.branchId } }
+    );
+    return res.updated;
+  };
+
+  const archivePatientSafetyAlert: DataContextType['archivePatientSafetyAlert'] = async (
+    alertId,
+    archivalReason
+  ) => {
+    assertOnlineForLiveWrite('archive patient safety alert');
+    const actor = buildSafetyAlertActor();
+    const auth = canActorResolveOrArchive(actor);
+    if (!auth.allowed || !actor) {
+      await logAccessDenied('patientSafetyAlerts', 'archive', alertId);
+      throw new Error(auth.reason || 'Unauthorized to archive safety alert.');
+    }
+    const existing = patientSafetyAlertsRaw.find((a) => a.id === alertId);
+    if (!existing) throw new Error('Safety alert not found.');
+
+    const res = archivePatientSafetyAlertRecord({
+      alert: existing,
+      actor,
+      archivalReason,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Archival failed.');
+    }
+
+    await persistPatientSafetyAlertSafe(res.updated);
+    await logAction(
+      'ARCHIVE_PATIENT_SAFETY_ALERT',
+      'patientSafetyAlerts',
+      `Archived safety alert ${res.updated.alertReference}. Reason: ${archivalReason}`,
+      actor.name,
+      { targetId: res.updated.id, metadata: { branchId: res.updated.branchId } }
+    );
+    return res.updated;
+  };
+
+  const recordPatientSafetyAlertPeriodicReview: DataContextType['recordPatientSafetyAlertPeriodicReview'] =
+    async (params) => {
+      assertOnlineForLiveWrite('record periodic clinical review for safety alert');
+      const actor = buildSafetyAlertActor();
+      if (!actor || (actor.role !== 'Doctor' && actor.role !== 'Admin')) {
+        await logAccessDenied('patientSafetyAlerts', 'review', params.alertId);
+        throw new Error('Only authorized medical doctors or admins can record periodic reviews.');
+      }
+      const existing = patientSafetyAlertsRaw.find((a) => a.id === params.alertId);
+      if (!existing) throw new Error('Safety alert not found.');
+
+      const reviewer = params.assignedReviewerStaffId
+        ? staff.find(
+            (s) =>
+              s.uid === params.assignedReviewerStaffId ||
+              s.id === params.assignedReviewerStaffId
+          )
+        : undefined;
+
+      const res = recordAlertPeriodicReview({
+        alert: existing,
+        actor,
+        decision: params.decision,
+        comments: params.comments || `Periodic review completed (${params.decision}).`,
+        newReviewDueDate: params.nextReviewDueDate,
+        assignedReviewerUid: reviewer ? reviewer.uid || reviewer.id : undefined,
+        assignedReviewerName: reviewer?.name,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Periodic review recording failed.');
+      }
+
+      await persistPatientSafetyAlertSafe(res.updated);
+
+      if (reviewer && (reviewer.uid || reviewer.id) !== actor.uid) {
+        await createNotification(
+          createPatientSafetyAlertNotification({
+            type: 'psa_reviewer_assigned',
+            alertId: res.updated.id,
+            alertReference: res.updated.alertReference,
+            category: res.updated.category,
+            severity: res.updated.severity,
+            recipientUid: reviewer.uid || reviewer.id,
+            branchId: res.updated.branchId,
+            createdByUid: actor.uid,
+          })
+        ).catch(() => {});
+      }
+
+      if (res.updated.status === 'Submitted for Verification') {
+        await createNotification(
+          createPatientSafetyAlertNotification({
+            type: 'psa_verification_requested',
+            alertId: res.updated.id,
+            alertReference: res.updated.alertReference,
+            category: res.updated.category,
+            severity: res.updated.severity,
+            recipientUid: res.updated.assignedReviewerUid,
+            recipientRoles: ['Admin', 'Doctor'],
+            branchId: res.updated.branchId,
+            createdByUid: actor.uid,
+            dedupKey: `psa_reverify_review__${res.updated.id}__${res.updated.updatedAt.slice(0, 10)}`,
+          })
+        ).catch(() => {});
+      }
+
+      await logAction(
+        'REVIEW_PATIENT_SAFETY_ALERT',
+        'patientSafetyAlerts',
+        `Recorded periodic review (${params.decision}) on alert ${res.updated.alertReference}.`,
+        actor.name,
+        { targetId: res.updated.id, metadata: { branchId: res.updated.branchId } }
+      );
+      return res.updated;
+    };
+
+  const getPatientActiveSafetyAlerts: DataContextType['getPatientActiveSafetyAlerts'] = useCallback(
+    (patientId: string) => {
+      const actor = buildSafetyAlertActor();
+      if (!actor || !canActorAccessAlertsModule(actor)) return [];
+      return getActiveAlertsForPatient(patientSafetyAlertsRaw, patientId, {
+        actor,
+        activeOnly: true,
+      });
+    },
+    [patientSafetyAlertsRaw, buildSafetyAlertActor]
+  );
+
+  const getClinicalSafetyEncounterSummary: DataContextType['getClinicalSafetyEncounterSummary'] =
+    useCallback(
+      (patientId: string, encounterRef?: string) => {
+        const actor = buildSafetyAlertActor();
+        if (!actor || !canActorAccessAlertsModule(actor)) {
+          return {
+            alerts: [],
+            totalActiveCount: 0,
+            criticalCount: 0,
+            unacknowledgedCount: 0,
+            hasUnacknowledgedCritical: false,
+          };
+        }
+        return getClinicalEncounterAlertSummary({
+          alerts: patientSafetyAlertsRaw,
+          patientId,
+          encounterReference: encounterRef,
+          actor,
+        });
+      },
+      [patientSafetyAlertsRaw, buildSafetyAlertActor]
+    );
+
+  const dispatchSafetyAlertReviewReminders: DataContextType['dispatchSafetyAlertReviewReminders'] =
+    async () => {
+      const actor = buildSafetyAlertActor();
+      if (!actor || !canActorAccessAlertsModule(actor)) return 0;
+      const todayIso = new Date().toISOString();
+      let dispatched = 0;
+
+      for (const alert of patientSafetyAlerts) {
+        if (isAlertReviewOverdue(alert, todayIso)) {
+          await createNotification(
+            createPatientSafetyAlertNotification({
+              type: 'psa_review_overdue',
+              alertId: alert.id,
+              alertReference: alert.alertReference,
+              category: alert.category,
+              severity: alert.severity,
+              recipientUid: alert.assignedReviewerUid,
+              recipientRoles: ['Admin', 'Doctor'],
+              branchId: alert.branchId,
+              createdByUid: actor.uid,
+              dedupKey: `psa_overdue__${alert.id}__${todayIso.slice(0, 10)}`,
+            })
+          ).catch(() => {});
+          dispatched++;
+        } else if (isAlertReviewDueSoon(alert, todayIso, 14)) {
+          await createNotification(
+            createPatientSafetyAlertNotification({
+              type: 'psa_review_due',
+              alertId: alert.id,
+              alertReference: alert.alertReference,
+              category: alert.category,
+              severity: alert.severity,
+              recipientUid: alert.assignedReviewerUid,
+              recipientRoles: ['Admin', 'Doctor'],
+              branchId: alert.branchId,
+              createdByUid: actor.uid,
+              dedupKey: `psa_due__${alert.id}__${alert.reviewDueDate || todayIso.slice(0, 10)}`,
+            })
+          ).catch(() => {});
+          dispatched++;
+        }
+      }
+
+      if (dispatched > 0) {
+        await logAction(
+          'DISPATCH_SAFETY_ALERT_REMINDERS',
+          'patientSafetyAlerts',
+          `Evaluated periodic review schedule and dispatched ${dispatched} deduplicated safety alert reminder(s).`,
+          actor.name
+        );
+      }
+      return dispatched;
+    };
+
+  const exportScrubbedPatientSafetyAlertsCsvReport: DataContextType['exportScrubbedPatientSafetyAlertsCsvReport'] =
+    async () => {
+      const actor = buildSafetyAlertActor();
+      if (!actor || !canActorAccessAlertsModule(actor) || !canPerform('patientSafetyAlerts', 'export')) {
+        await logAccessDenied('patientSafetyAlerts', 'export');
+        throw new Error('Unauthorized to export safety alert governance summary.');
+      }
+      const csv = exportScrubbedPatientSafetyAlertsCsv({
+        alerts: patientSafetyAlerts,
+        branches,
+      });
+      await logAction(
+        'EXPORT_PATIENT_SAFETY_ALERTS_CSV',
+        'patientSafetyAlerts',
+        `Exported zero-PII patient safety alert governance CSV (${patientSafetyAlerts.length} rows).`,
+        actor.name
+      );
+      return csv;
+    };
+
+  // ============================================================================
+  // Phase 81: Clinical Quality Indicators, Audits & Continuous Improvement Actions
+  // ============================================================================
+
+  const createClinicalQualityIndicatorDef: DataContextType['createClinicalQualityIndicatorDef'] =
+    async (params) => {
+      assertOnlineForLiveWrite('create clinical quality indicator definition');
+      const actor = buildClinicalQualityActor();
+      if (
+        !actor ||
+        !canActorConfigureIndicators(actor) ||
+        !canPerform('clinicalQualityIndicators', 'manage')
+      ) {
+        await logAccessDenied('clinicalQualityIndicators', 'create_indicator');
+        throw new Error('Only Clinic Administrators can define clinical quality indicators.');
+      }
+
+      const created = createIndicatorDefHelper({
+        actor,
+        ...params,
+        existingCount: clinicalQualityIndicatorDefsRaw.length,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityIndicatorInFirestore(created);
+        if (!saved) throw new Error('Failed to save indicator definition in Firestore.');
+      }
+
+      setClinicalQualityIndicatorDefsRaw((prev) => [...prev, created]);
+      await logAction(
+        'CREATE_CQI_DEFINITION',
+        'clinicalQualityIndicators',
+        `Configured custom quality indicator ${created.indicatorCode} (${created.name}) with clinic-defined target ${created.targetValue}${created.unit}.`,
+        actor.name,
+        { targetId: created.id }
+      );
+      return created;
+    };
+
+  const updateClinicalQualityIndicatorDef: DataContextType['updateClinicalQualityIndicatorDef'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update clinical quality indicator definition');
+      const actor = buildClinicalQualityActor();
+      if (
+        !actor ||
+        !canActorConfigureIndicators(actor) ||
+        !canPerform('clinicalQualityIndicators', 'manage')
+      ) {
+        await logAccessDenied('clinicalQualityIndicators', 'edit_indicator', params.indicatorId);
+        throw new Error('Only Clinic Administrators can modify indicator definitions or targets.');
+      }
+
+      const existing = clinicalQualityIndicatorDefsRaw.find((d) => d.id === params.indicatorId);
+      if (!existing) throw new Error('Clinical quality indicator definition not found.');
+
+      const updated = updateIndicatorDefHelper({
+        actor,
+        existing,
+        targetValue: params.targetValue,
+        targetRationale: params.targetRationale,
+        measurementDefinition: params.measurementDefinition,
+        numeratorDefinition: params.numeratorDefinition,
+        denominatorDefinition: params.denominatorDefinition,
+        branchId: params.branchId,
+        department: params.department,
+        active: params.active,
+        reason: params.reason,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityIndicatorInFirestore(updated);
+        if (!saved) throw new Error('Failed to update indicator definition in Firestore.');
+      }
+
+      setClinicalQualityIndicatorDefsRaw((prev) =>
+        prev.map((d) => (d.id === updated.id ? updated : d))
+      );
+      await logAction(
+        'UPDATE_CQI_DEFINITION',
+        'clinicalQualityIndicators',
+        `Updated indicator ${updated.indicatorCode} to v${updated.version} (target: ${updated.targetValue}${updated.unit}): ${params.reason}`,
+        actor.name,
+        { targetId: updated.id }
+      );
+      return updated;
+    };
+
+  const createClinicalQualityAudit: DataContextType['createClinicalQualityAudit'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create clinical quality audit');
+    const actor = buildClinicalQualityActor();
+    if (
+      !actor ||
+      !canActorCreateAudit(actor, params.auditType) ||
+      !canPerform('clinicalQualityIndicators', 'create')
+    ) {
+      await logAccessDenied('clinicalQualityIndicators', 'create_audit');
+      throw new Error(`Role ${actor?.role || 'Unknown'} is not authorized to plan this audit.`);
+    }
+
+    const auditorStaff = params.auditorUid
+      ? staff.find((s) => s.uid === params.auditorUid || s.id === params.auditorUid)
+      : undefined;
+    const reviewerStaff = params.reviewerUid
+      ? staff.find((s) => s.uid === params.reviewerUid || s.id === params.reviewerUid)
+      : undefined;
+
+    const created = createQualityAuditPlanHelper({
+      actor,
+      title: params.title,
+      auditType: params.auditType,
+      branchId: params.branchId,
+      department: params.department,
+      scheduledDate: params.scheduledDate,
+      periodStart: params.periodStart,
+      periodEnd: params.periodEnd,
+      scopeSummary: params.scopeSummary,
+      auditorUid: auditorStaff?.uid || auditorStaff?.id || params.auditorUid || actor.uid,
+      auditorName: auditorStaff?.name || actor.name,
+      auditorRole: auditorStaff?.role || (actor.role as StaffRole),
+      reviewerUid: reviewerStaff?.uid || reviewerStaff?.id || params.reviewerUid,
+      reviewerName: reviewerStaff?.name,
+      reviewerRole: reviewerStaff?.role,
+      checklistItems: params.checklistItems,
+      evidenceStorageKeys: params.evidenceStorageKeys,
+      existingCount: clinicalQualityAuditsRaw.length,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const saved = await saveClinicalQualityAuditInFirestore(created);
+      if (!saved) throw new Error('Failed to save quality audit plan in Firestore.');
+    }
+
+    setClinicalQualityAuditsRaw((prev) => [created, ...prev]);
+
+    if (created.auditorUid && created.auditorUid !== actor.uid) {
+      await createNotification(
+        createClinicalQualityNotification({
+          type: 'cqi_audit_assigned',
+          recordId: created.id,
+          referenceCode: created.auditCode,
+          branchId: created.branchId,
+          department: created.department,
+          recipientUid: created.auditorUid,
+          recipientRoles: ['Admin', 'Doctor', created.auditorRole],
+          createdByUid: actor.uid,
+          details: created.auditType,
+        })
+      ).catch(() => {});
+    }
+
+    await logAction(
+      'CREATE_QUALITY_AUDIT',
+      'clinicalQualityIndicators',
+      `Planned quality audit ${created.auditCode} (${created.auditType}) in ${created.branchId}.`,
+      actor.name,
+      { targetId: created.id }
+    );
+    return created;
+  };
+
+  const updateClinicalQualityAuditExecution: DataContextType['updateClinicalQualityAuditExecution'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update quality audit checklist/findings');
+      const actor = buildClinicalQualityActor();
+      const existing = clinicalQualityAuditsRaw.find((a) => a.id === params.auditId);
+      if (!existing) throw new Error('Quality audit record not found.');
+      if (
+        !actor ||
+        !canActorEditAuditRecord(actor, existing) ||
+        !canPerform('clinicalQualityIndicators', 'edit')
+      ) {
+        await logAccessDenied('clinicalQualityIndicators', 'edit_audit', params.auditId);
+        throw new Error('Not authorized to edit this quality audit.');
+      }
+
+      const updated = updateAuditChecklistHelper({
+        actor,
+        audit: existing,
+        checklistItems: params.checklistItems,
+        findings: params.findings,
+        evidenceStorageKeys: params.evidenceStorageKeys,
+        existingSafetyCapas: patientSafetyCapasRaw,
+        existingQualityCapas: qualityCapaPlans,
+        notes: params.notes,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityAuditInFirestore(updated);
+        if (!saved) throw new Error('Failed to save audit execution updates in Firestore.');
+      }
+
+      setClinicalQualityAuditsRaw((prev) =>
+        prev.map((a) => (a.id === updated.id ? updated : a))
+      );
+      await logAction(
+        'UPDATE_QUALITY_AUDIT_EXECUTION',
+        'clinicalQualityIndicators',
+        `Updated checklist/findings for ${updated.auditCode}.`,
+        actor.name,
+        { targetId: updated.id }
+      );
+      return updated;
+    };
+
+  const submitClinicalQualityAuditForReview: DataContextType['submitClinicalQualityAuditForReview'] =
+    async (params) => {
+      assertOnlineForLiveWrite('submit quality audit for review');
+      const actor = buildClinicalQualityActor();
+      const existing = clinicalQualityAuditsRaw.find((a) => a.id === params.auditId);
+      if (!existing) throw new Error('Quality audit not found.');
+      if (!actor || !canActorEditAuditRecord(actor, existing)) {
+        await logAccessDenied('clinicalQualityIndicators', 'submit_audit', params.auditId);
+        throw new Error('Unauthorized to submit this quality audit.');
+      }
+
+      const reviewerStaff = params.reviewerUid
+        ? staff.find((s) => s.uid === params.reviewerUid || s.id === params.reviewerUid)
+        : undefined;
+
+      const updated = submitAuditForReviewHelper({
+        actor,
+        audit: existing,
+        reviewerUid: reviewerStaff?.uid || reviewerStaff?.id || params.reviewerUid,
+        reviewerName: reviewerStaff?.name,
+        reviewerRole: reviewerStaff?.role,
+        notes: params.notes,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityAuditInFirestore(updated);
+        if (!saved) throw new Error('Failed to submit quality audit in Firestore.');
+      }
+
+      setClinicalQualityAuditsRaw((prev) =>
+        prev.map((a) => (a.id === updated.id ? updated : a))
+      );
+
+      await createNotification(
+        createClinicalQualityNotification({
+          type: 'cqi_audit_review_requested',
+          recordId: updated.id,
+          referenceCode: updated.auditCode,
+          branchId: updated.branchId,
+          department: updated.department,
+          recipientUid: updated.reviewerUid,
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: actor.uid,
+          details: updated.auditType,
+        })
+      ).catch(() => {});
+
+      await logAction(
+        'SUBMIT_QUALITY_AUDIT_REVIEW',
+        'clinicalQualityIndicators',
+        `Submitted ${updated.auditCode} for independent review.`,
+        actor.name,
+        { targetId: updated.id }
+      );
+      return updated;
+    };
+
+  const reviewClinicalQualityAudit: DataContextType['reviewClinicalQualityAudit'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('review quality audit');
+    const actor = buildClinicalQualityActor();
+    const existing = clinicalQualityAuditsRaw.find((a) => a.id === params.auditId);
+    if (!existing) throw new Error('Quality audit not found.');
+    if (!actor || !canActorReviewAudit(actor, existing)) {
+      await logAccessDenied('clinicalQualityIndicators', 'review_audit', params.auditId);
+      throw new Error(
+        'Only an independent Admin or Doctor (different from the auditor) can review this audit.'
+      );
+    }
+
+    const updated = reviewQualityAuditHelper({
+      actor,
+      audit: existing,
+      decision: params.decision,
+      reviewerComments: params.reviewerComments,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const saved = await saveClinicalQualityAuditInFirestore(updated);
+      if (!saved) throw new Error('Failed to save audit review in Firestore.');
+    }
+
+    setClinicalQualityAuditsRaw((prev) =>
+      prev.map((a) => (a.id === updated.id ? updated : a))
+    );
+    await logAction(
+      'REVIEW_QUALITY_AUDIT',
+      'clinicalQualityIndicators',
+      `Recorded independent review (${params.decision}) on ${updated.auditCode}.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const approveClinicalQualityAudit: DataContextType['approveClinicalQualityAudit'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('approve quality audit');
+    const actor = buildClinicalQualityActor();
+    const existing = clinicalQualityAuditsRaw.find((a) => a.id === params.auditId);
+    if (!existing) throw new Error('Quality audit not found.');
+    if (
+      !actor ||
+      !canActorApproveOrCloseAudit(actor, existing) ||
+      !canPerform('clinicalQualityIndicators', 'approve')
+    ) {
+      await logAccessDenied('clinicalQualityIndicators', 'approve_audit', params.auditId);
+      throw new Error('Unauthorized to approve this quality audit.');
+    }
+
+    const updated = approveQualityAuditHelper({
+      actor,
+      audit: existing,
+      approvalNotes: params.approvalNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const saved = await saveClinicalQualityAuditInFirestore(updated);
+      if (!saved) throw new Error('Failed to approve quality audit in Firestore.');
+    }
+
+    setClinicalQualityAuditsRaw((prev) =>
+      prev.map((a) => (a.id === updated.id ? updated : a))
+    );
+
+    await createNotification(
+      createClinicalQualityNotification({
+        type: 'cqi_audit_approved',
+        recordId: updated.id,
+        referenceCode: updated.auditCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientUid: updated.auditorUid,
+        recipientRoles: ['Admin', 'Doctor'],
+        createdByUid: actor.uid,
+        details: 'Approved',
+      })
+    ).catch(() => {});
+
+    await logAction(
+      'APPROVE_QUALITY_AUDIT',
+      'clinicalQualityIndicators',
+      `Approved quality audit ${updated.auditCode}.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const closeClinicalQualityAudit: DataContextType['closeClinicalQualityAudit'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('close quality audit');
+    const actor = buildClinicalQualityActor();
+    const existing = clinicalQualityAuditsRaw.find((a) => a.id === params.auditId);
+    if (!existing) throw new Error('Quality audit not found.');
+    if (
+      !actor ||
+      !canActorApproveOrCloseAudit(actor, existing) ||
+      !canPerform('clinicalQualityIndicators', 'approve')
+    ) {
+      await logAccessDenied('clinicalQualityIndicators', 'close_audit', params.auditId);
+      throw new Error('Unauthorized to close this quality audit.');
+    }
+
+    const updated = closeQualityAuditHelper({
+      actor,
+      audit: existing,
+      closureNotes: params.closureNotes,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const saved = await saveClinicalQualityAuditInFirestore(updated);
+      if (!saved) throw new Error('Failed to close quality audit in Firestore.');
+    }
+
+    setClinicalQualityAuditsRaw((prev) =>
+      prev.map((a) => (a.id === updated.id ? updated : a))
+    );
+
+    await createNotification(
+      createClinicalQualityNotification({
+        type: 'cqi_audit_approved',
+        recordId: updated.id,
+        referenceCode: updated.auditCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientUid: updated.auditorUid,
+        recipientRoles: ['Admin', 'Doctor'],
+        createdByUid: actor.uid,
+        details: 'Closed & Immutable',
+      })
+    ).catch(() => {});
+
+    await logAction(
+      'CLOSE_QUALITY_AUDIT',
+      'clinicalQualityIndicators',
+      `Closed quality audit ${updated.auditCode} and locked record immutably.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const createClinicalQualityImprovementPlan: DataContextType['createClinicalQualityImprovementPlan'] =
+    async (params) => {
+      assertOnlineForLiveWrite('create PDSA improvement plan');
+      const actor = buildClinicalQualityActor();
+      if (
+        !actor ||
+        !canActorCreateImprovementPlan(actor) ||
+        !canPerform('clinicalQualityIndicators', 'create')
+      ) {
+        await logAccessDenied('clinicalQualityIndicators', 'create_pdsa_plan');
+        throw new Error('Unauthorized to create continuous improvement plans.');
+      }
+
+      const respStaff = staff.find(
+        (s) => s.uid === params.responsibleUid || s.id === params.responsibleUid
+      );
+      if (!respStaff) throw new Error('Assigned responsible staff member not found.');
+
+      const linkedAudit = params.linkedAuditId
+        ? clinicalQualityAuditsRaw.find((a) => a.id === params.linkedAuditId)
+        : undefined;
+      const linkedIndicator = params.linkedIndicatorId
+        ? clinicalQualityIndicatorDefsRaw.find((d) => d.id === params.linkedIndicatorId)
+        : undefined;
+
+      const created = createImprovementPlanHelper({
+        actor,
+        title: params.title,
+        sourceType: params.sourceType,
+        linkedAuditId: linkedAudit?.id || params.linkedAuditId,
+        linkedAuditCode: linkedAudit?.auditCode,
+        linkedFindingId: params.linkedFindingId,
+        linkedIndicatorId: linkedIndicator?.id || params.linkedIndicatorId,
+        linkedIndicatorCode: linkedIndicator?.indicatorCode,
+        linkedIndicatorName: linkedIndicator?.name,
+        branchId: params.branchId,
+        department: params.department,
+        identifiedOpportunity: params.identifiedOpportunity,
+        objective: params.objective,
+        plannedAction: params.plannedAction,
+        responsibleUid: respStaff.uid || respStaff.id,
+        responsibleName: respStaff.name,
+        responsibleRole: respStaff.role,
+        dueDate: params.dueDate,
+        successMeasurement: params.successMeasurement,
+        planStageNotes: params.planStageNotes,
+        existingCount: clinicalQualityPlansRaw.length,
+      });
+
+      let updatedAuditToSync: ClinicalQualityAuditRecord | undefined;
+      if (linkedAudit && linkedAudit.status !== 'Closed' && !linkedAudit.immutableClosed) {
+        updatedAuditToSync = {
+          ...linkedAudit,
+          linkedImprovementPlanIds: Array.from(
+            new Set([...linkedAudit.linkedImprovementPlanIds, created.id])
+          ),
+          findings: linkedAudit.findings.map((f) =>
+            f.id === params.linkedFindingId
+              ? {
+                  ...f,
+                  linkedImprovementPlanId: created.id,
+                  linkedImprovementPlanCode: created.planCode,
+                }
+              : f
+          ),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityPlanInFirestore(created);
+        if (!saved) throw new Error('Failed to save PDSA improvement plan in Firestore.');
+        if (updatedAuditToSync) {
+          await saveClinicalQualityAuditInFirestore(updatedAuditToSync).catch(() => {});
+        }
+      }
+
+      setClinicalQualityPlansRaw((prev) => [created, ...prev]);
+      if (updatedAuditToSync) {
+        setClinicalQualityAuditsRaw((prev) =>
+          prev.map((a) => (a.id === updatedAuditToSync!.id ? updatedAuditToSync! : a))
+        );
+      }
+
+      await createNotification(
+        createClinicalQualityNotification({
+          type: 'cqi_improvement_plan_assigned',
+          recordId: created.id,
+          referenceCode: created.planCode,
+          branchId: created.branchId,
+          department: created.department,
+          recipientUid: created.responsibleUid,
+          recipientRoles: ['Admin', 'Doctor', created.responsibleRole],
+          createdByUid: actor.uid,
+          details: `Due ${created.dueDate}`,
+        })
+      ).catch(() => {});
+
+      await logAction(
+        'CREATE_PDSA_IMPROVEMENT_PLAN',
+        'clinicalQualityIndicators',
+        `Created PDSA Improvement Plan ${created.planCode} (${created.sourceType}) assigned to ${created.responsibleName}.`,
+        actor.name,
+        { targetId: created.id }
+      );
+      return created;
+    };
+
+  const advanceClinicalQualityPlanStage: DataContextType['advanceClinicalQualityPlanStage'] =
+    async (params) => {
+      assertOnlineForLiveWrite('advance PDSA improvement stage');
+      const actor = buildClinicalQualityActor();
+      const existing = clinicalQualityPlansRaw.find((p) => p.id === params.planId);
+      if (!existing) throw new Error('Improvement plan not found.');
+      if (!actor || !canActorUpdateImprovementPlan(actor, existing)) {
+        await logAccessDenied('clinicalQualityIndicators', 'advance_pdsa', params.planId);
+        throw new Error('Unauthorized to advance PDSA stage on this improvement plan.');
+      }
+
+      const updated = advancePdsaStageHelper({
+        actor,
+        plan: existing,
+        nextStage: params.nextStage,
+        stageNotes: params.stageNotes,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityPlanInFirestore(updated);
+        if (!saved) throw new Error('Failed to update PDSA stage in Firestore.');
+      }
+
+      setClinicalQualityPlansRaw((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
+      await logAction(
+        'ADVANCE_PDSA_STAGE',
+        'clinicalQualityIndicators',
+        `Moved ${updated.planCode} to human-assessed ${updated.pdsaStage} stage.`,
+        actor.name,
+        { targetId: updated.id }
+      );
+      return updated;
+    };
+
+  const addClinicalQualityPlanProgress: DataContextType['addClinicalQualityPlanProgress'] =
+    async (params) => {
+      assertOnlineForLiveWrite('log improvement plan progress');
+      const actor = buildClinicalQualityActor();
+      const existing = clinicalQualityPlansRaw.find((p) => p.id === params.planId);
+      if (!existing) throw new Error('Improvement plan not found.');
+      if (!actor || !canActorUpdateImprovementPlan(actor, existing)) {
+        await logAccessDenied('clinicalQualityIndicators', 'progress_pdsa', params.planId);
+        throw new Error('Unauthorized to log progress on this improvement plan.');
+      }
+
+      const updated = addImprovementProgressHelper({
+        actor,
+        plan: existing,
+        progressPct: params.progressPct,
+        summary: params.summary,
+        evidenceStorageKeys: params.evidenceStorageKeys,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityPlanInFirestore(updated);
+        if (!saved) throw new Error('Failed to save progress update in Firestore.');
+      }
+
+      setClinicalQualityPlansRaw((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
+      await logAction(
+        'LOG_PDSA_PROGRESS',
+        'clinicalQualityIndicators',
+        `Recorded ${params.progressPct}% progress update on ${updated.planCode}.`,
+        actor.name,
+        { targetId: updated.id }
+      );
+      return updated;
+    };
+
+  const amendClinicalQualityPlanVersion: DataContextType['amendClinicalQualityPlanVersion'] =
+    async (params) => {
+      assertOnlineForLiveWrite('amend improvement plan version');
+      const actor = buildClinicalQualityActor();
+      const existing = clinicalQualityPlansRaw.find((p) => p.id === params.planId);
+      if (!existing) throw new Error('Improvement plan not found.');
+      if (!actor || !canActorCreateImprovementPlan(actor)) {
+        await logAccessDenied('clinicalQualityIndicators', 'amend_pdsa', params.planId);
+        throw new Error('Unauthorized to amend improvement plan version.');
+      }
+
+      const respStaff = params.responsibleUid
+        ? staff.find((s) => s.uid === params.responsibleUid || s.id === params.responsibleUid)
+        : undefined;
+
+      const updated = amendImprovementPlanHelper({
+        actor,
+        plan: existing,
+        amendmentReason: params.amendmentReason,
+        title: params.title,
+        identifiedOpportunity: params.identifiedOpportunity,
+        objective: params.objective,
+        plannedAction: params.plannedAction,
+        dueDate: params.dueDate,
+        successMeasurement: params.successMeasurement,
+        responsibleUid: respStaff?.uid || respStaff?.id,
+        responsibleName: respStaff?.name,
+        responsibleRole: respStaff?.role,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityPlanInFirestore(updated);
+        if (!saved) throw new Error('Failed to save plan amendment in Firestore.');
+      }
+
+      setClinicalQualityPlansRaw((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
+      await logAction(
+        'AMEND_PDSA_PLAN_VERSION',
+        'clinicalQualityIndicators',
+        `Amended ${updated.planCode} to v${updated.versionNumber}: ${params.amendmentReason}`,
+        actor.name,
+        { targetId: updated.id }
+      );
+      return updated;
+    };
+
+  const verifyAndCloseClinicalQualityPlan: DataContextType['verifyAndCloseClinicalQualityPlan'] =
+    async (params) => {
+      assertOnlineForLiveWrite('verify and close improvement plan');
+      const actor = buildClinicalQualityActor();
+      const existing = clinicalQualityPlansRaw.find((p) => p.id === params.planId);
+      if (!existing) throw new Error('Improvement plan not found.');
+      if (
+        !actor ||
+        !canActorVerifyOrCloseImprovementPlan(actor, existing) ||
+        !canPerform('clinicalQualityIndicators', 'approve')
+      ) {
+        await logAccessDenied('clinicalQualityIndicators', 'close_pdsa', params.planId);
+        throw new Error('Unauthorized to verify and close this improvement plan.');
+      }
+
+      const updated = verifyAndCloseImprovementPlanHelper({
+        actor,
+        plan: existing,
+        closureDecision: params.closureDecision,
+        verificationNotes: params.verificationNotes,
+        verificationEvidenceRefs: params.verificationEvidenceRefs,
+        closureNotes: params.closureNotes,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const saved = await saveClinicalQualityPlanInFirestore(updated);
+        if (!saved) throw new Error('Failed to close improvement plan in Firestore.');
+      }
+
+      setClinicalQualityPlansRaw((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
+
+      await createNotification(
+        createClinicalQualityNotification({
+          type: 'cqi_improvement_closed',
+          recordId: updated.id,
+          referenceCode: updated.planCode,
+          branchId: updated.branchId,
+          department: updated.department,
+          recipientUid: updated.responsibleUid,
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: actor.uid,
+          details: params.closureDecision,
+        })
+      ).catch(() => {});
+
+      await logAction(
+        'VERIFY_AND_CLOSE_PDSA_PLAN',
+        'clinicalQualityIndicators',
+        `Verified and closed ${updated.planCode} (${params.closureDecision}).`,
+        actor.name,
+        { targetId: updated.id }
+      );
+      return updated;
+    };
+
+  const dispatchClinicalQualityOverdueReminders: DataContextType['dispatchClinicalQualityOverdueReminders'] =
+    async () => {
+      const actor = buildClinicalQualityActor();
+      if (!actor || !canRoleAccessClinicalQualityModule(actor) || actor.role === 'Accountant') {
+        return 0;
+      }
+      const todayIso = new Date().toISOString().slice(0, 10);
+      let dispatched = 0;
+
+      for (const plan of clinicalQualityImprovementPlans) {
+        if (isImprovementPlanOverdue(plan, todayIso)) {
+          await createNotification(
+            createClinicalQualityNotification({
+              type: 'cqi_improvement_overdue',
+              recordId: plan.id,
+              referenceCode: plan.planCode,
+              branchId: plan.branchId,
+              department: plan.department,
+              recipientUid: plan.responsibleUid,
+              recipientRoles: ['Admin', 'Doctor', plan.responsibleRole],
+              createdByUid: actor.uid,
+              details: `Due ${plan.dueDate}`,
+              dedupKey: `cqi_overdue__${plan.id}__${todayIso}`,
+            })
+          ).catch(() => {});
+          dispatched++;
+        } else if (isImprovementPlanDueSoon(plan, todayIso, 7)) {
+          await createNotification(
+            createClinicalQualityNotification({
+              type: 'cqi_improvement_due_soon',
+              recordId: plan.id,
+              referenceCode: plan.planCode,
+              branchId: plan.branchId,
+              department: plan.department,
+              recipientUid: plan.responsibleUid,
+              recipientRoles: ['Admin', 'Doctor', plan.responsibleRole],
+              createdByUid: actor.uid,
+              details: `Due ${plan.dueDate}`,
+              dedupKey: `cqi_due_soon__${plan.id}__${plan.dueDate}`,
+            })
+          ).catch(() => {});
+          dispatched++;
+        }
+      }
+
+      if (dispatched > 0) {
+        await logAction(
+          'DISPATCH_CQI_REMINDERS',
+          'clinicalQualityIndicators',
+          `Dispatched ${dispatched} deduplicated PDSA improvement due/overdue reminders.`,
+          actor.name
+        );
+      }
+      return dispatched;
+    };
+
+  const exportClinicalQualityIndicatorsCsv: DataContextType['exportClinicalQualityIndicatorsCsv'] =
+    async (results) => {
+      const actor = buildClinicalQualityActor();
+      if (
+        !actor ||
+        !canActorExportQualityReport(actor, 'indicators') ||
+        !canPerform('clinicalQualityIndicators', 'export')
+      ) {
+        await logAccessDenied('clinicalQualityIndicators', 'export_indicators');
+        throw new Error('Unauthorized to export clinical quality indicators CSV.');
+      }
+      const targetResults = results || clinicalQualityIndicators;
+      const csv = exportCqiIndicatorsCsvHelper({
+        actor,
+        results: targetResults,
+      });
+      await logAction(
+        'EXPORT_CQI_INDICATORS_CSV',
+        'clinicalQualityIndicators',
+        `Exported zero-PII clinical quality indicators CSV (${targetResults.length} rows).`,
+        actor.name
+      );
+      return csv;
+    };
+
+  const exportClinicalQualityAuditsCsv: DataContextType['exportClinicalQualityAuditsCsv'] =
+    async () => {
+      const actor = buildClinicalQualityActor();
+      if (
+        !actor ||
+        !canActorExportQualityReport(actor, 'audits') ||
+        !canPerform('clinicalQualityIndicators', 'export')
+      ) {
+        await logAccessDenied('clinicalQualityIndicators', 'export_audits');
+        throw new Error('Unauthorized to export clinical quality audit summary CSV.');
+      }
+      const csv = exportCqiAuditsCsvHelper({
+        actor,
+        audits: clinicalQualityAudits,
+      });
+      await logAction(
+        'EXPORT_CQI_AUDITS_CSV',
+        'clinicalQualityIndicators',
+        `Exported zero-PII quality audit summary CSV (${clinicalQualityAudits.length} rows).`,
+        actor.name
+      );
+      return csv;
+    };
+
+  const exportClinicalQualityPlansCsv: DataContextType['exportClinicalQualityPlansCsv'] =
+    async () => {
+      const actor = buildClinicalQualityActor();
+      if (
+        !actor ||
+        !canActorExportQualityReport(actor, 'plans') ||
+        !canPerform('clinicalQualityIndicators', 'export')
+      ) {
+        await logAccessDenied('clinicalQualityIndicators', 'export_plans');
+        throw new Error('Unauthorized to export continuous improvement plans CSV.');
+      }
+      const csv = exportCqiPlansCsvHelper({
+        actor,
+        plans: clinicalQualityImprovementPlans,
+      });
+      await logAction(
+        'EXPORT_CQI_PLANS_CSV',
+        'clinicalQualityIndicators',
+        `Exported zero-PII PDSA improvement plans CSV (${clinicalQualityImprovementPlans.length} rows).`,
+        actor.name
+      );
+      return csv;
+    };
+
+  // ============================================================================
+  // Phase 83: Clinical Governance, Medical Policy & Compliance Oversight
+  // ============================================================================
+
+  const createClinicalGovernancePolicy: DataContextType['createClinicalGovernancePolicy'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create clinical governance policy');
+    if (!currentUser || !canPerform('clinicalGovernance', 'create')) {
+      await logAccessDenied('clinicalGovernance', 'create_policy');
+      throw new Error('Access denied: Unauthorized to create clinical governance policies.');
+    }
+    const policyCode = generatePolicyCode(clinicalGovernancePoliciesRaw.length);
+    const nowIso = new Date().toISOString();
+    const newPolicy: ClinicalGovernancePolicyRecord = {
+      id: `pol-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      policyCode,
+      title: params.title.trim(),
+      category: params.category,
+      purpose: params.purpose.trim(),
+      scope: params.scope.trim(),
+      policyOwnerUid: currentUser.uid || currentUser.id,
+      policyOwnerName: currentUser.name,
+      department: params.department || currentUser.department || 'Clinical Governance',
+      applicableBranches: params.applicableBranches || ['all'],
+      content: params.content.trim(),
+      effectiveDate: params.effectiveDate,
+      reviewDate: params.reviewDate,
+      status: 'Draft',
+      version: 1,
+      versionHistory: [
+        {
+          version: 1,
+          status: 'Draft',
+          content: params.content.trim(),
+          updatedByUid: currentUser.uid || currentUser.id,
+          updatedByName: currentUser.name,
+          updatedAt: nowIso,
+          changeNote: 'Initial draft created.',
+        },
+      ],
+      authorUid: currentUser.uid || currentUser.id,
+      authorName: currentUser.name,
+      branchId: currentUser.branchId || activeBranchId || 'branch-main',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await saveClinicalGovernancePolicyInFirestore(newPolicy);
+    setClinicalGovernancePoliciesRaw((prev) => [newPolicy, ...prev]);
+    await logAction(
+      'CREATE_CLINICAL_POLICY',
+      'clinicalGovernance',
+      `Created draft clinical governance policy ${policyCode}: "${newPolicy.title}".`,
+      currentUser.name,
+      { targetId: newPolicy.id }
+    );
+    return newPolicy;
+  };
+
+  const updateClinicalGovernancePolicy: DataContextType['updateClinicalGovernancePolicy'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update clinical governance policy');
+    if (!currentUser || !canPerform('clinicalGovernance', 'edit')) {
+      await logAccessDenied('clinicalGovernance', 'edit_policy');
+      throw new Error('Access denied: Unauthorized to edit clinical governance policies.');
+    }
+    const existing = clinicalGovernancePoliciesRaw.find((p) => p.id === params.policyId);
+    if (!existing) throw new Error('Policy not found.');
+
+    const nowIso = new Date().toISOString();
+    let newVersion = existing.version;
+    const history = [...existing.versionHistory];
+
+    if (params.content && params.content.trim() !== existing.content) {
+      newVersion += 1;
+      history.push({
+        version: newVersion,
+        status: params.status || existing.status,
+        content: params.content.trim(),
+        updatedByUid: currentUser.uid || currentUser.id,
+        updatedByName: currentUser.name,
+        updatedAt: nowIso,
+        changeNote: params.changeNote || `Version ${newVersion} updated.`,
+      });
+    }
+
+    const nextStatus = params.status || existing.status;
+
+    const updated: ClinicalGovernancePolicyRecord = {
+      ...existing,
+      title: params.title !== undefined ? params.title.trim() : existing.title,
+      purpose: params.purpose !== undefined ? params.purpose.trim() : existing.purpose,
+      scope: params.scope !== undefined ? params.scope.trim() : existing.scope,
+      content: params.content !== undefined ? params.content.trim() : existing.content,
+      reviewDate: params.reviewDate || existing.reviewDate,
+      version: newVersion,
+      versionHistory: history,
+      status: nextStatus,
+      updatedAt: nowIso,
+    };
+
+    if (nextStatus === 'Submitted for Review' && existing.status !== 'Submitted for Review') {
+      await createNotification(
+        createClinicalGovernanceNotification({
+          type: 'policy_review_request',
+          recordId: updated.id,
+          referenceCode: updated.policyCode,
+          branchId: updated.branchId,
+          department: updated.department,
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: currentUser.uid || currentUser.id,
+          details: `Policy "${updated.title}" submitted for clinical review.`,
+        })
+      );
+    }
+
+    await saveClinicalGovernancePolicyInFirestore(updated);
+    setClinicalGovernancePoliciesRaw((prev) =>
+      prev.map((p) => (p.id === updated.id ? updated : p))
+    );
+    await logAction(
+      'UPDATE_CLINICAL_POLICY',
+      'clinicalGovernance',
+      `Updated clinical policy ${updated.policyCode} (v${updated.version}, status: ${updated.status}).`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const approveOrRejectClinicalGovernancePolicy: DataContextType['approveOrRejectClinicalGovernancePolicy'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('approve or reject clinical governance policy');
+    if (!currentUser || !canPerform('clinicalGovernance', 'approve')) {
+      await logAccessDenied('clinicalGovernance', 'approve_policy');
+      throw new Error('Access denied: Unauthorized to approve or reject clinical governance policies.');
+    }
+    const existing = clinicalGovernancePoliciesRaw.find((p) => p.id === params.policyId);
+    if (!existing) throw new Error('Policy not found.');
+
+    const nowIso = new Date().toISOString();
+    let updated: ClinicalGovernancePolicyRecord;
+
+    if (params.decision === 'Approve') {
+      if (existing.authorUid === (currentUser.uid || currentUser.id) && currentUser.role !== 'Admin') {
+        throw new Error('Separation of duties violation: Authors cannot approve their own medical policies.');
+      }
+      updated = {
+        ...existing,
+        status: 'Published',
+        approverUid: currentUser.uid || currentUser.id,
+        approverName: currentUser.name,
+        approvedAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      await createNotification(
+        createClinicalGovernanceNotification({
+          type: 'policy_published',
+          recordId: updated.id,
+          referenceCode: updated.policyCode,
+          branchId: updated.branchId,
+          department: updated.department,
+          recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+          createdByUid: currentUser.uid || currentUser.id,
+          details: `Policy "${updated.title}" approved and published for clinic-wide compliance.`,
+        })
+      );
+
+      const eligibleStaff = staff.filter((s) => s.status !== 'Inactive');
+      const newAcks: StaffPolicyAcknowledgementRecord[] = eligibleStaff.map((s) => ({
+        id: `ack-${Date.now()}-${s.id}`,
+        policyId: updated.id,
+        policyCode: updated.policyCode,
+        policyTitle: updated.title,
+        policyVersion: updated.version,
+        staffUid: s.uid || s.id,
+        staffName: s.name,
+        staffRole: s.role as StaffRole,
+        branchId: s.branchId || updated.branchId,
+        status: 'Pending',
+        reminderCount: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }));
+
+      for (const ack of newAcks) {
+        await saveStaffPolicyAcknowledgementInFirestore(ack);
+      }
+      setStaffPolicyAcknowledgementsRaw((prev) => [...newAcks, ...prev]);
+    } else if (params.decision === 'Reject') {
+      updated = {
+        ...existing,
+        status: 'Rejected',
+        rejectedReason: params.reason || 'Rejected during clinical governance review.',
+        updatedAt: nowIso,
+      };
+    } else {
+      updated = {
+        ...existing,
+        status: 'Archived',
+        archivedReason: params.reason || 'Archived by clinical governance administration.',
+        updatedAt: nowIso,
+      };
+    }
+
+    await saveClinicalGovernancePolicyInFirestore(updated);
+    setClinicalGovernancePoliciesRaw((prev) =>
+      prev.map((p) => (p.id === updated.id ? updated : p))
+    );
+    await logAction(
+      'DECISION_CLINICAL_POLICY',
+      'clinicalGovernance',
+      `Clinical policy ${updated.policyCode} decision: ${params.decision}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const createGovernanceCommittee: DataContextType['createGovernanceCommittee'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create governance committee');
+    if (!currentUser || !canPerform('clinicalGovernance', 'manage')) {
+      await logAccessDenied('clinicalGovernance', 'create_committee');
+      throw new Error('Access denied: Unauthorized to configure governance committees.');
+    }
+    const committeeCode = generateCommitteeCode(governanceCommitteesRaw.length);
+    const nowIso = new Date().toISOString();
+    const newCommittee: GovernanceCommitteeRecord = {
+      id: `com-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      committeeCode,
+      name: params.name.trim(),
+      purpose: params.purpose.trim(),
+      chairpersonUid: params.chairpersonUid,
+      chairpersonName: params.chairpersonName,
+      members: params.members,
+      meetingSchedule: params.meetingSchedule.trim(),
+      active: true,
+      branchId: params.branchId || currentUser.branchId || activeBranchId || 'branch-main',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await saveGovernanceCommitteeInFirestore(newCommittee);
+    setGovernanceCommitteesRaw((prev) => [newCommittee, ...prev]);
+    await logAction(
+      'CREATE_GOVERNANCE_COMMITTEE',
+      'clinicalGovernance',
+      `Registered governance committee ${committeeCode}: "${newCommittee.name}".`,
+      currentUser.name,
+      { targetId: newCommittee.id }
+    );
+    return newCommittee;
+  };
+
+  const createCommitteeMeeting: DataContextType['createCommitteeMeeting'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create committee meeting record');
+    if (!currentUser || !canPerform('clinicalGovernance', 'create')) {
+      await logAccessDenied('clinicalGovernance', 'create_meeting');
+      throw new Error('Access denied: Unauthorized to record committee meetings.');
+    }
+    const nowIso = new Date().toISOString();
+    const newMeeting: CommitteeMeetingRecord = {
+      id: `meet-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      committeeId: params.committeeId,
+      committeeName: params.committeeName,
+      meetingDate: params.meetingDate,
+      agendaItems: params.agendaItems,
+      decisions: params.decisions,
+      minutes: params.minutes.trim(),
+      branchId: params.branchId || currentUser.branchId || activeBranchId || 'branch-main',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await saveCommitteeMeetingInFirestore(newMeeting);
+    setCommitteeMeetingsRaw((prev) => [newMeeting, ...prev]);
+    await logAction(
+      'RECORD_COMMITTEE_MEETING',
+      'clinicalGovernance',
+      `Recorded meeting for committee "${newMeeting.committeeName}" on ${newMeeting.meetingDate}.`,
+      currentUser.name,
+      { targetId: newMeeting.id }
+    );
+    return newMeeting;
+  };
+
+  const createInternalComplianceReview: DataContextType['createInternalComplianceReview'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create internal compliance review');
+    if (!currentUser || !canPerform('clinicalGovernance', 'create')) {
+      await logAccessDenied('clinicalGovernance', 'create_compliance_review');
+      throw new Error('Access denied: Unauthorized to initiate internal compliance reviews.');
+    }
+    const reviewCode = generateComplianceReviewCode(internalComplianceReviewsRaw.length);
+    const nowIso = new Date().toISOString();
+    const newReview: InternalComplianceReviewRecord = {
+      id: `icr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      reviewCode,
+      scope: params.scope.trim(),
+      linkedPolicyId: params.linkedPolicyId,
+      linkedPolicyTitle: params.linkedPolicyTitle,
+      branchId: params.branchId,
+      department: params.department,
+      reviewerUid: currentUser.uid || currentUser.id,
+      reviewerName: currentUser.name,
+      reviewerRole: currentUser.role,
+      checklist: params.checklist,
+      evidenceReferences: params.evidenceReferences,
+      findings: params.findings.trim(),
+      linkedCapaId: params.linkedCapaId,
+      outcome: params.outcome,
+      approvalStatus: params.approvalStatus || 'Draft',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await saveInternalComplianceReviewInFirestore(newReview);
+    setInternalComplianceReviewsRaw((prev) => [newReview, ...prev]);
+    await logAction(
+      'CREATE_COMPLIANCE_REVIEW',
+      'clinicalGovernance',
+      `Initiated compliance review ${reviewCode}: "${newReview.scope}" (${newReview.outcome}).`,
+      currentUser.name,
+      { targetId: newReview.id }
+    );
+    return newReview;
+  };
+
+  const updateInternalComplianceReview: DataContextType['updateInternalComplianceReview'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update internal compliance review');
+    if (!currentUser || !canPerform('clinicalGovernance', 'edit')) {
+      await logAccessDenied('clinicalGovernance', 'edit_compliance_review');
+      throw new Error('Access denied: Unauthorized to edit compliance reviews.');
+    }
+    const existing = internalComplianceReviewsRaw.find((r) => r.id === params.reviewId);
+    if (!existing) throw new Error('Compliance review record not found.');
+
+    const nowIso = new Date().toISOString();
+    let approvalStatus = params.approvalStatus || existing.approvalStatus;
+    let approvedByUid = existing.approvedByUid;
+    let approvedByName = existing.approvedByName;
+    let approvedAt = existing.approvedAt;
+
+    if (params.approvalDecision === 'Approve') {
+      if (!canPerform('clinicalGovernance', 'approve')) {
+        await logAccessDenied('clinicalGovernance', 'approve_compliance_review');
+        throw new Error('Access denied: Unauthorized to approve compliance reviews.');
+      }
+      approvalStatus = 'Approved';
+      approvedByUid = currentUser.uid || currentUser.id;
+      approvedByName = currentUser.name;
+      approvedAt = nowIso;
+    } else if (params.approvalDecision === 'Close') {
+      if (!canPerform('clinicalGovernance', 'approve')) {
+        await logAccessDenied('clinicalGovernance', 'close_compliance_review');
+        throw new Error('Access denied: Unauthorized to close compliance reviews.');
+      }
+      approvalStatus = 'Closed';
+    }
+
+    const updated: InternalComplianceReviewRecord = {
+      ...existing,
+      checklist: params.checklist || existing.checklist,
+      findings: params.findings !== undefined ? params.findings.trim() : existing.findings,
+      outcome: params.outcome || existing.outcome,
+      approvalStatus,
+      approvedByUid,
+      approvedByName,
+      approvedAt,
+      updatedAt: nowIso,
+    };
+
+    await saveInternalComplianceReviewInFirestore(updated);
+    setInternalComplianceReviewsRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    await logAction(
+      'UPDATE_COMPLIANCE_REVIEW',
+      'clinicalGovernance',
+      `Updated compliance review ${updated.reviewCode} (status: ${updated.approvalStatus}, outcome: ${updated.outcome}).`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const acknowledgeStaffPolicy: DataContextType['acknowledgeStaffPolicy'] = async (policyId) => {
+    assertOnlineForLiveWrite('acknowledge staff policy');
+    if (!currentUser) throw new Error('Sign-in required to acknowledge policy.');
+
+    const staffUid = currentUser.uid || currentUser.id;
+    const nowIso = new Date().toISOString();
+    const existing = staffPolicyAcknowledgementsRaw.find(
+      (a) => a.policyId === policyId && a.staffUid === staffUid
+    );
+
+    let ackRecord: StaffPolicyAcknowledgementRecord;
+    if (existing) {
+      ackRecord = {
+        ...existing,
+        status: 'Acknowledged',
+        acknowledgedAt: nowIso,
+        updatedAt: nowIso,
+      };
+    } else {
+      const pol = clinicalGovernancePoliciesRaw.find((p) => p.id === policyId);
+      ackRecord = {
+        id: `ack-${Date.now()}-${staffUid}`,
+        policyId,
+        policyCode: pol?.policyCode || 'POL-UNKNOWN',
+        policyTitle: pol?.title || 'Clinical Policy',
+        policyVersion: pol?.version || 1,
+        staffUid,
+        staffName: currentUser.name,
+        staffRole: currentUser.role,
+        branchId: currentUser.branchId || activeBranchId || 'branch-main',
+        status: 'Acknowledged',
+        acknowledgedAt: nowIso,
+        reminderCount: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+    }
+
+    await saveStaffPolicyAcknowledgementInFirestore(ackRecord);
+    setStaffPolicyAcknowledgementsRaw((prev) => [
+      ackRecord,
+      ...prev.filter((a) => a.id !== ackRecord.id),
+    ]);
+    await logAction(
+      'ACKNOWLEDGE_CLINICAL_POLICY',
+      'clinicalGovernance',
+      `Staff member ${currentUser.name} acknowledged policy ${ackRecord.policyCode} (v${ackRecord.policyVersion}).`,
+      currentUser.name,
+      { targetId: ackRecord.id }
+    );
+    return ackRecord;
+  };
+
+  const dispatchStaffPolicyAcknowledgementReminders: DataContextType['dispatchStaffPolicyAcknowledgementReminders'] = async (
+    policyId
+  ) => {
+    if (!currentUser || !canPerform('clinicalGovernance', 'edit')) {
+      await logAccessDenied('clinicalGovernance', 'dispatch_reminders');
+      throw new Error('Access denied: Unauthorized to dispatch policy acknowledgement reminders.');
+    }
+
+    const pendingAcks = staffPolicyAcknowledgementsRaw.filter(
+      (a) => a.policyId === policyId && a.status === 'Pending'
+    );
+    const nowIso = new Date().toISOString();
+    let count = 0;
+
+    for (const ack of pendingAcks) {
+      await createNotification(
+        createClinicalGovernanceNotification({
+          type: 'policy_acknowledgement_request',
+          recordId: ack.policyId,
+          referenceCode: ack.policyCode,
+          branchId: ack.branchId,
+          recipientUid: ack.staffUid,
+          createdByUid: currentUser.uid || currentUser.id,
+          details: `Reminder to review and acknowledge policy "${ack.policyTitle}".`,
+          dedupKey: `ack_reminder_${ack.id}_${nowIso.split('T')[0]}`,
+        })
+      );
+      const updatedAck: StaffPolicyAcknowledgementRecord = {
+        ...ack,
+        reminderCount: ack.reminderCount + 1,
+        reminderLastSentAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await saveStaffPolicyAcknowledgementInFirestore(updatedAck);
+      setStaffPolicyAcknowledgementsRaw((prev) =>
+        prev.map((a) => (a.id === updatedAck.id ? updatedAck : a))
+      );
+      count += 1;
+    }
+
+    if (count > 0) {
+      await logAction(
+        'DISPATCH_POLICY_REMINDERS',
+        'clinicalGovernance',
+        `Dispatched ${count} policy acknowledgement reminder(s) for ${policyId}.`,
+        currentUser.name
+      );
+    }
+    return count;
+  };
+
+  const createGovernanceAction: DataContextType['createGovernanceAction'] = async (params) => {
+    assertOnlineForLiveWrite('create governance action');
+    if (!currentUser || !canPerform('clinicalGovernance', 'create')) {
+      await logAccessDenied('clinicalGovernance', 'create_action');
+      throw new Error('Access denied: Unauthorized to create governance actions.');
+    }
+    const actionCode = generateGovernanceActionCode(governanceActionsRaw.length);
+    const nowIso = new Date().toISOString();
+    const newAction: GovernanceActionRecord = {
+      id: `gac-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      actionCode,
+      title: params.title.trim(),
+      description: params.description.trim(),
+      category: params.category || 'General',
+      priority: params.priority,
+      dueDate: params.dueDate,
+      assignedStaffUid: params.assignedStaffUid,
+      assignedStaffName: params.assignedStaffName,
+      assignedStaffRole: params.assignedStaffRole,
+      branchId: params.branchId,
+      status: 'Pending',
+      progressUpdates: [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await saveGovernanceActionInFirestore(newAction);
+    setGovernanceActionsRaw((prev) => [newAction, ...prev]);
+
+    await createNotification(
+      createClinicalGovernanceNotification({
+        type: 'committee_action_assigned',
+        recordId: newAction.id,
+        referenceCode: newAction.actionCode,
+        branchId: newAction.branchId,
+        recipientUid: newAction.assignedStaffUid,
+        createdByUid: currentUser.uid || currentUser.id,
+        details: `Assigned action: "${newAction.title}" (Due: ${newAction.dueDate}).`,
+      })
+    );
+
+    await logAction(
+      'CREATE_GOVERNANCE_ACTION',
+      'clinicalGovernance',
+      `Assigned governance action ${actionCode} to ${newAction.assignedStaffName} (Due: ${newAction.dueDate}).`,
+      currentUser.name,
+      { targetId: newAction.id }
+    );
+    return newAction;
+  };
+
+  const updateGovernanceActionProgress: DataContextType['updateGovernanceActionProgress'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update governance action progress');
+    if (!currentUser || !canPerform('clinicalGovernance', 'edit')) {
+      await logAccessDenied('clinicalGovernance', 'edit_action');
+      throw new Error('Access denied: Unauthorized to update governance action progress.');
+    }
+    const existing = governanceActionsRaw.find((a) => a.id === params.actionId);
+    if (!existing) throw new Error('Governance action not found.');
+
+    const nowIso = new Date().toISOString();
+    const newUpdate: GovernanceActionProgressUpdate = {
+      id: `gpu-${Date.now()}`,
+      timestamp: nowIso,
+      authorUid: currentUser.uid || currentUser.id,
+      authorName: currentUser.name,
+      updateText: params.updateText.trim(),
+    };
+
+    const nextStatus = params.status || existing.status;
+
+    const updated: GovernanceActionRecord = {
+      ...existing,
+      status: nextStatus,
+      progressUpdates: [...existing.progressUpdates, newUpdate],
+      evidenceReferences: params.evidenceReferences !== undefined ? params.evidenceReferences.trim() : existing.evidenceReferences,
+      updatedAt: nowIso,
+    };
+
+    await saveGovernanceActionInFirestore(updated);
+    setGovernanceActionsRaw((prev) =>
+      prev.map((a) => (a.id === updated.id ? updated : a))
+    );
+    await logAction(
+      'UPDATE_GOVERNANCE_ACTION',
+      'clinicalGovernance',
+      `Added progress note to action ${updated.actionCode} (Status: ${updated.status}).`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const verifyAndCloseGovernanceAction: DataContextType['verifyAndCloseGovernanceAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('verify and close governance action');
+    if (!currentUser || !canPerform('clinicalGovernance', 'approve')) {
+      await logAccessDenied('clinicalGovernance', 'verify_action');
+      throw new Error('Access denied: Unauthorized to verify and close governance actions.');
+    }
+    const existing = governanceActionsRaw.find((a) => a.id === params.actionId);
+    if (!existing) throw new Error('Governance action not found.');
+
+    const nowIso = new Date().toISOString();
+    const updated: GovernanceActionRecord = {
+      ...existing,
+      status: 'Verified & Closed',
+      verifiedByUid: currentUser.uid || currentUser.id,
+      verifiedByName: currentUser.name,
+      verifiedAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await saveGovernanceActionInFirestore(updated);
+    setGovernanceActionsRaw((prev) =>
+      prev.map((a) => (a.id === updated.id ? updated : a))
+    );
+    await logAction(
+      'VERIFY_GOVERNANCE_ACTION',
+      'clinicalGovernance',
+      `Verified and closed governance action ${updated.actionCode}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const exportClinicalGovernancePoliciesCsv: DataContextType['exportClinicalGovernancePoliciesCsv'] = async () => {
+    if (!currentUser || !canPerform('clinicalGovernance', 'export')) {
+      await logAccessDenied('clinicalGovernance', 'export_policies');
+      throw new Error('Access denied: Unauthorized to export clinical governance policies.');
+    }
+    exportPoliciesToCSV(clinicalGovernancePolicies);
+    await logAction(
+      'EXPORT_POLICIES_CSV',
+      'clinicalGovernance',
+      `Exported ${clinicalGovernancePolicies.length} clinical governance policies to CSV.`,
+      currentUser.name
+    );
+  };
+
+  const exportInternalComplianceReviewsCsv: DataContextType['exportInternalComplianceReviewsCsv'] = async () => {
+    if (!currentUser || !canPerform('clinicalGovernance', 'export')) {
+      await logAccessDenied('clinicalGovernance', 'export_compliance_reviews');
+      throw new Error('Access denied: Unauthorized to export internal compliance reviews.');
+    }
+    exportComplianceReviewsToCSV(internalComplianceReviews);
+    await logAction(
+      'EXPORT_COMPLIANCE_REVIEWS_CSV',
+      'clinicalGovernance',
+      `Exported ${internalComplianceReviews.length} compliance reviews to CSV.`,
+      currentUser.name
+    );
+  };
+
+  const exportGovernanceActionsCsv: DataContextType['exportGovernanceActionsCsv'] = async () => {
+    if (!currentUser || !canPerform('clinicalGovernance', 'export')) {
+      await logAccessDenied('clinicalGovernance', 'export_actions');
+      throw new Error('Access denied: Unauthorized to export governance actions.');
+    }
+    exportGovernanceActionsToCSV(governanceActions);
+    await logAction(
+      'EXPORT_GOVERNANCE_ACTIONS_CSV',
+      'clinicalGovernance',
+      `Exported ${governanceActions.length} governance actions to CSV.`,
+      currentUser.name
+    );
+  };
+
   const addConsultation = async (
     data: Omit<Consultation, 'id' | 'date'> & {
       idempotencyKey?: string;
@@ -35535,6 +38450,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPatientScopedReviewsRaw(scoped.chronicReviews);
           setPatientScopedMeasurementsRaw(scoped.selfMeasurements);
           setPatientScopedSafetyRaw(scoped.safetyNotices);
+          setPatientScopedSafetyAlertsRaw(scoped.safetyAlerts || []);
           setMyPatientPrivacyPreferencesState(
             scoped.privacyPreferences ||
               createDefaultPatientPrivacyPreferences({
@@ -42023,6 +44939,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const seq = existingPool.length + 1;
     const feedbackNumber = `FB-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
 
+    const resolvedConsentSnapshot = params.consentSnapshot || (
+      myPatientCommPreferences
+        ? {
+            communicationChannel: 'In-App Portal',
+            feedbackFollowUpConsent: Boolean(
+              myPatientCommPreferences.followUpReminders ||
+                myPatientCommPreferences.appointmentReminders
+            ),
+            recordedAt: new Date().toISOString(),
+          }
+        : undefined
+    );
+
     const { record, wasIdempotentHit, isCorrectionResubmission } = buildPatientFeedbackRecord({
       feedbackNumber,
       patient: myPatientRecord,
@@ -42033,6 +44962,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         params.branchId ||
         activeBranchId ||
         DEFAULT_BRANCH_ID,
+      department: params.department || appointment?.department,
+      relatedServiceArea: params.relatedServiceArea,
+      feedbackType:
+        params.feedbackType ||
+        (params.linkedComplaintId ? 'grievance_resolution' : 'post_visit'),
+      anonymous: params.anonymous,
+      feedbackRequestId: params.feedbackRequestId,
+      linkedComplaintId: params.linkedComplaintId,
+      consentSnapshot: resolvedConsentSnapshot,
       appointment,
       invoice,
       aspectRatings: params.aspectRatings,
@@ -42047,9 +44985,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return record;
     }
 
+    let linkedUpdatedComplaint: PatientComplaintRecord | null = null;
+    if (params.linkedComplaintId) {
+      const portalMatch = patientScopedComplaints.find((c) => c.id === params.linkedComplaintId);
+      const staffMatch = patientComplaints.find((c) => c.id === params.linkedComplaintId);
+      const baseComplaint: PatientComplaintRecord | undefined =
+        staffMatch || (portalMatch ? { ...portalMatch, internalNotes: [] } : undefined);
+      if (!baseComplaint) {
+        throw new Error('Linked grievance record was not found for post-resolution feedback.');
+      }
+      linkedUpdatedComplaint = linkPostResolutionSatisfactionHelper({
+        complaint: baseComplaint,
+        feedback: record,
+      });
+    }
+
     if (firebaseUser && !isDemoMode && !isDemoPatient) {
       const ok = await savePatientFeedbackInFirestore(record, isCorrectionResubmission);
       if (!ok) throw new Error('Failed to save feedback in Firestore.');
+      if (linkedUpdatedComplaint) {
+        await updatePatientComplaintInFirestore(linkedUpdatedComplaint.id, {
+          postResolutionFeedbackId: linkedUpdatedComplaint.postResolutionFeedbackId,
+          postResolutionSatisfactionRating:
+            linkedUpdatedComplaint.postResolutionSatisfactionRating,
+          updatedAt: linkedUpdatedComplaint.updatedAt,
+        }).catch(() => {});
+      }
     }
 
     setPatientFeedback((prev) => {
@@ -42063,25 +45024,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (idx >= 0) return prev.map((f) => (f.id === clean.id ? clean : f));
       return [clean, ...prev];
     });
+    if (linkedUpdatedComplaint) {
+      const synced = linkedUpdatedComplaint;
+      const portalSynced = sanitizeComplaintForPatient(synced);
+      setPatientComplaints((prev) => prev.map((c) => (c.id === synced.id ? synced : c)));
+      setPatientScopedComplaintsRaw((prev) =>
+        prev.map((c) => (c.id === portalSynced.id ? portalSynced : c))
+      );
+    }
 
     await logPatientQualityAudit({
       action: isCorrectionResubmission ? 'FEEDBACK_CORRECTED' : 'FEEDBACK_SUBMITTED',
-      details: `Patient submitted service feedback ${record.feedbackNumber} (${record.overallRating}/${record.ratingScaleMax}) for branch ${record.branchId}.`,
+      details: `Patient submitted ${record.anonymous ? 'anonymous ' : ''}service feedback ${record.feedbackNumber} (${record.overallRating}/${record.ratingScaleMax}) for branch ${record.branchId}.`,
       targetId: record.id,
       patientUid,
-      patientName: myPatientRecord.name,
-      metadata: { branchId: record.branchId },
+      patientName: record.anonymous ? 'Anonymous Patient' : myPatientRecord.name,
+      metadata: { branchId: record.branchId, anonymous: Boolean(record.anonymous) },
     });
 
-    createNotification({
-      recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
-      title: isCorrectionResubmission ? 'Updated Patient Feedback' : 'New Patient Feedback',
-      message: `Service feedback ${record.feedbackNumber} (${record.overallRating}/${record.ratingScaleMax}) received.`,
-      type: 'feedback_submitted',
-      category: 'service_quality',
-      relatedRecordId: record.id,
-      dedupKey: `fb-${record.id}-${record.updatedAt}`,
-    }).catch(() => {});
+    createNotification(
+      createServiceQualityNotification({
+        type: 'feedback_submitted',
+        recordId: record.id,
+        referenceCode: record.feedbackNumber,
+        branchId: record.branchId,
+        department: record.department,
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+        details: `${record.overallRating}/${record.ratingScaleMax}`,
+        dedupKey: `fb-${record.id}-${record.updatedAt}`,
+      })
+    ).catch(() => {});
 
     return record;
   };
@@ -42189,12 +45161,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       patient: myPatientRecord,
       patientUid,
       branchId: matchedApt?.branchId || params.branchId || activeBranchId || DEFAULT_BRANCH_ID,
+      department: params.department || matchedApt?.department,
       category,
       description: params.description,
       priority: params.priority,
       relatedServiceType: params.relatedServiceType,
       relatedAppointmentId: params.relatedAppointmentId,
       relatedReferenceId: params.relatedReferenceId,
+      confidential: params.confidential,
+      sensitivityLevel: params.sensitivityLevel,
       policies: complaintEscalationPolicies,
       config: feedbackConfig,
       existingComplaints: existingPool,
@@ -42216,38 +45191,121 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     await logPatientQualityAudit({
       action: 'COMPLAINT_SUBMITTED',
-      details: `Patient submitted complaint ${record.complaintNumber} (${record.categoryName}, ${record.priority}).`,
+      details: `Patient submitted grievance ${record.complaintNumber} (${record.categoryName}, ${record.priority}${isComplaintConfidential(record) ? ', Confidential' : ''}).`,
       targetId: record.id,
       patientUid,
-      patientName: myPatientRecord.name,
-      metadata: { branchId: record.branchId, categoryId: record.categoryId },
+      patientName: isComplaintConfidential(record) ? 'Confidential Case' : myPatientRecord.name,
+      metadata: { branchId: record.branchId, categoryId: record.categoryId, confidential: Boolean(record.confidential) },
     });
 
-    // Notify staff
-    createNotification({
-      recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
-      title: `New Complaint (${record.priority})`,
-      message: `Complaint ${record.complaintNumber} submitted under ${record.categoryName}.`,
-      type: 'complaint_submitted',
-      category: 'service_quality',
-      relatedRecordId: record.id,
-      dedupKey: `cmp-sub-staff-${record.id}`,
-    }).catch(() => {});
+    const isConf = isComplaintConfidential(record);
+    const staffRoles: StaffRole[] = isConf
+      ? record.sensitivityLevel === 'Clinical' || record.sensitivityLevel === 'Privacy'
+        ? ['Admin', 'Doctor']
+        : ['Admin']
+      : record.relatedServiceType === 'Billing'
+      ? ['Admin', 'Receptionist', 'Accountant']
+      : record.relatedServiceType === 'Pharmacy'
+      ? ['Admin', 'Receptionist', 'Pharmacist']
+      : ['Admin', 'Doctor', 'Receptionist'];
+
+    createNotification(
+      createServiceQualityNotification({
+        type: 'complaint_submitted',
+        recordId: record.id,
+        referenceCode: record.complaintNumber,
+        branchId: record.branchId,
+        department: record.department,
+        confidential: isConf,
+        recipientRoles: staffRoles,
+        details: `${record.categoryName} (${record.priority})`,
+        dedupKey: `cmp-sub-staff-${record.id}`,
+      })
+    ).catch(() => {});
 
     // Consent-gated confirmation notification for patient
-    createNotification({
-      recipientUid: patientUid,
-      recipientPatientId: myPatientRecord.id,
-      recipientRoles: [],
-      title: 'Complaint Registered',
-      message: `Your complaint ${record.complaintNumber} (${record.categoryName}) has been logged for review.`,
-      type: 'complaint_submitted',
-      category: 'service_quality',
-      relatedRecordId: record.id,
-      dedupKey: `cmp-sub-pat-${record.id}`,
-    }).catch(() => {});
+    createNotification(
+      createServiceQualityNotification({
+        type: 'complaint_submitted',
+        recordId: record.id,
+        referenceCode: record.complaintNumber,
+        branchId: record.branchId,
+        confidential: isConf,
+        recipientUid: patientUid,
+        recipientPatientId: myPatientRecord.id,
+        dedupKey: `cmp-sub-pat-${record.id}`,
+      })
+    ).catch(() => {});
 
     return portalView;
+  };
+
+  const createStaffLoggedGrievance: DataContextType['createStaffLoggedGrievance'] = async (params) => {
+    assertOnlineForLiveWrite('log grievance on behalf of patient');
+    const actor = buildQualityStaffActor();
+    const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+    if (!pat) throw new Error('Patient profile not found.');
+    const category = complaintCategories.find((c) => c.id === params.categoryId);
+    if (!category) throw new Error('Selected grievance category not found.');
+
+    const seq = patientComplaints.length + 1;
+    const complaintNumber = `CMP-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
+
+    const { record, wasIdempotentHit } = buildStaffLoggedGrievanceRecord({
+      complaintNumber,
+      staffActor: actor,
+      patient: pat,
+      branchId: params.branchId || pat.branchId || activeBranchId || DEFAULT_BRANCH_ID,
+      department: params.department,
+      category,
+      description: params.description,
+      priority: params.priority,
+      relatedServiceType: params.relatedServiceType,
+      relatedAppointmentId: params.relatedAppointmentId,
+      relatedReferenceId: params.relatedReferenceId,
+      submissionChannel: params.submissionChannel,
+      confidential: params.confidential,
+      sensitivityLevel: params.sensitivityLevel,
+      policies: complaintEscalationPolicies,
+      config: feedbackConfig,
+      existingComplaints: patientComplaints,
+      idempotencyKey: params.idempotencyKey,
+    });
+
+    if (wasIdempotentHit) return record;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await createPatientComplaintInFirestore(record);
+      if (!ok) throw new Error('Failed to create grievance in Firestore.');
+    }
+
+    setPatientComplaints((prev) => [record, ...prev]);
+    setPatientScopedComplaintsRaw((prev) => [sanitizeComplaintForPatient(record), ...prev]);
+
+    await logAction(
+      'GRIEVANCE_LOGGED_BY_STAFF',
+      'ServiceQuality',
+      `Logged ${record.submissionChannel} grievance ${record.complaintNumber} (${record.categoryName}, ${record.priority}).`,
+      actor.name,
+      { targetId: record.id }
+    );
+
+    const isConf = isComplaintConfidential(record);
+    createNotification(
+      createServiceQualityNotification({
+        type: 'complaint_submitted',
+        recordId: record.id,
+        referenceCode: record.complaintNumber,
+        branchId: record.branchId,
+        department: record.department,
+        confidential: isConf,
+        recipientRoles: isConf ? ['Admin', 'Doctor'] : ['Admin', 'Doctor', 'Receptionist'],
+        createdByUid: actor.uid,
+        dedupKey: `cmp-stafflog-${record.id}`,
+      })
+    ).catch(() => {});
+
+    return record;
   };
 
   const assignPatientComplaint: DataContextType['assignPatientComplaint'] = async ({
@@ -42352,6 +45410,65 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return updated;
   };
 
+  const acknowledgePatientComplaint: DataContextType['acknowledgePatientComplaint'] = async ({
+    complaintId,
+    patientVisibleMessage,
+  }) => {
+    assertOnlineForLiveWrite('acknowledge grievance');
+    const actor = buildQualityStaffActor();
+    const existing = patientComplaints.find((c) => c.id === complaintId);
+    if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+
+    const updated = acknowledgeGrievanceHelper({
+      complaint: existing,
+      staffActor: actor,
+      patientVisibleMessage,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientComplaintInFirestore(updated.id, {
+        status: updated.status,
+        acknowledgedAt: updated.acknowledgedAt,
+        acknowledgedByUid: updated.acknowledgedByUid,
+        acknowledgedByName: updated.acknowledgedByName,
+        patientResponses: updated.patientResponses,
+        statusHistory: updated.statusHistory,
+        updatedAt: updated.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to acknowledge grievance in Firestore.');
+    }
+
+    setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setPatientScopedComplaintsRaw((prev) =>
+      prev.map((c) => (c.id === updated.id ? sanitizeComplaintForPatient(updated) : c))
+    );
+
+    await logAction(
+      'GRIEVANCE_ACKNOWLEDGED',
+      'ServiceQuality',
+      `Acknowledged grievance ${updated.complaintNumber}.`,
+      actor.name,
+      { targetId: updated.id }
+    );
+
+    if (updated.patientUid && !updated.patientUid.startsWith('offline-')) {
+      createNotification(
+        createServiceQualityNotification({
+          type: 'grievance_acknowledged',
+          recordId: updated.id,
+          referenceCode: updated.complaintNumber,
+          branchId: updated.branchId,
+          confidential: isComplaintConfidential(updated),
+          recipientUid: updated.patientUid,
+          recipientPatientId: updated.patientId,
+          createdByUid: actor.uid,
+          dedupKey: `cmp-ack-${updated.id}`,
+        })
+      ).catch(() => {});
+    }
+    return updated;
+  };
+
   const transitionComplaintStatus: DataContextType['transitionComplaintStatus'] = async ({
     complaintId,
     nextStatus,
@@ -42374,11 +45491,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (firebaseUser && !isDemoMode) {
       const ok = await updatePatientComplaintInFirestore(updated.id, {
         status: updated.status,
+        acknowledgedAt: updated.acknowledgedAt,
+        acknowledgedByUid: updated.acknowledgedByUid,
+        acknowledgedByName: updated.acknowledgedByName,
+        proposedResolutionSummary: updated.proposedResolutionSummary,
+        proposedAt: updated.proposedAt,
+        proposedByUid: updated.proposedByUid,
+        proposedByName: updated.proposedByName,
         resolutionSummary: updated.resolutionSummary,
         resolvedAt: updated.resolvedAt,
         resolvedByUid: updated.resolvedByUid,
         resolvedByName: updated.resolvedByName,
         closedAt: updated.closedAt,
+        currentResolutionVersion: updated.currentResolutionVersion,
+        resolutionVersions: updated.resolutionVersions,
         patientResponses: updated.patientResponses,
         statusHistory: updated.statusHistory,
         updatedAt: updated.updatedAt,
@@ -42394,7 +45520,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const auditAction =
       nextStatus === 'Resolved'
         ? 'COMPLAINT_RESOLVED'
-        : nextStatus === 'Waiting for Patient'
+        : nextStatus === 'Closed'
+        ? 'GRIEVANCE_CLOSED'
+        : nextStatus === 'Resolution Proposed'
+        ? 'GRIEVANCE_RESOLUTION_PROPOSED'
+        : nextStatus === 'Waiting for Patient' || nextStatus === 'Additional Information Required'
         ? 'COMPLAINT_CLARIFICATION_REQUESTED'
         : 'COMPLAINT_STATUS_UPDATED';
 
@@ -42409,34 +45539,270 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const notifType =
       nextStatus === 'Resolved'
         ? 'complaint_resolved'
-        : nextStatus === 'Waiting for Patient'
+        : nextStatus === 'Closed'
+        ? 'grievance_closed'
+        : nextStatus === 'Resolution Proposed'
+        ? 'grievance_resolution_proposed'
+        : nextStatus === 'Waiting for Patient' || nextStatus === 'Additional Information Required'
         ? 'complaint_clarification_requested'
         : 'complaint_status_updated';
 
-    createNotification({
-      recipientUid: updated.patientUid,
-      recipientPatientId: updated.patientId,
-      recipientRoles: [],
-      title:
-        nextStatus === 'Resolved'
-          ? 'Complaint Resolved'
-          : nextStatus === 'Waiting for Patient'
-          ? 'Clarification Requested on Complaint'
-          : `Complaint Status: ${nextStatus}`,
-      message:
-        nextStatus === 'Resolved'
-          ? `Your complaint ${updated.complaintNumber} has been marked Resolved. View the summary in your Patient Portal.`
-          : nextStatus === 'Waiting for Patient'
-          ? `Clinic team requested clarification on complaint ${updated.complaintNumber}. Reply in your Patient Portal.`
-          : `Complaint ${updated.complaintNumber} status updated to ${nextStatus}.`,
-      type: notifType,
-      category: 'service_quality',
-      relatedRecordId: updated.id,
-      dedupKey: `cmp-st-${updated.id}-${nextStatus}-${updated.updatedAt}`,
-    }).catch(() => {});
+    if (updated.patientUid && !updated.patientUid.startsWith('offline-')) {
+      createNotification(
+        createServiceQualityNotification({
+          type: notifType,
+          recordId: updated.id,
+          referenceCode: updated.complaintNumber,
+          branchId: updated.branchId,
+          confidential: isComplaintConfidential(updated),
+          recipientUid: updated.patientUid,
+          recipientPatientId: updated.patientId,
+          createdByUid: actor.uid,
+          dedupKey: `cmp-st-${updated.id}-${nextStatus}-${updated.updatedAt}`,
+        })
+      ).catch(() => {});
+    }
 
     return updated;
   };
+
+  const proposeOrAmendGrievanceResolution: DataContextType['proposeOrAmendGrievanceResolution'] =
+    async ({ complaintId, mode, summary, correctiveActionsSummary }) => {
+      assertOnlineForLiveWrite('record grievance resolution version');
+      const actor = buildQualityStaffActor();
+      const existing = patientComplaints.find((c) => c.id === complaintId);
+      if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+
+      const updated = proposeOrAmendGrievanceResolutionHelper({
+        complaint: existing,
+        staffActor: actor,
+        mode,
+        summary,
+        correctiveActionsSummary,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const ok = await updatePatientComplaintInFirestore(updated.id, {
+          status: updated.status,
+          proposedResolutionSummary: updated.proposedResolutionSummary,
+          proposedAt: updated.proposedAt,
+          proposedByUid: updated.proposedByUid,
+          proposedByName: updated.proposedByName,
+          resolutionSummary: updated.resolutionSummary,
+          resolvedAt: updated.resolvedAt,
+          resolvedByUid: updated.resolvedByUid,
+          resolvedByName: updated.resolvedByName,
+          correctiveActionNotes: updated.correctiveActionNotes,
+          currentResolutionVersion: updated.currentResolutionVersion,
+          resolutionVersions: updated.resolutionVersions,
+          patientResponses: updated.patientResponses,
+          statusHistory: updated.statusHistory,
+          updatedAt: updated.updatedAt,
+        });
+        if (!ok) throw new Error('Failed to save resolution version in Firestore.');
+      }
+
+      setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setPatientScopedComplaintsRaw((prev) =>
+        prev.map((c) => (c.id === updated.id ? sanitizeComplaintForPatient(updated) : c))
+      );
+
+      await logAction(
+        mode === 'Finalized'
+          ? 'COMPLAINT_RESOLVED'
+          : mode === 'Amended'
+          ? 'GRIEVANCE_RESOLUTION_AMENDED'
+          : 'GRIEVANCE_RESOLUTION_PROPOSED',
+        'ServiceQuality',
+        `Recorded resolution v${updated.currentResolutionVersion} (${mode}) for ${updated.complaintNumber}.`,
+        actor.name,
+        { targetId: updated.id }
+      );
+
+      if (updated.patientUid && !updated.patientUid.startsWith('offline-')) {
+        createNotification(
+          createServiceQualityNotification({
+            type:
+              mode === 'Finalized'
+                ? 'complaint_resolved'
+                : 'grievance_resolution_proposed',
+            recordId: updated.id,
+            referenceCode: updated.complaintNumber,
+            branchId: updated.branchId,
+            confidential: isComplaintConfidential(updated),
+            recipientUid: updated.patientUid,
+            recipientPatientId: updated.patientId,
+            createdByUid: actor.uid,
+            dedupKey: `cmp-res-${updated.id}-v${updated.currentResolutionVersion}`,
+          })
+        ).catch(() => {});
+      }
+
+      return updated;
+    };
+
+  const updateGrievanceCorrectiveActions: DataContextType['updateGrievanceCorrectiveActions'] =
+    async ({ complaintId, correctiveActionNotes, linkedCapaRef }) => {
+      assertOnlineForLiveWrite('update grievance corrective action notes');
+      const actor = buildQualityStaffActor();
+      const existing = patientComplaints.find((c) => c.id === complaintId);
+      if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+
+      const updated = updateGrievanceCorrectiveActionsHelper({
+        complaint: existing,
+        staffActor: actor,
+        correctiveActionNotes,
+        linkedCapaRef,
+      });
+
+      if (firebaseUser && !isDemoMode) {
+        const ok = await updatePatientComplaintInFirestore(updated.id, {
+          correctiveActionNotes: updated.correctiveActionNotes,
+          linkedCapaRef: updated.linkedCapaRef,
+          statusHistory: updated.statusHistory,
+          updatedAt: updated.updatedAt,
+        });
+        if (!ok) throw new Error('Failed to save corrective action notes in Firestore.');
+      }
+
+      setPatientComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      await logAction(
+        'GRIEVANCE_CORRECTIVE_ACTION_UPDATED',
+        'ServiceQuality',
+        `Updated corrective actions for ${updated.complaintNumber}${updated.linkedCapaRef ? ` (CAPA ${updated.linkedCapaRef})` : ''}.`,
+        actor.name,
+        { targetId: updated.id }
+      );
+      return updated;
+    };
+
+  const createGrievanceRecoveryTask: DataContextType['createGrievanceRecoveryTask'] = async ({
+    complaintId,
+    assigneeStaffId,
+    dueDate,
+  }) => {
+    assertOnlineForLiveWrite('create service recovery CRM task');
+    const actor = buildQualityStaffActor();
+    const existing = patientComplaints.find((c) => c.id === complaintId);
+    if (!existing) throw new Error(`Complaint not found: ${complaintId}`);
+    const pat = patients.find((p) => p.id === existing.patientId);
+    if (!pat) throw new Error('Patient profile not found for grievance.');
+    const assignee = staff.find((s) => s.id === assigneeStaffId || s.uid === assigneeStaffId);
+    if (!assignee) throw new Error(`Staff member not found: ${assigneeStaffId}`);
+
+    const patPrefs = patientCommPreferencesList.find(
+      (p) => p.patientDocId === pat.id || p.patientUid === existing.patientUid
+    );
+    const patConsents = patientConsents.filter(
+      (c) => c.patientDocId === pat.id || c.patientUid === existing.patientUid
+    );
+
+    const taskCode = `CRM-REC-${new Date().getFullYear()}-${String(crmTasksRaw.length + 1).padStart(4, '0')}`;
+    const { task, updatedComplaint } = buildGrievanceRecoveryCrmTask({
+      complaint: existing,
+      patient: pat,
+      staffActor: actor,
+      assignee,
+      dueDate,
+      preferences: patPrefs,
+      consents: patConsents,
+      taskCode,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updatePatientComplaintInFirestore(updatedComplaint.id, {
+        linkedRecoveryTaskId: updatedComplaint.linkedRecoveryTaskId,
+        statusHistory: updatedComplaint.statusHistory,
+        updatedAt: updatedComplaint.updatedAt,
+      });
+      if (!ok) throw new Error('Failed to link recovery task in Firestore.');
+    }
+
+    setCrmTasksRaw((prev) => [task, ...prev]);
+    setPatientComplaints((prev) =>
+      prev.map((c) => (c.id === updatedComplaint.id ? updatedComplaint : c))
+    );
+
+    await logAction(
+      'GRIEVANCE_RECOVERY_TASK_CREATED',
+      'ServiceQuality',
+      `Created non-marketing CRM recovery task ${task.taskCode} for ${updatedComplaint.complaintNumber}.`,
+      actor.name,
+      { targetId: updatedComplaint.id }
+    );
+
+    createNotification(
+      createServiceQualityNotification({
+        type: 'grievance_recovery_task',
+        recordId: updatedComplaint.id,
+        referenceCode: updatedComplaint.complaintNumber,
+        branchId: updatedComplaint.branchId,
+        confidential: isComplaintConfidential(updatedComplaint),
+        recipientUid: task.assignedStaffUid,
+        createdByUid: actor.uid,
+        dedupKey: `cmp-rec-${updatedComplaint.id}-${task.id}`,
+      })
+    ).catch(() => {});
+
+    return { task, complaint: updatedComplaint };
+  };
+
+  const dispatchOverdueGrievanceReminders: DataContextType['dispatchOverdueGrievanceReminders'] =
+    async () => {
+      if (isPatientSession || !currentUser || !isAuthenticated) return 0;
+      const actor = buildQualityStaffActor();
+      const nowIso = new Date().toISOString();
+      const today = nowIso.slice(0, 10);
+      const overdue = findOverdueGrievances({
+        complaints: patientComplaints,
+        actor,
+        nowIso,
+      });
+      if (overdue.length === 0) return 0;
+
+      let sentCount = 0;
+      for (const cmp of overdue) {
+        if (cmp.reminderLastSentAt?.slice(0, 10) === today) continue;
+        const isConf = isComplaintConfidential(cmp);
+        await createNotification(
+          createServiceQualityNotification({
+            type: 'grievance_overdue_reminder',
+            recordId: cmp.id,
+            referenceCode: cmp.complaintNumber,
+            branchId: cmp.branchId,
+            department: cmp.department,
+            confidential: isConf,
+            recipientUid: cmp.assignedToUid,
+            recipientRoles: isConf ? ['Admin'] : ['Admin', 'Doctor', 'Receptionist'],
+            createdByUid: actor.uid,
+            dedupKey: `cmp-overdue-${cmp.id}-${today}`,
+          })
+        ).catch(() => {});
+
+        if (firebaseUser && !isDemoMode) {
+          await updatePatientComplaintInFirestore(cmp.id, {
+            reminderLastSentAt: nowIso,
+          }).catch(() => {});
+        }
+        sentCount++;
+      }
+
+      if (sentCount > 0) {
+        setPatientComplaints((prev) =>
+          prev.map((c) =>
+            overdue.some((o) => o.id === c.id) ? { ...c, reminderLastSentAt: nowIso } : c
+          )
+        );
+        await logAction(
+          'OVERDUE_GRIEVANCE_REMINDERS_DISPATCHED',
+          'ServiceQuality',
+          `Dispatched ${sentCount} deduplicated overdue grievance SLA reminder(s) for active review.`,
+          actor.name,
+          { targetId: overdue.map((o) => o.complaintNumber).join(',') }
+        );
+      }
+      return sentCount;
+    };
 
   const submitPatientComplaintClarification: DataContextType['submitPatientComplaintClarification'] =
     async ({ complaintId, message }) => {
@@ -46657,9 +50023,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         enableFeedbackCorrection,
         markFeedbackReviewed,
         submitPatientComplaint,
+        createStaffLoggedGrievance,
         assignPatientComplaint,
         addComplaintInternalNote,
+        acknowledgePatientComplaint,
         transitionComplaintStatus,
+        proposeOrAmendGrievanceResolution,
+        updateGrievanceCorrectiveActions,
+        createGrievanceRecoveryTask,
+        dispatchOverdueGrievanceReminders,
         submitPatientComplaintClarification,
         escalatePatientComplaint,
         reopenPatientComplaint,
@@ -47138,6 +50510,65 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         amendAcknowledgedHandoverAction,
         dispatchOverdueHandoverEscalations,
         exportScrubbedHandoversCsv,
+        patientSafetyAlerts,
+        patientSafetyAlertDashboard,
+        createPatientSafetyAlert,
+        submitPatientSafetyAlertForVerification,
+        verifyPatientSafetyAlert,
+        rejectPatientSafetyAlert,
+        acknowledgePatientSafetyAlertAction,
+        amendPatientSafetyAlert,
+        resolvePatientSafetyAlert,
+        archivePatientSafetyAlert,
+        recordPatientSafetyAlertPeriodicReview,
+        getPatientActiveSafetyAlerts,
+        getClinicalSafetyEncounterSummary,
+        dispatchSafetyAlertReviewReminders,
+        exportScrubbedPatientSafetyAlertsCsvReport,
+        clinicalQualityIndicatorDefs,
+        clinicalQualityIndicators,
+        computeClinicalQualityIndicatorsForFilter,
+        clinicalQualityAudits,
+        clinicalQualityImprovementPlans,
+        clinicalQualityDashboard,
+        createClinicalQualityIndicatorDef,
+        updateClinicalQualityIndicatorDef,
+        createClinicalQualityAudit,
+        updateClinicalQualityAuditExecution,
+        submitClinicalQualityAuditForReview,
+        reviewClinicalQualityAudit,
+        approveClinicalQualityAudit,
+        closeClinicalQualityAudit,
+        createClinicalQualityImprovementPlan,
+        advanceClinicalQualityPlanStage,
+        addClinicalQualityPlanProgress,
+        amendClinicalQualityPlanVersion,
+        verifyAndCloseClinicalQualityPlan,
+        dispatchClinicalQualityOverdueReminders,
+        exportClinicalQualityIndicatorsCsv,
+        exportClinicalQualityAuditsCsv,
+        exportClinicalQualityPlansCsv,
+        clinicalGovernancePolicies,
+        governanceCommittees,
+        committeeMeetings,
+        internalComplianceReviews,
+        staffPolicyAcknowledgements,
+        governanceActions,
+        createClinicalGovernancePolicy,
+        updateClinicalGovernancePolicy,
+        approveOrRejectClinicalGovernancePolicy,
+        createGovernanceCommittee,
+        createCommitteeMeeting,
+        createInternalComplianceReview,
+        updateInternalComplianceReview,
+        acknowledgeStaffPolicy,
+        dispatchStaffPolicyAcknowledgementReminders,
+        createGovernanceAction,
+        updateGovernanceActionProgress,
+        verifyAndCloseGovernanceAction,
+        exportClinicalGovernancePoliciesCsv,
+        exportInternalComplianceReviewsCsv,
+        exportGovernanceActionsCsv,
       }}
     >
       {children}

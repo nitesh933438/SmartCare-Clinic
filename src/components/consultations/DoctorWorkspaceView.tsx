@@ -10,6 +10,7 @@ import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { CLINICAL_TEMPLATE_CATEGORIES } from '../../lib/doctorWorkspace';
+import { PatientSafetyAlertBanner } from '../safety/PatientSafetyAlertBanner';
 import {
   Activity,
   AlertCircle,
@@ -518,6 +519,16 @@ export const DoctorWorkspaceView: React.FC<DoctorWorkspaceViewProps> = ({
                             {apt.time} · {apt.department} · {apt.type}
                             {apt.symptoms ? ` · Symptoms: ${apt.symptoms}` : ''}
                           </div>
+                          {isAwaitingOrActive && (
+                            <div className="mt-2">
+                              <PatientSafetyAlertBanner
+                                patientId={apt.patientId}
+                                encounterReference={apt.id}
+                                contextLabel="OPD Queue"
+                                compact
+                              />
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
@@ -613,6 +624,13 @@ export const DoctorWorkspaceView: React.FC<DoctorWorkspaceViewProps> = ({
                             {cons.rxRejection.reason}
                           </div>
                         )}
+
+                        <PatientSafetyAlertBanner
+                          patientId={cons.patientId}
+                          encounterReference={`RX-${cons.id.toUpperCase()}`}
+                          contextLabel="Draft Rx Review"
+                          compact
+                        />
 
                         <div className="space-y-1">
                           {cons.prescriptions.map((item, idx) => {
@@ -1063,6 +1081,14 @@ export const DoctorWorkspaceView: React.FC<DoctorWorkspaceViewProps> = ({
                         <div className="text-[11px] text-slate-500">
                           {item.consultationId ? `Ordering Consultation: #${item.consultationId}` : 'Direct Order'}
                           {item.recordedAt ? ` · Recorded: ${formatDate(item.recordedAt.slice(0, 10))}` : ''}
+                        </div>
+                        <div className="pt-1.5">
+                          <PatientSafetyAlertBanner
+                            patientId={item.patientId}
+                            encounterReference={item.orderNumber}
+                            contextLabel="Investigation Review"
+                            compact
+                          />
                         </div>
                       </div>
 

@@ -20,6 +20,8 @@ import {
   BookOpenCheck,
   ShieldAlert,
   ArrowLeftRight,
+  Siren,
+  Gauge,
 } from 'lucide-react';
 
 interface SearchModalProps {
@@ -34,7 +36,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   onNavigate,
 }) => {
   const { currentUser } = useAuth();
-  const { patients, medicines, invoices, appointments, diagnosticOrders, clinicalSafetyObservations, clinicalQaCases, workflowTasks, clinicalKnowledgeDocs, patientSafetyIncidents, clinicalHandovers, departments, staff, canPerform } = useData();
+  const { patients, medicines, invoices, appointments, diagnosticOrders, clinicalSafetyObservations, clinicalQaCases, workflowTasks, clinicalKnowledgeDocs, patientSafetyIncidents, clinicalHandovers, patientSafetyAlerts, clinicalQualityIndicatorDefs, clinicalQualityAudits, clinicalQualityImprovementPlans, departments, staff, canPerform } = useData();
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
 
@@ -233,6 +235,66 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           .slice(0, 3)
       : [];
 
+  const filteredSafetyAlerts =
+    query &&
+    canPerform('patientSafetyAlerts', 'view') &&
+    currentUser?.role !== 'Accountant'
+      ? patientSafetyAlerts
+          .filter(
+            (psa) =>
+              psa.alertReference.toLowerCase().includes(trimmed) ||
+              (psa.patientCode || '').toLowerCase().includes(trimmed) ||
+              psa.title.toLowerCase().includes(trimmed) ||
+              psa.category.toLowerCase().includes(trimmed) ||
+              psa.severity.toLowerCase().includes(trimmed) ||
+              (currentUser?.role !== 'Receptionist' &&
+                psa.patientName.toLowerCase().includes(trimmed))
+          )
+          .slice(0, 3)
+      : [];
+
+  const filteredCqiIndicators =
+    query && canPerform('clinicalQualityIndicators', 'view')
+      ? clinicalQualityIndicatorDefs
+          .filter(
+            (ind) =>
+              ind.indicatorCode.toLowerCase().includes(trimmed) ||
+              ind.name.toLowerCase().includes(trimmed) ||
+              ind.category.toLowerCase().includes(trimmed)
+          )
+          .slice(0, 3)
+      : [];
+
+  const filteredCqiAudits =
+    query &&
+    canPerform('clinicalQualityIndicators', 'view') &&
+    currentUser?.role !== 'Accountant'
+      ? clinicalQualityAudits
+          .filter(
+            (a) =>
+              a.auditCode.toLowerCase().includes(trimmed) ||
+              a.title.toLowerCase().includes(trimmed) ||
+              a.auditType.toLowerCase().includes(trimmed) ||
+              a.department.toLowerCase().includes(trimmed)
+          )
+          .slice(0, 3)
+      : [];
+
+  const filteredCqiPlans =
+    query &&
+    canPerform('clinicalQualityIndicators', 'view') &&
+    currentUser?.role !== 'Accountant'
+      ? clinicalQualityImprovementPlans
+          .filter(
+            (p) =>
+              p.planCode.toLowerCase().includes(trimmed) ||
+              p.title.toLowerCase().includes(trimmed) ||
+              p.pdsaStage.toLowerCase().includes(trimmed) ||
+              p.department.toLowerCase().includes(trimmed)
+          )
+          .slice(0, 3)
+      : [];
+
   const hasResults =
     filteredPatients.length > 0 ||
     filteredMedicines.length > 0 ||
@@ -244,7 +306,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     filteredTasks.length > 0 ||
     filteredKnowledgeDocs.length > 0 ||
     filteredSafetyIncidents.length > 0 ||
-    filteredHandovers.length > 0;
+    filteredHandovers.length > 0 ||
+    filteredSafetyAlerts.length > 0 ||
+    filteredCqiIndicators.length > 0 ||
+    filteredCqiAudits.length > 0 ||
+    filteredCqiPlans.length > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in">
@@ -645,6 +711,113 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {h.sourceDepartment} -&gt; {h.destinationDepartment} · {h.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Patient Safety Alerts & Clinical Warnings Section */}
+          {filteredSafetyAlerts.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Siren className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.patientSafetyAlerts} ({filteredSafetyAlerts.length})
+              </div>
+              <div className="space-y-1">
+                {filteredSafetyAlerts.map((psa) => (
+                  <button
+                    key={psa.id}
+                    onClick={() => {
+                      onNavigate('patientSafetyAlerts');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {psa.alertReference} · {psa.patientCode} · {psa.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {psa.category} · {psa.severity} · {psa.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {/* Clinical Quality Indicators, Audits & PDSA Plans (Zero PII) */}
+          {(filteredCqiIndicators.length > 0 ||
+            filteredCqiAudits.length > 0 ||
+            filteredCqiPlans.length > 0) && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Gauge className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.clinicalQualityIndicators} (
+                {filteredCqiIndicators.length + filteredCqiAudits.length + filteredCqiPlans.length})
+              </div>
+              <div className="space-y-1">
+                {filteredCqiIndicators.map((ind) => (
+                  <button
+                    key={ind.id}
+                    onClick={() => {
+                      onNavigate('clinicalQualityIndicators');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {ind.indicatorCode} · {ind.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {ind.category} · Target {ind.targetValue}
+                        {ind.unit === '%' ? '%' : ''}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
+                  </button>
+                ))}
+                {filteredCqiAudits.map((aud) => (
+                  <button
+                    key={aud.id}
+                    onClick={() => {
+                      onNavigate('clinicalQualityIndicators');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {aud.auditCode} · {aud.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {aud.auditType} · {aud.department} · {aud.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
+                  </button>
+                ))}
+                {filteredCqiPlans.map((plan) => (
+                  <button
+                    key={plan.id}
+                    onClick={() => {
+                      onNavigate('clinicalQualityIndicators');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {plan.planCode} · {plan.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        PDSA: {plan.pdsaStage} · Due {plan.dueDate} · {plan.status}
                       </div>
                     </div>
                     <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />

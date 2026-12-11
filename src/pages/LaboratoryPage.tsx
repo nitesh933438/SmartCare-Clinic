@@ -35,6 +35,7 @@ import {
 } from '../lib/laboratory';
 import { canStaffAccessBranch, DEFAULT_BRANCH_ID } from '../lib/branchIsolation';
 import { DiagnosticReportPrintModal } from '../components/laboratory/DiagnosticReportPrintModal';
+import { PatientSafetyAlertBanner } from '../components/safety/PatientSafetyAlertBanner';
 import {
   FlaskConical,
   Search,
@@ -830,6 +831,14 @@ export const LaboratoryPage: React.FC = () => {
                         {getBranchName(ord.performingBranchId)}
                         {ord.crossBranchAuthorized ? ' · Cross-Branch Authorized' : ''} ·{' '}
                         {formatDateTime(ord.createdAt)}
+                      </div>
+                      <div className="mt-2">
+                        <PatientSafetyAlertBanner
+                          patientId={ord.patientId}
+                          encounterReference={ord.orderNumber}
+                          contextLabel="Lab Order"
+                          compact
+                        />
                       </div>
                     </div>
 
@@ -2256,6 +2265,13 @@ export const LaboratoryPage: React.FC = () => {
               }}
               className="space-y-3 max-h-[70vh] overflow-y-auto pr-1"
             >
+              <PatientSafetyAlertBanner
+                patientId={processTargetSample.patientId}
+                encounterReference={processTargetSample.orderNumber}
+                contextLabel="Lab Bench Processing"
+                compact
+              />
+
               {processSafetyCheck?.blocked && (
                 <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 flex items-start gap-2">
                   <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />

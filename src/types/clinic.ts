@@ -1182,7 +1182,10 @@ export type ClinicModuleId =
   | 'clinicalKnowledgeBase'
   | 'patientSafetyIncidents'
   | 'clinicalHandovers'
-  | 'patientSafetyAlerts';
+  | 'patientSafetyAlerts'
+  | 'clinicalQualityIndicators'
+  | 'clinicalGovernance'
+  | 'staffTraining';
 
 export type PermissionAction =
   | 'view'
@@ -1392,6 +1395,22 @@ export type NotificationType =
   | 'complaint_clarification_submitted'
   | 'complaint_resolved'
   | 'complaint_reopened'
+  | 'policy_review_request'
+  | 'policy_published'
+  | 'policy_acknowledgement_request'
+  | 'committee_action_assigned'
+  | 'governance_action_overdue'
+  | 'training_assigned'
+  | 'training_session_upcoming'
+  | 'training_overdue_warning'
+  | 'competency_assessment_scheduled'
+  | 'competency_reassessment_due'
+  | 'training_certificate_renewal_due'
+  | 'grievance_acknowledged'
+  | 'grievance_resolution_proposed'
+  | 'grievance_overdue_reminder'
+  | 'grievance_recovery_task'
+  | 'grievance_closed'
   | 'certificate_pending_approval'
   | 'certificate_approved'
   | 'certificate_issued'
@@ -1575,7 +1594,15 @@ export type NotificationType =
   | 'psa_alert_verified'
   | 'psa_review_due'
   | 'psa_review_overdue'
-  | 'psa_reviewer_assigned';
+  | 'psa_reviewer_assigned'
+  | 'cqi_target_missed'
+  | 'cqi_audit_assigned'
+  | 'cqi_audit_review_requested'
+  | 'cqi_audit_approved'
+  | 'cqi_improvement_plan_assigned'
+  | 'cqi_improvement_due_soon'
+  | 'cqi_improvement_overdue'
+  | 'cqi_improvement_closed';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1612,7 +1639,10 @@ export type NotificationCategory =
   | 'knowledge_base'
   | 'patient_safety_incidents'
   | 'clinical_handovers'
-  | 'patient_safety_alerts';
+  | 'patient_safety_alerts'
+  | 'clinical_quality_indicators'
+  | 'clinical_governance'
+  | 'staff_training';
 
 export interface AppNotification {
   id: string;
@@ -3439,8 +3469,15 @@ export type FeedbackExperienceAspect =
   | 'appointment_experience'
   | 'waiting_time'
   | 'reception_service'
+  | 'doctor_consultation_experience'
   | 'pharmacy_service'
+  | 'laboratory_radiology_experience'
   | 'overall_experience';
+
+export type FeedbackSubmissionType =
+  | 'post_visit'
+  | 'service_specific'
+  | 'grievance_resolution';
 
 export type FeedbackSubmissionStatus =
   | 'Submitted'
@@ -3453,6 +3490,7 @@ export interface FeedbackConfig {
   ratingScaleMin: number;
   ratingScaleMax: number;
   allowOptionalComments: boolean;
+  allowAnonymousFeedback?: boolean;
   maxCommentLength: number;
   throttleWindowMinutes: number;
   maxSubmissionsPerWindow: number;
@@ -3462,6 +3500,12 @@ export interface FeedbackConfig {
   updatedByName?: string;
 }
 
+export interface FeedbackConsentSnapshot {
+  communicationChannel?: string;
+  feedbackFollowUpConsent?: boolean;
+  recordedAt?: string;
+}
+
 export interface PatientFeedbackRecord {
   id: string;
   feedbackNumber: string;
@@ -3469,12 +3513,19 @@ export interface PatientFeedbackRecord {
   patientUid: string;
   patientCode?: string;
   branchId: string;
+  department?: string;
+  relatedServiceArea?: string;
+  feedbackType?: FeedbackSubmissionType;
+  anonymous?: boolean;
+  feedbackRequestId?: string;
+  linkedComplaintId?: string;
   appointmentId?: string;
   invoiceId?: string;
   ratingScaleMax: number;
   overallRating: number;
   aspectRatings: Partial<Record<FeedbackExperienceAspect, number>>;
   comments?: string;
+  consentSnapshot?: FeedbackConsentSnapshot;
   submissionDate: string; // YYYY-MM-DD
   status: FeedbackSubmissionStatus;
   correctionEnabled?: boolean;
@@ -3489,10 +3540,13 @@ export interface PatientFeedbackRecord {
 
 export type ComplaintStatus =
   | 'Submitted'
+  | 'Acknowledged'
   | 'Under Review'
+  | 'Additional Information Required'
   | 'Assigned'
   | 'In Progress'
   | 'Waiting for Patient'
+  | 'Resolution Proposed'
   | 'Resolved'
   | 'Closed'
   | 'Reopened';
@@ -3502,10 +3556,47 @@ export type ComplaintPriority = 'Low' | 'Medium' | 'High' | 'Urgent';
 export type ComplaintRelatedServiceType =
   | 'Appointment'
   | 'Reception'
+  | 'Consultation'
   | 'Pharmacy'
   | 'Billing'
   | 'Laboratory'
+  | 'Radiology'
   | 'General';
+
+export type GrievanceSubmissionChannel =
+  | 'Patient Portal'
+  | 'Front Desk / Walk-In'
+  | 'Phone Desk'
+  | 'Staff Assisted';
+
+export type GrievanceSensitivityLevel =
+  | 'Standard'
+  | 'Clinical'
+  | 'Privacy'
+  | 'Staff-Related';
+
+export interface GrievanceOriginalSubmissionSnapshot {
+  description: string;
+  categoryId: string;
+  categoryName: string;
+  relatedServiceType?: ComplaintRelatedServiceType;
+  department?: string;
+  submissionChannel: GrievanceSubmissionChannel;
+  confidential: boolean;
+  sensitivityLevel: GrievanceSensitivityLevel;
+  capturedAt: string;
+}
+
+export interface GrievanceResolutionVersion {
+  version: number;
+  status: 'Proposed' | 'Finalized' | 'Amended';
+  summary: string;
+  correctiveActionsSummary?: string;
+  authoredByUid: string;
+  authoredByName: string;
+  authoredByRole: StaffRole;
+  createdAt: string;
+}
 
 export interface ComplaintCategoryConfig {
   id: string;
@@ -3580,6 +3671,7 @@ export interface PatientComplaintRecord {
   patientUid: string;
   patientCode?: string;
   branchId: string;
+  department?: string;
   categoryId: string;
   categoryName: string;
   description: string;
@@ -3587,8 +3679,18 @@ export interface PatientComplaintRecord {
   relatedAppointmentId?: string;
   relatedReferenceId?: string;
   submissionDate: string; // YYYY-MM-DD
+  submissionChannel?: GrievanceSubmissionChannel;
+  submittedByRole?: StaffRole | 'Patient';
+  submittedByUid?: string;
+  submittedByName?: string;
+  confidential?: boolean;
+  sensitivityLevel?: GrievanceSensitivityLevel;
   priority: ComplaintPriority;
   status: ComplaintStatus;
+  acknowledgementDueAt?: string;
+  acknowledgedAt?: string;
+  acknowledgedByUid?: string;
+  acknowledgedByName?: string;
   slaDueAt?: string;
   assignedToUid?: string;
   assignedToName?: string;
@@ -3598,11 +3700,24 @@ export interface PatientComplaintRecord {
   escalatedAt?: string;
   escalatedReason?: string;
   escalatedByUid?: string;
+  proposedResolutionSummary?: string;
+  proposedAt?: string;
+  proposedByUid?: string;
+  proposedByName?: string;
   resolutionSummary?: string;
   resolvedAt?: string;
   resolvedByUid?: string;
   resolvedByName?: string;
   closedAt?: string;
+  currentResolutionVersion?: number;
+  resolutionVersions?: GrievanceResolutionVersion[];
+  correctiveActionNotes?: string;
+  linkedCapaRef?: string;
+  linkedRecoveryTaskId?: string;
+  postResolutionFeedbackId?: string;
+  postResolutionSatisfactionRating?: number;
+  reminderLastSentAt?: string;
+  originalSubmissionSnapshot?: GrievanceOriginalSubmissionSnapshot;
   reopenCount: number;
   retentionUntil?: string;
   internalNotes: ComplaintInternalNote[];
@@ -3615,7 +3730,18 @@ export interface PatientComplaintRecord {
 
 export type PatientComplaintPortalView = Omit<
   PatientComplaintRecord,
-  'internalNotes' | 'assignedToUid' | 'escalatedByUid' | 'resolvedByUid' | 'idempotencyKey'
+  | 'internalNotes'
+  | 'assignedToUid'
+  | 'escalatedByUid'
+  | 'resolvedByUid'
+  | 'proposedByUid'
+  | 'acknowledgedByUid'
+  | 'submittedByUid'
+  | 'linkedRecoveryTaskId'
+  | 'linkedCapaRef'
+  | 'correctiveActionNotes'
+  | 'reminderLastSentAt'
+  | 'idempotencyKey'
 >;
 
 // --- Phase 43: Medical Certificates & Clinical Document Issuance Management ---
@@ -10442,7 +10568,9 @@ export interface CrmEngagementTask {
   linkedAppointmentId?: string;
   linkedFollowUpId?: string;
   linkedFeedbackId?: string;
+  linkedComplaintId?: string;
   linkedCampaignId?: string;
+  isNonMarketingServiceRecovery?: boolean;
   idempotencyKey?: string;
   createdAt: string;
   updatedAt: string;
@@ -11797,6 +11925,731 @@ export interface PatientSafetyAlertDashboardSummary {
     count: number;
   }>;
 }
+
+// ============================================================================
+// PHASE 81: CLINICAL QUALITY INDICATORS, AUDITS & CONTINUOUS IMPROVEMENT
+// ============================================================================
+
+export type ClinicalQualityIndicatorKey =
+  | 'patient_identification_compliance'
+  | 'clinical_documentation_completeness'
+  | 'prescription_review_compliance'
+  | 'allergy_documentation_completeness'
+  | 'follow_up_completion_rates'
+  | 'investigation_result_review_completion'
+  | 'patient_handover_acknowledgement_rates'
+  | 'infection_prevention_checklist_compliance'
+  | 'patient_feedback_resolution_rates'
+  | 'patient_safety_action_closure_rates'
+  | 'custom_clinical_indicator';
+
+export type ClinicalQualityIndicatorCategory =
+  | 'Patient Safety'
+  | 'Clinical Documentation'
+  | 'Medication & Pharmacy'
+  | 'Care Continuity'
+  | 'Diagnostics & Lab'
+  | 'Infection Prevention'
+  | 'Patient Experience'
+  | 'Operational Quality';
+
+export interface ClinicalQualityIndicatorDefinitionChange {
+  id: string;
+  changedAt: string;
+  changedByUid: string;
+  changedByName: string;
+  changedByRole: StaffRole;
+  reason: string;
+  previousTargetValue: number;
+  newTargetValue: number;
+  previousMeasurementDefinition: string;
+  newMeasurementDefinition: string;
+}
+
+export interface ClinicalQualityIndicatorDefinition {
+  id: string;
+  indicatorCode: string; // e.g., CQI-2026-0001
+  indicatorKey: ClinicalQualityIndicatorKey;
+  name: string;
+  description: string;
+  category: ClinicalQualityIndicatorCategory;
+  measurementDefinition: string;
+  numeratorDefinition: string;
+  denominatorDefinition: string;
+  unit: '%' | 'count';
+  targetValue: number;
+  targetDirection: 'higher_is_better' | 'lower_is_better';
+  clinicDefinedTarget: true; // Strictly configured by clinic administrators; never invented external clinical benchmarks
+  targetRationale: string;
+  branchId: string; // 'all' or specific branchId
+  department: string; // 'all' or specific department
+  dataSource: string;
+  active: boolean;
+  version: number;
+  definitionHistory: ClinicalQualityIndicatorDefinitionChange[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export interface ClinicalQualityIndicatorComputedResult {
+  indicatorId: string;
+  indicatorCode: string;
+  indicatorKey: ClinicalQualityIndicatorKey;
+  name: string;
+  description: string;
+  category: ClinicalQualityIndicatorCategory;
+  measurementDefinition: string;
+  numeratorDefinition: string;
+  denominatorDefinition: string;
+  numeratorCount: number;
+  denominatorCount: number;
+  zeroDenominator: boolean;
+  actualValue: number | null; // null when denominator === 0
+  unit: '%' | 'count';
+  targetValue: number;
+  targetDirection: 'higher_is_better' | 'lower_is_better';
+  targetMet: boolean | null; // null when denominator === 0
+  varianceFromTarget: number | null;
+  clinicDefinedTarget: true;
+  targetRationale: string;
+  reportingPeriodStart: string; // YYYY-MM-DD
+  reportingPeriodEnd: string; // YYYY-MM-DD
+  branchId: string;
+  department: string;
+  dataSource: string;
+  lastCalculatedAt: string; // ISO
+  active: boolean;
+}
+
+export type ClinicalQualityAuditType =
+  | 'Clinical documentation audits'
+  | 'Pharmacy process audits'
+  | 'Laboratory workflow audits'
+  | 'Patient safety audits'
+  | 'Infection prevention audits'
+  | 'Operational quality audits';
+
+export type ClinicalQualityAuditStatus =
+  | 'Planned'
+  | 'Checklist Ready'
+  | 'In Progress'
+  | 'Submitted for Review'
+  | 'Returned for Revision'
+  | 'Reviewed'
+  | 'Approved'
+  | 'Closed';
+
+export type AuditChecklistResponse =
+  | 'Pending'
+  | 'Compliant'
+  | 'Partial'
+  | 'Non-Compliant'
+  | 'N/A';
+
+export interface ClinicalQualityAuditChecklistItem {
+  id: string;
+  section: string;
+  criterion: string;
+  guidance?: string;
+  required: boolean;
+  response: AuditChecklistResponse;
+  evidenceNote?: string;
+}
+
+export type AuditFindingSeverity = 'Observation' | 'Minor' | 'Major' | 'Critical';
+
+export interface ClinicalQualityAuditFinding {
+  id: string;
+  findingCode: string; // e.g., FND-01
+  severity: AuditFindingSeverity;
+  summary: string;
+  affectedProcess: string;
+  requiresCorrectiveAction: boolean;
+  linkedCapaId?: string;
+  linkedCapaCode?: string;
+  linkedCapaSource?: 'patientSafetyCapas' | 'qualityCapaPlans';
+  linkedImprovementPlanId?: string;
+  linkedImprovementPlanCode?: string;
+}
+
+export interface ClinicalQualityAuditTrailEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole | 'System';
+  details: string;
+  previousStatus?: string;
+  newStatus?: string;
+}
+
+export interface ClinicalQualityAuditRecord {
+  id: string;
+  auditCode: string; // CQA-2026-0001
+  title: string;
+  auditType: ClinicalQualityAuditType;
+  branchId: string;
+  department: string;
+  scheduledDate: string; // YYYY-MM-DD
+  periodStart: string; // YYYY-MM-DD
+  periodEnd: string; // YYYY-MM-DD
+  scopeSummary: string;
+  status: ClinicalQualityAuditStatus;
+  checklistItems: ClinicalQualityAuditChecklistItem[];
+  checklistCompliancePct: number | null; // null if no scored items (0 denominator)
+  evidenceStorageKeys: string[]; // Sanitized private storage keys; zero PII or secret keys
+  findings: ClinicalQualityAuditFinding[];
+  auditorUid: string;
+  auditorName: string;
+  auditorRole: StaffRole;
+  reviewerUid?: string;
+  reviewerName?: string;
+  reviewerRole?: StaffRole;
+  reviewerComments?: string;
+  reviewedAt?: string;
+  approverUid?: string;
+  approverName?: string;
+  approverRole?: StaffRole;
+  approvalNotes?: string;
+  approvedAt?: string;
+  closureNotes?: string;
+  closedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  immutableClosed: boolean;
+  linkedCapaIds: string[];
+  linkedImprovementPlanIds: string[];
+  confidentialClinicalRestricted: boolean;
+  noAutoJudgmentNotice: true;
+  zeroPatientPiiNotice: true;
+  auditHistory: ClinicalQualityAuditTrailEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export type PdsaStage = 'Plan' | 'Do' | 'Study' | 'Act';
+
+export type ImprovementPlanStatus =
+  | 'Draft'
+  | 'Active'
+  | 'Verification Pending'
+  | 'On Hold'
+  | 'Closed';
+
+export type ImprovementClosureDecision =
+  | 'Sustained & Closed'
+  | 'Standardized Across Branch'
+  | 'Closed - Partial Target'
+  | 'Closed - Superseded';
+
+export interface PdsaStageTransitionEntry {
+  id: string;
+  fromStage: PdsaStage | 'None';
+  toStage: PdsaStage;
+  transitionedAt: string;
+  assessedByUid: string;
+  assessedByName: string;
+  assessedByRole: StaffRole;
+  stageNotes: string;
+  humanAssessedOnly: true;
+}
+
+export interface ImprovementProgressUpdate {
+  id: string;
+  recordedAt: string;
+  recordedByUid: string;
+  recordedByName: string;
+  recordedByRole: StaffRole;
+  pdsaStage: PdsaStage;
+  progressPct: number;
+  summary: string;
+  evidenceStorageKeys?: string[];
+}
+
+export interface ImprovementPlanVersionSnapshot {
+  versionNumber: number;
+  amendedAt: string;
+  amendedByUid: string;
+  amendedByName: string;
+  amendedByRole: StaffRole;
+  amendmentReason: string;
+  snapshot: {
+    title: string;
+    identifiedOpportunity: string;
+    objective: string;
+    plannedAction: string;
+    dueDate: string;
+    successMeasurement: string;
+    responsibleUid: string;
+    responsibleName: string;
+    pdsaStage: PdsaStage;
+    status: ImprovementPlanStatus;
+  };
+}
+
+export interface ClinicalQualityImprovementPlan {
+  id: string;
+  planCode: string; // CIP-2026-0001
+  title: string;
+  sourceType: 'Quality Audit Finding' | 'Quality Indicator' | 'Combined';
+  linkedAuditId?: string;
+  linkedAuditCode?: string;
+  linkedFindingId?: string;
+  linkedIndicatorId?: string;
+  linkedIndicatorCode?: string;
+  linkedIndicatorName?: string;
+  branchId: string;
+  department: string;
+  identifiedOpportunity: string;
+  objective: string;
+  plannedAction: string;
+  responsibleUid: string;
+  responsibleName: string;
+  responsibleRole: StaffRole;
+  dueDate: string; // YYYY-MM-DD
+  successMeasurement: string;
+  pdsaStage: PdsaStage;
+  pdsaNotes: {
+    plan: string;
+    do: string;
+    study: string;
+    act: string;
+  };
+  pdsaStageHistory: PdsaStageTransitionEntry[];
+  status: ImprovementPlanStatus;
+  progressUpdates: ImprovementProgressUpdate[];
+  verificationEvidenceRefs: string[];
+  verificationNotes?: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  closureDecision?: ImprovementClosureDecision;
+  closureNotes?: string;
+  closedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  versionNumber: number;
+  versionHistory: ImprovementPlanVersionSnapshot[];
+  noAutoEffectivenessNotice: true;
+  zeroPatientPiiNotice: true;
+  auditHistory: ClinicalQualityAuditTrailEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export interface ClinicalQualityDashboardSummary {
+  authorized: boolean;
+  accountantAggregateOnly: boolean;
+  totalActiveIndicators: number;
+  indicatorsMeetingTarget: number;
+  indicatorsBelowTarget: number;
+  indicatorsZeroDenominator: number;
+  openAuditsCount: number;
+  pendingAuditReviewsCount: number;
+  completedAuditsCount: number;
+  openImprovementPlansCount: number;
+  overdueImprovementPlansCount: number;
+  closedImprovementPlansCount: number;
+  byBranch: Array<{
+    branchId: string;
+    branchName: string;
+    indicatorsMeetingTarget: number;
+    indicatorsBelowTarget: number;
+    openAudits: number;
+    completedAudits: number;
+    openPlans: number;
+    overduePlans: number;
+  }>;
+  byCategory: Array<{
+    category: ClinicalQualityIndicatorCategory;
+    indicatorCount: number;
+    meetingTarget: number;
+    belowTarget: number;
+    zeroDenominator: number;
+  }>;
+  completedAuditSummaries: Array<{
+    auditId: string;
+    auditCode: string;
+    title: string;
+    auditType: ClinicalQualityAuditType;
+    branchId: string;
+    department: string;
+    status: ClinicalQualityAuditStatus;
+    checklistCompliancePct: number | null;
+    findingsCount: number;
+    closedAt?: string;
+  }>;
+}
+
+// --- Phase 83: Clinical Governance, Medical Policy & Compliance Oversight ---
+
+export type ClinicalGovernancePolicyCategory =
+  | 'Clinical Practice'
+  | 'Patient Safety'
+  | 'Medication Management'
+  | 'Infection Prevention'
+  | 'Laboratory and Diagnostics'
+  | 'Medical Documentation'
+  | 'Patient Privacy'
+  | 'Emergency Response'
+  | 'Staff Responsibilities & Operations';
+
+export type ClinicalGovernancePolicyStatus =
+  | 'Draft'
+  | 'Submitted for Review'
+  | 'Under Review'
+  | 'Approved'
+  | 'Published'
+  | 'Rejected'
+  | 'Archived';
+
+export interface ClinicalGovernancePolicyVersion {
+  version: number;
+  status: string;
+  content: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+  changeNote?: string;
+}
+
+export interface ClinicalGovernancePolicyRecord {
+  id: string;
+  policyCode: string; // e.g., POL-2026-0001
+  title: string;
+  category: ClinicalGovernancePolicyCategory;
+  purpose: string;
+  scope: string;
+  policyOwnerUid: string;
+  policyOwnerName: string;
+  department: string;
+  applicableBranches: string[]; // branchIds or ['all']
+  content: string;
+  effectiveDate: string; // YYYY-MM-DD
+  reviewDate: string; // YYYY-MM-DD
+  status: ClinicalGovernancePolicyStatus;
+  version: number;
+  versionHistory: ClinicalGovernancePolicyVersion[];
+  authorUid: string;
+  authorName: string;
+  approverUid?: string;
+  approverName?: string;
+  approvedAt?: string;
+  rejectedReason?: string;
+  archivedReason?: string;
+  branchId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GovernanceCommitteeMember {
+  uid: string;
+  name: string;
+  role: StaffRole;
+}
+
+export interface GovernanceCommitteeRecord {
+  id: string;
+  committeeCode: string;
+  name: string;
+  purpose: string;
+  chairpersonUid: string;
+  chairpersonName: string;
+  members: GovernanceCommitteeMember[];
+  meetingSchedule: string;
+  active: boolean;
+  branchId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommitteeMeetingAgendaItem {
+  id: string;
+  topic: string;
+  description: string;
+  assignedActionIds?: string[];
+}
+
+export interface CommitteeMeetingDecision {
+  id: string;
+  topic: string;
+  decisionSummary: string;
+  authoredByUid: string;
+  authoredByName: string;
+  timestamp: string;
+}
+
+export interface CommitteeMeetingRecord {
+  id: string;
+  committeeId: string;
+  committeeName: string;
+  meetingDate: string; // YYYY-MM-DD
+  agendaItems: CommitteeMeetingAgendaItem[];
+  decisions: CommitteeMeetingDecision[];
+  minutes: string;
+  branchId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InternalComplianceChecklistItem {
+  id: string;
+  item: string;
+  compliant: boolean;
+  remarks?: string;
+}
+
+export type InternalComplianceOutcome =
+  | 'Satisfactory'
+  | 'Needs Improvement'
+  | 'Non-Compliant'
+  | 'Pending CAPA';
+
+export type InternalComplianceApprovalStatus =
+  | 'Draft'
+  | 'Submitted'
+  | 'Approved'
+  | 'Closed';
+
+export interface InternalComplianceReviewRecord {
+  id: string;
+  reviewCode: string;
+  scope: string;
+  linkedPolicyId?: string;
+  linkedPolicyTitle?: string;
+  branchId: string;
+  department: string;
+  reviewerUid: string;
+  reviewerName: string;
+  reviewerRole: StaffRole;
+  checklist: InternalComplianceChecklistItem[];
+  evidenceReferences?: string;
+  findings: string;
+  linkedCapaId?: string;
+  outcome: InternalComplianceOutcome;
+  approvalStatus: InternalComplianceApprovalStatus;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StaffPolicyAcknowledgementStatus = 'Pending' | 'Acknowledged';
+
+export interface StaffPolicyAcknowledgementRecord {
+  id: string;
+  policyId: string;
+  policyCode: string;
+  policyTitle: string;
+  policyVersion: number;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  branchId: string;
+  status: StaffPolicyAcknowledgementStatus;
+  acknowledgedAt?: string;
+  reminderCount: number;
+  reminderLastSentAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type GovernanceActionStatus =
+  | 'Pending'
+  | 'In Progress'
+  | 'Evidence Submitted'
+  | 'Verified & Closed'
+  | 'Overdue';
+
+export interface GovernanceActionProgressUpdate {
+  id: string;
+  timestamp: string;
+  authorUid: string;
+  authorName: string;
+  updateText: string;
+}
+
+export interface GovernanceActionRecord {
+  id: string;
+  actionCode: string;
+  title: string;
+  description: string;
+  category?: string;
+  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  dueDate: string; // YYYY-MM-DD
+  assignedStaffUid: string;
+  assignedStaffName: string;
+  assignedStaffRole: StaffRole;
+  branchId: string;
+  status: GovernanceActionStatus;
+  progressUpdates: GovernanceActionProgressUpdate[];
+  evidenceReferences?: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// --- Phase 84: Staff Training, Competency & Professional Development ---
+
+export type StaffTrainingCategory =
+  | 'Patient Safety'
+  | 'Infection Prevention'
+  | 'Emergency Preparedness'
+  | 'Medication Safety'
+  | 'Clinical Documentation'
+  | 'Patient Privacy & Data Protection'
+  | 'Laboratory Safety'
+  | 'Radiology Safety'
+  | 'Pharmacy Operations'
+  | 'Reception & Patient Communication'
+  | 'Equipment Handling'
+  | 'Fire Safety & Biomedical Waste';
+
+export type StaffTrainingStatus =
+  | 'Draft'
+  | 'Scheduled'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Completed'
+  | 'Overdue'
+  | 'Cancelled';
+
+export interface StaffTrainingRecord {
+  id: string;
+  trainingCode: string; // e.g., TRN-2026-0001
+  title: string;
+  description: string;
+  category: StaffTrainingCategory;
+  learningObjectives: string[];
+  department: string;
+  applicableBranches: string[]; // branchIds or ['all']
+  trainerUid: string;
+  trainerName: string;
+  scheduledDate: string; // YYYY-MM-DD
+  completionDeadline: string; // YYYY-MM-DD
+  status: StaffTrainingStatus;
+  linkedPolicyId?: string;
+  linkedPolicyCode?: string;
+  linkedPolicyVersion?: number;
+  approvedMaterialUrls?: string[];
+  trainerFeedback?: string;
+  branchId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StaffTrainingAssignmentStatus =
+  | 'Assigned'
+  | 'In Progress'
+  | 'Completed'
+  | 'Overdue'
+  | 'Exempted';
+
+export interface StaffTrainingAssignmentRecord {
+  id: string;
+  assignmentCode: string; // e.g., TRA-2026-0001
+  trainingId: string;
+  trainingCode: string;
+  trainingTitle: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  branchId: string;
+  assignedAt: string;
+  assignedByUid: string;
+  assignedByName: string;
+  completionDeadline: string;
+  status: StaffTrainingAssignmentStatus;
+  attendanceRecorded: boolean;
+  attendedAt?: string;
+  completedAt?: string;
+  completionScore?: number;
+  trainerNotes?: string;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CompetencyResult =
+  | 'Not Assessed'
+  | 'Competent'
+  | 'Further Training Required'
+  | 'Reassessment Pending';
+
+export interface StaffCompetencyHistoryEntry {
+  result: CompetencyResult;
+  date: string;
+  assessorUid: string;
+  assessorName: string;
+  feedback: string;
+}
+
+export interface StaffCompetencyRecord {
+  id: string;
+  competencyCode: string; // e.g., CMP-2026-0001
+  title: string;
+  relatedJobRole: StaffRole;
+  assessmentCriteria: string[];
+  assessmentMethod: string;
+  staffUid: string;
+  staffName: string;
+  department: string;
+  branchId: string;
+  assessorUid: string;
+  assessorName: string;
+  assessorRole: StaffRole;
+  assessmentDate: string;
+  result: CompetencyResult;
+  evidenceReferences: string;
+  feedback: string;
+  reassessmentDate?: string;
+  history: StaffCompetencyHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type InternalCertificateStatus = 'Active' | 'Renewal Due' | 'Expired' | 'Revoked';
+
+export interface InternalTrainingCertificateRecord {
+  id: string;
+  certificateCode: string; // e.g., CRT-2026-0001
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  trainingId: string;
+  trainingCode: string;
+  trainingTitle: string;
+  completionDate: string;
+  issuingAuthority: string;
+  validityMonths?: number;
+  renewalDueDate?: string;
+  status: InternalCertificateStatus;
+  certificateDisclaimer: string; // Explicit notice that certificate is an internal clinic verification and NOT statutory licensure
+  createdAt: string;
+  updatedAt: string;
+}
+
+
+
 
 
 

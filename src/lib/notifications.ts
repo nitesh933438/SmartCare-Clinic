@@ -84,6 +84,16 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'complaint_clarification_submitted', label: 'Patient Clarification Provided', category: 'service_quality' },
   { type: 'complaint_resolved', label: 'Complaint Resolved', category: 'service_quality' },
   { type: 'complaint_reopened', label: 'Complaint Reopened', category: 'service_quality' },
+  { type: 'grievance_acknowledged', label: 'Grievance Acknowledged', category: 'service_quality' },
+  { type: 'grievance_resolution_proposed', label: 'Grievance Resolution Proposed', category: 'service_quality' },
+  { type: 'grievance_overdue_reminder', label: 'Overdue Grievance Reminder', category: 'service_quality' },
+  { type: 'grievance_recovery_task', label: 'Service Recovery Task Created', category: 'service_quality' },
+  { type: 'grievance_closed', label: 'Grievance Closed', category: 'service_quality' },
+  { type: 'policy_review_request', label: 'Policy Review Request', category: 'clinical_governance' },
+  { type: 'policy_published', label: 'Policy Published', category: 'clinical_governance' },
+  { type: 'policy_acknowledgement_request', label: 'Policy Acknowledgement Request', category: 'clinical_governance' },
+  { type: 'committee_action_assigned', label: 'Governance Committee Action Assigned', category: 'clinical_governance' },
+  { type: 'governance_action_overdue', label: 'Governance Action Overdue Warning', category: 'clinical_governance' },
   { type: 'certificate_pending_approval', label: 'Certificate Awaiting Doctor Approval', category: 'medical_certificates' },
   { type: 'certificate_approved', label: 'Certificate Approved by Doctor', category: 'medical_certificates' },
   { type: 'certificate_issued', label: 'Medical Certificate Issued', category: 'medical_certificates' },
@@ -264,14 +274,22 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'psa_review_due', label: 'Safety Alert Review Due', category: 'patient_safety_alerts' },
   { type: 'psa_review_overdue', label: 'Safety Alert Review Overdue', category: 'patient_safety_alerts' },
   { type: 'psa_reviewer_assigned', label: 'Safety Alert Reviewer Assigned', category: 'patient_safety_alerts' },
+  { type: 'cqi_target_missed', label: 'Clinical Quality Indicator Below Target', category: 'clinical_quality_indicators' },
+  { type: 'cqi_audit_assigned', label: 'Quality Audit Assigned', category: 'clinical_quality_indicators' },
+  { type: 'cqi_audit_review_requested', label: 'Quality Audit Review Requested', category: 'clinical_quality_indicators' },
+  { type: 'cqi_audit_approved', label: 'Quality Audit Approved / Closed', category: 'clinical_quality_indicators' },
+  { type: 'cqi_improvement_plan_assigned', label: 'PDSA Improvement Plan Assigned', category: 'clinical_quality_indicators' },
+  { type: 'cqi_improvement_due_soon', label: 'PDSA Improvement Plan Due Soon', category: 'clinical_quality_indicators' },
+  { type: 'cqi_improvement_overdue', label: 'PDSA Improvement Plan Overdue', category: 'clinical_quality_indicators' },
+  { type: 'cqi_improvement_closed', label: 'PDSA Improvement Plan Closed', category: 'clinical_quality_indicators' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts'],
-  Accountant: ['finance', 'approvals', 'admin', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance'],
+  Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [
@@ -339,6 +357,9 @@ export function getAuthorizedRolesForNotification(
     knowledge_base: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
     patient_safety_incidents: ['Admin', 'Doctor'],
     clinical_handovers: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+    patient_safety_alerts: ['Admin', 'Doctor', 'Pharmacist'],
+    clinical_quality_indicators: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+    clinical_governance: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist', 'Accountant'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -1567,4 +1588,269 @@ export function createPatientSafetyAlertNotification(params: {
       `${params.type}__${params.alertId}__${params.recipientUid || 'roles'}`,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Phase 81: Clinical Quality Indicators, Audits & Continuous Improvement
+// ---------------------------------------------------------------------------
+
+export function createClinicalQualityNotification(params: {
+  type:
+    | 'cqi_target_missed'
+    | 'cqi_audit_assigned'
+    | 'cqi_audit_review_requested'
+    | 'cqi_audit_approved'
+    | 'cqi_improvement_plan_assigned'
+    | 'cqi_improvement_due_soon'
+    | 'cqi_improvement_overdue'
+    | 'cqi_improvement_closed';
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  department?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const deptText = params.department && params.department !== 'all'
+    ? ` (${sanitizeNotificationText(params.department, 50)})`
+    : '';
+  const scrubbedRaw = params.details
+    ? params.details
+        .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted]')
+        .replace(/(?:\+91[\s-]?)?[6-9]\d{9}\b/g, '[redacted]')
+        .replace(/\bSC-\d{4}-\d{3,6}\b/gi, '[redacted]')
+        .replace(/\bPAT-\d{2,6}\b/gi, '[redacted]')
+    : '';
+  const safeDetail = scrubbedRaw ? `: ${sanitizeNotificationText(scrubbedRaw, 80)}` : '';
+
+  const titles: Record<typeof params.type, string> = {
+    cqi_target_missed: `Quality Indicator Below Target: ${params.referenceCode}`,
+    cqi_audit_assigned: `Quality Audit Assigned: ${params.referenceCode}`,
+    cqi_audit_review_requested: `Audit Review Requested: ${params.referenceCode}`,
+    cqi_audit_approved: `Quality Audit Finalized: ${params.referenceCode}`,
+    cqi_improvement_plan_assigned: `PDSA Plan Assigned: ${params.referenceCode}`,
+    cqi_improvement_due_soon: `PDSA Plan Due Soon: ${params.referenceCode}`,
+    cqi_improvement_overdue: `PDSA Plan Overdue: ${params.referenceCode}`,
+    cqi_improvement_closed: `PDSA Plan Closed: ${params.referenceCode}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    cqi_target_missed: `Indicator ${params.referenceCode}${branchText}${deptText} is below the clinic-defined operational target${safeDetail}.`,
+    cqi_audit_assigned: `Clinical quality audit ${params.referenceCode}${branchText}${deptText} has been assigned to you${safeDetail}.`,
+    cqi_audit_review_requested: `Quality audit ${params.referenceCode}${branchText}${deptText} was submitted for independent review${safeDetail}.`,
+    cqi_audit_approved: `Quality audit ${params.referenceCode}${branchText}${deptText} approval/closure recorded${safeDetail}.`,
+    cqi_improvement_plan_assigned: `Continuous improvement plan ${params.referenceCode}${branchText}${deptText} was assigned to you${safeDetail}.`,
+    cqi_improvement_due_soon: `Continuous improvement plan ${params.referenceCode}${branchText}${deptText} is approaching its due date${safeDetail}.`,
+    cqi_improvement_overdue: `Continuous improvement plan ${params.referenceCode}${branchText}${deptText} has passed its due date${safeDetail}.`,
+    cqi_improvement_closed: `Continuous improvement plan ${params.referenceCode}${branchText}${deptText} has been verified and closed${safeDetail}.`,
+  };
+
+  const priority =
+    params.type === 'cqi_improvement_overdue' || params.type === 'cqi_target_missed'
+      ? 'high'
+      : 'normal';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: params.recipientRoles ?? ['Admin', 'Doctor'],
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'clinical_quality_indicators',
+    relatedRecordId: params.recordId,
+    actionModule: 'clinicalQualityIndicators',
+    createdByUid: params.createdByUid,
+    priority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 82: Patient Experience, Service Quality & Grievance Resolution
+// ---------------------------------------------------------------------------
+
+export function createServiceQualityNotification(params: {
+  type:
+    | 'feedback_submitted'
+    | 'complaint_submitted'
+    | 'complaint_assigned'
+    | 'complaint_status_updated'
+    | 'complaint_clarification_requested'
+    | 'complaint_clarification_submitted'
+    | 'complaint_resolved'
+    | 'complaint_reopened'
+    | 'grievance_acknowledged'
+    | 'grievance_resolution_proposed'
+    | 'grievance_overdue_reminder'
+    | 'grievance_recovery_task'
+    | 'grievance_closed';
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  department?: string;
+  confidential?: boolean;
+  recipientUid?: string;
+  recipientPatientId?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const deptText =
+    params.department && !params.confidential && params.department !== 'all'
+      ? ` (${sanitizeNotificationText(params.department, 40)})`
+      : '';
+  const scrubbedRaw =
+    params.details && !params.confidential
+      ? params.details
+          .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted]')
+          .replace(/(?:\+91[\s-]?)?[6-9]\d{9}\b/g, '[redacted]')
+          .replace(/\bSC-\d{4}-\d{3,6}\b/gi, '[redacted]')
+          .replace(/\bPAT-\d{2,6}\b/gi, '[redacted]')
+      : '';
+  const safeDetail = scrubbedRaw ? `: ${sanitizeNotificationText(scrubbedRaw, 72)}` : '';
+
+  const refLabel = params.confidential
+    ? `Confidential Grievance ${params.referenceCode}`
+    : params.referenceCode;
+
+  const titles: Record<typeof params.type, string> = {
+    feedback_submitted: `Service Feedback Recorded: ${params.referenceCode}`,
+    complaint_submitted: `New Service Grievance: ${refLabel}`,
+    complaint_assigned: `Grievance Assigned: ${refLabel}`,
+    complaint_status_updated: `Grievance Updated: ${refLabel}`,
+    complaint_clarification_requested: `Additional Info Requested: ${refLabel}`,
+    complaint_clarification_submitted: `Patient Reply Received: ${refLabel}`,
+    complaint_resolved: `Grievance Resolved: ${refLabel}`,
+    complaint_reopened: `Grievance Reopened: ${refLabel}`,
+    grievance_acknowledged: `Grievance Acknowledged: ${refLabel}`,
+    grievance_resolution_proposed: `Resolution Proposed: ${refLabel}`,
+    grievance_overdue_reminder: `Overdue Grievance SLA Reminder: ${refLabel}`,
+    grievance_recovery_task: `Service Recovery Task Logged: ${refLabel}`,
+    grievance_closed: `Grievance Closed: ${refLabel}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    feedback_submitted: `Patient experience feedback ${params.referenceCode}${branchText}${deptText} has been recorded${safeDetail}.`,
+    complaint_submitted: params.confidential
+      ? `Confidential grievance ${params.referenceCode}${branchText} logged under restricted access.`
+      : `Service grievance ${params.referenceCode}${branchText}${deptText} logged for review${safeDetail}.`,
+    complaint_assigned: params.confidential
+      ? `Restricted grievance ${params.referenceCode}${branchText} assigned for confidential handling.`
+      : `Grievance ${params.referenceCode}${branchText}${deptText} assigned to clinic handler${safeDetail}.`,
+    complaint_status_updated: params.confidential
+      ? `Restricted grievance ${params.referenceCode}${branchText} status updated.`
+      : `Grievance ${params.referenceCode}${branchText}${deptText} updated${safeDetail}.`,
+    complaint_clarification_requested: `Additional information requested on grievance ${params.referenceCode}${branchText}.`,
+    complaint_clarification_submitted: `Patient clarification received on grievance ${params.referenceCode}${branchText}.`,
+    complaint_resolved: `Grievance ${params.referenceCode}${branchText} marked Resolved${safeDetail}.`,
+    complaint_reopened: `Grievance ${params.referenceCode}${branchText} was reopened for follow-up review.`,
+    grievance_acknowledged: `Grievance ${params.referenceCode}${branchText} formally acknowledged.`,
+    grievance_resolution_proposed: `Resolution proposal recorded for grievance ${params.referenceCode}${branchText}.`,
+    grievance_overdue_reminder: params.confidential
+      ? `Restricted grievance ${params.referenceCode}${branchText} has exceeded its SLA target.`
+      : `Grievance ${params.referenceCode}${branchText}${deptText} exceeded its response/resolution SLA.`,
+    grievance_recovery_task: `Non-marketing service recovery follow-up created for grievance ${params.referenceCode}${branchText}.`,
+    grievance_closed: `Grievance ${params.referenceCode}${branchText} finalized and closed.`,
+  };
+
+  const priority: 'normal' | 'high' =
+    params.type === 'grievance_overdue_reminder' ||
+    params.type === 'complaint_reopened' ||
+    params.confidential
+      ? 'high'
+      : 'normal';
+
+  const resolvedRoles = params.recipientUid
+    ? []
+    : params.confidential
+    ? ['Admin'] as StaffRole[]
+    : params.recipientRoles ?? (['Admin', 'Doctor', 'Receptionist'] as StaffRole[]);
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientPatientId: params.recipientPatientId,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'service_quality',
+    relatedRecordId: params.recordId,
+    actionModule: 'serviceQuality',
+    createdByUid: params.createdByUid,
+    priority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || params.recipientPatientId || 'roles'}`,
+  });
+}
+
+export function createClinicalGovernanceNotification(params: {
+  type:
+    | 'policy_review_request'
+    | 'policy_published'
+    | 'policy_acknowledgement_request'
+    | 'committee_action_assigned'
+    | 'governance_action_overdue';
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  department?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const deptText = params.department && params.department !== 'all' ? ` (${params.department})` : '';
+  const safeDetail = params.details ? `: ${sanitizeNotificationText(params.details, 72)}` : '';
+
+  const titles: Record<typeof params.type, string> = {
+    policy_review_request: `Medical Policy Review Required: ${params.referenceCode}`,
+    policy_published: `Medical Policy Published: ${params.referenceCode}`,
+    policy_acknowledgement_request: `Policy Acknowledgement Required: ${params.referenceCode}`,
+    committee_action_assigned: `Committee Action Assigned: ${params.referenceCode}`,
+    governance_action_overdue: `Governance Action Overdue: ${params.referenceCode}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    policy_review_request: `Policy ${params.referenceCode}${branchText}${deptText} is submitted for review and approval${safeDetail}.`,
+    policy_published: `Policy ${params.referenceCode}${branchText}${deptText} has been approved and published for clinic-wide compliance${safeDetail}.`,
+    policy_acknowledgement_request: `Please review and acknowledge published policy ${params.referenceCode}${branchText}${deptText}.`,
+    committee_action_assigned: `Governance committee action ${params.referenceCode}${branchText} assigned to you${safeDetail}.`,
+    governance_action_overdue: `Governance action ${params.referenceCode}${branchText} has exceeded its due date${safeDetail}.`,
+  };
+
+  const priority: 'normal' | 'high' =
+    params.type === 'governance_action_overdue' ? 'high' : 'normal';
+
+  const resolvedRoles = params.recipientUid
+    ? []
+    : params.recipientRoles ?? (['Admin', 'Doctor'] as StaffRole[]);
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'clinical_governance',
+    relatedRecordId: params.recordId,
+    actionModule: 'clinicalGovernance',
+    createdByUid: params.createdByUid,
+    priority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+
 

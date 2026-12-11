@@ -24,6 +24,7 @@ import {
 import { resolveRecordBranchId, DEFAULT_BRANCH_ID } from '../lib/branchIsolation';
 import { formatBytesCompact, validateDocumentUploadCandidate } from '../lib/patientDocuments';
 import { ImagingReportPrintModal } from '../components/radiology/ImagingReportPrintModal';
+import { PatientSafetyAlertBanner } from '../components/safety/PatientSafetyAlertBanner';
 import {
   Scan,
   Calendar,
@@ -780,6 +781,14 @@ export const RadiologyPage: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Active Patient Safety Alerts */}
+                <PatientSafetyAlertBanner
+                  patientId={ord.patientId}
+                  encounterReference={ord.orderNumber}
+                  contextLabel="Imaging Order"
+                  compact
+                />
+
                 {/* Audit Timeline Preview */}
                 {ord.workflowHistory && ord.workflowHistory.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
@@ -1029,6 +1038,13 @@ export const RadiologyPage: React.FC = () => {
                         {rpt.verifiedByName ? ` · Verified by ${rpt.verifiedByName}` : ''}
                       </div>
                     </div>
+
+                    <PatientSafetyAlertBanner
+                      patientId={rpt.patientId}
+                      encounterReference={rpt.orderNumber}
+                      contextLabel="Radiology Report"
+                      compact
+                    />
 
                     {(rpt.attachments?.length || 0) > 0 && (
                       <div className="space-y-1">
@@ -1691,6 +1707,13 @@ export const RadiologyPage: React.FC = () => {
               }}
               className="p-5 space-y-3"
             >
+              <PatientSafetyAlertBanner
+                patientId={draftOrderTarget.patientId}
+                encounterReference={draftOrderTarget.orderNumber}
+                contextLabel="Imaging Report Composer"
+                compact
+              />
+
               <div>
                 <label className="block font-semibold mb-1">Findings (Manual Entry) *</label>
                 <textarea

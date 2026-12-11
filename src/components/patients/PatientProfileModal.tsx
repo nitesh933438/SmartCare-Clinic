@@ -14,6 +14,7 @@ import {
 } from '../../types/clinic';
 import { NewVisitModal } from './NewVisitModal';
 import { PatientDocumentsPanel } from './PatientDocumentsPanel';
+import { PatientSafetyAlertBanner } from '../safety/PatientSafetyAlertBanner';
 import { ChronicTrendChart } from './ChronicTrendChart';
 import { canRoleOpenPatientDocuments } from '../../lib/patientDocuments';
 import { filterPatientVisitsForStaff, resolveRecordBranchId } from '../../lib/branchIsolation';
@@ -656,6 +657,11 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
                 </div>
               </div>
 
+              <PatientSafetyAlertBanner
+                patientId={livePatient.id}
+                contextLabel="Patient Clinical Safety Tab"
+              />
+
               {patientSafetyList.length === 0 ? (
                 <p className="text-slate-500 italic">
                   No clinical safety observations or doctor risk assessments recorded for this patient in your authorized branches.
@@ -877,6 +883,12 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
               </div>
             </form>
           )}
+
+          {/* Phase 80: Verified Patient Safety Alerts Banner */}
+          <PatientSafetyAlertBanner
+            patientId={livePatient.id}
+            contextLabel="Patient Profile"
+          />
 
           {/* Structured Allergies & Adverse Drug Reactions (ADR) Profile */}
           <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-3 text-xs">
