@@ -282,13 +282,34 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'cqi_improvement_due_soon', label: 'PDSA Improvement Plan Due Soon', category: 'clinical_quality_indicators' },
   { type: 'cqi_improvement_overdue', label: 'PDSA Improvement Plan Overdue', category: 'clinical_quality_indicators' },
   { type: 'cqi_improvement_closed', label: 'PDSA Improvement Plan Closed', category: 'clinical_quality_indicators' },
+  { type: 'credential_submitted', label: 'Staff Credential Submitted for Verification', category: 'staff_credentials' },
+  { type: 'credential_verified', label: 'Staff Credential Verified', category: 'staff_credentials' },
+  { type: 'credential_rejected', label: 'Staff Credential Verification Rejected', category: 'staff_credentials' },
+  { type: 'credential_suspended', label: 'Staff Credential Suspended', category: 'staff_credentials' },
+  { type: 'credential_expiring_soon', label: 'Staff Credential Renewal Due Soon', category: 'staff_credentials' },
+  { type: 'credential_expired', label: 'Staff Credential Expired', category: 'staff_credentials' },
+  { type: 'credential_renewal_submitted', label: 'Credential Renewal Application Submitted', category: 'staff_credentials' },
+  { type: 'shift_assigned', label: 'New Duty Shift Assigned', category: 'staff_scheduling' },
+  { type: 'roster_published', label: 'Duty Roster Published', category: 'staff_scheduling' },
+  { type: 'schedule_changed', label: 'Duty Schedule Amended', category: 'staff_scheduling' },
+  { type: 'shift_swap_requested', label: 'Shift Swap / Replacement Requested', category: 'staff_scheduling' },
+  { type: 'shift_swap_decided', label: 'Shift Swap Decision Recorded', category: 'staff_scheduling' },
+  { type: 'upcoming_shift_reminder', label: 'Upcoming Duty Shift Reminder', category: 'staff_scheduling' },
+  { type: 'unfilled_shift_alert', label: 'Unfilled Duty Shift Alert', category: 'staff_scheduling' },
+  { type: 'appraisal_cycle_opened', label: 'Appraisal Cycle Opened', category: 'staff_performance' },
+  { type: 'appraisal_assigned', label: 'Staff Appraisal Assigned', category: 'staff_performance' },
+  { type: 'appraisal_self_assessment_submitted', label: 'Self-Assessment Submitted', category: 'staff_performance' },
+  { type: 'appraisal_review_completed', label: 'Manager Appraisal Review Completed', category: 'staff_performance' },
+  { type: 'appraisal_revision_requested', label: 'Appraisal Revision Requested', category: 'staff_performance' },
+  { type: 'appraisal_approved_closed', label: 'Appraisal Approved & Closed', category: 'staff_performance' },
+  { type: 'performance_goal_due', label: 'Development Goal Review Due', category: 'staff_performance' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance'],
   Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance'],
 };
 
@@ -360,6 +381,10 @@ export function getAuthorizedRolesForNotification(
     patient_safety_alerts: ['Admin', 'Doctor', 'Pharmacist'],
     clinical_quality_indicators: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
     clinical_governance: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist', 'Accountant'],
+    staff_training: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist', 'Accountant'],
+    staff_credentials: ['Admin', 'Doctor', 'Pharmacist'],
+    staff_scheduling: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+    staff_performance: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -1849,6 +1874,218 @@ export function createClinicalGovernanceNotification(params: {
     dedupKey:
       params.dedupKey ||
       `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+export function createStaffCredentialNotification(params: {
+  type:
+    | 'credential_submitted'
+    | 'credential_verified'
+    | 'credential_rejected'
+    | 'credential_suspended'
+    | 'credential_expiring_soon'
+    | 'credential_expired'
+    | 'credential_renewal_submitted';
+  credentialId: string;
+  credentialCode: string;
+  branchId?: string;
+  department?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  intervalTag?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const deptText = params.department && params.department !== 'all' ? ` (${params.department})` : '';
+  const safeDetail = params.details ? `: ${sanitizeNotificationText(params.details, 72)}` : '';
+
+  const titles: Record<typeof params.type, string> = {
+    credential_submitted: `Credential Submitted: ${params.credentialCode}`,
+    credential_verified: `Credential Verified: ${params.credentialCode}`,
+    credential_rejected: `Credential Rejected: ${params.credentialCode}`,
+    credential_suspended: `Credential Suspended: ${params.credentialCode}`,
+    credential_expiring_soon: `Credential Renewal Due Soon: ${params.credentialCode}`,
+    credential_expired: `Credential Expired Alert: ${params.credentialCode}`,
+    credential_renewal_submitted: `Renewal Submitted: ${params.credentialCode}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    credential_submitted: `Staff credential ${params.credentialCode}${branchText}${deptText} has been submitted for authorized verification${safeDetail}.`,
+    credential_verified: `Staff credential ${params.credentialCode}${branchText}${deptText} verification completed${safeDetail}.`,
+    credential_rejected: `Staff credential ${params.credentialCode}${branchText}${deptText} verification was rejected${safeDetail}.`,
+    credential_suspended: `Staff credential ${params.credentialCode}${branchText}${deptText} has been suspended by Admin${safeDetail}.`,
+    credential_expiring_soon: `Staff credential ${params.credentialCode}${branchText}${deptText} is approaching expiry${params.intervalTag ? ` (${params.intervalTag})` : ''}${safeDetail}.`,
+    credential_expired: `Staff credential ${params.credentialCode}${branchText}${deptText} has expired and requires formal renewal review${safeDetail}.`,
+    credential_renewal_submitted: `Renewal application for credential ${params.credentialCode}${branchText}${deptText} is awaiting verification review${safeDetail}.`,
+  };
+
+  const priority: 'normal' | 'high' =
+    params.type === 'credential_expired' || params.type === 'credential_suspended' ? 'high' : 'normal';
+
+  const resolvedRoles = params.recipientUid
+    ? []
+    : params.recipientRoles ?? (['Admin'] as StaffRole[]);
+
+  const tagSuffix = params.intervalTag ? `__${params.intervalTag}` : '';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'staff_credentials',
+    relatedRecordId: params.credentialId,
+    actionModule: 'staffCredentials',
+    createdByUid: params.createdByUid,
+    priority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.credentialId}__${params.recipientUid || 'roles'}${tagSuffix}`,
+  });
+}
+
+export function createStaffSchedulingNotification(params: {
+  type:
+    | 'shift_assigned'
+    | 'roster_published'
+    | 'schedule_changed'
+    | 'shift_swap_requested'
+    | 'shift_swap_decided'
+    | 'upcoming_shift_reminder'
+    | 'unfilled_shift_alert';
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  department?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  tag?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const deptText = params.department && params.department !== 'all' ? ` (${params.department})` : '';
+  const safeDetail = params.details ? `: ${sanitizeNotificationText(params.details, 84)}` : '';
+
+  const titles: Record<typeof params.type, string> = {
+    shift_assigned: `Shift Assigned: ${params.referenceCode}`,
+    roster_published: `Roster Published: ${params.referenceCode}`,
+    schedule_changed: `Schedule Updated: ${params.referenceCode}`,
+    shift_swap_requested: `Shift Swap Request: ${params.referenceCode}`,
+    shift_swap_decided: `Shift Swap Decision: ${params.referenceCode}`,
+    upcoming_shift_reminder: `Upcoming Shift: ${params.referenceCode}`,
+    unfilled_shift_alert: `Unfilled Shift Coverage Gap: ${params.referenceCode}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    shift_assigned: `Duty shift ${params.referenceCode}${branchText}${deptText} has been assigned${safeDetail}.`,
+    roster_published: `Workforce duty roster ${params.referenceCode}${branchText} has been formally published${safeDetail}.`,
+    schedule_changed: `Schedule update recorded for ${params.referenceCode}${branchText}${deptText}${safeDetail}.`,
+    shift_swap_requested: `Shift swap or replacement request ${params.referenceCode}${branchText}${deptText} awaits action${safeDetail}.`,
+    shift_swap_decided: `Shift swap request ${params.referenceCode}${branchText}${deptText} decision recorded${safeDetail}.`,
+    upcoming_shift_reminder: `Reminder for upcoming shift ${params.referenceCode}${branchText}${deptText}${safeDetail}.`,
+    unfilled_shift_alert: `Shift ${params.referenceCode}${branchText}${deptText} has unfilled staffing positions${safeDetail}.`,
+  };
+
+  const priority: 'normal' | 'high' =
+    params.type === 'unfilled_shift_alert' || params.type === 'schedule_changed' ? 'high' : 'normal';
+
+  const resolvedRoles = params.recipientUid
+    ? []
+    : params.recipientRoles ?? (['Admin'] as StaffRole[]);
+
+  const tagSuffix = params.tag ? `__${params.tag}` : '';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'staff_scheduling',
+    relatedRecordId: params.recordId,
+    actionModule: 'staffScheduling',
+    createdByUid: params.createdByUid,
+    priority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}${tagSuffix}`,
+  });
+}
+
+export function createStaffPerformanceNotification(params: {
+  type:
+    | 'appraisal_cycle_opened'
+    | 'appraisal_assigned'
+    | 'appraisal_self_assessment_submitted'
+    | 'appraisal_review_completed'
+    | 'appraisal_revision_requested'
+    | 'appraisal_approved_closed'
+    | 'performance_goal_due';
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  department?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  tag?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const deptText = params.department && params.department !== 'all' ? ` (${params.department})` : '';
+  const safeDetail = params.details ? `: ${sanitizeNotificationText(params.details, 84)}` : '';
+
+  const titles: Record<typeof params.type, string> = {
+    appraisal_cycle_opened: `Appraisal Cycle Open: ${params.referenceCode}`,
+    appraisal_assigned: `Appraisal Assigned: ${params.referenceCode}`,
+    appraisal_self_assessment_submitted: `Self-Assessment Submitted: ${params.referenceCode}`,
+    appraisal_review_completed: `Appraisal Review Ready: ${params.referenceCode}`,
+    appraisal_revision_requested: `Appraisal Revision Requested: ${params.referenceCode}`,
+    appraisal_approved_closed: `Appraisal Finalized: ${params.referenceCode}`,
+    performance_goal_due: `Development Goal Review Due: ${params.referenceCode}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    appraisal_cycle_opened: `Performance appraisal cycle ${params.referenceCode}${branchText} is now open${safeDetail}.`,
+    appraisal_assigned: `Staff appraisal ${params.referenceCode}${branchText}${deptText} has been assigned${safeDetail}.`,
+    appraisal_self_assessment_submitted: `Self-assessment for appraisal ${params.referenceCode}${branchText}${deptText} has been submitted${safeDetail}.`,
+    appraisal_review_completed: `Manager review completed for appraisal ${params.referenceCode}${branchText}${deptText}${safeDetail}.`,
+    appraisal_revision_requested: `Revision requested for appraisal ${params.referenceCode}${branchText}${deptText}${safeDetail}.`,
+    appraisal_approved_closed: `Appraisal ${params.referenceCode}${branchText}${deptText} has been approved and finalized${safeDetail}.`,
+    performance_goal_due: `Development goal ${params.referenceCode}${branchText}${deptText} is due for progress review${safeDetail}.`,
+  };
+
+  const priority: 'normal' | 'high' =
+    params.type === 'appraisal_revision_requested' || params.type === 'performance_goal_due'
+      ? 'high'
+      : 'normal';
+
+  const resolvedRoles = params.recipientUid
+    ? []
+    : params.recipientRoles ?? (['Admin'] as StaffRole[]);
+
+  const tagSuffix = params.tag ? `__${params.tag}` : '';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'staff_performance',
+    relatedRecordId: params.recordId,
+    actionModule: 'staffPerformance',
+    createdByUid: params.createdByUid,
+    priority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}${tagSuffix}`,
   });
 }
 

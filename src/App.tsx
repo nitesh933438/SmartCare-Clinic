@@ -198,6 +198,26 @@ const ClinicalGovernancePage = lazy(() =>
     default: m.ClinicalGovernancePage,
   }))
 );
+const StaffTrainingPage = lazy(() =>
+  import('./pages/StaffTrainingPage').then((m) => ({
+    default: m.StaffTrainingPage,
+  }))
+);
+const StaffCredentialsPage = lazy(() =>
+  import('./pages/StaffCredentialsPage').then((m) => ({
+    default: m.StaffCredentialsPage,
+  }))
+);
+const StaffSchedulingPage = lazy(() =>
+  import('./pages/StaffSchedulingPage').then((m) => ({
+    default: m.StaffSchedulingPage,
+  }))
+);
+const StaffPerformancePage = lazy(() =>
+  import('./pages/StaffPerformancePage').then((m) => ({
+    default: m.StaffPerformancePage,
+  }))
+);
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -532,6 +552,14 @@ const ClinicPortal: React.FC = () => {
         return <ClinicalQualityIndicatorsPage />;
       case 'clinicalGovernance':
         return <ClinicalGovernancePage />;
+      case 'staffTraining':
+        return <StaffTrainingPage />;
+      case 'staffCredentials':
+        return <StaffCredentialsPage />;
+      case 'staffScheduling':
+        return <StaffSchedulingPage />;
+      case 'staffPerformance':
+        return <StaffPerformancePage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:

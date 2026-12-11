@@ -8299,6 +8299,239 @@ service cloud.firestore {
       allow create, update: if isStaffUser();
       allow delete: if false;
     }
+
+    // --- Phase 84: Staff Training, Competency & Professional Development Management ---
+    match /staffTrainingRecords/{trainingId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && (isAdmin() || isDoctorRoleOnly());
+      allow delete: if false;
+    }
+
+    match /staffTrainingAssignments/{assignmentId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser();
+      allow delete: if false;
+    }
+
+    match /staffCompetencyRecords/{competencyId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && (isAdmin() || isDoctorRoleOnly());
+      allow delete: if false;
+    }
+
+    match /internalTrainingCertificates/{certId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && (isAdmin() || isDoctorRoleOnly());
+      allow delete: if false;
+    }
+
+    // --- Phase 85: Staff Credential, License & Professional Registration Management ---
+    match /staffCredentials/{credentialId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist'));
+      allow delete: if false;
+    }
+
+    match /staffCredentialRenewals/{renewalId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isStaffUser() && (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist'));
+      allow delete: if false;
+    }
+
+    // --- Phase 86: Staff Scheduling, Workforce Planning & Duty Roster Optimization ---
+    match /workforceShifts/{shiftId} {
+      allow get, list: if isStaffUser() && !hasRole('Accountant');
+      allow create: if isStaffUser() && (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist'));
+      allow update: if isStaffUser() && (
+        isAdmin() ||
+        (
+          (isDoctorRoleOnly() || hasRole('Pharmacist')) &&
+          resource.data.shiftStatus != 'Published'
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /workforceRosters/{rosterId} {
+      allow get, list: if isStaffUser() && !hasRole('Accountant');
+      allow create: if isStaffUser() && (isAdmin() || isDoctorRoleOnly() || hasRole('Pharmacist'))
+        && request.resource.data.immutable == true;
+      allow update, delete: if false;
+    }
+
+    match /workforceCoverageTargets/{targetId} {
+      allow get, list: if isStaffUser() && !hasRole('Accountant');
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    match /shiftSwapRequests/{swapId} {
+      allow get, list: if isStaffUser() && !hasRole('Accountant');
+      allow create: if isStaffUser() && !hasRole('Accountant')
+        && request.resource.data.requesterUid == request.auth.uid;
+      allow update: if isStaffUser() && !hasRole('Accountant') && (
+        isAdmin() ||
+        isDoctorRoleOnly() ||
+        hasRole('Pharmacist') ||
+        (resource.data.targetUid == request.auth.uid && resource.data.status == 'Pending Counterpart') ||
+        (resource.data.requesterUid == request.auth.uid && request.resource.data.status == 'Cancelled')
+      );
+      allow delete: if false;
+    }
+
+    // --- Phase 87: Staff Performance, Appraisal & Professional Development Management ---
+    match /appraisalCycles/{cycleId} {
+      allow get, list: if isStaffUser();
+      allow create: if isAdmin() && isValidId(cycleId) &&
+        incoming().status in ['Draft', 'Open'];
+      allow update: if isAdmin() && isValidId(cycleId) &&
+        existing().status != 'Archived';
+      allow delete: if false;
+    }
+
+    match /staffAppraisals/{appraisalId} {
+      allow get, list: if isAdmin() || (
+        isStaffUser() && (
+          resource.data.staffUid == request.auth.uid ||
+          (
+            isDoctorRoleOnly() &&
+            resource.data.reviewerUid == request.auth.uid &&
+            staffCanAccessRecordBranch(resource.data.branchId)
+          )
+        )
+      );
+      allow create: if isValidId(appraisalId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        incoming().staffUid != incoming().reviewerUid &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().status in ['Draft', 'Self-Assessment'] &&
+        incoming().revisionNumber == 1 &&
+        incoming().lockVersion >= 1;
+      allow update: if isValidId(appraisalId) && (
+        (
+          isAdmin() &&
+          incoming().staffUid == existing().staffUid &&
+          (existing().status != 'Closed' || incoming().revisionNumber > existing().revisionNumber)
+        ) ||
+        (
+          isStaffUser() &&
+          existing().staffUid == request.auth.uid &&
+          incoming().staffUid == existing().staffUid &&
+          incoming().reviewerUid == existing().reviewerUid &&
+          incoming().confidentialReviewerNotes == existing().confidentialReviewerNotes &&
+          (
+            (
+              existing().status in ['Draft', 'Self-Assessment', 'Revision Requested'] &&
+              incoming().status in ['Self-Assessment', 'Manager Review'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'selfAssessmentStrengths',
+                'selfAssessmentChallenges',
+                'selfAssessmentSummary',
+                'selfAssessmentSubmittedAt',
+                'categoryEvaluations',
+                'evidenceReferences',
+                'submittedForReviewAt',
+                'lockVersion',
+                'history',
+                'updatedAt'
+              ])
+            ) ||
+            (
+              existing().status in ['Approved', 'Closed'] &&
+              incoming().status == existing().status &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'staffComments',
+                'acknowledgedByStaff',
+                'acknowledgedAt',
+                'disputeStatus',
+                'disputeReason',
+                'disputeSubmittedAt',
+                'lockVersion',
+                'history',
+                'updatedAt'
+              ])
+            )
+          )
+        ) ||
+        (
+          isDoctorRoleOnly() &&
+          existing().reviewerUid == request.auth.uid &&
+          existing().staffUid != request.auth.uid &&
+          staffCanAccessRecordBranch(existing().branchId) &&
+          existing().status in ['Self-Assessment', 'Manager Review', 'Revision Requested'] &&
+          incoming().status in ['Manager Review', 'Revision Requested'] &&
+          incoming().staffUid == existing().staffUid
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /staffDevelopmentGoals/{goalId} {
+      allow get, list: if isAdmin() || (
+        isStaffUser() && (
+          resource.data.staffUid == request.auth.uid ||
+          (
+            isDoctorRoleOnly() &&
+            resource.data.managerUid == request.auth.uid &&
+            staffCanAccessRecordBranch(resource.data.branchId)
+          )
+        )
+      );
+      allow create: if isValidId(goalId) && isStaffUser() && (
+        isAdmin() ||
+        incoming().staffUid == request.auth.uid ||
+        (isDoctorRoleOnly() && staffCanAccessRecordBranch(incoming().branchId))
+      );
+      allow update: if isValidId(goalId) && isStaffUser() && (
+        isAdmin() ||
+        existing().staffUid == request.auth.uid ||
+        (
+          isDoctorRoleOnly() &&
+          existing().managerUid == request.auth.uid &&
+          staffCanAccessRecordBranch(existing().branchId)
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /staffRecognitionSupport/{recordId} {
+      allow get, list: if isAdmin() || (
+        isStaffUser() && (
+          resource.data.staffUid == request.auth.uid ||
+          (
+            isDoctorRoleOnly() &&
+            resource.data.authorUid == request.auth.uid &&
+            staffCanAccessRecordBranch(resource.data.branchId)
+          )
+        )
+      );
+      allow create: if isValidId(recordId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        staffCanAccessRecordBranch(incoming().branchId);
+      allow update: if isValidId(recordId) && (
+        isAdmin() ||
+        (
+          isDoctorRoleOnly() &&
+          existing().authorUid == request.auth.uid &&
+          staffCanAccessRecordBranch(existing().branchId)
+        ) ||
+        (
+          isStaffUser() &&
+          existing().staffUid == request.auth.uid &&
+          incoming().confidentialReviewerNotes == existing().confidentialReviewerNotes &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'staffResponse',
+            'acknowledgedByStaff',
+            'acknowledgedAt',
+            'status',
+            'history',
+            'updatedAt'
+          ])
+        )
+      );
+      allow delete: if false;
+    }
   }
 }
 

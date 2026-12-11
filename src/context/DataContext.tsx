@@ -527,6 +527,39 @@ import {
   GovernanceActionStatus,
   GovernanceActionProgressUpdate,
   GovernanceActionRecord,
+  StaffTrainingRecord,
+  StaffTrainingCategory,
+  StaffTrainingStatus,
+  StaffTrainingAssignmentRecord,
+  StaffTrainingAssignmentStatus,
+  StaffCompetencyRecord,
+  CompetencyResult,
+  InternalTrainingCertificateRecord,
+  InternalCertificateStatus,
+  StaffCredentialRecord,
+  StaffCredentialRenewalRecord,
+  StaffCredentialType,
+  StaffCredentialVerificationMethod,
+  StaffCredentialVerificationStatus,
+  StaffCredentialDashboardSummary,
+  WorkforceShiftCategory,
+  WorkforceShiftRecord,
+  WorkforceRosterVersionRecord,
+  WorkforceCoverageDepartment,
+  WorkforceCoverageRequirement,
+  ShiftSwapRequestType,
+  ShiftSwapRequestRecord,
+  WorkforceAnalyticsSummary,
+  AppraisalCycleRecord,
+  AppraisalCycleStatus,
+  AppraisalEvaluationCategory,
+  AppraisalCategoryEvaluation,
+  StaffAppraisalRecord,
+  StaffDevelopmentGoalRecord,
+  DevelopmentGoalStatus,
+  StaffRecognitionSupportRecord,
+  StaffRecognitionSupportType,
+  StaffPerformanceDashboardSummary,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -692,6 +725,20 @@ import {
   mockInternalComplianceReviews,
   mockStaffPolicyAcknowledgements,
   mockGovernanceActions,
+  INITIAL_STAFF_TRAINING_RECORDS,
+  INITIAL_STAFF_TRAINING_ASSIGNMENTS,
+  INITIAL_STAFF_COMPETENCY_RECORDS,
+  INITIAL_INTERNAL_TRAINING_CERTIFICATES,
+  INITIAL_STAFF_CREDENTIAL_RECORDS,
+  INITIAL_STAFF_CREDENTIAL_RENEWALS,
+  INITIAL_WORKFORCE_SHIFTS,
+  INITIAL_WORKFORCE_ROSTERS,
+  INITIAL_WORKFORCE_COVERAGE_TARGETS,
+  INITIAL_SHIFT_SWAP_REQUESTS,
+  INITIAL_APPRAISAL_CYCLES,
+  INITIAL_STAFF_APPRAISALS,
+  INITIAL_STAFF_DEVELOPMENT_GOALS,
+  INITIAL_STAFF_RECOGNITION_SUPPORT,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -701,6 +748,77 @@ import {
   validateStaffLeaveRequest,
   isDoctorAvailableForAppointment,
 } from '../lib/staffOperations';
+import {
+  createOrUpdateStaffTraining,
+  assignStaffTrainingCourse as assignTrainingEngine,
+  recordTrainingAttendanceAndCompletion as recordTrainingCompletionEngine,
+  recordStaffCompetencyAssessment as recordCompetencyEngine,
+  issueInternalTrainingCertificate as issueCertEngine,
+  acknowledgeStaffTrainingPolicy as ackPolicyEngine,
+  computeStaffTrainingDashboardSummary,
+  StaffTrainingDashboardSummary,
+} from '../lib/staffTraining';
+import {
+  createStaffCredential as createStaffCredentialEngine,
+  updateStaffCredential as updateStaffCredentialEngine,
+  markCredentialUnderVerification as markCredentialUnderVerificationEngine,
+  verifyStaffCredential as verifyStaffCredentialEngine,
+  rejectStaffCredential as rejectStaffCredentialEngine,
+  suspendStaffCredential as suspendStaffCredentialEngine,
+  markCredentialExpired as markCredentialExpiredEngine,
+  archiveStaffCredential as archiveStaffCredentialEngine,
+  initiateCredentialRenewal as initiateCredentialRenewalEngine,
+  submitCredentialRenewal as submitCredentialRenewalEngine,
+  reviewCredentialRenewal as reviewCredentialRenewalEngine,
+  computeStaffCredentialDashboardSummary,
+  buildCredentialExpiryAlertNotifications,
+} from '../lib/staffCredentials';
+import {
+  canManageWorkforceSchedules,
+  createWorkforceShift as createWorkforceShiftEngine,
+  assignStaffToWorkforceShift as assignStaffWorkforceEngine,
+  removeStaffFromWorkforceShift as removeStaffWorkforceEngine,
+  reassignStaffOnWorkforceShift as reassignStaffWorkforceEngine,
+  createRecurringWorkforceShifts as createRecurringWorkforceEngine,
+  copyPreviousWorkforceSchedule as copyPreviousWorkforceEngine,
+  reviewWorkforceShiftApproval as reviewWorkforceShiftApprovalEngine,
+  publishWorkforceRoster as publishWorkforceRosterEngine,
+  amendPublishedWorkforceShift as amendPublishedWorkforceEngine,
+  createShiftSwapRequest as createShiftSwapEngine,
+  respondToShiftSwapCounterpart as respondShiftSwapCounterpartEngine,
+  reviewShiftSwapRequest as reviewShiftSwapEngine,
+  configureWorkforceCoverageTarget as configureCoverageTargetEngine,
+  computeStaffAvailabilityForDate as computeStaffAvailabilityEngine,
+  computeWorkforceAnalyticsSummary as computeWorkforceAnalyticsEngine,
+  buildWorkforceSchedulingAlerts,
+  StaffAvailabilityItem,
+} from '../lib/staffScheduling';
+import {
+  canAdministerAppraisalCycles,
+  canManageOrReviewDepartmentAppraisals,
+  canViewAppraisalRecord,
+  redactAppraisalForViewer,
+  redactRecognitionSupportForViewer,
+  createAppraisalCycle as createAppraisalCycleEngine,
+  transitionAppraisalCycleStatus as transitionAppraisalCycleStatusEngine,
+  createAndAssignStaffAppraisal as createAndAssignStaffAppraisalEngine,
+  submitStaffSelfAssessment as submitStaffSelfAssessmentEngine,
+  submitReviewerAssessment as submitReviewerAssessmentEngine,
+  requestAppraisalRevision as requestAppraisalRevisionEngine,
+  approveAndCloseAppraisal as approveAndCloseAppraisalEngine,
+  issueAuthorizedAppraisalCorrection as issueAuthorizedAppraisalCorrectionEngine,
+  acknowledgeCompletedAppraisal as acknowledgeCompletedAppraisalEngine,
+  submitAppraisalDispute as submitAppraisalDisputeEngine,
+  resolveAppraisalDispute as resolveAppraisalDisputeEngine,
+  createStaffDevelopmentGoal as createStaffDevelopmentGoalEngine,
+  updateDevelopmentGoalProgress as updateDevelopmentGoalProgressEngine,
+  attachTaskToDevelopmentGoal as attachTaskToDevelopmentGoalEngine,
+  createStaffRecognitionSupportRecord as createStaffRecognitionSupportEngine,
+  respondToRecognitionSupportRecord as respondToRecognitionSupportEngine,
+  computeStaffPerformanceDashboardSummary as computeStaffPerformanceSummaryEngine,
+  exportStaffPerformanceCsv as exportStaffPerformanceCsvEngine,
+  buildStaffPerformanceAlertNotifications,
+} from '../lib/staffPerformance';
 import {
   cloneDefaultRolePermissions,
   normalizeRolePermissions,
@@ -1096,6 +1214,34 @@ import {
   saveStaffPolicyAcknowledgementInFirestore,
   fetchGovernanceActionsFromFirestore,
   saveGovernanceActionInFirestore,
+  fetchStaffTrainingRecordsFromFirestore,
+  saveStaffTrainingRecordInFirestore,
+  fetchStaffTrainingAssignmentsFromFirestore,
+  saveStaffTrainingAssignmentInFirestore,
+  fetchStaffCompetencyRecordsFromFirestore,
+  saveStaffCompetencyRecordInFirestore,
+  fetchInternalTrainingCertificatesFromFirestore,
+  saveInternalTrainingCertificateInFirestore,
+  fetchStaffCredentialsFromFirestore,
+  saveStaffCredentialInFirestore,
+  fetchStaffCredentialRenewalsFromFirestore,
+  saveStaffCredentialRenewalInFirestore,
+  fetchWorkforceShiftsFromFirestore,
+  saveWorkforceShiftInFirestore,
+  fetchWorkforceRostersFromFirestore,
+  saveWorkforceRosterInFirestore,
+  fetchWorkforceCoverageTargetsFromFirestore,
+  saveWorkforceCoverageTargetInFirestore,
+  fetchShiftSwapRequestsFromFirestore,
+  saveShiftSwapRequestInFirestore,
+  fetchAppraisalCyclesFromFirestore,
+  saveAppraisalCycleInFirestore,
+  fetchStaffAppraisalsFromFirestore,
+  saveStaffAppraisalInFirestore,
+  fetchStaffDevelopmentGoalsFromFirestore,
+  saveStaffDevelopmentGoalInFirestore,
+  fetchStaffRecognitionSupportFromFirestore,
+  saveStaffRecognitionSupportInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -1613,6 +1759,9 @@ import {
   createPatientSafetyAlertNotification,
   createClinicalQualityNotification,
   createClinicalGovernanceNotification,
+  createStaffCredentialNotification,
+  createStaffSchedulingNotification,
+  createStaffPerformanceNotification,
   createServiceQualityNotification,
   canUserViewNotification,
   createSafeNotification,
@@ -6272,6 +6421,402 @@ interface DataContextType {
   exportClinicalGovernancePoliciesCsv: () => Promise<void>;
   exportInternalComplianceReviewsCsv: () => Promise<void>;
   exportGovernanceActionsCsv: () => Promise<void>;
+
+  // Phase 84: Staff Training, Competency & Professional Development Management
+  staffTrainingRecords: StaffTrainingRecord[];
+  staffTrainingAssignments: StaffTrainingAssignmentRecord[];
+  staffCompetencyRecords: StaffCompetencyRecord[];
+  internalTrainingCertificates: InternalTrainingCertificateRecord[];
+  createStaffTrainingCourse: (params: {
+    title: string;
+    description: string;
+    category: StaffTrainingCategory;
+    learningObjectives: string[] | string;
+    department: string;
+    branchId: string;
+    trainerUid: string;
+    trainerName: string;
+    trainerRole?: StaffRole;
+    scheduledDate: string;
+    completionDeadline: string;
+    approvedMaterialUrls?: string[];
+    isMandatory?: boolean;
+  }) => Promise<StaffTrainingRecord>;
+  updateStaffTrainingCourse: (params: {
+    trainingId: string;
+    title?: string;
+    description?: string;
+    scheduledDate?: string;
+    completionDeadline?: string;
+    status?: StaffTrainingStatus;
+    approvedMaterialUrls?: string[];
+  }) => Promise<StaffTrainingRecord>;
+  assignStaffTrainingCourse: (params: {
+    trainingId: string;
+    staffUid: string;
+    staffName: string;
+    staffRole: StaffRole;
+    branchId: string;
+    department: string;
+    completionDeadline?: string;
+    policyAcknowledgementRequired?: boolean;
+  }) => Promise<StaffTrainingAssignmentRecord>;
+  recordTrainingAttendanceAndCompletion: (params: {
+    assignmentId: string;
+    status: StaffTrainingAssignmentStatus;
+    trainerFeedback?: string;
+    note?: string;
+  }) => Promise<StaffTrainingAssignmentRecord>;
+  recordStaffCompetencyAssessment: (params: {
+    staffUid: string;
+    staffName: string;
+    staffRole: StaffRole;
+    branchId: string;
+    department: string;
+    trainingId: string;
+    trainingTitle: string;
+    competencyResult: CompetencyResult;
+    assessorNotes?: string;
+    reassessmentRequired?: boolean;
+  }) => Promise<StaffCompetencyRecord>;
+  issueInternalTrainingCertificate: (params: {
+    staffUid: string;
+    staffName: string;
+    staffRole: StaffRole;
+    branchId: string;
+    department: string;
+    trainingId: string;
+    trainingTitle: string;
+    expiryDate: string;
+  }) => Promise<InternalTrainingCertificateRecord>;
+  acknowledgeStaffTrainingPolicy: (assignmentId: string) => Promise<StaffTrainingAssignmentRecord>;
+  getStaffTrainingDashboardSummary: (branchId?: string) => StaffTrainingDashboardSummary;
+
+  // Phase 85: Staff Credential, License & Professional Registration Management
+  staffCredentials: StaffCredentialRecord[];
+  staffCredentialRenewals: StaffCredentialRenewalRecord[];
+  createStaffCredential: (params: {
+    staffUid: string;
+    staffName: string;
+    staffRole: StaffRole;
+    department: string;
+    branchId?: string;
+    credentialType: StaffCredentialType;
+    title: string;
+    issuingAuthority: string;
+    registrationOrCertificateNumber: string;
+    stateOrJurisdiction?: string;
+    issueDate: string;
+    expiryDate?: string;
+    isPermanent?: boolean;
+    supportingDocumentRef?: string;
+    supportingDocumentFileName?: string;
+    isConfidentialAttachment?: boolean;
+    notes?: string;
+  }) => Promise<StaffCredentialRecord>;
+  updateStaffCredential: (params: {
+    credentialId: string;
+    title?: string;
+    issuingAuthority?: string;
+    registrationOrCertificateNumber?: string;
+    stateOrJurisdiction?: string;
+    issueDate?: string;
+    expiryDate?: string;
+    isPermanent?: boolean;
+    supportingDocumentRef?: string;
+    supportingDocumentFileName?: string;
+    submitForVerification?: boolean;
+    notes?: string;
+  }) => Promise<StaffCredentialRecord>;
+  markCredentialUnderVerification: (params: {
+    credentialId: string;
+    notes?: string;
+  }) => Promise<StaffCredentialRecord>;
+  verifyStaffCredential: (params: {
+    credentialId: string;
+    verificationMethod: StaffCredentialVerificationMethod;
+    notes?: string;
+  }) => Promise<StaffCredentialRecord>;
+  rejectStaffCredential: (params: {
+    credentialId: string;
+    rejectionReason: string;
+  }) => Promise<StaffCredentialRecord>;
+  suspendStaffCredential: (params: {
+    credentialId: string;
+    suspensionReason: string;
+  }) => Promise<StaffCredentialRecord>;
+  markCredentialExpired: (params: {
+    credentialId: string;
+    reason?: string;
+  }) => Promise<StaffCredentialRecord>;
+  archiveStaffCredential: (params: {
+    credentialId: string;
+    notes?: string;
+  }) => Promise<StaffCredentialRecord>;
+  initiateStaffCredentialRenewal: (params: {
+    credentialId: string;
+    renewalAuthority?: string;
+  }) => Promise<StaffCredentialRenewalRecord>;
+  submitStaffCredentialRenewal: (params: {
+    renewalId: string;
+    renewalApplicationRef: string;
+    submissionDate: string;
+    requestedExpiryDate: string;
+    notes?: string;
+  }) => Promise<StaffCredentialRenewalRecord>;
+  reviewStaffCredentialRenewal: (params: {
+    renewalId: string;
+    approved: boolean;
+    newExpiryDate?: string;
+    notes?: string;
+    rejectionReason?: string;
+  }) => Promise<{ updatedRenewal: StaffCredentialRenewalRecord; updatedCredential: StaffCredentialRecord }>;
+  dispatchCredentialExpiryAlerts: (reminderIntervalsDays?: number[]) => Promise<number>;
+  getStaffCredentialDashboardSummary: (branchId?: string) => StaffCredentialDashboardSummary;
+
+  // Phase 86: Workforce Scheduling & Duty Roster Optimization
+  workforceShifts: WorkforceShiftRecord[];
+  workforceRosters: WorkforceRosterVersionRecord[];
+  workforceCoverageTargets: WorkforceCoverageRequirement[];
+  shiftSwapRequests: ShiftSwapRequestRecord[];
+  createWorkforceShift: (params: {
+    title: string;
+    shiftCategory: WorkforceShiftCategory;
+    branchId?: string;
+    department: string;
+    timezone?: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    requiredStaffCount: number;
+    requiredCredentialTypes?: StaffCredentialType[];
+    allowHolidayOverride?: boolean;
+    notes?: string;
+    initialStatus?: 'Draft' | 'Pending Approval' | 'Approved';
+  }) => Promise<WorkforceShiftRecord>;
+  createRecurringWorkforceShifts: (params: {
+    title: string;
+    shiftCategory: WorkforceShiftCategory;
+    branchId?: string;
+    department: string;
+    timezone?: string;
+    startDate: string;
+    occurrences: number;
+    intervalDays?: number;
+    startTime: string;
+    endTime: string;
+    requiredStaffCount: number;
+    requiredCredentialTypes?: StaffCredentialType[];
+    skipClinicHolidays?: boolean;
+    notes?: string;
+  }) => Promise<{ createdShifts: WorkforceShiftRecord[]; skippedDates: Array<{ date: string; reason: string }> }>;
+  copyPreviousWorkforceSchedule: (params: {
+    sourceStartDate: string;
+    sourceEndDate: string;
+    targetStartDate: string;
+    preserveStaffAssignments?: boolean;
+    branchId?: string;
+  }) => Promise<{ copiedShifts: WorkforceShiftRecord[]; skippedAssignments: string[] }>;
+  assignStaffToWorkforceShift: (params: {
+    shiftId: string;
+    staffIdOrUid: string;
+    expectedLockVersion?: number;
+  }) => Promise<WorkforceShiftRecord>;
+  removeStaffFromWorkforceShift: (params: {
+    shiftId: string;
+    staffUid: string;
+    reason: string;
+    expectedLockVersion?: number;
+  }) => Promise<WorkforceShiftRecord>;
+  reassignStaffOnWorkforceShift: (params: {
+    shiftId: string;
+    fromStaffUid: string;
+    toStaffIdOrUid: string;
+    reason: string;
+    expectedLockVersion?: number;
+  }) => Promise<WorkforceShiftRecord>;
+  reviewWorkforceShiftApproval: (params: {
+    shiftId: string;
+    approved: boolean;
+    rejectionReason?: string;
+  }) => Promise<WorkforceShiftRecord>;
+  publishWorkforceRoster: (params: {
+    branchId: string;
+    periodStart: string;
+    periodEnd: string;
+    autoApproveDrafts?: boolean;
+    notes?: string;
+  }) => Promise<{ roster: WorkforceRosterVersionRecord; publishedShifts: WorkforceShiftRecord[] }>;
+  amendPublishedWorkforceShift: (params: {
+    shiftId: string;
+    title?: string;
+    startTime?: string;
+    endTime?: string;
+    requiredStaffCount?: number;
+    notes?: string;
+    reason: string;
+    expectedLockVersion?: number;
+  }) => Promise<WorkforceShiftRecord>;
+  configureWorkforceCoverageTarget: (params: {
+    existingId?: string;
+    branchId: string;
+    department: string;
+    indicatorGroup: WorkforceCoverageDepartment;
+    targetMinStaffPerShift: number;
+    targetDailyStaffCount: number;
+  }) => Promise<WorkforceCoverageRequirement>;
+  createShiftSwapRequest: (params: {
+    requestType: ShiftSwapRequestType;
+    sourceShiftId: string;
+    targetShiftId?: string;
+    targetStaffIdOrUid: string;
+    reason: string;
+  }) => Promise<ShiftSwapRequestRecord>;
+  respondToShiftSwapCounterpart: (params: {
+    swapId: string;
+    accepted: boolean;
+    notes?: string;
+  }) => Promise<ShiftSwapRequestRecord>;
+  reviewShiftSwapRequest: (params: {
+    swapId: string;
+    approved: boolean;
+    rejectionReason?: string;
+  }) => Promise<{
+    updatedSwap: ShiftSwapRequestRecord;
+    updatedSourceShift?: WorkforceShiftRecord;
+    updatedTargetShift?: WorkforceShiftRecord;
+  }>;
+  dispatchWorkforceSchedulingAlerts: (todayIso?: string) => Promise<number>;
+  getWorkforceAnalyticsSummary: (params: {
+    periodStart: string;
+    periodEnd: string;
+    branchId?: string;
+  }) => WorkforceAnalyticsSummary;
+  getStaffAvailabilityForDate: (date: string, branchId?: string) => StaffAvailabilityItem[];
+
+  // Phase 87: Staff Performance, Appraisal & Professional Development Management
+  appraisalCycles: AppraisalCycleRecord[];
+  staffAppraisals: StaffAppraisalRecord[];
+  staffDevelopmentGoals: StaffDevelopmentGoalRecord[];
+  staffRecognitionSupport: StaffRecognitionSupportRecord[];
+  createAppraisalCycle: (params: {
+    title: string;
+    periodLabel: string;
+    startDate: string;
+    dueDate: string;
+    endDate: string;
+    branchScopeIds?: string[];
+    applicableRoles?: StaffRole[];
+    evaluationCategories?: AppraisalEvaluationCategory[];
+    initialStatus?: 'Draft' | 'Open';
+    notes?: string;
+  }) => Promise<AppraisalCycleRecord>;
+  transitionAppraisalCycleStatus: (params: {
+    cycleId: string;
+    nextStatus: AppraisalCycleStatus;
+  }) => Promise<AppraisalCycleRecord>;
+  createAndAssignStaffAppraisal: (params: {
+    cycleId: string;
+    staffIdOrUid: string;
+    reviewerIdOrUid: string;
+    dueDate?: string;
+    initialStatus?: 'Draft' | 'Self-Assessment';
+  }) => Promise<StaffAppraisalRecord>;
+  submitStaffSelfAssessment: (params: {
+    appraisalId: string;
+    selfAssessmentStrengths: string;
+    selfAssessmentChallenges: string;
+    selfAssessmentSummary: string;
+    categorySelfNotes?: Partial<Record<AppraisalEvaluationCategory, string>>;
+    evidenceReferences?: string[];
+    submitToManagerReview?: boolean;
+  }) => Promise<StaffAppraisalRecord>;
+  submitReviewerAssessment: (params: {
+    appraisalId: string;
+    categoryEvaluations: AppraisalCategoryEvaluation[];
+    strengths: string;
+    improvementAreas: string;
+    managerFeedback: string;
+    evidenceReferences?: string[];
+    confidentialReviewerNotes?: string;
+  }) => Promise<StaffAppraisalRecord>;
+  requestAppraisalRevision: (params: {
+    appraisalId: string;
+    reason: string;
+  }) => Promise<StaffAppraisalRecord>;
+  approveAndCloseAppraisal: (params: {
+    appraisalId: string;
+    closeImmediately?: boolean;
+    approvalNote?: string;
+  }) => Promise<StaffAppraisalRecord>;
+  issueAuthorizedAppraisalCorrection: (params: {
+    appraisalId: string;
+    correctionReason: string;
+  }) => Promise<StaffAppraisalRecord>;
+  acknowledgeCompletedAppraisal: (params: {
+    appraisalId: string;
+    staffComments?: string;
+  }) => Promise<StaffAppraisalRecord>;
+  submitAppraisalDispute: (params: {
+    appraisalId: string;
+    disputeReason: string;
+  }) => Promise<StaffAppraisalRecord>;
+  resolveAppraisalDispute: (params: {
+    appraisalId: string;
+    outcome: 'Resolved - Revision Issued' | 'Resolved - Upheld';
+    resolutionNotes: string;
+  }) => Promise<StaffAppraisalRecord>;
+  createStaffDevelopmentGoal: (params: {
+    staffIdOrUid: string;
+    managerIdOrUid?: string;
+    appraisalId?: string;
+    title: string;
+    description: string;
+    targetDate: string;
+    milestones?: Array<{ title: string; targetDate: string }>;
+    linkedTrainingIds?: string[];
+    linkedCompetencyIds?: string[];
+    reviewMeetingDate?: string;
+  }) => Promise<StaffDevelopmentGoalRecord>;
+  updateDevelopmentGoalProgress: (params: {
+    goalId: string;
+    nextStatus: DevelopmentGoalStatus;
+    progressPercent: number;
+    note: string;
+    reason?: string;
+    completedMilestoneId?: string;
+    reviewMeetingDate?: string;
+    reviewMeetingNotes?: string;
+  }) => Promise<StaffDevelopmentGoalRecord>;
+  createPerformanceGoalFollowUpTask: (params: {
+    goalId: string;
+    title: string;
+    description: string;
+    priority: WorkflowTaskPriority;
+    dueDate: string;
+  }) => Promise<{ goal: StaffDevelopmentGoalRecord; task: ClinicWorkflowTask }>;
+  createStaffRecognitionSupport: (params: {
+    recordType: StaffRecognitionSupportType;
+    staffIdOrUid: string;
+    title: string;
+    summary: string;
+    positiveContribution?: string;
+    supportObjectives?: string[];
+    reviewDate?: string;
+    confidentialReviewerNotes?: string;
+  }) => Promise<StaffRecognitionSupportRecord>;
+  respondToStaffRecognitionSupport: (params: {
+    recordId: string;
+    staffResponse: string;
+    acknowledge?: boolean;
+  }) => Promise<StaffRecognitionSupportRecord>;
+  logConfidentialAppraisalAccess: (appraisalId: string, actionLabel: string) => Promise<void>;
+  exportStaffPerformanceCsv: (params?: {
+    branchId?: string;
+    periodLabel?: string;
+  }) => Promise<string>;
+  dispatchStaffPerformanceAlerts: (todayIso?: string) => Promise<number>;
+  getStaffPerformanceDashboardSummary: (branchId?: string) => StaffPerformanceDashboardSummary;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -8147,6 +8692,300 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isPatientSession || !currentUser) return [];
     return governanceActionsRaw;
   }, [isPatientSession, currentUser, governanceActionsRaw]);
+
+  // Phase 84: Staff Training State & Memoized lists
+  const [staffTrainingRecordsRaw, setStaffTrainingRecordsRaw] = useState<StaffTrainingRecord[]>(INITIAL_STAFF_TRAINING_RECORDS);
+  const [staffTrainingAssignmentsRaw, setStaffTrainingAssignmentsRaw] = useState<StaffTrainingAssignmentRecord[]>(INITIAL_STAFF_TRAINING_ASSIGNMENTS);
+  const [staffCompetencyRecordsRaw, setStaffCompetencyRecordsRaw] = useState<StaffCompetencyRecord[]>(INITIAL_STAFF_COMPETENCY_RECORDS);
+  const [internalTrainingCertificatesRaw, setInternalTrainingCertificatesRaw] = useState<InternalTrainingCertificateRecord[]>(INITIAL_INTERNAL_TRAINING_CERTIFICATES);
+
+  const staffTrainingRecords = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return staffTrainingRecordsRaw;
+  }, [isPatientSession, currentUser, staffTrainingRecordsRaw]);
+
+  const staffTrainingAssignments = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return staffTrainingAssignmentsRaw;
+  }, [isPatientSession, currentUser, staffTrainingAssignmentsRaw]);
+
+  const staffCompetencyRecords = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return staffCompetencyRecordsRaw;
+  }, [isPatientSession, currentUser, staffCompetencyRecordsRaw]);
+
+  const internalTrainingCertificates = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    return internalTrainingCertificatesRaw;
+  }, [isPatientSession, currentUser, internalTrainingCertificatesRaw]);
+
+  // Phase 85: Staff Credentials State & Memoized lists
+  const [staffCredentialsRaw, setStaffCredentialsRaw] = useState<StaffCredentialRecord[]>(INITIAL_STAFF_CREDENTIAL_RECORDS);
+  const [staffCredentialRenewalsRaw, setStaffCredentialRenewalsRaw] = useState<StaffCredentialRenewalRecord[]>(INITIAL_STAFF_CREDENTIAL_RENEWALS);
+
+  const staffCredentials = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (currentUser.role === 'Admin') return staffCredentialsRaw;
+    if (currentUser.role === 'Doctor') {
+      return staffCredentialsRaw.filter(
+        (c) =>
+          c.staffUid === currentUser.uid ||
+          (c.staffRole === 'Doctor' && canStaffAccessBranch(currentUser, resolveRecordBranchId(c.branchId)))
+      );
+    }
+    if (currentUser.role === 'Pharmacist') {
+      return staffCredentialsRaw.filter(
+        (c) =>
+          c.staffUid === currentUser.uid ||
+          (c.staffRole === 'Pharmacist' && canStaffAccessBranch(currentUser, resolveRecordBranchId(c.branchId)))
+      );
+    }
+    // Receptionist and Accountant have zero access to confidential documents unless explicitly authorized
+    if (
+      !canUserPerformAction(
+        rolePermissions,
+        currentUser.role,
+        currentUser.status,
+        'staffCredentials',
+        'view'
+      )
+    ) {
+      return [];
+    }
+    return staffCredentialsRaw
+      .filter((c) => canStaffAccessBranch(currentUser, resolveRecordBranchId(c.branchId)))
+      .map((c) => ({
+        ...c,
+        registrationOrCertificateNumber: '***REDACTED***',
+        supportingDocumentRef: undefined,
+        supportingDocumentFileName: undefined,
+      }));
+  }, [isPatientSession, currentUser, staffCredentialsRaw, rolePermissions]);
+
+  const staffCredentialRenewals = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (currentUser.role === 'Admin') return staffCredentialRenewalsRaw;
+    if (currentUser.role === 'Doctor') {
+      return staffCredentialRenewalsRaw.filter(
+        (r) =>
+          r.staffUid === currentUser.uid ||
+          (r.staffRole === 'Doctor' && canStaffAccessBranch(currentUser, resolveRecordBranchId(r.branchId)))
+      );
+    }
+    if (currentUser.role === 'Pharmacist') {
+      return staffCredentialRenewalsRaw.filter(
+        (r) =>
+          r.staffUid === currentUser.uid ||
+          (r.staffRole === 'Pharmacist' && canStaffAccessBranch(currentUser, resolveRecordBranchId(r.branchId)))
+      );
+    }
+    if (
+      !canUserPerformAction(
+        rolePermissions,
+        currentUser.role,
+        currentUser.status,
+        'staffCredentials',
+        'view'
+      )
+    ) {
+      return [];
+    }
+    return staffCredentialRenewalsRaw.filter((r) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(r.branchId))
+    );
+  }, [isPatientSession, currentUser, staffCredentialRenewalsRaw, rolePermissions]);
+
+  // Phase 86: Workforce Scheduling State & Role/Branch-Isolated Selectors
+  const [workforceShiftsRaw, setWorkforceShiftsRaw] = useState<WorkforceShiftRecord[]>(INITIAL_WORKFORCE_SHIFTS);
+  const [workforceRostersRaw, setWorkforceRostersRaw] = useState<WorkforceRosterVersionRecord[]>(INITIAL_WORKFORCE_ROSTERS);
+  const [workforceCoverageTargetsRaw, setWorkforceCoverageTargetsRaw] = useState<WorkforceCoverageRequirement[]>(INITIAL_WORKFORCE_COVERAGE_TARGETS);
+  const [shiftSwapRequestsRaw, setShiftSwapRequestsRaw] = useState<ShiftSwapRequestRecord[]>(INITIAL_SHIFT_SWAP_REQUESTS);
+
+  const workforceShifts = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffScheduling', 'view')) {
+      return [];
+    }
+    if (currentUser.role === 'Admin') return workforceShiftsRaw;
+    const uid = currentUser.uid || currentUser.id;
+    const actorCtx = {
+      uid,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department,
+    };
+    return workforceShiftsRaw.filter((s) => {
+      if (!canStaffAccessBranch(currentUser, resolveRecordBranchId(s.branchId))) {
+        return false;
+      }
+      const isAssignedToMe = s.assignments.some(
+        (a) => a.status === 'Assigned' && (a.staffUid === uid || a.staffId === currentUser.staffId)
+      );
+      if (isAssignedToMe) return true;
+      if (currentUser.role === 'Doctor') {
+        return canManageWorkforceSchedules(actorCtx, s.branchId, s.department);
+      }
+      if (currentUser.role === 'Pharmacist') {
+        return s.department.toLowerCase().includes('pharm') || s.shiftStatus === 'Published';
+      }
+      if (currentUser.role === 'Receptionist') {
+        const deptLower = s.department.toLowerCase();
+        return (
+          deptLower.includes('reception') ||
+          deptLower.includes('front desk') ||
+          deptLower.includes('opd') ||
+          s.shiftStatus === 'Published'
+        );
+      }
+      return false;
+    });
+  }, [isPatientSession, currentUser, workforceShiftsRaw, rolePermissions]);
+
+  const workforceRosters = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffScheduling', 'view')) {
+      return [];
+    }
+    if (currentUser.role === 'Admin') return workforceRostersRaw;
+    return workforceRostersRaw.filter((r) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(r.branchId))
+    );
+  }, [isPatientSession, currentUser, workforceRostersRaw, rolePermissions]);
+
+  const workforceCoverageTargets = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffScheduling', 'view')) {
+      return [];
+    }
+    if (currentUser.role === 'Admin') return workforceCoverageTargetsRaw;
+    return workforceCoverageTargetsRaw.filter((t) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(t.branchId))
+    );
+  }, [isPatientSession, currentUser, workforceCoverageTargetsRaw, rolePermissions]);
+
+  const shiftSwapRequests = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffScheduling', 'view')) {
+      return [];
+    }
+    if (currentUser.role === 'Admin') return shiftSwapRequestsRaw;
+    const uid = currentUser.uid || currentUser.id;
+    const actorCtx = {
+      uid,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department,
+    };
+    return shiftSwapRequestsRaw.filter((sw) => {
+      if (!canStaffAccessBranch(currentUser, resolveRecordBranchId(sw.branchId))) {
+        return false;
+      }
+      if (sw.requesterUid === uid || sw.targetUid === uid) return true;
+      return canManageWorkforceSchedules(actorCtx, sw.branchId, sw.department);
+    });
+  }, [isPatientSession, currentUser, shiftSwapRequestsRaw, rolePermissions]);
+
+  // Phase 87: Staff Performance, Appraisal & Professional Development Selectors (Least-Privilege & Redacted)
+  const [appraisalCyclesRaw, setAppraisalCyclesRaw] = useState<AppraisalCycleRecord[]>(INITIAL_APPRAISAL_CYCLES);
+  const [staffAppraisalsRaw, setStaffAppraisalsRaw] = useState<StaffAppraisalRecord[]>(INITIAL_STAFF_APPRAISALS);
+  const [staffDevelopmentGoalsRaw, setStaffDevelopmentGoalsRaw] = useState<StaffDevelopmentGoalRecord[]>(INITIAL_STAFF_DEVELOPMENT_GOALS);
+  const [staffRecognitionSupportRaw, setStaffRecognitionSupportRaw] = useState<StaffRecognitionSupportRecord[]>(INITIAL_STAFF_RECOGNITION_SUPPORT);
+
+  const appraisalCycles = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffPerformance', 'view')) {
+      return [];
+    }
+    if (currentUser.role === 'Admin') return appraisalCyclesRaw;
+    return appraisalCyclesRaw.filter(
+      (c) =>
+        c.branchScopeIds.length === 0 ||
+        c.branchScopeIds.some((b) => canStaffAccessBranch(currentUser, resolveRecordBranchId(b)))
+    );
+  }, [isPatientSession, currentUser, appraisalCyclesRaw, rolePermissions]);
+
+  const staffAppraisals = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffPerformance', 'view')) {
+      return [];
+    }
+    const actorCtx = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department,
+    };
+    return staffAppraisalsRaw
+      .filter((a) => canViewAppraisalRecord(actorCtx, a, rolePermissions))
+      .map((a) => redactAppraisalForViewer(actorCtx, a, rolePermissions));
+  }, [isPatientSession, currentUser, staffAppraisalsRaw, rolePermissions]);
+
+  const staffDevelopmentGoals = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffPerformance', 'view')) {
+      return [];
+    }
+    if (currentUser.role === 'Admin') return staffDevelopmentGoalsRaw;
+    const uid = currentUser.uid || currentUser.id;
+    const actorCtx = {
+      uid,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department,
+    };
+    return staffDevelopmentGoalsRaw.filter((g) => {
+      if (!canStaffAccessBranch(currentUser, resolveRecordBranchId(g.branchId))) {
+        return false;
+      }
+      if (g.staffUid === uid) return true;
+      return (
+        g.managerUid === uid &&
+        canManageOrReviewDepartmentAppraisals(actorCtx, g.branchId, g.department, rolePermissions)
+      );
+    });
+  }, [isPatientSession, currentUser, staffDevelopmentGoalsRaw, rolePermissions]);
+
+  const staffRecognitionSupport = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffPerformance', 'view')) {
+      return [];
+    }
+    const uid = currentUser.uid || currentUser.id;
+    const actorCtx = {
+      uid,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department,
+    };
+    return staffRecognitionSupportRaw
+      .filter((r) => {
+        if (currentUser.role === 'Admin') return true;
+        if (!canStaffAccessBranch(currentUser, resolveRecordBranchId(r.branchId))) {
+          return false;
+        }
+        if (r.staffUid === uid) return true;
+        return (
+          r.authorUid === uid &&
+          canManageOrReviewDepartmentAppraisals(actorCtx, r.branchId, r.department, rolePermissions)
+        );
+      })
+      .map((r) => redactRecognitionSupportForViewer(actorCtx, r, rolePermissions));
+  }, [isPatientSession, currentUser, staffRecognitionSupportRaw, rolePermissions]);
 
   const clinicalDocTemplates = useMemo(() => {
     if (!currentUser || isPatientSession) return [];
@@ -10616,6 +11455,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteCqiDefs,
         remoteCqiAudits,
         remoteCqiPlans,
+        remoteWorkforceShifts,
+        remoteWorkforceRosters,
+        remoteWorkforceCoverageTargets,
+        remoteShiftSwaps,
+        remoteAppraisalCycles,
+        remoteStaffAppraisals,
+        remoteStaffDevelopmentGoals,
+        remoteStaffRecognitionSupport,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -10741,6 +11588,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : Promise.resolve([]),
         role !== 'Accountant'
           ? fetchClinicalQualityPlansFromFirestore(300, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchWorkforceShiftsFromFirestore(500, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchWorkforceRostersFromFirestore(200, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchWorkforceCoverageTargetsFromFirestore(200, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchShiftSwapRequestsFromFirestore(300, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchAppraisalCyclesFromFirestore(100, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchStaffAppraisalsFromFirestore(300, role, firebaseUser.uid).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchStaffDevelopmentGoalsFromFirestore(300, role, firebaseUser.uid).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchStaffRecognitionSupportFromFirestore(300, role, firebaseUser.uid).catch(() => [])
           : Promise.resolve([]),
       ]);
       const refreshLabActor: LabActorContext = {
@@ -10905,6 +11776,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       setClinicalQualityAuditsRaw(remoteCqiAudits);
       setClinicalQualityPlansRaw(remoteCqiPlans);
+      if (remoteWorkforceShifts.length > 0) setWorkforceShiftsRaw(remoteWorkforceShifts);
+      if (remoteWorkforceRosters.length > 0) setWorkforceRostersRaw(remoteWorkforceRosters);
+      if (remoteWorkforceCoverageTargets.length > 0) setWorkforceCoverageTargetsRaw(remoteWorkforceCoverageTargets);
+      if (remoteShiftSwaps.length > 0) setShiftSwapRequestsRaw(remoteShiftSwaps);
+      if (remoteAppraisalCycles.length > 0) setAppraisalCyclesRaw(remoteAppraisalCycles);
+      if (remoteStaffAppraisals.length > 0) setStaffAppraisalsRaw(remoteStaffAppraisals);
+      if (remoteStaffDevelopmentGoals.length > 0) setStaffDevelopmentGoalsRaw(remoteStaffDevelopmentGoals);
+      if (remoteStaffRecognitionSupport.length > 0) setStaffRecognitionSupportRaw(remoteStaffRecognitionSupport);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -36940,6 +37819,2203 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
+  // Phase 84: Staff Training Methods
+  const createStaffTrainingCourse: DataContextType['createStaffTrainingCourse'] = async (params) => {
+    assertOnlineForLiveWrite('create staff training course');
+    if (!currentUser || !canPerform('staffTraining', 'create')) {
+      await logAccessDenied('staffTraining', 'create_course');
+      throw new Error('Access denied: Unauthorized to create staff training courses.');
+    }
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const objectives = Array.isArray(params.learningObjectives)
+      ? params.learningObjectives
+      : [params.learningObjectives];
+    const course = createOrUpdateStaffTraining({
+      title: params.title,
+      description: params.description,
+      category: params.category,
+      learningObjectives: objectives,
+      department: params.department,
+      branchId: params.branchId,
+      applicableBranches: [params.branchId],
+      trainerUid: params.trainerUid,
+      trainerName: params.trainerName,
+      scheduledDate: params.scheduledDate,
+      completionDeadline: params.completionDeadline,
+      approvedMaterialUrls: params.approvedMaterialUrls,
+      actor: actorContext,
+    });
+    await saveStaffTrainingRecordInFirestore(course);
+    setStaffTrainingRecordsRaw((prev) => [course, ...prev]);
+    await logAction(
+      'CREATE_STAFF_TRAINING_COURSE',
+      'staffTraining',
+      `Created staff training course ${course.trainingCode} - "${course.title}".`,
+      currentUser.name,
+      { targetId: course.id }
+    );
+    return course;
+  };
+
+  const updateStaffTrainingCourse: DataContextType['updateStaffTrainingCourse'] = async (params) => {
+    assertOnlineForLiveWrite('update staff training course');
+    if (!currentUser || !canPerform('staffTraining', 'edit')) {
+      await logAccessDenied('staffTraining', 'edit_course');
+      throw new Error('Access denied: Unauthorized to update staff training courses.');
+    }
+    const existing = staffTrainingRecordsRaw.find((r) => r.id === params.trainingId);
+    if (!existing) throw new Error('Training course not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const updated = createOrUpdateStaffTraining({
+      existing,
+      title: params.title ?? existing.title,
+      description: params.description ?? existing.description,
+      category: existing.category,
+      learningObjectives: existing.learningObjectives,
+      department: existing.department,
+      applicableBranches: existing.applicableBranches,
+      branchId: existing.branchId,
+      trainerUid: existing.trainerUid,
+      trainerName: existing.trainerName,
+      scheduledDate: params.scheduledDate ?? existing.scheduledDate,
+      completionDeadline: params.completionDeadline ?? existing.completionDeadline,
+      status: params.status ?? existing.status,
+      approvedMaterialUrls: params.approvedMaterialUrls ?? existing.approvedMaterialUrls,
+      actor: actorContext,
+    });
+    await saveStaffTrainingRecordInFirestore(updated);
+    setStaffTrainingRecordsRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    await logAction(
+      'UPDATE_STAFF_TRAINING_COURSE',
+      'staffTraining',
+      `Updated staff training course ${updated.trainingCode}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const assignStaffTrainingCourse: DataContextType['assignStaffTrainingCourse'] = async (params) => {
+    assertOnlineForLiveWrite('assign staff training');
+    if (!currentUser || !canPerform('staffTraining', 'create')) {
+      await logAccessDenied('staffTraining', 'assign_course');
+      throw new Error('Access denied: Unauthorized to assign training.');
+    }
+    const course = staffTrainingRecordsRaw.find((r) => r.id === params.trainingId);
+    if (!course) throw new Error('Training course not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const assignment = assignTrainingEngine({
+      course,
+      staffUid: params.staffUid,
+      staffName: params.staffName,
+      staffRole: params.staffRole,
+      branchId: params.branchId,
+      department: params.department,
+      completionDeadline: params.completionDeadline,
+      policyAcknowledgementRequired: params.policyAcknowledgementRequired,
+      actor: actorContext,
+    });
+    await saveStaffTrainingAssignmentInFirestore(assignment);
+    setStaffTrainingAssignmentsRaw((prev) => [assignment, ...prev]);
+    await logAction(
+      'ASSIGN_STAFF_TRAINING',
+      'staffTraining',
+      `Assigned training "${course.title}" to ${params.staffName}.`,
+      currentUser.name,
+      { targetId: assignment.id }
+    );
+    return assignment;
+  };
+
+  const recordTrainingAttendanceAndCompletion: DataContextType['recordTrainingAttendanceAndCompletion'] = async (params) => {
+    assertOnlineForLiveWrite('record training completion');
+    if (!currentUser || !canPerform('staffTraining', 'edit')) {
+      await logAccessDenied('staffTraining', 'record_completion');
+      throw new Error('Access denied: Unauthorized to update training completion.');
+    }
+    const assignment = staffTrainingAssignmentsRaw.find((a) => a.id === params.assignmentId);
+    if (!assignment) throw new Error('Training assignment not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const updated = recordTrainingCompletionEngine({
+      assignment,
+      attended: params.status === 'Completed' || params.status === 'In Progress',
+      completed: params.status === 'Completed',
+      trainerNotes: params.trainerFeedback || params.note,
+      actor: actorContext,
+    });
+    await saveStaffTrainingAssignmentInFirestore(updated);
+    setStaffTrainingAssignmentsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    await logAction(
+      'RECORD_TRAINING_COMPLETION',
+      'staffTraining',
+      `Recorded training completion status "${params.status}" for ${assignment.staffName}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const recordStaffCompetencyAssessment: DataContextType['recordStaffCompetencyAssessment'] = async (params) => {
+    assertOnlineForLiveWrite('record competency assessment');
+    if (!currentUser || !canPerform('staffTraining', 'approve')) {
+      await logAccessDenied('staffTraining', 'record_competency');
+      throw new Error('Access denied: Admin or Doctor role required to sign off competency assessments.');
+    }
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const competency = recordCompetencyEngine({
+      title: params.trainingTitle,
+      relatedJobRole: params.staffRole,
+      assessmentCriteria: ['Demonstrated competency in ' + params.trainingTitle],
+      assessmentMethod: 'Observation & Demonstration',
+      staffUid: params.staffUid,
+      staffName: params.staffName,
+      department: params.department,
+      branchId: params.branchId,
+      result: params.competencyResult,
+      feedback: params.assessorNotes || 'Assessed by ' + currentUser.name,
+      reassessmentDate: params.reassessmentRequired ? new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) : undefined,
+      actor: actorContext,
+    });
+    await saveStaffCompetencyRecordInFirestore(competency);
+    setStaffCompetencyRecordsRaw((prev) => [competency, ...prev]);
+    await logAction(
+      'RECORD_STAFF_COMPETENCY',
+      'staffTraining',
+      `Recorded competency assessment for ${params.staffName}: "${params.competencyResult}".`,
+      currentUser.name,
+      { targetId: competency.id }
+    );
+    return competency;
+  };
+
+  const issueInternalTrainingCertificate: DataContextType['issueInternalTrainingCertificate'] = async (params) => {
+    assertOnlineForLiveWrite('issue internal training certificate');
+    if (!currentUser || !canPerform('staffTraining', 'create')) {
+      await logAccessDenied('staffTraining', 'issue_certificate');
+      throw new Error('Access denied: Unauthorized to issue internal training certificates.');
+    }
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const course = staffTrainingRecordsRaw.find((r) => r.id === params.trainingId) || {
+      id: params.trainingId,
+      trainingCode: 'TRN-2026-0001',
+      title: params.trainingTitle,
+      description: params.trainingTitle,
+      category: 'Patient Safety' as StaffTrainingCategory,
+      learningObjectives: ['Core module'],
+      department: params.department,
+      applicableBranches: [params.branchId],
+      trainerUid: currentUser.uid || currentUser.id,
+      trainerName: currentUser.name,
+      scheduledDate: new Date().toISOString().slice(0, 10),
+      completionDeadline: new Date().toISOString().slice(0, 10),
+      status: 'Completed' as StaffTrainingStatus,
+      branchId: params.branchId,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const cert = issueCertEngine({
+      staffUid: params.staffUid,
+      staffName: params.staffName,
+      staffRole: params.staffRole,
+      branchId: params.branchId,
+      department: params.department,
+      training: course,
+      validityMonths: 12,
+      actor: actorContext,
+    });
+    await saveInternalTrainingCertificateInFirestore(cert);
+    setInternalTrainingCertificatesRaw((prev) => [cert, ...prev]);
+    await logAction(
+      'ISSUE_INTERNAL_CERTIFICATE',
+      'staffTraining',
+      `Issued internal training certificate ${cert.certificateCode} to ${params.staffName}.`,
+      currentUser.name,
+      { targetId: cert.id }
+    );
+    return cert;
+  };
+
+  const acknowledgeStaffTrainingPolicy: DataContextType['acknowledgeStaffTrainingPolicy'] = async (assignmentId) => {
+    assertOnlineForLiveWrite('acknowledge training policy');
+    if (!currentUser) throw new Error('Authentication required.');
+    const assignment = staffTrainingAssignmentsRaw.find((a) => a.id === assignmentId);
+    if (!assignment) throw new Error('Training assignment not found.');
+    const updated = ackPolicyEngine(assignment);
+    await saveStaffTrainingAssignmentInFirestore(updated);
+    setStaffTrainingAssignmentsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    await logAction(
+      'ACKNOWLEDGE_TRAINING_POLICY',
+      'staffTraining',
+      `Staff ${currentUser.name} acknowledged policy for training assignment ${assignment.trainingTitle}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const getStaffTrainingDashboardSummary = useCallback((branchId?: string) => {
+    return computeStaffTrainingDashboardSummary({
+      branchScope: branchId || 'all',
+      branches,
+      trainings: staffTrainingRecords,
+      assignments: staffTrainingAssignments,
+      competencies: staffCompetencyRecords,
+      certificates: internalTrainingCertificates,
+    });
+  }, [branches, staffTrainingRecords, staffTrainingAssignments, staffCompetencyRecords, internalTrainingCertificates]);
+
+  // Phase 85: Staff Credential Methods
+  const createStaffCredential: DataContextType['createStaffCredential'] = async (params) => {
+    assertOnlineForLiveWrite('create staff credential');
+    if (!currentUser) throw new Error('Authentication required.');
+    const isOwner = currentUser.uid === params.staffUid;
+    if (!canPerform('staffCredentials', 'create') && !isOwner) {
+      await logAccessDenied('staffCredentials', 'create_credential');
+      throw new Error('Access denied: Unauthorized to submit credentials for this staff member.');
+    }
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const cred = createStaffCredentialEngine({
+      ...params,
+      actor: actorContext,
+    });
+    await saveStaffCredentialInFirestore(cred);
+    setStaffCredentialsRaw((prev) => [cred, ...prev]);
+    await logAction(
+      'CREATE_STAFF_CREDENTIAL',
+      'staffCredentials',
+      `Registered credential ${cred.credentialCode} ("${cred.title}") for staff ${cred.staffName}.`,
+      currentUser.name,
+      { targetId: cred.id }
+    );
+    return cred;
+  };
+
+  const updateStaffCredential: DataContextType['updateStaffCredential'] = async (params) => {
+    assertOnlineForLiveWrite('update staff credential');
+    if (!currentUser) throw new Error('Authentication required.');
+    const existing = staffCredentialsRaw.find((c) => c.id === params.credentialId);
+    if (!existing) throw new Error('Credential not found.');
+    const isOwner = currentUser.uid === existing.staffUid;
+    if (!canPerform('staffCredentials', 'edit') && !isOwner) {
+      await logAccessDenied('staffCredentials', 'edit_credential');
+      throw new Error('Access denied: Unauthorized to update this credential.');
+    }
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const updated = updateStaffCredentialEngine({
+      existing,
+      ...params,
+      actor: actorContext,
+    });
+    await saveStaffCredentialInFirestore(updated);
+    setStaffCredentialsRaw((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'UPDATE_STAFF_CREDENTIAL',
+      'staffCredentials',
+      `Updated credential ${updated.credentialCode} ("${updated.title}") for staff ${updated.staffName}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const verifyStaffCredential: DataContextType['verifyStaffCredential'] = async (params) => {
+    assertOnlineForLiveWrite('verify staff credential');
+    if (!currentUser || !canPerform('staffCredentials', 'approve')) {
+      await logAccessDenied('staffCredentials', 'verify_credential');
+      throw new Error('Access denied: Unauthorized to verify staff credentials.');
+    }
+    const existing = staffCredentialsRaw.find((c) => c.id === params.credentialId);
+    if (!existing) throw new Error('Credential not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const verified = verifyStaffCredentialEngine({
+      credential: existing,
+      verificationMethod: params.verificationMethod,
+      notes: params.notes,
+      actor: actorContext,
+    });
+    await saveStaffCredentialInFirestore(verified);
+    setStaffCredentialsRaw((prev) => prev.map((c) => (c.id === verified.id ? verified : c)));
+    await logAction(
+      'VERIFY_STAFF_CREDENTIAL',
+      'staffCredentials',
+      `Verified credential ${verified.credentialCode} ("${verified.title}") for staff ${verified.staffName} via ${params.verificationMethod}.`,
+      currentUser.name,
+      { targetId: verified.id }
+    );
+    return verified;
+  };
+
+  const rejectStaffCredential: DataContextType['rejectStaffCredential'] = async (params) => {
+    assertOnlineForLiveWrite('reject staff credential');
+    if (!currentUser || !canPerform('staffCredentials', 'approve')) {
+      await logAccessDenied('staffCredentials', 'reject_credential');
+      throw new Error('Access denied: Unauthorized to reject staff credentials.');
+    }
+    const existing = staffCredentialsRaw.find((c) => c.id === params.credentialId);
+    if (!existing) throw new Error('Credential not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const rejected = rejectStaffCredentialEngine({
+      credential: existing,
+      rejectionReason: params.rejectionReason,
+      actor: actorContext,
+    });
+    await saveStaffCredentialInFirestore(rejected);
+    setStaffCredentialsRaw((prev) => prev.map((c) => (c.id === rejected.id ? rejected : c)));
+    await logAction(
+      'REJECT_STAFF_CREDENTIAL',
+      'staffCredentials',
+      `Rejected verification for credential ${rejected.credentialCode} ("${rejected.title}"): ${params.rejectionReason}`,
+      currentUser.name,
+      { targetId: rejected.id }
+    );
+    return rejected;
+  };
+
+  const suspendStaffCredential: DataContextType['suspendStaffCredential'] = async (params) => {
+    assertOnlineForLiveWrite('suspend staff credential');
+    if (!currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('staffCredentials', 'suspend_credential');
+      throw new Error('Access denied: Only clinic Administrators can suspend staff credentials.');
+    }
+    const existing = staffCredentialsRaw.find((c) => c.id === params.credentialId);
+    if (!existing) throw new Error('Credential not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const suspended = suspendStaffCredentialEngine({
+      credential: existing,
+      suspensionReason: params.suspensionReason,
+      actor: actorContext,
+    });
+    await saveStaffCredentialInFirestore(suspended);
+    setStaffCredentialsRaw((prev) => prev.map((c) => (c.id === suspended.id ? suspended : c)));
+    await logAction(
+      'SUSPEND_STAFF_CREDENTIAL',
+      'staffCredentials',
+      `Suspended credential ${suspended.credentialCode} ("${suspended.title}") for staff ${suspended.staffName}: ${params.suspensionReason}`,
+      currentUser.name,
+      { targetId: suspended.id }
+    );
+    return suspended;
+  };
+
+  const initiateStaffCredentialRenewal: DataContextType['initiateStaffCredentialRenewal'] = async (params) => {
+    assertOnlineForLiveWrite('initiate credential renewal');
+    if (!currentUser) throw new Error('Authentication required.');
+    const credential = staffCredentialsRaw.find((c) => c.id === params.credentialId);
+    if (!credential) throw new Error('Credential not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const renewal = initiateCredentialRenewalEngine({
+      credential,
+      renewalAuthority: params.renewalAuthority,
+      actor: actorContext,
+    });
+    await saveStaffCredentialRenewalInFirestore(renewal);
+    setStaffCredentialRenewalsRaw((prev) => [renewal, ...prev]);
+    await logAction(
+      'INITIATE_CREDENTIAL_RENEWAL',
+      'staffCredentials',
+      `Initiated renewal ${renewal.renewalCode} for credential ${credential.credentialCode}.`,
+      currentUser.name,
+      { targetId: renewal.id }
+    );
+    return renewal;
+  };
+
+  const submitStaffCredentialRenewal: DataContextType['submitStaffCredentialRenewal'] = async (params) => {
+    assertOnlineForLiveWrite('submit credential renewal');
+    if (!currentUser) throw new Error('Authentication required.');
+    const renewal = staffCredentialRenewalsRaw.find((r) => r.id === params.renewalId);
+    if (!renewal) throw new Error('Renewal record not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const submitted = submitCredentialRenewalEngine({
+      renewal,
+      renewalApplicationRef: params.renewalApplicationRef,
+      submissionDate: params.submissionDate,
+      requestedExpiryDate: params.requestedExpiryDate,
+      notes: params.notes,
+      actor: actorContext,
+    });
+    await saveStaffCredentialRenewalInFirestore(submitted);
+    setStaffCredentialRenewalsRaw((prev) => prev.map((r) => (r.id === submitted.id ? submitted : r)));
+    await logAction(
+      'SUBMIT_CREDENTIAL_RENEWAL',
+      'staffCredentials',
+      `Submitted renewal application ${submitted.renewalApplicationRef} for credential ${submitted.credentialCode}.`,
+      currentUser.name,
+      { targetId: submitted.id }
+    );
+    return submitted;
+  };
+
+  const reviewStaffCredentialRenewal: DataContextType['reviewStaffCredentialRenewal'] = async (params) => {
+    assertOnlineForLiveWrite('review credential renewal');
+    if (!currentUser || !canPerform('staffCredentials', 'approve')) {
+      await logAccessDenied('staffCredentials', 'review_renewal');
+      throw new Error('Access denied: Unauthorized to review credential renewals.');
+    }
+    const renewal = staffCredentialRenewalsRaw.find((r) => r.id === params.renewalId);
+    if (!renewal) throw new Error('Renewal record not found.');
+    const credential = staffCredentialsRaw.find((c) => c.id === renewal.credentialId);
+    if (!credential) throw new Error('Associated credential record not found.');
+
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const { updatedRenewal, updatedCredential } = reviewCredentialRenewalEngine({
+      renewal,
+      credential,
+      approved: params.approved,
+      newExpiryDate: params.newExpiryDate,
+      notes: params.notes,
+      rejectionReason: params.rejectionReason,
+      actor: actorContext,
+    });
+
+    await saveStaffCredentialRenewalInFirestore(updatedRenewal);
+    await saveStaffCredentialInFirestore(updatedCredential);
+    setStaffCredentialRenewalsRaw((prev) => prev.map((r) => (r.id === updatedRenewal.id ? updatedRenewal : r)));
+    setStaffCredentialsRaw((prev) => prev.map((c) => (c.id === updatedCredential.id ? updatedCredential : c)));
+
+    await logAction(
+      params.approved ? 'APPROVE_CREDENTIAL_RENEWAL' : 'REJECT_CREDENTIAL_RENEWAL',
+      'staffCredentials',
+      `${params.approved ? 'Approved' : 'Rejected'} renewal for credential ${credential.credentialCode} (${credential.title}).`,
+      currentUser.name,
+      { targetId: updatedRenewal.id }
+    );
+    return { updatedRenewal, updatedCredential };
+  };
+
+  const markCredentialUnderVerification: DataContextType['markCredentialUnderVerification'] = async (params) => {
+    assertOnlineForLiveWrite('mark credential under verification');
+    if (!currentUser || !canPerform('staffCredentials', 'approve')) {
+      await logAccessDenied('staffCredentials', 'under_verification_credential');
+      throw new Error('Access denied: Unauthorized to review staff credentials.');
+    }
+    const existing = staffCredentialsRaw.find((c) => c.id === params.credentialId);
+    if (!existing) throw new Error('Credential not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const updated = markCredentialUnderVerificationEngine({
+      credential: existing,
+      notes: params.notes,
+      actor: actorContext,
+    });
+    await saveStaffCredentialInFirestore(updated);
+    setStaffCredentialsRaw((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'MARK_CREDENTIAL_UNDER_VERIFICATION',
+      'staffCredentials',
+      `Moved credential ${updated.credentialCode} to Under Verification.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const markCredentialExpired: DataContextType['markCredentialExpired'] = async (params) => {
+    assertOnlineForLiveWrite('mark credential expired');
+    if (!currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('staffCredentials', 'expire_credential');
+      throw new Error('Access denied: Only clinic Administrators can mark credentials as Expired.');
+    }
+    const existing = staffCredentialsRaw.find((c) => c.id === params.credentialId);
+    if (!existing) throw new Error('Credential not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const updated = markCredentialExpiredEngine({
+      credential: existing,
+      reason: params.reason,
+      actor: actorContext,
+    });
+    await saveStaffCredentialInFirestore(updated);
+    setStaffCredentialsRaw((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await createNotification(
+      createStaffCredentialNotification({
+        type: 'credential_expired',
+        credentialId: updated.id,
+        credentialCode: updated.credentialCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientUid: updated.staffUid,
+        details: `${updated.title} marked Expired`,
+      })
+    );
+    await logAction(
+      'MARK_CREDENTIAL_EXPIRED',
+      'staffCredentials',
+      `Marked credential ${updated.credentialCode} (${updated.title}) as Expired.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const archiveStaffCredential: DataContextType['archiveStaffCredential'] = async (params) => {
+    assertOnlineForLiveWrite('archive staff credential');
+    if (!currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('staffCredentials', 'archive_credential');
+      throw new Error('Access denied: Only clinic Administrators can archive credentials.');
+    }
+    const existing = staffCredentialsRaw.find((c) => c.id === params.credentialId);
+    if (!existing) throw new Error('Credential not found.');
+    const actorContext = {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      department: currentUser.department,
+    };
+    const updated = archiveStaffCredentialEngine({
+      credential: existing,
+      notes: params.notes,
+      actor: actorContext,
+    });
+    await saveStaffCredentialInFirestore(updated);
+    setStaffCredentialsRaw((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    await logAction(
+      'ARCHIVE_STAFF_CREDENTIAL',
+      'staffCredentials',
+      `Archived credential ${updated.credentialCode} (${updated.title}) for audit retention.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const dispatchCredentialExpiryAlerts: DataContextType['dispatchCredentialExpiryAlerts'] = async (
+    reminderIntervalsDays
+  ) => {
+    assertOnlineForLiveWrite('dispatch credential expiry alerts');
+    if (!currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('staffCredentials', 'dispatch_expiry_alerts');
+      throw new Error('Access denied: Only Administrators can dispatch credential expiry notifications.');
+    }
+    const generated = buildCredentialExpiryAlertNotifications({
+      credentials: staffCredentialsRaw,
+      existingNotifications: notifications,
+      reminderIntervalsDays,
+      actorUid: currentUser.uid || currentUser.id,
+    });
+    for (const notif of generated) {
+      await createNotification(notif);
+    }
+    if (generated.length > 0) {
+      await logAction(
+        'DISPATCH_CREDENTIAL_EXPIRY_ALERTS',
+        'staffCredentials',
+        `Dispatched ${generated.length} credential expiry/renewal notification(s).`,
+        currentUser.name
+      );
+    }
+    return generated.length;
+  };
+
+  const getStaffCredentialDashboardSummary = useCallback((branchId?: string) => {
+    return computeStaffCredentialDashboardSummary(
+      staffCredentials,
+      staffCredentialRenewals,
+      branchId
+    );
+  }, [staffCredentials, staffCredentialRenewals]);
+
+  // Phase 86: Workforce Scheduling & Duty Roster Methods
+  const buildSchedulingActor = () => {
+    if (!currentUser) throw new Error('Authentication required.');
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department,
+    };
+  };
+
+  const createWorkforceShift: DataContextType['createWorkforceShift'] = async (params) => {
+    assertOnlineForLiveWrite('create workforce shift');
+    if (!currentUser || !canPerform('staffScheduling', 'create')) {
+      await logAccessDenied('staffScheduling', 'create_shift');
+      throw new Error('Access denied: Unauthorized to create workforce shifts.');
+    }
+    const actor = buildSchedulingActor();
+    const shift = createWorkforceShiftEngine({
+      ...params,
+      actor,
+    });
+    const saved = await saveWorkforceShiftInFirestore(shift);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save workforce shift to Firestore.');
+    }
+    setWorkforceShiftsRaw((prev) => [shift, ...prev]);
+    await logAction(
+      'CREATE_WORKFORCE_SHIFT',
+      'staffScheduling',
+      `Created shift ${shift.shiftCode} ("${shift.title}") on ${shift.date} (${shift.startTime}–${shift.endTime}${shift.isOvernight ? ' +1d' : ''}) for ${shift.department}.`,
+      currentUser.name,
+      { targetId: shift.id }
+    );
+    return shift;
+  };
+
+  const createRecurringWorkforceShifts: DataContextType['createRecurringWorkforceShifts'] = async (params) => {
+    assertOnlineForLiveWrite('create recurring workforce shifts');
+    if (!currentUser || !canPerform('staffScheduling', 'create')) {
+      await logAccessDenied('staffScheduling', 'create_recurring_shifts');
+      throw new Error('Access denied: Unauthorized to generate recurring shifts.');
+    }
+    const actor = buildSchedulingActor();
+    const res = createRecurringWorkforceEngine({
+      ...params,
+      holidays: INITIAL_CLINIC_HOLIDAYS,
+      actor,
+    });
+    for (const shift of res.createdShifts) {
+      await saveWorkforceShiftInFirestore(shift);
+    }
+    if (res.createdShifts.length > 0) {
+      setWorkforceShiftsRaw((prev) => [...res.createdShifts, ...prev]);
+      await logAction(
+        'CREATE_RECURRING_SHIFTS',
+        'staffScheduling',
+        `Generated ${res.createdShifts.length} recurring shift(s) starting ${params.startDate} (${res.skippedDates.length} holiday date(s) skipped).`,
+        currentUser.name
+      );
+    }
+    return res;
+  };
+
+  const copyPreviousWorkforceSchedule: DataContextType['copyPreviousWorkforceSchedule'] = async (params) => {
+    assertOnlineForLiveWrite('copy previous workforce schedule');
+    if (!currentUser || !canPerform('staffScheduling', 'create')) {
+      await logAccessDenied('staffScheduling', 'copy_schedule');
+      throw new Error('Access denied: Unauthorized to copy workforce schedules.');
+    }
+    const actor = buildSchedulingActor();
+    const sourcePool = params.branchId && params.branchId !== 'all'
+      ? workforceShiftsRaw.filter((s) => resolveRecordBranchId(s.branchId) === params.branchId)
+      : workforceShiftsRaw;
+
+    const res = copyPreviousWorkforceEngine({
+      sourceShifts: sourcePool,
+      sourceStartDate: params.sourceStartDate,
+      sourceEndDate: params.sourceEndDate,
+      targetStartDate: params.targetStartDate,
+      preserveStaffAssignments: params.preserveStaffAssignments,
+      staffList: staff,
+      existingWorkforceShifts: workforceShiftsRaw,
+      existingDutySchedules: dutySchedules,
+      leaveRequests,
+      attendanceRecords,
+      holidays: INITIAL_CLINIC_HOLIDAYS,
+      operatingConfigs: INITIAL_BRANCH_OPERATING_CONFIGS,
+      staffCredentials: staffCredentialsRaw,
+      actor,
+    });
+    for (const shift of res.copiedShifts) {
+      await saveWorkforceShiftInFirestore(shift);
+    }
+    if (res.copiedShifts.length > 0) {
+      setWorkforceShiftsRaw((prev) => [...res.copiedShifts, ...prev]);
+      await logAction(
+        'COPY_WORKFORCE_SCHEDULE',
+        'staffScheduling',
+        `Copied ${res.copiedShifts.length} shift(s) from ${params.sourceStartDate}–${params.sourceEndDate} to start ${params.targetStartDate}.`,
+        currentUser.name
+      );
+    }
+    return res;
+  };
+
+  const assignStaffToWorkforceShift: DataContextType['assignStaffToWorkforceShift'] = async (params) => {
+    assertOnlineForLiveWrite('assign staff to shift');
+    if (!currentUser || !canPerform('staffScheduling', 'edit')) {
+      await logAccessDenied('staffScheduling', 'assign_staff', params.shiftId);
+      throw new Error('Access denied: Unauthorized to assign staff to shifts.');
+    }
+    const shift = workforceShiftsRaw.find((s) => s.id === params.shiftId);
+    if (!shift) throw new Error('Shift record not found.');
+    const staffMember = staff.find(
+      (m) => m.id === params.staffIdOrUid || m.uid === params.staffIdOrUid
+    );
+    if (!staffMember) throw new Error('Staff member profile not found.');
+
+    const actor = buildSchedulingActor();
+    const lockBefore = params.expectedLockVersion ?? shift.assignmentLockVersion;
+    const updated = assignStaffWorkforceEngine({
+      shift,
+      staffMember,
+      expectedLockVersion: lockBefore,
+      existingWorkforceShifts: workforceShiftsRaw,
+      existingDutySchedules: dutySchedules,
+      leaveRequests,
+      attendanceRecords,
+      holidays: INITIAL_CLINIC_HOLIDAYS,
+      operatingConfigs: INITIAL_BRANCH_OPERATING_CONFIGS,
+      staffCredentials: staffCredentialsRaw,
+      actor,
+    });
+
+    const saved = await saveWorkforceShiftInFirestore(updated, lockBefore);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Concurrent modification conflict: Shift was updated by another user. Please refresh.');
+    }
+    setWorkforceShiftsRaw((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+
+    await createNotification(
+      createStaffSchedulingNotification({
+        type: 'shift_assigned',
+        recordId: updated.id,
+        referenceCode: updated.shiftCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientUid: staffMember.uid || staffMember.id,
+        createdByUid: actor.uid,
+        tag: `assigned_${staffMember.uid || staffMember.id}`,
+        details: `${updated.title} on ${updated.date} (${updated.startTime}–${updated.endTime})`,
+      })
+    );
+
+    await logAction(
+      'ASSIGN_SHIFT_STAFF',
+      'staffScheduling',
+      `Assigned ${staffMember.name} to shift ${updated.shiftCode} (${updated.date} ${updated.startTime}–${updated.endTime}).`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const removeStaffFromWorkforceShift: DataContextType['removeStaffFromWorkforceShift'] = async (params) => {
+    assertOnlineForLiveWrite('remove staff from shift');
+    if (!currentUser || !canPerform('staffScheduling', 'edit')) {
+      await logAccessDenied('staffScheduling', 'remove_staff', params.shiftId);
+      throw new Error('Access denied: Unauthorized to remove staff from shifts.');
+    }
+    const shift = workforceShiftsRaw.find((s) => s.id === params.shiftId);
+    if (!shift) throw new Error('Shift record not found.');
+    const actor = buildSchedulingActor();
+    const lockBefore = params.expectedLockVersion ?? shift.assignmentLockVersion;
+
+    const updated = removeStaffWorkforceEngine({
+      shift,
+      staffUid: params.staffUid,
+      reason: params.reason,
+      expectedLockVersion: lockBefore,
+      actor,
+    });
+
+    const saved = await saveWorkforceShiftInFirestore(updated, lockBefore);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Concurrent modification conflict while removing assignment.');
+    }
+    setWorkforceShiftsRaw((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+
+    await createNotification(
+      createStaffSchedulingNotification({
+        type: 'schedule_changed',
+        recordId: updated.id,
+        referenceCode: updated.shiftCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientUid: params.staffUid,
+        createdByUid: actor.uid,
+        tag: `removed_${updated.assignmentLockVersion}`,
+        details: `Assignment removed: ${params.reason}`,
+      })
+    );
+
+    await logAction(
+      'REMOVE_SHIFT_STAFF',
+      'staffScheduling',
+      `Removed staff ${params.staffUid} from shift ${updated.shiftCode}. Reason: ${params.reason}`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const reassignStaffOnWorkforceShift: DataContextType['reassignStaffOnWorkforceShift'] = async (params) => {
+    assertOnlineForLiveWrite('reassign staff on shift');
+    if (!currentUser || !canPerform('staffScheduling', 'edit')) {
+      await logAccessDenied('staffScheduling', 'reassign_staff', params.shiftId);
+      throw new Error('Access denied: Unauthorized to reassign shift staff.');
+    }
+    const shift = workforceShiftsRaw.find((s) => s.id === params.shiftId);
+    if (!shift) throw new Error('Shift record not found.');
+    const toMember = staff.find(
+      (m) => m.id === params.toStaffIdOrUid || m.uid === params.toStaffIdOrUid
+    );
+    if (!toMember) throw new Error('Replacement staff profile not found.');
+
+    const actor = buildSchedulingActor();
+    const lockBefore = params.expectedLockVersion ?? shift.assignmentLockVersion;
+
+    const updated = reassignStaffWorkforceEngine({
+      shift,
+      fromStaffUid: params.fromStaffUid,
+      toStaffMember: toMember,
+      reason: params.reason,
+      expectedLockVersion: lockBefore,
+      existingWorkforceShifts: workforceShiftsRaw,
+      existingDutySchedules: dutySchedules,
+      leaveRequests,
+      attendanceRecords,
+      holidays: INITIAL_CLINIC_HOLIDAYS,
+      operatingConfigs: INITIAL_BRANCH_OPERATING_CONFIGS,
+      staffCredentials: staffCredentialsRaw,
+      actor,
+    });
+
+    const saved = await saveWorkforceShiftInFirestore(updated, lockBefore);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Concurrent modification conflict while reassigning shift.');
+    }
+    setWorkforceShiftsRaw((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+
+    await createNotification(
+      createStaffSchedulingNotification({
+        type: 'shift_assigned',
+        recordId: updated.id,
+        referenceCode: updated.shiftCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientUid: toMember.uid || toMember.id,
+        createdByUid: actor.uid,
+        tag: `reassigned_${updated.assignmentLockVersion}`,
+        details: `Assigned via replacement (${updated.date} ${updated.startTime}–${updated.endTime})`,
+      })
+    );
+
+    await logAction(
+      'REASSIGN_SHIFT_STAFF',
+      'staffScheduling',
+      `Reassigned shift ${updated.shiftCode} from ${params.fromStaffUid} to ${toMember.name}. Reason: ${params.reason}`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const reviewWorkforceShiftApproval: DataContextType['reviewWorkforceShiftApproval'] = async (params) => {
+    assertOnlineForLiveWrite('review shift approval');
+    if (!currentUser || !canPerform('staffScheduling', 'approve')) {
+      await logAccessDenied('staffScheduling', 'approve_shift', params.shiftId);
+      throw new Error('Access denied: Unauthorized to approve or reject shifts.');
+    }
+    const shift = workforceShiftsRaw.find((s) => s.id === params.shiftId);
+    if (!shift) throw new Error('Shift record not found.');
+    const actor = buildSchedulingActor();
+    const updated = reviewWorkforceShiftApprovalEngine({
+      shift,
+      approved: params.approved,
+      rejectionReason: params.rejectionReason,
+      actor,
+    });
+    await saveWorkforceShiftInFirestore(updated);
+    setWorkforceShiftsRaw((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    await logAction(
+      params.approved ? 'APPROVE_WORKFORCE_SHIFT' : 'REJECT_WORKFORCE_SHIFT',
+      'staffScheduling',
+      `${params.approved ? 'Approved' : 'Rejected'} shift ${updated.shiftCode}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const publishWorkforceRoster: DataContextType['publishWorkforceRoster'] = async (params) => {
+    assertOnlineForLiveWrite('publish workforce roster');
+    if (!currentUser || !canPerform('staffScheduling', 'approve')) {
+      await logAccessDenied('staffScheduling', 'publish_roster');
+      throw new Error('Access denied: Unauthorized to publish duty rosters.');
+    }
+    const actor = buildSchedulingActor();
+    const { roster, publishedShifts } = publishWorkforceRosterEngine({
+      branchId: params.branchId,
+      periodStart: params.periodStart,
+      periodEnd: params.periodEnd,
+      shifts: workforceShiftsRaw,
+      existingRosters: workforceRostersRaw,
+      autoApproveDrafts: params.autoApproveDrafts,
+      notes: params.notes,
+      actor,
+    });
+
+    const savedRoster = await saveWorkforceRosterInFirestore(roster);
+    if (!savedRoster && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to persist immutable roster snapshot.');
+    }
+    for (const s of publishedShifts) {
+      await saveWorkforceShiftInFirestore(s);
+    }
+
+    const publishedIds = new Set(publishedShifts.map((s) => s.id));
+    setWorkforceShiftsRaw((prev) =>
+      prev.map((s) => (publishedIds.has(s.id) ? publishedShifts.find((p) => p.id === s.id)! : s))
+    );
+    setWorkforceRostersRaw((prev) => [roster, ...prev]);
+
+    await createNotification(
+      createStaffSchedulingNotification({
+        type: 'roster_published',
+        recordId: roster.id,
+        referenceCode: roster.rosterCode,
+        branchId: roster.branchId,
+        recipientRoles: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+        createdByUid: actor.uid,
+        tag: `v${roster.versionNumber}`,
+        details: `${roster.periodStart} to ${roster.periodEnd} (${roster.totalShiftCount} shifts)`,
+      })
+    );
+
+    await logAction(
+      'PUBLISH_WORKFORCE_ROSTER',
+      'staffScheduling',
+      `Published immutable duty roster ${roster.rosterCode} v${roster.versionNumber} for ${roster.branchId} (${roster.periodStart} to ${roster.periodEnd}).`,
+      currentUser.name,
+      { targetId: roster.id }
+    );
+    return { roster, publishedShifts };
+  };
+
+  const amendPublishedWorkforceShift: DataContextType['amendPublishedWorkforceShift'] = async (params) => {
+    assertOnlineForLiveWrite('amend published shift');
+    if (!currentUser || !canPerform('staffScheduling', 'edit')) {
+      await logAccessDenied('staffScheduling', 'amend_shift', params.shiftId);
+      throw new Error('Access denied: Unauthorized to amend published shifts.');
+    }
+    const shift = workforceShiftsRaw.find((s) => s.id === params.shiftId);
+    if (!shift) throw new Error('Shift record not found.');
+    const actor = buildSchedulingActor();
+    const lockBefore = params.expectedLockVersion ?? shift.assignmentLockVersion;
+
+    const updated = amendPublishedWorkforceEngine({
+      shift,
+      title: params.title,
+      startTime: params.startTime,
+      endTime: params.endTime,
+      requiredStaffCount: params.requiredStaffCount,
+      notes: params.notes,
+      reason: params.reason,
+      expectedLockVersion: lockBefore,
+      actor,
+    });
+
+    const saved = await saveWorkforceShiftInFirestore(updated, lockBefore);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Concurrent modification conflict while amending published shift.');
+    }
+    setWorkforceShiftsRaw((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+
+    for (const asg of updated.assignments.filter((a) => a.status === 'Assigned')) {
+      await createNotification(
+        createStaffSchedulingNotification({
+          type: 'schedule_changed',
+          recordId: updated.id,
+          referenceCode: updated.shiftCode,
+          branchId: updated.branchId,
+          department: updated.department,
+          recipientUid: asg.staffUid,
+          createdByUid: actor.uid,
+          tag: `amend_v${updated.rosterVersion}`,
+          details: `${updated.date} ${updated.startTime}–${updated.endTime}: ${params.reason}`,
+        })
+      );
+    }
+
+    await logAction(
+      'AMEND_PUBLISHED_SHIFT',
+      'staffScheduling',
+      `Recorded formal amendment (v${updated.rosterVersion}) on shift ${updated.shiftCode}. Reason: ${params.reason}`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const configureWorkforceCoverageTarget: DataContextType['configureWorkforceCoverageTarget'] = async (params) => {
+    assertOnlineForLiveWrite('configure workforce coverage target');
+    if (!currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('staffScheduling', 'configure_coverage_target');
+      throw new Error('Access denied: Only clinic Administrators can configure staffing coverage targets.');
+    }
+    const existing = params.existingId
+      ? workforceCoverageTargetsRaw.find((c) => c.id === params.existingId)
+      : workforceCoverageTargetsRaw.find(
+          (c) =>
+            resolveRecordBranchId(c.branchId) === resolveRecordBranchId(params.branchId) &&
+            c.department.toLowerCase() === params.department.toLowerCase()
+        );
+    const actor = buildSchedulingActor();
+    const target = configureCoverageTargetEngine({
+      existing,
+      branchId: params.branchId,
+      department: params.department,
+      indicatorGroup: params.indicatorGroup,
+      targetMinStaffPerShift: params.targetMinStaffPerShift,
+      targetDailyStaffCount: params.targetDailyStaffCount,
+      actor,
+    });
+    await saveWorkforceCoverageTargetInFirestore(target);
+    setWorkforceCoverageTargetsRaw((prev) => {
+      const idx = prev.findIndex((c) => c.id === target.id);
+      if (idx >= 0) return prev.map((c) => (c.id === target.id ? target : c));
+      return [target, ...prev];
+    });
+    await logAction(
+      'CONFIGURE_COVERAGE_TARGET',
+      'staffScheduling',
+      `Set clinic-defined coverage target for ${target.department} (${target.branchId}): ${target.targetMinStaffPerShift}/shift, ${target.targetDailyStaffCount}/day.`,
+      currentUser.name,
+      { targetId: target.id }
+    );
+    return target;
+  };
+
+  const createShiftSwapRequest: DataContextType['createShiftSwapRequest'] = async (params) => {
+    assertOnlineForLiveWrite('create shift swap request');
+    if (!currentUser || !canPerform('staffScheduling', 'create')) {
+      await logAccessDenied('staffScheduling', 'create_swap_request');
+      throw new Error('Access denied: Unauthorized to initiate shift swaps.');
+    }
+    const sourceShift = workforceShiftsRaw.find((s) => s.id === params.sourceShiftId);
+    if (!sourceShift) throw new Error('Source shift not found.');
+    const targetShift = params.targetShiftId
+      ? workforceShiftsRaw.find((s) => s.id === params.targetShiftId)
+      : undefined;
+    const actor = buildSchedulingActor();
+
+    // Determine requester from shift assignment or current actor
+    const activeOnSource = sourceShift.assignments.find((a) => a.status === 'Assigned');
+    const requesterUid =
+      currentUser.role === 'Admin' && activeOnSource
+        ? activeOnSource.staffUid
+        : actor.uid;
+    const requester = staff.find((m) => m.uid === requesterUid || m.id === requesterUid);
+    if (!requester) throw new Error('Requester staff profile not found.');
+
+    const targetStaff = staff.find(
+      (m) => m.id === params.targetStaffIdOrUid || m.uid === params.targetStaffIdOrUid
+    );
+    if (!targetStaff) throw new Error('Counterpart staff profile not found.');
+
+    const swap = createShiftSwapEngine({
+      requestType: params.requestType,
+      sourceShift,
+      targetShift,
+      requester,
+      targetStaff,
+      reason: params.reason,
+      actor,
+    });
+
+    await saveShiftSwapRequestInFirestore(swap);
+    setShiftSwapRequestsRaw((prev) => [swap, ...prev]);
+
+    await createNotification(
+      createStaffSchedulingNotification({
+        type: 'shift_swap_requested',
+        recordId: swap.id,
+        referenceCode: swap.swapCode,
+        branchId: swap.branchId,
+        department: swap.department,
+        recipientUid: swap.targetUid,
+        createdByUid: actor.uid,
+        tag: `requested_${swap.sourceShiftCode}`,
+        details: `${swap.requesterName} proposed ${swap.requestType} for ${swap.sourceDate}`,
+      })
+    );
+
+    await logAction(
+      'CREATE_SHIFT_SWAP_REQUEST',
+      'staffScheduling',
+      `Created ${swap.requestType} ${swap.swapCode} (${swap.requesterName} -> ${swap.targetName}) for ${swap.sourceShiftCode}.`,
+      currentUser.name,
+      { targetId: swap.id }
+    );
+    return swap;
+  };
+
+  const respondToShiftSwapCounterpart: DataContextType['respondToShiftSwapCounterpart'] = async (params) => {
+    assertOnlineForLiveWrite('respond to shift swap');
+    if (!currentUser || !canPerform('staffScheduling', 'view')) {
+      await logAccessDenied('staffScheduling', 'respond_swap', params.swapId);
+      throw new Error('Access denied: Unauthorized to respond to shift swaps.');
+    }
+    const swap = shiftSwapRequestsRaw.find((sw) => sw.id === params.swapId);
+    if (!swap) throw new Error('Shift swap request not found.');
+    const actor = buildSchedulingActor();
+    const updated = respondShiftSwapCounterpartEngine({
+      swap,
+      accepted: params.accepted,
+      notes: params.notes,
+      actor,
+    });
+    await saveShiftSwapRequestInFirestore(updated);
+    setShiftSwapRequestsRaw((prev) => prev.map((sw) => (sw.id === updated.id ? updated : sw)));
+
+    await createNotification(
+      createStaffSchedulingNotification({
+        type: params.accepted ? 'shift_swap_requested' : 'shift_swap_decided',
+        recordId: updated.id,
+        referenceCode: updated.swapCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+        tag: `counterpart_${params.accepted ? 'acc' : 'dec'}`,
+        details: `${updated.targetName} ${params.accepted ? 'accepted' : 'declined'} ${updated.swapCode}`,
+      })
+    );
+
+    await logAction(
+      params.accepted ? 'COUNTERPART_ACCEPT_SWAP' : 'COUNTERPART_DECLINE_SWAP',
+      'staffScheduling',
+      `Counterpart ${params.accepted ? 'accepted' : 'declined'} swap request ${updated.swapCode}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const reviewShiftSwapRequest: DataContextType['reviewShiftSwapRequest'] = async (params) => {
+    assertOnlineForLiveWrite('review shift swap request');
+    if (!currentUser || !canPerform('staffScheduling', 'approve')) {
+      await logAccessDenied('staffScheduling', 'review_swap', params.swapId);
+      throw new Error('Access denied: Unauthorized to approve or reject shift swaps.');
+    }
+    const swap = shiftSwapRequestsRaw.find((sw) => sw.id === params.swapId);
+    if (!swap) throw new Error('Shift swap request not found.');
+    const sourceShift = workforceShiftsRaw.find((s) => s.id === swap.sourceShiftId);
+    if (!sourceShift) throw new Error('Source shift not found.');
+    const targetShift = swap.targetShiftId
+      ? workforceShiftsRaw.find((s) => s.id === swap.targetShiftId)
+      : undefined;
+
+    const actor = buildSchedulingActor();
+    const res = reviewShiftSwapEngine({
+      swap,
+      approved: params.approved,
+      rejectionReason: params.rejectionReason,
+      sourceShift,
+      targetShift,
+      staffList: staff,
+      existingWorkforceShifts: workforceShiftsRaw,
+      existingDutySchedules: dutySchedules,
+      leaveRequests,
+      attendanceRecords,
+      holidays: INITIAL_CLINIC_HOLIDAYS,
+      operatingConfigs: INITIAL_BRANCH_OPERATING_CONFIGS,
+      staffCredentials: staffCredentialsRaw,
+      expectedSourceLockVersion: sourceShift.assignmentLockVersion,
+      expectedTargetLockVersion: targetShift?.assignmentLockVersion,
+      actor,
+    });
+
+    if (res.updatedSourceShift) {
+      const okSource = await saveWorkforceShiftInFirestore(
+        res.updatedSourceShift,
+        sourceShift.assignmentLockVersion
+      );
+      if (!okSource && firebaseUser && !isDemoMode) {
+        throw new Error('Transaction lock conflict on source shift during swap confirmation.');
+      }
+    }
+    if (res.updatedTargetShift && targetShift) {
+      const okTarget = await saveWorkforceShiftInFirestore(
+        res.updatedTargetShift,
+        targetShift.assignmentLockVersion
+      );
+      if (!okTarget && firebaseUser && !isDemoMode) {
+        throw new Error('Transaction lock conflict on target shift during swap confirmation.');
+      }
+    }
+    await saveShiftSwapRequestInFirestore(res.updatedSwap);
+
+    setShiftSwapRequestsRaw((prev) =>
+      prev.map((sw) => (sw.id === res.updatedSwap.id ? res.updatedSwap : sw))
+    );
+    if (res.updatedSourceShift || res.updatedTargetShift) {
+      setWorkforceShiftsRaw((prev) =>
+        prev.map((s) => {
+          if (res.updatedSourceShift && s.id === res.updatedSourceShift.id) return res.updatedSourceShift;
+          if (res.updatedTargetShift && s.id === res.updatedTargetShift.id) return res.updatedTargetShift;
+          return s;
+        })
+      );
+    }
+
+    for (const uid of [res.updatedSwap.requesterUid, res.updatedSwap.targetUid]) {
+      await createNotification(
+        createStaffSchedulingNotification({
+          type: 'shift_swap_decided',
+          recordId: res.updatedSwap.id,
+          referenceCode: res.updatedSwap.swapCode,
+          branchId: res.updatedSwap.branchId,
+          department: res.updatedSwap.department,
+          recipientUid: uid,
+          createdByUid: actor.uid,
+          tag: `decision_${res.updatedSwap.status}`,
+          details: `${res.updatedSwap.status}${params.rejectionReason ? ` (${params.rejectionReason})` : ''}`,
+        })
+      );
+    }
+
+    await logAction(
+      params.approved ? 'APPROVE_SHIFT_SWAP' : 'REJECT_SHIFT_SWAP',
+      'staffScheduling',
+      `${params.approved ? 'Approved & applied' : 'Rejected'} ${res.updatedSwap.requestType} ${res.updatedSwap.swapCode}.`,
+      currentUser.name,
+      { targetId: res.updatedSwap.id }
+    );
+    return res;
+  };
+
+  const dispatchWorkforceSchedulingAlerts: DataContextType['dispatchWorkforceSchedulingAlerts'] = async (
+    todayIso
+  ) => {
+    assertOnlineForLiveWrite('dispatch workforce scheduling alerts');
+    if (!currentUser || !canPerform('staffScheduling', 'approve')) {
+      await logAccessDenied('staffScheduling', 'dispatch_alerts');
+      throw new Error('Access denied: Unauthorized to dispatch scheduling alerts.');
+    }
+    const targetToday = todayIso || getTodayInTimezone(clinicSettings.timezone);
+    const generated = buildWorkforceSchedulingAlerts({
+      shifts: workforceShifts,
+      existingNotifications: notifications,
+      todayIso: targetToday,
+      actorUid: currentUser.uid || currentUser.id,
+    });
+    for (const notif of generated) {
+      await createNotification(notif);
+    }
+    if (generated.length > 0) {
+      await logAction(
+        'DISPATCH_SCHEDULING_ALERTS',
+        'staffScheduling',
+        `Dispatched ${generated.length} workforce scheduling alert(s) (unfilled shifts / upcoming shift reminders).`,
+        currentUser.name
+      );
+    }
+    return generated.length;
+  };
+
+  const getWorkforceAnalyticsSummary: DataContextType['getWorkforceAnalyticsSummary'] = useCallback(
+    (params) => {
+      return computeWorkforceAnalyticsEngine({
+        shifts: workforceShifts,
+        coverageRequirements: workforceCoverageTargets,
+        swapRequests: shiftSwapRequests,
+        leaveRequests,
+        attendanceRecords,
+        periodStart: params.periodStart,
+        periodEnd: params.periodEnd,
+        branchId: params.branchId,
+      });
+    },
+    [workforceShifts, workforceCoverageTargets, shiftSwapRequests, leaveRequests, attendanceRecords]
+  );
+
+  const getStaffAvailabilityForDate: DataContextType['getStaffAvailabilityForDate'] = useCallback(
+    (date, branchId) => {
+      return computeStaffAvailabilityEngine({
+        staff,
+        shifts: workforceShifts,
+        dutySchedules,
+        leaveRequests,
+        attendanceRecords,
+        date,
+        branchId,
+      });
+    },
+    [staff, workforceShifts, dutySchedules, leaveRequests, attendanceRecords]
+  );
+
+  // Phase 87: Staff Performance, Appraisal & Professional Development Methods
+  const buildPerformanceActor = () => {
+    if (!currentUser) throw new Error('Authentication required.');
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department,
+    };
+  };
+
+  const createAppraisalCycle: DataContextType['createAppraisalCycle'] = async (params) => {
+    assertOnlineForLiveWrite('create appraisal cycle');
+    if (!currentUser || !canPerform('staffPerformance', 'create')) {
+      await logAccessDenied('staffPerformance', 'create_appraisal_cycle');
+      throw new Error('Access denied: Unauthorized to create appraisal cycles.');
+    }
+    const actor = buildPerformanceActor();
+    if (!canAdministerAppraisalCycles(actor)) {
+      await logAccessDenied('staffPerformance', 'create_appraisal_cycle');
+      throw new Error('Only Administrators may configure appraisal cycles.');
+    }
+    const cycle = createAppraisalCycleEngine({
+      ...params,
+      existingCycles: appraisalCyclesRaw,
+      actor,
+    });
+    const saved = await saveAppraisalCycleInFirestore(cycle);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save appraisal cycle to Firestore.');
+    }
+    setAppraisalCyclesRaw((prev) => [cycle, ...prev]);
+    if (cycle.status === 'Open') {
+      await createNotification(
+        createStaffPerformanceNotification({
+          type: 'appraisal_cycle_opened',
+          recordId: cycle.id,
+          referenceCode: cycle.cycleCode,
+          branchId: cycle.branchScopeIds[0] || 'all',
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: actor.uid,
+          details: `${cycle.title} (Due ${cycle.dueDate})`,
+        })
+      );
+    }
+    await logAction(
+      'CREATE_APPRAISAL_CYCLE',
+      'staffPerformance',
+      `Created appraisal cycle ${cycle.cycleCode} ("${cycle.title}", period ${cycle.periodLabel}).`,
+      currentUser.name,
+      { targetId: cycle.id }
+    );
+    return cycle;
+  };
+
+  const transitionAppraisalCycleStatus: DataContextType['transitionAppraisalCycleStatus'] = async (params) => {
+    assertOnlineForLiveWrite('update appraisal cycle status');
+    if (!currentUser || !canPerform('staffPerformance', 'manage')) {
+      await logAccessDenied('staffPerformance', 'transition_cycle', params.cycleId);
+      throw new Error('Access denied: Only Administrators may manage appraisal cycles.');
+    }
+    const actor = buildPerformanceActor();
+    const target = appraisalCyclesRaw.find((c) => c.id === params.cycleId);
+    if (!target) throw new Error('Appraisal cycle not found.');
+    const updated = transitionAppraisalCycleStatusEngine({
+      cycle: target,
+      nextStatus: params.nextStatus,
+      actor,
+    });
+    const saved = await saveAppraisalCycleInFirestore(updated);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to update appraisal cycle in Firestore.');
+    }
+    setAppraisalCyclesRaw((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (updated.status === 'Open') {
+      await createNotification(
+        createStaffPerformanceNotification({
+          type: 'appraisal_cycle_opened',
+          recordId: updated.id,
+          referenceCode: updated.cycleCode,
+          branchId: updated.branchScopeIds[0] || 'all',
+          recipientRoles: ['Admin', 'Doctor'],
+          createdByUid: actor.uid,
+          details: `${updated.title} (Due ${updated.dueDate})`,
+        })
+      );
+    }
+    await logAction(
+      'UPDATE_APPRAISAL_CYCLE_STATUS',
+      'staffPerformance',
+      `Transitioned appraisal cycle ${updated.cycleCode} to ${updated.status}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const createAndAssignStaffAppraisal: DataContextType['createAndAssignStaffAppraisal'] = async (params) => {
+    assertOnlineForLiveWrite('assign staff appraisal');
+    if (!currentUser || !canPerform('staffPerformance', 'create')) {
+      await logAccessDenied('staffPerformance', 'assign_appraisal');
+      throw new Error('Access denied: Unauthorized to assign staff appraisals.');
+    }
+    const actor = buildPerformanceActor();
+    const cycle = appraisalCyclesRaw.find((c) => c.id === params.cycleId);
+    if (!cycle) throw new Error('Appraisal cycle not found.');
+    const staffMember = staff.find(
+      (s) => s.id === params.staffIdOrUid || s.uid === params.staffIdOrUid
+    );
+    if (!staffMember) throw new Error('Target staff member not found.');
+    const reviewerMember = staff.find(
+      (s) => s.id === params.reviewerIdOrUid || s.uid === params.reviewerIdOrUid
+    );
+    if (!reviewerMember) throw new Error('Assigned reviewer not found.');
+
+    const appraisal = createAndAssignStaffAppraisalEngine({
+      cycle,
+      staffMember,
+      reviewerMember,
+      dueDate: params.dueDate,
+      initialStatus: params.initialStatus,
+      existingAppraisals: staffAppraisalsRaw,
+      attendanceRecords,
+      leaveRequests,
+      trainingAssignments: staffTrainingAssignments,
+      competencyRecords: staffCompetencyRecords,
+      actor,
+      rolePermissions,
+    });
+    const saved = await saveStaffAppraisalInFirestore(appraisal);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save appraisal assignment to Firestore.');
+    }
+    setStaffAppraisalsRaw((prev) => [appraisal, ...prev]);
+
+    await createNotification(
+      createStaffPerformanceNotification({
+        type: 'appraisal_assigned',
+        recordId: appraisal.id,
+        referenceCode: appraisal.appraisalCode,
+        branchId: appraisal.branchId,
+        department: appraisal.department,
+        recipientUid: appraisal.staffUid,
+        createdByUid: actor.uid,
+        details: `${cycle.periodLabel} appraisal due ${appraisal.dueDate}`,
+      })
+    );
+    await logAction(
+      'ASSIGN_STAFF_APPRAISAL',
+      'staffPerformance',
+      `Assigned ${appraisal.appraisalCode} for ${appraisal.staffName} (${appraisal.periodLabel}) with reviewer ${appraisal.reviewerName}.`,
+      currentUser.name,
+      { targetId: appraisal.id }
+    );
+    return redactAppraisalForViewer(actor, appraisal, rolePermissions);
+  };
+
+  const submitStaffSelfAssessment: DataContextType['submitStaffSelfAssessment'] = async (params) => {
+    assertOnlineForLiveWrite('submit staff self-assessment');
+    if (!currentUser || !canPerform('staffPerformance', 'view')) {
+      await logAccessDenied('staffPerformance', 'submit_self_assessment', params.appraisalId);
+      throw new Error('Access denied: Unauthorized to submit self-assessment.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffAppraisalsRaw.find((a) => a.id === params.appraisalId);
+    if (!target) throw new Error('Appraisal record not found.');
+
+    const updated = submitStaffSelfAssessmentEngine({
+      appraisal: target,
+      selfAssessmentStrengths: params.selfAssessmentStrengths,
+      selfAssessmentChallenges: params.selfAssessmentChallenges,
+      selfAssessmentSummary: params.selfAssessmentSummary,
+      categorySelfNotes: params.categorySelfNotes,
+      evidenceReferences: params.evidenceReferences,
+      submitToManagerReview: params.submitToManagerReview,
+      expectedLockVersion: target.lockVersion,
+      actor,
+    });
+    const saved = await saveStaffAppraisalInFirestore(updated, target.lockVersion);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Concurrent conflict saving self-assessment. Please refresh.');
+    }
+    setStaffAppraisalsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    if (params.submitToManagerReview !== false) {
+      await createNotification(
+        createStaffPerformanceNotification({
+          type: 'appraisal_self_assessment_submitted',
+          recordId: updated.id,
+          referenceCode: updated.appraisalCode,
+          branchId: updated.branchId,
+          department: updated.department,
+          recipientUid: updated.reviewerUid,
+          createdByUid: actor.uid,
+          details: `Submitted by ${updated.staffName}`,
+        })
+      );
+    }
+    await logAction(
+      params.submitToManagerReview !== false ? 'SUBMIT_SELF_ASSESSMENT' : 'SAVE_SELF_ASSESSMENT_DRAFT',
+      'staffPerformance',
+      `${params.submitToManagerReview !== false ? 'Submitted' : 'Saved draft'} self-assessment for ${updated.appraisalCode}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactAppraisalForViewer(actor, updated, rolePermissions);
+  };
+
+  const submitReviewerAssessment: DataContextType['submitReviewerAssessment'] = async (params) => {
+    assertOnlineForLiveWrite('submit reviewer appraisal assessment');
+    if (!currentUser || !canPerform('staffPerformance', 'edit')) {
+      await logAccessDenied('staffPerformance', 'submit_reviewer_assessment', params.appraisalId);
+      throw new Error('Access denied: Unauthorized to submit manager review.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffAppraisalsRaw.find((a) => a.id === params.appraisalId);
+    if (!target) throw new Error('Appraisal record not found.');
+
+    const updated = submitReviewerAssessmentEngine({
+      appraisal: target,
+      categoryEvaluations: params.categoryEvaluations,
+      strengths: params.strengths,
+      improvementAreas: params.improvementAreas,
+      managerFeedback: params.managerFeedback,
+      evidenceReferences: params.evidenceReferences,
+      confidentialReviewerNotes: params.confidentialReviewerNotes,
+      expectedLockVersion: target.lockVersion,
+      actor,
+      rolePermissions,
+    });
+    const saved = await saveStaffAppraisalInFirestore(updated, target.lockVersion);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Concurrent conflict saving manager review. Please refresh.');
+    }
+    setStaffAppraisalsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await createNotification(
+      createStaffPerformanceNotification({
+        type: 'appraisal_review_completed',
+        recordId: updated.id,
+        referenceCode: updated.appraisalCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+        details: `Reviewer ${actor.name} saved review for ${updated.staffName}`,
+      })
+    );
+    await logAction(
+      'SUBMIT_APPRAISAL_REVIEW',
+      'staffPerformance',
+      `Saved reviewer assessment for ${updated.appraisalCode} (${updated.staffName}).`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactAppraisalForViewer(actor, updated, rolePermissions);
+  };
+
+  const requestAppraisalRevision: DataContextType['requestAppraisalRevision'] = async (params) => {
+    assertOnlineForLiveWrite('request appraisal revision');
+    if (!currentUser || !canPerform('staffPerformance', 'edit')) {
+      await logAccessDenied('staffPerformance', 'request_revision', params.appraisalId);
+      throw new Error('Access denied: Unauthorized to request appraisal revisions.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffAppraisalsRaw.find((a) => a.id === params.appraisalId);
+    if (!target) throw new Error('Appraisal record not found.');
+
+    const updated = requestAppraisalRevisionEngine({
+      appraisal: target,
+      reason: params.reason,
+      actor,
+      rolePermissions,
+    });
+    const saved = await saveStaffAppraisalInFirestore(updated, target.lockVersion);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to record revision request in Firestore.');
+    }
+    setStaffAppraisalsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await createNotification(
+      createStaffPerformanceNotification({
+        type: 'appraisal_revision_requested',
+        recordId: updated.id,
+        referenceCode: updated.appraisalCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientUid: updated.staffUid,
+        createdByUid: actor.uid,
+        details: params.reason,
+      })
+    );
+    await logAction(
+      'REQUEST_APPRAISAL_REVISION',
+      'staffPerformance',
+      `Requested revision on ${updated.appraisalCode}: ${params.reason}`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactAppraisalForViewer(actor, updated, rolePermissions);
+  };
+
+  const approveAndCloseAppraisal: DataContextType['approveAndCloseAppraisal'] = async (params) => {
+    assertOnlineForLiveWrite('approve and close appraisal');
+    if (!currentUser || !canPerform('staffPerformance', 'approve')) {
+      await logAccessDenied('staffPerformance', 'approve_close_appraisal', params.appraisalId);
+      throw new Error('Access denied: Unauthorized to finalize appraisals.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffAppraisalsRaw.find((a) => a.id === params.appraisalId);
+    if (!target) throw new Error('Appraisal record not found.');
+
+    const updated = approveAndCloseAppraisalEngine({
+      appraisal: target,
+      closeImmediately: params.closeImmediately,
+      approvalNote: params.approvalNote,
+      expectedLockVersion: target.lockVersion,
+      actor,
+      rolePermissions,
+    });
+    const saved = await saveStaffAppraisalInFirestore(updated, target.lockVersion);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to finalize appraisal in Firestore.');
+    }
+    setStaffAppraisalsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await createNotification(
+      createStaffPerformanceNotification({
+        type: 'appraisal_approved_closed',
+        recordId: updated.id,
+        referenceCode: updated.appraisalCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientUid: updated.staffUid,
+        createdByUid: actor.uid,
+        details: `Ready for staff acknowledgement (v${updated.revisionNumber})`,
+      })
+    );
+    await logAction(
+      updated.status === 'Closed' ? 'APPROVE_AND_CLOSE_APPRAISAL' : 'APPROVE_APPRAISAL',
+      'staffPerformance',
+      `Finalized ${updated.appraisalCode} as ${updated.status} (v${updated.revisionNumber}) with immutable snapshot.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactAppraisalForViewer(actor, updated, rolePermissions);
+  };
+
+  const issueAuthorizedAppraisalCorrection: DataContextType['issueAuthorizedAppraisalCorrection'] = async (params) => {
+    assertOnlineForLiveWrite('issue authorized appraisal correction');
+    if (!currentUser || !canPerform('staffPerformance', 'manage')) {
+      await logAccessDenied('staffPerformance', 'issue_correction', params.appraisalId);
+      throw new Error('Access denied: Only Administrators may issue formal appraisal revisions.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffAppraisalsRaw.find((a) => a.id === params.appraisalId);
+    if (!target) throw new Error('Appraisal record not found.');
+
+    const updated = issueAuthorizedAppraisalCorrectionEngine({
+      appraisal: target,
+      correctionReason: params.correctionReason,
+      actor,
+    });
+    const saved = await saveStaffAppraisalInFirestore(updated, target.lockVersion);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to issue appraisal correction revision.');
+    }
+    setStaffAppraisalsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await logAction(
+      'ISSUE_APPRAISAL_CORRECTION_REVISION',
+      'staffPerformance',
+      `Opened authorized revision v${updated.revisionNumber} on ${updated.appraisalCode}: ${params.correctionReason}`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactAppraisalForViewer(actor, updated, rolePermissions);
+  };
+
+  const acknowledgeCompletedAppraisal: DataContextType['acknowledgeCompletedAppraisal'] = async (params) => {
+    assertOnlineForLiveWrite('acknowledge completed appraisal');
+    if (!currentUser || !canPerform('staffPerformance', 'view')) {
+      await logAccessDenied('staffPerformance', 'acknowledge_appraisal', params.appraisalId);
+      throw new Error('Access denied: Unauthorized to acknowledge appraisal.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffAppraisalsRaw.find((a) => a.id === params.appraisalId);
+    if (!target) throw new Error('Appraisal record not found.');
+
+    const updated = acknowledgeCompletedAppraisalEngine({
+      appraisal: target,
+      staffComments: params.staffComments,
+      actor,
+    });
+    const saved = await saveStaffAppraisalInFirestore(updated, target.lockVersion);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to record staff acknowledgement in Firestore.');
+    }
+    setStaffAppraisalsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await logAction(
+      'ACKNOWLEDGE_APPRAISAL',
+      'staffPerformance',
+      `${updated.staffName} acknowledged finalized appraisal ${updated.appraisalCode} (v${updated.revisionNumber}).`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactAppraisalForViewer(actor, updated, rolePermissions);
+  };
+
+  const submitAppraisalDispute: DataContextType['submitAppraisalDispute'] = async (params) => {
+    assertOnlineForLiveWrite('submit appraisal dispute');
+    if (!currentUser || !canPerform('staffPerformance', 'view')) {
+      await logAccessDenied('staffPerformance', 'submit_dispute', params.appraisalId);
+      throw new Error('Access denied: Unauthorized to submit appraisal dispute.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffAppraisalsRaw.find((a) => a.id === params.appraisalId);
+    if (!target) throw new Error('Appraisal record not found.');
+
+    const updated = submitAppraisalDisputeEngine({
+      appraisal: target,
+      disputeReason: params.disputeReason,
+      actor,
+    });
+    const saved = await saveStaffAppraisalInFirestore(updated, target.lockVersion);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to submit appraisal dispute in Firestore.');
+    }
+    setStaffAppraisalsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await createNotification(
+      createStaffPerformanceNotification({
+        type: 'appraisal_revision_requested',
+        recordId: updated.id,
+        referenceCode: updated.appraisalCode,
+        branchId: updated.branchId,
+        department: updated.department,
+        recipientRoles: ['Admin'],
+        createdByUid: actor.uid,
+        tag: `dispute_${updated.revisionNumber}`,
+        details: `Staff fair-review dispute submitted by ${updated.staffName}`,
+      })
+    );
+    await logAction(
+      'SUBMIT_APPRAISAL_DISPUTE',
+      'staffPerformance',
+      `Submitted fair-review dispute on ${updated.appraisalCode}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactAppraisalForViewer(actor, updated, rolePermissions);
+  };
+
+  const resolveAppraisalDispute: DataContextType['resolveAppraisalDispute'] = async (params) => {
+    assertOnlineForLiveWrite('resolve appraisal dispute');
+    if (!currentUser || !canPerform('staffPerformance', 'manage')) {
+      await logAccessDenied('staffPerformance', 'resolve_dispute', params.appraisalId);
+      throw new Error('Access denied: Only Administrators may adjudicate appraisal disputes.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffAppraisalsRaw.find((a) => a.id === params.appraisalId);
+    if (!target) throw new Error('Appraisal record not found.');
+
+    const updated = resolveAppraisalDisputeEngine({
+      appraisal: target,
+      outcome: params.outcome,
+      resolutionNotes: params.resolutionNotes,
+      actor,
+    });
+    const saved = await saveStaffAppraisalInFirestore(updated, target.lockVersion);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save dispute resolution to Firestore.');
+    }
+    setStaffAppraisalsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+
+    await logAction(
+      'RESOLVE_APPRAISAL_DISPUTE',
+      'staffPerformance',
+      `Resolved dispute on ${updated.appraisalCode}: ${params.outcome}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactAppraisalForViewer(actor, updated, rolePermissions);
+  };
+
+  const createStaffDevelopmentGoal: DataContextType['createStaffDevelopmentGoal'] = async (params) => {
+    assertOnlineForLiveWrite('create staff development goal');
+    if (!currentUser || !canPerform('staffPerformance', 'view')) {
+      await logAccessDenied('staffPerformance', 'create_development_goal');
+      throw new Error('Access denied: Unauthorized to create development goals.');
+    }
+    const actor = buildPerformanceActor();
+    const staffMember = staff.find(
+      (s) => s.id === params.staffIdOrUid || s.uid === params.staffIdOrUid
+    );
+    if (!staffMember) throw new Error('Staff member not found.');
+    const isSelf = (staffMember.uid || staffMember.id) === actor.uid;
+    if (!isSelf && !canPerform('staffPerformance', 'create')) {
+      await logAccessDenied('staffPerformance', 'create_other_goal', staffMember.id);
+      throw new Error('Access denied: Unauthorized to create development goals for another staff member.');
+    }
+    const managerMember =
+      (params.managerIdOrUid &&
+        staff.find((s) => s.id === params.managerIdOrUid || s.uid === params.managerIdOrUid)) ||
+      staff.find((s) => s.role === 'Admin') ||
+      staffMember;
+    const appraisal = params.appraisalId
+      ? staffAppraisalsRaw.find((a) => a.id === params.appraisalId)
+      : undefined;
+
+    const goal = createStaffDevelopmentGoalEngine({
+      staffMember,
+      managerMember,
+      appraisal,
+      title: params.title,
+      description: params.description,
+      targetDate: params.targetDate,
+      milestones: params.milestones,
+      linkedTrainingIds: params.linkedTrainingIds,
+      linkedCompetencyIds: params.linkedCompetencyIds,
+      reviewMeetingDate: params.reviewMeetingDate,
+      actor,
+      rolePermissions,
+    });
+    const saved = await saveStaffDevelopmentGoalInFirestore(goal);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save development goal to Firestore.');
+    }
+    setStaffDevelopmentGoalsRaw((prev) => [goal, ...prev]);
+    await logAction(
+      'CREATE_DEVELOPMENT_GOAL',
+      'staffPerformance',
+      `Created development goal ${goal.goalCode} ("${goal.title}") for ${goal.staffName}.`,
+      currentUser.name,
+      { targetId: goal.id }
+    );
+    return goal;
+  };
+
+  const updateDevelopmentGoalProgress: DataContextType['updateDevelopmentGoalProgress'] = async (params) => {
+    assertOnlineForLiveWrite('update development goal progress');
+    if (!currentUser || !canPerform('staffPerformance', 'view')) {
+      await logAccessDenied('staffPerformance', 'update_goal_progress', params.goalId);
+      throw new Error('Access denied: Unauthorized to update development goals.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffDevelopmentGoalsRaw.find((g) => g.id === params.goalId);
+    if (!target) throw new Error('Development goal not found.');
+
+    const updated = updateDevelopmentGoalProgressEngine({
+      goal: target,
+      nextStatus: params.nextStatus,
+      progressPercent: params.progressPercent,
+      note: params.note,
+      reason: params.reason,
+      completedMilestoneId: params.completedMilestoneId,
+      reviewMeetingDate: params.reviewMeetingDate,
+      reviewMeetingNotes: params.reviewMeetingNotes,
+      actor,
+      rolePermissions,
+    });
+    const saved = await saveStaffDevelopmentGoalInFirestore(updated);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save goal progress in Firestore.');
+    }
+    setStaffDevelopmentGoalsRaw((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
+    await logAction(
+      'UPDATE_DEVELOPMENT_GOAL',
+      'staffPerformance',
+      `Updated ${updated.goalCode} to ${updated.status} (${updated.progressPercent}%).`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const createPerformanceGoalFollowUpTask: DataContextType['createPerformanceGoalFollowUpTask'] = async (params) => {
+    assertOnlineForLiveWrite('create development goal follow-up task');
+    if (!currentUser || !canPerform('staffPerformance', 'view')) {
+      await logAccessDenied('staffPerformance', 'create_goal_task', params.goalId);
+      throw new Error('Access denied: Unauthorized to create goal follow-up tasks.');
+    }
+    const target = staffDevelopmentGoalsRaw.find((g) => g.id === params.goalId);
+    if (!target) throw new Error('Development goal not found.');
+
+    const task = await createWorkflowTask({
+      title: params.title,
+      description: params.description,
+      category: 'Administrative Task',
+      branchId: target.branchId,
+      departmentName: target.department,
+      priority: params.priority,
+      dueDate: params.dueDate,
+      assigneeStaffId: target.staffId,
+      sourceModule: 'staffPerformance',
+      sourceRecordId: target.id,
+      sourceRecordReference: target.goalCode,
+    });
+    const updatedGoal = attachTaskToDevelopmentGoalEngine(target, task.id);
+    await saveStaffDevelopmentGoalInFirestore(updatedGoal);
+    setStaffDevelopmentGoalsRaw((prev) =>
+      prev.map((g) => (g.id === updatedGoal.id ? updatedGoal : g))
+    );
+    await logAction(
+      'LINK_GOAL_FOLLOWUP_TASK',
+      'staffPerformance',
+      `Linked follow-up task ${task.taskReference} to development goal ${updatedGoal.goalCode}.`,
+      currentUser.name,
+      { targetId: updatedGoal.id }
+    );
+    return { goal: updatedGoal, task };
+  };
+
+  const createStaffRecognitionSupport: DataContextType['createStaffRecognitionSupport'] = async (params) => {
+    assertOnlineForLiveWrite('create recognition or coaching record');
+    if (!currentUser || !canPerform('staffPerformance', 'create')) {
+      await logAccessDenied('staffPerformance', 'create_recognition_support');
+      throw new Error('Access denied: Unauthorized to issue recognition or coaching records.');
+    }
+    const actor = buildPerformanceActor();
+    const staffMember = staff.find(
+      (s) => s.id === params.staffIdOrUid || s.uid === params.staffIdOrUid
+    );
+    if (!staffMember) throw new Error('Recipient staff member not found.');
+
+    const record = createStaffRecognitionSupportEngine({
+      recordType: params.recordType,
+      staffMember,
+      title: params.title,
+      summary: params.summary,
+      positiveContribution: params.positiveContribution,
+      supportObjectives: params.supportObjectives,
+      reviewDate: params.reviewDate,
+      confidentialReviewerNotes: params.confidentialReviewerNotes,
+      actor,
+      rolePermissions,
+    });
+    const saved = await saveStaffRecognitionSupportInFirestore(record);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save recognition/coaching record to Firestore.');
+    }
+    setStaffRecognitionSupportRaw((prev) => [record, ...prev]);
+
+    await logAction(
+      'CREATE_RECOGNITION_SUPPORT',
+      'staffPerformance',
+      `Created ${record.recordType} ${record.recordCode} for ${record.staffName}.`,
+      currentUser.name,
+      { targetId: record.id }
+    );
+    return redactRecognitionSupportForViewer(actor, record, rolePermissions);
+  };
+
+  const respondToStaffRecognitionSupport: DataContextType['respondToStaffRecognitionSupport'] = async (params) => {
+    assertOnlineForLiveWrite('respond to recognition or coaching record');
+    if (!currentUser || !canPerform('staffPerformance', 'view')) {
+      await logAccessDenied('staffPerformance', 'respond_recognition_support', params.recordId);
+      throw new Error('Access denied.');
+    }
+    const actor = buildPerformanceActor();
+    const target = staffRecognitionSupportRaw.find((r) => r.id === params.recordId);
+    if (!target) throw new Error('Recognition/coaching record not found.');
+
+    const updated = respondToRecognitionSupportEngine({
+      record: target,
+      staffResponse: params.staffResponse,
+      acknowledge: params.acknowledge,
+      actor,
+    });
+    const saved = await saveStaffRecognitionSupportInFirestore(updated);
+    if (!saved && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save staff response in Firestore.');
+    }
+    setStaffRecognitionSupportRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    await logAction(
+      'RESPOND_RECOGNITION_SUPPORT',
+      'staffPerformance',
+      `${updated.staffName} acknowledged/responded to ${updated.recordCode}.`,
+      currentUser.name,
+      { targetId: updated.id }
+    );
+    return redactRecognitionSupportForViewer(actor, updated, rolePermissions);
+  };
+
+  const logConfidentialAppraisalAccess: DataContextType['logConfidentialAppraisalAccess'] = async (
+    appraisalId,
+    actionLabel
+  ) => {
+    if (!currentUser) return;
+    await logAction(
+      'VIEW_CONFIDENTIAL_APPRAISAL_NOTES',
+      'staffPerformance',
+      `${currentUser.name} (${currentUser.role}) accessed confidential performance notes (${actionLabel}).`,
+      currentUser.name,
+      { targetId: appraisalId }
+    );
+  };
+
+  const exportStaffPerformanceCsv: DataContextType['exportStaffPerformanceCsv'] = async (params) => {
+    if (!currentUser || !canPerform('staffPerformance', 'export')) {
+      await logAccessDenied('staffPerformance', 'export_csv');
+      throw new Error('Permission denied: Your role cannot export Staff Performance summaries.');
+    }
+    const actor = buildPerformanceActor();
+    const csv = exportStaffPerformanceCsvEngine({
+      clinicName: clinicSettings.clinicName || 'SmartCare Clinic',
+      actor,
+      rolePermissions,
+      appraisals: staffAppraisals,
+      branchId: params?.branchId,
+      periodLabel: params?.periodLabel,
+    });
+    await logAction(
+      'EXPORT_STAFF_PERFORMANCE_CSV',
+      'staffPerformance',
+      `Exported privacy-filtered Staff Performance summary CSV (branch: ${params?.branchId || 'all'}, confidential notes & patient PII excluded).`,
+      currentUser.name
+    );
+    return csv;
+  };
+
+  const dispatchStaffPerformanceAlerts: DataContextType['dispatchStaffPerformanceAlerts'] = async (
+    todayIso
+  ) => {
+    assertOnlineForLiveWrite('dispatch performance due alerts');
+    if (!currentUser || !canPerform('staffPerformance', 'approve')) {
+      await logAccessDenied('staffPerformance', 'dispatch_alerts');
+      throw new Error('Access denied: Unauthorized to dispatch appraisal alerts.');
+    }
+    const targetToday = todayIso || getTodayInTimezone(clinicSettings.timezone);
+    const generated = buildStaffPerformanceAlertNotifications({
+      appraisals: staffAppraisals,
+      goals: staffDevelopmentGoals,
+      existingNotifications: notifications,
+      todayIso: targetToday,
+      actorUid: currentUser.uid || currentUser.id,
+    });
+    for (const notif of generated) {
+      await createNotification(notif);
+    }
+    if (generated.length > 0) {
+      await logAction(
+        'DISPATCH_PERFORMANCE_ALERTS',
+        'staffPerformance',
+        `Dispatched ${generated.length} due appraisal / development goal review reminder(s).`,
+        currentUser.name
+      );
+    }
+    return generated.length;
+  };
+
+  const getStaffPerformanceDashboardSummary: DataContextType['getStaffPerformanceDashboardSummary'] = useCallback(
+    (branchId) => {
+      return computeStaffPerformanceSummaryEngine({
+        cycles: appraisalCycles,
+        appraisals: staffAppraisals,
+        goals: staffDevelopmentGoals,
+        recognitionSupport: staffRecognitionSupport,
+        branchId,
+        todayIso: getTodayInTimezone(clinicSettings.timezone),
+      });
+    },
+    [
+      appraisalCycles,
+      staffAppraisals,
+      staffDevelopmentGoals,
+      staffRecognitionSupport,
+      clinicSettings.timezone,
+    ]
+  );
+
   const addConsultation = async (
     data: Omit<Consultation, 'id' | 'date'> & {
       idempotencyKey?: string;
@@ -50569,6 +53645,77 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         exportClinicalGovernancePoliciesCsv,
         exportInternalComplianceReviewsCsv,
         exportGovernanceActionsCsv,
+        staffTrainingRecords,
+        staffTrainingAssignments,
+        staffCompetencyRecords,
+        internalTrainingCertificates,
+        createStaffTrainingCourse,
+        updateStaffTrainingCourse,
+        assignStaffTrainingCourse,
+        recordTrainingAttendanceAndCompletion,
+        recordStaffCompetencyAssessment,
+        issueInternalTrainingCertificate,
+        acknowledgeStaffTrainingPolicy,
+        getStaffTrainingDashboardSummary,
+        staffCredentials,
+        staffCredentialRenewals,
+        createStaffCredential,
+        updateStaffCredential,
+        markCredentialUnderVerification,
+        verifyStaffCredential,
+        rejectStaffCredential,
+        suspendStaffCredential,
+        markCredentialExpired,
+        archiveStaffCredential,
+        initiateStaffCredentialRenewal,
+        submitStaffCredentialRenewal,
+        reviewStaffCredentialRenewal,
+        dispatchCredentialExpiryAlerts,
+        getStaffCredentialDashboardSummary,
+        workforceShifts,
+        workforceRosters,
+        workforceCoverageTargets,
+        shiftSwapRequests,
+        createWorkforceShift,
+        createRecurringWorkforceShifts,
+        copyPreviousWorkforceSchedule,
+        assignStaffToWorkforceShift,
+        removeStaffFromWorkforceShift,
+        reassignStaffOnWorkforceShift,
+        reviewWorkforceShiftApproval,
+        publishWorkforceRoster,
+        amendPublishedWorkforceShift,
+        configureWorkforceCoverageTarget,
+        createShiftSwapRequest,
+        respondToShiftSwapCounterpart,
+        reviewShiftSwapRequest,
+        dispatchWorkforceSchedulingAlerts,
+        getWorkforceAnalyticsSummary,
+        getStaffAvailabilityForDate,
+        appraisalCycles,
+        staffAppraisals,
+        staffDevelopmentGoals,
+        staffRecognitionSupport,
+        createAppraisalCycle,
+        transitionAppraisalCycleStatus,
+        createAndAssignStaffAppraisal,
+        submitStaffSelfAssessment,
+        submitReviewerAssessment,
+        requestAppraisalRevision,
+        approveAndCloseAppraisal,
+        issueAuthorizedAppraisalCorrection,
+        acknowledgeCompletedAppraisal,
+        submitAppraisalDispute,
+        resolveAppraisalDispute,
+        createStaffDevelopmentGoal,
+        updateDevelopmentGoalProgress,
+        createPerformanceGoalFollowUpTask,
+        createStaffRecognitionSupport,
+        respondToStaffRecognitionSupport,
+        logConfidentialAppraisalAccess,
+        exportStaffPerformanceCsv,
+        dispatchStaffPerformanceAlerts,
+        getStaffPerformanceDashboardSummary,
       }}
     >
       {children}

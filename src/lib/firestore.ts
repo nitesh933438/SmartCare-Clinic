@@ -221,6 +221,20 @@ import {
   InternalComplianceReviewRecord,
   StaffPolicyAcknowledgementRecord,
   GovernanceActionRecord,
+  StaffTrainingRecord,
+  StaffTrainingAssignmentRecord,
+  StaffCompetencyRecord,
+  InternalTrainingCertificateRecord,
+  StaffCredentialRecord,
+  StaffCredentialRenewalRecord,
+  WorkforceShiftRecord,
+  WorkforceRosterVersionRecord,
+  WorkforceCoverageRequirement,
+  ShiftSwapRequestRecord,
+  AppraisalCycleRecord,
+  StaffAppraisalRecord,
+  StaffDevelopmentGoalRecord,
+  StaffRecognitionSupportRecord,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -8519,6 +8533,588 @@ export async function saveGovernanceActionInFirestore(
     return false;
   }
 }
+
+export async function fetchStaffTrainingRecordsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<StaffTrainingRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'staffTrainingRecords'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffTrainingRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffTrainingRecords');
+    return [];
+  }
+}
+
+export async function saveStaffTrainingRecordInFirestore(
+  record: StaffTrainingRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(doc(db, 'staffTrainingRecords', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffTrainingRecords/${record.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffTrainingAssignmentsFromFirestore(
+  maxRecords = 500,
+  role?: StaffRole
+): Promise<StaffTrainingAssignmentRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'staffTrainingAssignments'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffTrainingAssignmentRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffTrainingAssignments');
+    return [];
+  }
+}
+
+export async function saveStaffTrainingAssignmentInFirestore(
+  assignment: StaffTrainingAssignmentRecord
+): Promise<boolean> {
+  if (!db || !assignment.id) return false;
+  try {
+    await setDoc(doc(db, 'staffTrainingAssignments', assignment.id), stripUndefinedFields(assignment));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffTrainingAssignments/${assignment.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffCompetencyRecordsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<StaffCompetencyRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'staffCompetencyRecords'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffCompetencyRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffCompetencyRecords');
+    return [];
+  }
+}
+
+export async function saveStaffCompetencyRecordInFirestore(
+  competency: StaffCompetencyRecord
+): Promise<boolean> {
+  if (!db || !competency.id) return false;
+  try {
+    await setDoc(doc(db, 'staffCompetencyRecords', competency.id), stripUndefinedFields(competency));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffCompetencyRecords/${competency.id}`);
+    return false;
+  }
+}
+
+export async function fetchInternalTrainingCertificatesFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<InternalTrainingCertificateRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'internalTrainingCertificates'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as InternalTrainingCertificateRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'internalTrainingCertificates');
+    return [];
+  }
+}
+
+export async function saveInternalTrainingCertificateInFirestore(
+  cert: InternalTrainingCertificateRecord
+): Promise<boolean> {
+  if (!db || !cert.id) return false;
+  try {
+    await setDoc(doc(db, 'internalTrainingCertificates', cert.id), stripUndefinedFields(cert));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `internalTrainingCertificates/${cert.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 85 — STAFF CREDENTIAL & LICENSE FIRESTORE ADAPTERS
+// ============================================================================
+
+export async function fetchStaffCredentialsFromFirestore(
+  maxRecords = 500,
+  role?: StaffRole
+): Promise<StaffCredentialRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'staffCredentials'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffCredentialRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffCredentials');
+    return [];
+  }
+}
+
+export async function saveStaffCredentialInFirestore(
+  credential: StaffCredentialRecord
+): Promise<boolean> {
+  if (!db || !credential.id) return false;
+  try {
+    await setDoc(doc(db, 'staffCredentials', credential.id), stripUndefinedFields(credential));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffCredentials/${credential.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffCredentialRenewalsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<StaffCredentialRenewalRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'staffCredentialRenewals'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffCredentialRenewalRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffCredentialRenewals');
+    return [];
+  }
+}
+
+export async function saveStaffCredentialRenewalInFirestore(
+  renewal: StaffCredentialRenewalRecord
+): Promise<boolean> {
+  if (!db || !renewal.id) return false;
+  try {
+    await setDoc(doc(db, 'staffCredentialRenewals', renewal.id), stripUndefinedFields(renewal));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffCredentialRenewals/${renewal.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 86 — STAFF SCHEDULING & WORKFORCE PLANNING FIRESTORE ADAPTERS
+// ============================================================================
+
+export async function fetchWorkforceShiftsFromFirestore(
+  maxRecords = 500,
+  role?: StaffRole
+): Promise<WorkforceShiftRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    const snap = await getDocs(
+      query(collection(db, 'workforceShifts'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as WorkforceShiftRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workforceShifts');
+    return [];
+  }
+}
+
+export async function saveWorkforceShiftInFirestore(
+  shift: WorkforceShiftRecord,
+  expectedLockVersion?: number
+): Promise<boolean> {
+  if (!db || !shift.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'workforceShifts', shift.id);
+      const existingSnap = await tx.get(ref);
+      if (existingSnap.exists() && expectedLockVersion !== undefined) {
+        const current = existingSnap.data() as WorkforceShiftRecord;
+        if (current.assignmentLockVersion !== expectedLockVersion) {
+          throw new Error(
+            `Transaction conflict: Shift ${shift.shiftCode} was concurrently updated (lock v${current.assignmentLockVersion} vs expected v${expectedLockVersion}).`
+          );
+        }
+      }
+      tx.set(ref, stripUndefinedFields(shift));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workforceShifts/${shift.id}`);
+    return false;
+  }
+}
+
+export async function fetchWorkforceRostersFromFirestore(
+  maxRecords = 200,
+  role?: StaffRole
+): Promise<WorkforceRosterVersionRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    const snap = await getDocs(
+      query(collection(db, 'workforceRosters'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as WorkforceRosterVersionRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workforceRosters');
+    return [];
+  }
+}
+
+export async function saveWorkforceRosterInFirestore(
+  roster: WorkforceRosterVersionRecord
+): Promise<boolean> {
+  if (!db || !roster.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'workforceRosters', roster.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        throw new Error('Published workforce rosters are immutable and cannot be overwritten.');
+      }
+      tx.set(ref, stripUndefinedFields(roster));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workforceRosters/${roster.id}`);
+    return false;
+  }
+}
+
+export async function fetchWorkforceCoverageTargetsFromFirestore(
+  maxRecords = 200,
+  role?: StaffRole
+): Promise<WorkforceCoverageRequirement[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    const snap = await getDocs(
+      query(collection(db, 'workforceCoverageTargets'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as WorkforceCoverageRequirement
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workforceCoverageTargets');
+    return [];
+  }
+}
+
+export async function saveWorkforceCoverageTargetInFirestore(
+  target: WorkforceCoverageRequirement
+): Promise<boolean> {
+  if (!db || !target.id) return false;
+  try {
+    await setDoc(doc(db, 'workforceCoverageTargets', target.id), stripUndefinedFields(target));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workforceCoverageTargets/${target.id}`);
+    return false;
+  }
+}
+
+export async function fetchShiftSwapRequestsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<ShiftSwapRequestRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    const snap = await getDocs(
+      query(collection(db, 'shiftSwapRequests'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as ShiftSwapRequestRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'shiftSwapRequests');
+    return [];
+  }
+}
+
+export async function saveShiftSwapRequestInFirestore(
+  swap: ShiftSwapRequestRecord
+): Promise<boolean> {
+  if (!db || !swap.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'shiftSwapRequests', swap.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as ShiftSwapRequestRecord;
+        if (existing.status === 'Approved' && swap.status !== 'Approved') {
+          throw new Error('Approved shift swaps are finalized and cannot be reverted.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(swap));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `shiftSwapRequests/${swap.id}`);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PHASE 87 — STAFF PERFORMANCE, APPRAISAL & PROFESSIONAL DEVELOPMENT
+// ---------------------------------------------------------------------------
+
+export async function fetchAppraisalCyclesFromFirestore(
+  maxRecords = 100,
+  role?: StaffRole
+): Promise<AppraisalCycleRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'appraisalCycles'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as AppraisalCycleRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'appraisalCycles');
+    return [];
+  }
+}
+
+export async function saveAppraisalCycleInFirestore(
+  cycle: AppraisalCycleRecord
+): Promise<boolean> {
+  if (!db || !cycle.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'appraisalCycles', cycle.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as AppraisalCycleRecord;
+        if (existing.status === 'Archived') {
+          throw new Error('Archived appraisal cycles cannot be modified.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(cycle));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `appraisalCycles/${cycle.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffAppraisalsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole,
+  uid?: string
+): Promise<StaffAppraisalRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || !uid) return [];
+    if (role === 'Admin') {
+      const snap = await getDocs(
+        query(collection(db, 'staffAppraisals'), limit(maxRecords))
+      );
+      return snap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffAppraisalRecord
+      );
+    }
+    const ownSnap = await getDocs(
+      query(collection(db, 'staffAppraisals'), where('staffUid', '==', uid), limit(maxRecords))
+    );
+    const merged = new Map<string, StaffAppraisalRecord>();
+    ownSnap.docs.forEach((d) => {
+      merged.set(d.id, { id: d.id, ...(d.data() as Record<string, unknown>) } as StaffAppraisalRecord);
+    });
+    if (role === 'Doctor') {
+      const revSnap = await getDocs(
+        query(collection(db, 'staffAppraisals'), where('reviewerUid', '==', uid), limit(maxRecords))
+      );
+      revSnap.docs.forEach((d) => {
+        merged.set(d.id, { id: d.id, ...(d.data() as Record<string, unknown>) } as StaffAppraisalRecord);
+      });
+    }
+    return Array.from(merged.values());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffAppraisals');
+    return [];
+  }
+}
+
+export async function saveStaffAppraisalInFirestore(
+  appraisal: StaffAppraisalRecord,
+  expectedLockVersion?: number
+): Promise<boolean> {
+  if (!db || !appraisal.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'staffAppraisals', appraisal.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as StaffAppraisalRecord;
+        if (
+          typeof expectedLockVersion === 'number' &&
+          existing.lockVersion !== expectedLockVersion
+        ) {
+          throw new Error('Concurrent modification conflict on appraisal record.');
+        }
+        if (
+          existing.status === 'Closed' &&
+          appraisal.revisionNumber <= existing.revisionNumber &&
+          appraisal.disputeStatus === existing.disputeStatus &&
+          appraisal.acknowledgedByStaff === existing.acknowledgedByStaff &&
+          appraisal.staffComments === existing.staffComments
+        ) {
+          throw new Error('Closed appraisals are immutable unless an authorized revision or staff response is recorded.');
+        }
+      }
+      tx.set(ref, stripUndefinedFields(appraisal));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffAppraisals/${appraisal.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffDevelopmentGoalsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole,
+  uid?: string
+): Promise<StaffDevelopmentGoalRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || !uid) return [];
+    if (role === 'Admin') {
+      const snap = await getDocs(
+        query(collection(db, 'staffDevelopmentGoals'), limit(maxRecords))
+      );
+      return snap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffDevelopmentGoalRecord
+      );
+    }
+    const ownSnap = await getDocs(
+      query(collection(db, 'staffDevelopmentGoals'), where('staffUid', '==', uid), limit(maxRecords))
+    );
+    const merged = new Map<string, StaffDevelopmentGoalRecord>();
+    ownSnap.docs.forEach((d) => {
+      merged.set(d.id, { id: d.id, ...(d.data() as Record<string, unknown>) } as StaffDevelopmentGoalRecord);
+    });
+    if (role === 'Doctor') {
+      const mgrSnap = await getDocs(
+        query(collection(db, 'staffDevelopmentGoals'), where('managerUid', '==', uid), limit(maxRecords))
+      );
+      mgrSnap.docs.forEach((d) => {
+        merged.set(d.id, { id: d.id, ...(d.data() as Record<string, unknown>) } as StaffDevelopmentGoalRecord);
+      });
+    }
+    return Array.from(merged.values());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffDevelopmentGoals');
+    return [];
+  }
+}
+
+export async function saveStaffDevelopmentGoalInFirestore(
+  goal: StaffDevelopmentGoalRecord
+): Promise<boolean> {
+  if (!db || !goal.id) return false;
+  try {
+    await setDoc(doc(db, 'staffDevelopmentGoals', goal.id), stripUndefinedFields(goal));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffDevelopmentGoals/${goal.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffRecognitionSupportFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole,
+  uid?: string
+): Promise<StaffRecognitionSupportRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || !uid) return [];
+    if (role === 'Admin') {
+      const snap = await getDocs(
+        query(collection(db, 'staffRecognitionSupport'), limit(maxRecords))
+      );
+      return snap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffRecognitionSupportRecord
+      );
+    }
+    const ownSnap = await getDocs(
+      query(collection(db, 'staffRecognitionSupport'), where('staffUid', '==', uid), limit(maxRecords))
+    );
+    const merged = new Map<string, StaffRecognitionSupportRecord>();
+    ownSnap.docs.forEach((d) => {
+      merged.set(d.id, { id: d.id, ...(d.data() as Record<string, unknown>) } as StaffRecognitionSupportRecord);
+    });
+    if (role === 'Doctor') {
+      const authSnap = await getDocs(
+        query(collection(db, 'staffRecognitionSupport'), where('authorUid', '==', uid), limit(maxRecords))
+      );
+      authSnap.docs.forEach((d) => {
+        merged.set(d.id, { id: d.id, ...(d.data() as Record<string, unknown>) } as StaffRecognitionSupportRecord);
+      });
+    }
+    return Array.from(merged.values());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffRecognitionSupport');
+    return [];
+  }
+}
+
+export async function saveStaffRecognitionSupportInFirestore(
+  record: StaffRecognitionSupportRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(doc(db, 'staffRecognitionSupport', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffRecognitionSupport/${record.id}`);
+    return false;
+  }
+}
+
+
 
 
 

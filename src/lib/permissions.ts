@@ -82,6 +82,9 @@ export const CLINIC_MODULES: Array<{
   { id: 'clinicalQualityIndicators', label: 'Clinical Quality Indicators, Audits & PDSA', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'clinicalGovernance', label: 'Clinical Governance, Medical Policy & Compliance', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'staffTraining', label: 'Staff Training, Competency & Development', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'staffCredentials', label: 'Staff Credential, License & Registration', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'staffScheduling', label: 'Staff Scheduling & Duty Roster Optimization', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'staffPerformance', label: 'Staff Performance, Appraisal & Development', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -163,6 +166,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQualityIndicators: allPerms(),
     clinicalGovernance: allPerms(),
     staffTraining: allPerms(),
+    staffCredentials: allPerms(),
+    staffScheduling: allPerms(),
+    staffPerformance: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -217,6 +223,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQualityIndicators: perms({ view: true, create: true, edit: true, approve: true, export: true }),
     clinicalGovernance: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true, manage: true }),
     staffTraining: perms({ view: true, create: true, edit: true, approve: true, export: true, manage: true }),
+    staffCredentials: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    staffScheduling: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    staffPerformance: perms({ view: true, create: true, edit: true, approve: true, export: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -271,6 +280,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQualityIndicators: perms({ view: true, create: true, edit: true }),
     clinicalGovernance: perms({ view: true, create: true }),
     staffTraining: perms({ view: true, create: true, edit: true }),
+    staffCredentials: emptySet(),
+    staffScheduling: perms({ view: true, create: true }),
+    staffPerformance: perms({ view: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -325,6 +337,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQualityIndicators: perms({ view: true, create: true, edit: true, export: true }),
     clinicalGovernance: perms({ view: true, create: true, edit: true, approve: true }),
     staffTraining: perms({ view: true, create: true, edit: true, approve: true }),
+    staffCredentials: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    staffScheduling: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    staffPerformance: perms({ view: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -379,6 +394,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     clinicalQualityIndicators: perms({ view: true, export: true }),
     clinicalGovernance: perms({ view: true, export: true }),
     staffTraining: perms({ view: true, export: true }),
+    staffCredentials: emptySet(),
+    staffScheduling: emptySet(),
+    staffPerformance: emptySet(),
   },
 };
 

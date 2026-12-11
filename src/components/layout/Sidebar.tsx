@@ -28,6 +28,7 @@ import {
   Scissors,
   Syringe,
   Award,
+  GraduationCap,
   FileCheck,
   FolderInput,
   ShieldAlert,
@@ -52,6 +53,9 @@ import {
   ArrowLeftRight,
   BellRing,
   Gauge,
+  BadgeCheck,
+  CalendarClock,
+  Target,
 } from 'lucide-react';
 
 export type NavModule =
@@ -105,6 +109,10 @@ export type NavModule =
   | 'patientSafetyAlerts'
   | 'clinicalQualityIndicators'
   | 'clinicalGovernance'
+  | 'staffTraining'
+  | 'staffCredentials'
+  | 'staffScheduling'
+  | 'staffPerformance'
   | 'settings';
 
 interface SidebarProps {
@@ -180,6 +188,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'patientSafetyAlerts', label: t.nav.patientSafetyAlerts, icon: BellRing },
     { id: 'clinicalQualityIndicators', label: t.nav.clinicalQualityIndicators, icon: Gauge },
     { id: 'clinicalGovernance', label: t.nav.clinicalGovernance, icon: FileCheck },
+    { id: 'staffTraining', label: t.nav.staffTraining, icon: GraduationCap },
+    { id: 'staffCredentials', label: t.nav.staffCredentials, icon: BadgeCheck },
+    { id: 'staffScheduling', label: t.nav.staffScheduling, icon: CalendarClock },
+    { id: 'staffPerformance', label: t.nav.staffPerformance, icon: Target },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];

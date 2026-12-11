@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { AuditLog, StaffMember } from '../../types/clinic';
+import { AuditLog, StaffCredentialRecord, StaffMember } from '../../types/clinic';
 import { useAuth } from '../../context/AuthContext';
+import { summarizeStaffProfileCredentials } from '../../lib/staffCredentials';
 import {
   X,
   Phone,
@@ -14,12 +15,17 @@ import {
   AlertCircle,
   Clock,
   FileBadge,
+  BadgeCheck,
+  Lock,
 } from 'lucide-react';
 
 interface StaffDetailModalProps {
   member: StaffMember | null;
   auditLogs: AuditLog[];
+  staffCredentials?: StaffCredentialRecord[];
   canManage: boolean;
+  canViewCredentialRegistry?: boolean;
+  canViewConfidentialDetails?: boolean;
   onClose: () => void;
   onEdit: (member: StaffMember) => void;
   onDeactivate: (id: string, reason: string) => Promise<void>;
@@ -29,7 +35,10 @@ interface StaffDetailModalProps {
 export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
   member,
   auditLogs,
+  staffCredentials = [],
   canManage,
+  canViewCredentialRegistry = false,
+  canViewConfidentialDetails = false,
   onClose,
   onEdit,
   onDeactivate,
@@ -159,7 +168,13 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
             </div>
             <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-mono">
               <FileBadge className="w-4 h-4 text-slate-400 shrink-0" />
-              <span>{member.licenseNumber || 'N/A'}</span>
+              <span>
+                {canViewConfidentialDetails
+                  ? member.licenseNumber || 'N/A'
+                  : member.licenseNumber
+                  ? 'Restricted (Authorized Governance Only)'
+                  : 'N/A'}
+              </span>
             </div>
             <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
               <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
@@ -169,6 +184,114 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
               <span>Updated: {member.updatedAt}</span>
             </div>
           </div>
+
+          {/* Phase 85: Credential & Professional Registration Summary */}
+          {(() => {
+            if (!canViewCredentialRegistry && !canViewConfidentialDetails) {
+              return (
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center gap-2.5 text-[11px] text-slate-500">
+                  <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                  <span>
+                    Confidential staff credential documents, license numbers, and verification histories are restricted to authorized administrators and clinical leads.
+                  </span>
+                </div>
+              );
+            }
+
+            const memberCredentials = member.uid
+              ? staffCredentials.filter((c) => c.staffUid === member.uid && c.verificationStatus !== 'Archived')
+              : [];
+            const summary = summarizeStaffProfileCredentials(member.uid, staffCredentials);
+
+            return (
+              <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <BadgeCheck className="w-4 h-4 text-teal-600" />
+                    <span>Credential & License Governance Summary</span>
+                  </h4>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {summary.total} Active Record{summary.total === 1 ? '' : 's'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+                  <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900">
+                    <div className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                      {summary.verifiedCount}
+                    </div>
+                    <div className="text-[10px] text-emerald-700/80 dark:text-emerald-400">Verified</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900">
+                    <div className="text-sm font-bold text-amber-700 dark:text-amber-300">
+                      {summary.pendingCount}
+                    </div>
+                    <div className="text-[10px] text-amber-700/80 dark:text-amber-400">Pending</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200/70 dark:border-sky-900">
+                    <div className="text-sm font-bold text-sky-700 dark:text-sky-300">
+                      {summary.upcomingRenewalCount}
+                    </div>
+                    <div className="text-[10px] text-sky-700/80 dark:text-sky-400">Renewals Due</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900">
+                    <div className="text-sm font-bold text-rose-700 dark:text-rose-300">
+                      {summary.expiredCount}
+                    </div>
+                    <div className="text-[10px] text-rose-700/80 dark:text-rose-400">Expired</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                    <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                      {summary.suspendedOrRestrictedCount}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Suspended/Rej.</div>
+                  </div>
+                </div>
+
+                {memberCredentials.length > 0 ? (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-lg">
+                    {memberCredentials.map((cred) => (
+                      <div key={cred.id} className="p-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {cred.title}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {cred.credentialType} · {cred.issuingAuthority}
+                            {canViewConfidentialDetails && cred.registrationOrCertificateNumber
+                              ? ` · #${cred.registrationOrCertificateNumber}`
+                              : ''}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                              cred.verificationStatus === 'Verified'
+                                ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                : cred.verificationStatus === 'Expired' ||
+                                  cred.verificationStatus === 'Suspended' ||
+                                  cred.verificationStatus === 'Rejected'
+                                ? 'bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                                : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            {cred.verificationStatus}
+                          </span>
+                          <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                            {cred.isPermanent ? 'Permanent' : `Exp: ${cred.expiryDate || 'N/A'}`}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic">
+                    No credentials registered in the credential governance registry for this staff profile yet.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Deactivate / Reactivate Inline Confirmation */}
           {actionMode !== 'none' && (

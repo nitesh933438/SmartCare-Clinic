@@ -5115,6 +5115,175 @@
         "updatedByUid",
         "updatedAt"
       ]
+    },
+    "WorkforceShiftRecord": {
+      "title": "WorkforceShiftRecord",
+      "description": "Configurable staff duty shift with overnight support, timezone awareness, required staffing targets, approval state, and versioned amendment history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "shiftCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "shiftCategory": { "type": "string", "enum": ["Morning", "Afternoon", "Evening", "Night", "Flexible", "Custom"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 128 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "isOvernight": { "type": "boolean" },
+        "requiredStaffCount": { "type": "integer" },
+        "shiftStatus": { "type": "string", "enum": ["Draft", "Pending Approval", "Approved", "Published", "Completed", "Cancelled"] },
+        "approvalStatus": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "rosterVersion": { "type": "integer" },
+        "assignmentLockVersion": { "type": "integer" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "shiftCode", "title", "shiftCategory", "branchId", "department", "timezone", "date", "startTime", "endTime", "requiredStaffCount", "shiftStatus", "approvalStatus", "rosterVersion", "assignmentLockVersion", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "WorkforceRosterVersionRecord": {
+      "title": "WorkforceRosterVersionRecord",
+      "description": "Immutable published duty roster version snapshot preserving approved shift assignments",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "rosterCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "periodStart": { "type": "string", "maxLength": 32 },
+        "periodEnd": { "type": "string", "maxLength": 32 },
+        "versionNumber": { "type": "integer" },
+        "publishedByUid": { "type": "string", "maxLength": 128 },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "immutable": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "rosterCode", "branchId", "periodStart", "periodEnd", "versionNumber", "publishedByUid", "publishedAt", "immutable", "createdAt"]
+    },
+    "WorkforceCoverageRequirement": {
+      "title": "WorkforceCoverageRequirement",
+      "description": "Admin-configurable clinic-defined operational staffing targets per branch and department",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 128 },
+        "indicatorGroup": { "type": "string", "maxLength": 64 },
+        "targetMinStaffPerShift": { "type": "integer" },
+        "targetDailyStaffCount": { "type": "integer" },
+        "targetBasis": { "type": "string", "maxLength": 64 },
+        "active": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "branchId", "department", "indicatorGroup", "targetMinStaffPerShift", "targetDailyStaffCount", "targetBasis", "active", "updatedByUid", "updatedAt"]
+    },
+    "ShiftSwapRequestRecord": {
+      "title": "ShiftSwapRequestRecord",
+      "description": "Staff shift swap and replacement request workflow with counterpart acceptance and manager approval history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "swapCode": { "type": "string", "maxLength": 64 },
+        "requestType": { "type": "string", "enum": ["Shift Swap", "Replacement Request"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 128 },
+        "sourceShiftId": { "type": "string", "maxLength": 128 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Pending Counterpart", "Pending Manager Approval", "Approved", "Rejected", "Cancelled"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "swapCode", "requestType", "branchId", "department", "sourceShiftId", "requesterUid", "targetUid", "status", "createdAt", "updatedAt"]
+    },
+    "AppraisalCycleRecord": {
+      "title": "AppraisalCycleRecord",
+      "description": "Configurable staff performance appraisal cycle period, scope, and closure state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "cycleCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "periodLabel": { "type": "string", "maxLength": 80 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Draft", "Open", "Closed", "Archived"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "cycleCode", "title", "periodLabel", "startDate", "dueDate", "endDate", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "StaffAppraisalRecord": {
+      "title": "StaffAppraisalRecord",
+      "description": "Staff appraisal record with self-assessment, reviewer feedback, separation-of-duties approval, immutable finalized snapshot, and dispute workflow",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "appraisalCode": { "type": "string", "maxLength": 64 },
+        "cycleId": { "type": "string", "maxLength": 128 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "staffName": { "type": "string", "maxLength": 160 },
+        "staffRole": { "type": "string", "enum": ["Admin", "Doctor", "Receptionist", "Pharmacist", "Accountant"] },
+        "department": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "reviewerUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Draft", "Self-Assessment", "Manager Review", "Revision Requested", "Approved", "Closed"] },
+        "revisionNumber": { "type": "integer" },
+        "lockVersion": { "type": "integer" },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "acknowledgedByStaff": { "type": "boolean" },
+        "disputeStatus": { "type": "string", "enum": ["None", "Submitted", "Under Review", "Resolved - Revision Issued", "Resolved - Upheld"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "appraisalCode", "cycleId", "staffId", "staffUid", "staffRole", "department", "branchId", "reviewerUid", "status", "revisionNumber", "lockVersion", "dueDate", "acknowledgedByStaff", "disputeStatus", "createdAt", "updatedAt"]
+    },
+    "StaffDevelopmentGoalRecord": {
+      "title": "StaffDevelopmentGoalRecord",
+      "description": "Individual staff professional development goals, milestones, training/competency links, and progress history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "goalCode": { "type": "string", "maxLength": 64 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "managerUid": { "type": "string", "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 200 },
+        "targetDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["Not Started", "In Progress", "Completed", "Postponed", "Cancelled"] },
+        "progressPercent": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "goalCode", "staffId", "staffUid", "managerUid", "department", "branchId", "title", "targetDate", "status", "progressPercent", "createdAt", "updatedAt"]
+    },
+    "StaffRecognitionSupportRecord": {
+      "title": "StaffRecognitionSupportRecord",
+      "description": "Non-monetary staff recognition, coaching plans, and supportive improvement plans strictly separated from disciplinary actions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recordCode": { "type": "string", "maxLength": 64 },
+        "recordType": { "type": "string", "enum": ["Recognition", "Coaching Plan", "Improvement Support Plan"] },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 200 },
+        "acknowledgedByStaff": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Active", "Acknowledged", "In Review", "Completed", "Closed"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "recordCode", "recordType", "staffId", "staffUid", "authorUid", "department", "branchId", "title", "acknowledgedByStaff", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -5858,6 +6027,46 @@
     "/governanceActions/{actionId}": {
       "schema": { "$ref": "#/entities/GovernanceActionRecord" },
       "description": "Governance action items, assignee progress updates, evidence references, and verification closure"
+    },
+    "/staffCredentials/{credentialId}": {
+      "schema": { "$ref": "#/entities/StaffCredentialRecord" },
+      "description": "Staff qualifications, professional licenses, council registrations, and verification records"
+    },
+    "/staffCredentialRenewals/{renewalId}": {
+      "schema": { "$ref": "#/entities/StaffCredentialRenewalRecord" },
+      "description": "Staff credential license renewals, application submissions, and authorized review lifecycle"
+    },
+    "/workforceShifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/WorkforceShiftRecord" },
+      "description": "Branch-scoped staff duty shifts with overnight intervals, assignments, approval state, and optimistic lock version"
+    },
+    "/workforceRosters/{rosterId}": {
+      "schema": { "$ref": "#/entities/WorkforceRosterVersionRecord" },
+      "description": "Immutable published workforce duty roster version snapshots"
+    },
+    "/workforceCoverageTargets/{targetId}": {
+      "schema": { "$ref": "#/entities/WorkforceCoverageRequirement" },
+      "description": "Clinic-defined operational department staffing targets (distinguished from statutory requirements)"
+    },
+    "/shiftSwapRequests/{swapId}": {
+      "schema": { "$ref": "#/entities/ShiftSwapRequestRecord" },
+      "description": "Shift swap and replacement requests with manager approval and full decision history"
+    },
+    "/appraisalCycles/{cycleId}": {
+      "schema": { "$ref": "#/entities/AppraisalCycleRecord" },
+      "description": "Configurable staff performance appraisal cycles and period closure records"
+    },
+    "/staffAppraisals/{appraisalId}": {
+      "schema": { "$ref": "#/entities/StaffAppraisalRecord" },
+      "description": "Least-privilege staff appraisals with self-assessment, manager review, immutable snapshots, and confidential notes"
+    },
+    "/staffDevelopmentGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/StaffDevelopmentGoalRecord" },
+      "description": "Staff professional development goals, milestones, training/competency links, and progress logs"
+    },
+    "/staffRecognitionSupport/{recordId}": {
+      "schema": { "$ref": "#/entities/StaffRecognitionSupportRecord" },
+      "description": "Non-monetary recognition, coaching plans, and improvement support records separated from disciplinary workflows"
     }
   }
 }

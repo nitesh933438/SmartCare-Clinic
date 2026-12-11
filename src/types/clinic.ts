@@ -639,6 +639,128 @@ export interface Supplier {
   updatedAt: string;
 }
 
+// ============================================================================
+// PHASE 85 — STAFF CREDENTIAL, LICENSE & PROFESSIONAL REGISTRATION MANAGEMENT
+// ============================================================================
+
+export type StaffCredentialType =
+  | 'Educational Qualification'
+  | 'Professional Degree'
+  | 'Professional Registration'
+  | 'Practice License'
+  | 'Professional Certification'
+  | 'Specialized Training Credential'
+  | 'Other Professional Document';
+
+export type StaffCredentialVerificationStatus =
+  | 'Draft'
+  | 'Submitted'
+  | 'Under Verification'
+  | 'Verified'
+  | 'Rejected'
+  | 'Expired'
+  | 'Suspended'
+  | 'Archived';
+
+export type StaffCredentialVerificationMethod =
+  | 'Direct Primary Source Verification'
+  | 'State Council Registry Check'
+  | 'Document Review & Notarization'
+  | 'Authority Portal Lookup'
+  | 'Self-Attestation (Unverified)';
+
+export interface StaffCredentialHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  previousStatus?: StaffCredentialVerificationStatus;
+  newStatus: StaffCredentialVerificationStatus;
+  notes?: string;
+  rejectionReason?: string;
+  suspensionReason?: string;
+}
+
+export type StaffCredentialRenewalStatus =
+  | 'Pending Submission'
+  | 'Submitted for Review'
+  | 'Approved'
+  | 'Rejected';
+
+export interface StaffCredentialRenewalRecord {
+  id: string;
+  renewalCode: string; // RNW-2026-XXXX
+  credentialId: string;
+  credentialCode: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  branchId: string;
+  currentExpiryDate?: string;
+  requestedExpiryDate?: string;
+  renewalAuthority: string;
+  renewalApplicationRef?: string;
+  submissionDate?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  status: StaffCredentialRenewalStatus;
+  reviewNotes?: string;
+  rejectionReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffCredentialRecord {
+  id: string;
+  credentialCode: string; // CRD-2026-XXXX
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  branchId: string;
+  credentialType: StaffCredentialType;
+  title: string;
+  issuingAuthority: string;
+  registrationOrCertificateNumber: string;
+  stateOrJurisdiction?: string;
+  issueDate: string; // YYYY-MM-DD
+  expiryDate?: string; // YYYY-MM-DD
+  isPermanent?: boolean; // True if non-expiring degree/qualification
+  verificationStatus: StaffCredentialVerificationStatus;
+  verificationMethod?: StaffCredentialVerificationMethod;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  rejectionReason?: string;
+  suspensionReason?: string;
+  supportingDocumentRef?: string; // Document ID / storage identifier
+  supportingDocumentFileName?: string;
+  isConfidentialAttachment: boolean;
+  history: StaffCredentialHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffCredentialDashboardSummary {
+  totalCredentials: number;
+  verifiedCount: number;
+  pendingVerificationCount: number;
+  upcomingRenewalsCount: number; // Expiring within 60 days
+  expiredCount: number;
+  suspendedCount: number;
+  rejectedCount: number;
+  departmentBreakdown: Record<string, { total: number; verified: number; pending: number; expired: number }>;
+  branchBreakdown: Record<string, { total: number; verified: number; pending: number; expired: number }>;
+  upcomingExpiringCredentials: StaffCredentialRecord[];
+  pendingVerificationQueue: StaffCredentialRecord[];
+}
+
+
 // ==========================================
 // PHASE 60 — CLINIC MAINTENANCE & WORK ORDERS
 // ==========================================
@@ -1185,7 +1307,10 @@ export type ClinicModuleId =
   | 'patientSafetyAlerts'
   | 'clinicalQualityIndicators'
   | 'clinicalGovernance'
-  | 'staffTraining';
+  | 'staffTraining'
+  | 'staffCredentials'
+  | 'staffScheduling'
+  | 'staffPerformance';
 
 export type PermissionAction =
   | 'view'
@@ -1602,7 +1727,28 @@ export type NotificationType =
   | 'cqi_improvement_plan_assigned'
   | 'cqi_improvement_due_soon'
   | 'cqi_improvement_overdue'
-  | 'cqi_improvement_closed';
+  | 'cqi_improvement_closed'
+  | 'credential_submitted'
+  | 'credential_verified'
+  | 'credential_rejected'
+  | 'credential_suspended'
+  | 'credential_expiring_soon'
+  | 'credential_expired'
+  | 'credential_renewal_submitted'
+  | 'shift_assigned'
+  | 'roster_published'
+  | 'schedule_changed'
+  | 'shift_swap_requested'
+  | 'shift_swap_decided'
+  | 'upcoming_shift_reminder'
+  | 'unfilled_shift_alert'
+  | 'appraisal_cycle_opened'
+  | 'appraisal_assigned'
+  | 'appraisal_self_assessment_submitted'
+  | 'appraisal_review_completed'
+  | 'appraisal_revision_requested'
+  | 'appraisal_approved_closed'
+  | 'performance_goal_due';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1642,7 +1788,10 @@ export type NotificationCategory =
   | 'patient_safety_alerts'
   | 'clinical_quality_indicators'
   | 'clinical_governance'
-  | 'staff_training';
+  | 'staff_training'
+  | 'staff_credentials'
+  | 'staff_scheduling'
+  | 'staff_performance';
 
 export interface AppNotification {
   id: string;
@@ -4933,6 +5082,7 @@ export type WorkflowTaskSourceModule =
   | 'pharmacy'
   | 'medicineInventory'
   | 'patients'
+  | 'staffPerformance'
   | 'manual';
 
 export interface WorkflowTaskProgressNote {
@@ -12584,6 +12734,9 @@ export interface StaffTrainingAssignmentRecord {
   trainerNotes?: string;
   verifiedByUid?: string;
   verifiedByName?: string;
+  policyAcknowledgementRequired?: boolean;
+  policyAcknowledged?: boolean;
+  policyAcknowledgedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -12635,6 +12788,7 @@ export interface InternalTrainingCertificateRecord {
   staffName: string;
   staffRole: StaffRole;
   department: string;
+  branchId?: string;
   trainingId: string;
   trainingCode: string;
   trainingTitle: string;
@@ -12647,6 +12801,559 @@ export interface InternalTrainingCertificateRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+// ============================================================================
+// PHASE 86 — CLINIC STAFF SCHEDULING, WORKFORCE PLANNING & DUTY ROSTER OPTIMIZATION
+// ============================================================================
+
+export type WorkforceShiftCategory =
+  | 'Morning'
+  | 'Afternoon'
+  | 'Evening'
+  | 'Night'
+  | 'Flexible'
+  | 'Custom';
+
+export type WorkforceShiftStatus =
+  | 'Draft'
+  | 'Pending Approval'
+  | 'Approved'
+  | 'Published'
+  | 'Completed'
+  | 'Cancelled';
+
+export type WorkforceApprovalStatus = 'Pending' | 'Approved' | 'Rejected';
+
+export type WorkforceAssignmentStatus = 'Assigned' | 'Removed';
+
+export interface WorkforceShiftAssignment {
+  id: string;
+  staffId: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  status: WorkforceAssignmentStatus;
+  assignedAt: string;
+  assignedByUid: string;
+  assignedByName: string;
+  removedAt?: string;
+  removedByUid?: string;
+  removalReason?: string;
+}
+
+export interface WorkforceShiftAmendmentEntry {
+  id: string;
+  timestamp: string;
+  rosterVersion: number;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  reason?: string;
+  details: string;
+}
+
+export interface WorkforceShiftRecord {
+  id: string;
+  shiftCode: string; // e.g. SHF-2026-0001
+  title: string;
+  shiftCategory: WorkforceShiftCategory;
+  branchId: string;
+  department: string;
+  timezone: string; // e.g. Asia/Kolkata
+  date: string; // YYYY-MM-DD (shift start date in branch timezone)
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  isOvernight: boolean; // True when endTime <= startTime (ends on date + 1)
+  requiredStaffCount: number;
+  requiredCredentialTypes?: StaffCredentialType[];
+  assignments: WorkforceShiftAssignment[];
+  shiftStatus: WorkforceShiftStatus;
+  approvalStatus: WorkforceApprovalStatus;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  rejectionReason?: string;
+  rosterId?: string;
+  rosterVersion: number;
+  assignmentLockVersion: number; // Optimistic concurrency token for transaction-safe updates
+  allowHolidayOverride?: boolean;
+  notes?: string;
+  amendmentHistory: WorkforceShiftAmendmentEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkforceRosterSnapshotShift {
+  shiftId: string;
+  shiftCode: string;
+  title: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  isOvernight: boolean;
+  department: string;
+  requiredStaffCount: number;
+  assignedStaffUids: string[];
+  assignedStaffNames: string[];
+}
+
+export interface WorkforceRosterVersionRecord {
+  id: string;
+  rosterCode: string; // e.g. RST-2026-0001
+  branchId: string;
+  periodStart: string; // YYYY-MM-DD
+  periodEnd: string; // YYYY-MM-DD
+  versionNumber: number;
+  publishedByUid: string;
+  publishedByName: string;
+  publishedAt: string;
+  notes?: string;
+  shiftsSnapshot: WorkforceRosterSnapshotShift[];
+  totalShiftCount: number;
+  totalAssignedPositions: number;
+  totalRequiredPositions: number;
+  immutable: true;
+  createdAt: string;
+}
+
+export type WorkforceCoverageDepartment =
+  | 'Doctor Availability'
+  | 'Pharmacy Staffing'
+  | 'Reception Coverage'
+  | 'Laboratory Staffing'
+  | 'Radiology Staffing'
+  | 'Custom Department';
+
+export interface WorkforceCoverageRequirement {
+  id: string;
+  branchId: string;
+  department: string;
+  indicatorGroup: WorkforceCoverageDepartment;
+  targetMinStaffPerShift: number;
+  targetDailyStaffCount: number;
+  targetBasis: 'Clinic-Defined Operational Target';
+  disclaimerNotice: string;
+  active: boolean;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export type ShiftSwapRequestType = 'Shift Swap' | 'Replacement Request';
+
+export type ShiftSwapStatus =
+  | 'Pending Counterpart'
+  | 'Pending Manager Approval'
+  | 'Approved'
+  | 'Rejected'
+  | 'Cancelled';
+
+export interface ShiftSwapHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  previousStatus?: ShiftSwapStatus;
+  newStatus: ShiftSwapStatus;
+  notes?: string;
+}
+
+export interface ShiftSwapRequestRecord {
+  id: string;
+  swapCode: string; // e.g. SWP-2026-0001
+  requestType: ShiftSwapRequestType;
+  branchId: string;
+  department: string;
+  sourceShiftId: string;
+  sourceShiftCode: string;
+  sourceDate: string;
+  sourceTimeWindow: string;
+  requesterStaffId: string;
+  requesterUid: string;
+  requesterName: string;
+  requesterRole: StaffRole;
+  targetShiftId?: string;
+  targetShiftCode?: string;
+  targetDate?: string;
+  targetTimeWindow?: string;
+  targetStaffId: string;
+  targetUid: string;
+  targetName: string;
+  targetRole: StaffRole;
+  reason: string;
+  status: ShiftSwapStatus;
+  counterpartAcceptedAt?: string;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  history: ShiftSwapHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkforceCoverageGapIndicator {
+  branchId: string;
+  department: string;
+  indicatorGroup: WorkforceCoverageDepartment;
+  targetMinStaffPerShift: number;
+  targetDailyStaffCount: number;
+  scheduledStaffCount: number;
+  requiredPositions: number;
+  filledPositions: number;
+  unfilledPositions: number;
+  coveragePercent: number;
+  status: 'Adequate' | 'Under-Target' | 'Critical Gap';
+  targetBasis: 'Clinic-Defined Operational Target';
+}
+
+export interface WorkforceAnalyticsSummary {
+  periodStart: string;
+  periodEnd: string;
+  totalShifts: number;
+  publishedShifts: number;
+  unfilledShiftsCount: number;
+  totalRequiredPositions: number;
+  totalFilledPositions: number;
+  scheduledStaffHours: number; // Strictly scheduled roster hours (distinct from actual attendance hours)
+  recordedAttendanceDaysCount: number;
+  overtimeIndicatorStaffCount: number; // Informational indicator (>48h/week scheduled), non-punitive
+  overtimeStaffNotices: Array<{ staffUid: string; staffName: string; scheduledHours: number }>;
+  pendingSwapCount: number;
+  approvedSwapCount: number;
+  rejectedSwapCount: number;
+  absenceCoverageGapCount: number;
+  departmentCoverage: WorkforceCoverageGapIndicator[];
+  branchBreakdown: Record<
+    string,
+    { totalShifts: number; unfilledShifts: number; scheduledHours: number; filledPositions: number; requiredPositions: number }
+  >;
+}
+
+// ============================================================================
+// PHASE 87 — CLINIC STAFF PERFORMANCE, APPRAISAL & PROFESSIONAL DEVELOPMENT
+// ============================================================================
+
+export type AppraisalCycleStatus = 'Draft' | 'Open' | 'Closed' | 'Archived';
+
+export type AppraisalRecordStatus =
+  | 'Draft'
+  | 'Self-Assessment'
+  | 'Manager Review'
+  | 'Revision Requested'
+  | 'Approved'
+  | 'Closed';
+
+export type AppraisalEvaluationCategory =
+  | 'Professional Conduct & Teamwork'
+  | 'Communication & Patient Service'
+  | 'Punctuality & Attendance Summaries'
+  | 'Assigned Operational Responsibilities'
+  | 'Training & Verified Competency Progress'
+  | 'Documentation & Workflow Compliance'
+  | 'Individual Development Objectives';
+
+export type QualitativePerformanceDescriptor =
+  | 'Exceeds Expectations'
+  | 'Meets Expectations'
+  | 'Developing'
+  | 'Needs Support';
+
+export type AppraisalDisputeStatus =
+  | 'None'
+  | 'Submitted'
+  | 'Under Review'
+  | 'Resolved - Revision Issued'
+  | 'Resolved - Upheld';
+
+export interface AppraisalCategoryEvaluation {
+  category: AppraisalEvaluationCategory;
+  recordedFactsSummary: string; // Read-only operational facts strictly distinct from reviewer opinions
+  reviewerObservations: string; // Reviewer contextual observation & qualitative note
+  staffSelfNotes?: string;
+  qualitativeDescriptor?: QualitativePerformanceDescriptor;
+  evidenceRefs?: string[];
+}
+
+export interface StaffReadOnlyReferenceSnapshot {
+  capturedAt: string;
+  attendanceRecordedDays: number;
+  presentDays: number;
+  lateDays: number;
+  halfDays: number;
+  absentDays: number;
+  approvedLeaveDays: number;
+  trainingAssignedCount: number;
+  trainingCompletedCount: number;
+  trainingOverdueCount: number;
+  competencyAssessedCount: number;
+  competentCount: number;
+  reassessmentPendingCount: number;
+  referenceBoundaryNotice: string;
+}
+
+export interface AppraisalVersionSnapshot {
+  versionNumber: number;
+  capturedAt: string;
+  capturedByUid: string;
+  capturedByName: string;
+  capturedByRole: StaffRole;
+  reason: string;
+  statusAtCapture: AppraisalRecordStatus;
+  categoryEvaluations: AppraisalCategoryEvaluation[];
+  strengths: string;
+  improvementAreas: string;
+  managerFeedback: string;
+  staffComments?: string;
+  evidenceReferences: string[];
+}
+
+export interface AppraisalHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  previousStatus?: AppraisalRecordStatus;
+  newStatus: AppraisalRecordStatus;
+  revisionNumber: number;
+  details: string;
+}
+
+export interface AppraisalCycleRecord {
+  id: string;
+  cycleCode: string; // e.g. CYC-2026-0001
+  title: string;
+  periodLabel: string; // e.g. "H2 2026"
+  startDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  branchScopeIds: string[]; // Empty array means all clinic branches
+  applicableRoles: StaffRole[];
+  evaluationCategories: AppraisalEvaluationCategory[];
+  status: AppraisalCycleStatus;
+  notes?: string;
+  closedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffAppraisalRecord {
+  id: string;
+  appraisalCode: string; // e.g. APR-2026-0001
+  cycleId: string;
+  cycleCode: string;
+  cycleTitle: string;
+  periodLabel: string;
+  staffId: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  branchId: string;
+  reviewerUid: string;
+  reviewerName: string;
+  reviewerRole: StaffRole;
+  status: AppraisalRecordStatus;
+  revisionNumber: number;
+  lockVersion: number;
+  dueDate: string;
+  readOnlyReferences: StaffReadOnlyReferenceSnapshot;
+  categoryEvaluations: AppraisalCategoryEvaluation[];
+  selfAssessmentStrengths?: string;
+  selfAssessmentChallenges?: string;
+  selfAssessmentSummary?: string;
+  selfAssessmentSubmittedAt?: string;
+  strengths: string;
+  improvementAreas: string;
+  managerFeedback: string;
+  evidenceReferences: string[];
+  revisionReason?: string;
+  staffComments?: string;
+  acknowledgedByStaff: boolean;
+  acknowledgedAt?: string;
+  disputeStatus: AppraisalDisputeStatus;
+  disputeReason?: string;
+  disputeSubmittedAt?: string;
+  disputeResolutionNotes?: string;
+  disputeResolvedAt?: string;
+  disputeResolvedByName?: string;
+  confidentialReviewerNotes?: string;
+  confidentialNoteUpdatedByUid?: string;
+  confidentialNoteUpdatedAt?: string;
+  submittedForReviewAt?: string;
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closedAt?: string;
+  immutableSnapshot?: AppraisalVersionSnapshot;
+  versionHistory: AppraisalVersionSnapshot[];
+  history: AppraisalHistoryEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DevelopmentGoalStatus =
+  | 'Not Started'
+  | 'In Progress'
+  | 'Completed'
+  | 'Postponed'
+  | 'Cancelled';
+
+export interface DevelopmentGoalMilestone {
+  id: string;
+  title: string;
+  targetDate: string;
+  completed: boolean;
+  completedAt?: string;
+}
+
+export interface DevelopmentGoalProgressEntry {
+  id: string;
+  timestamp: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  previousStatus: DevelopmentGoalStatus;
+  newStatus: DevelopmentGoalStatus;
+  progressPercent: number;
+  note: string;
+  reason?: string;
+  reviewMeetingDate?: string;
+}
+
+export interface StaffDevelopmentGoalRecord {
+  id: string;
+  goalCode: string; // e.g. GOL-2026-0001
+  staffId: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  branchId: string;
+  managerUid: string;
+  managerName: string;
+  appraisalId?: string;
+  appraisalCode?: string;
+  title: string;
+  description: string;
+  targetDate: string;
+  status: DevelopmentGoalStatus;
+  progressPercent: number;
+  milestones: DevelopmentGoalMilestone[];
+  linkedTrainingIds: string[];
+  linkedCompetencyIds: string[];
+  reviewMeetingDate?: string;
+  reviewMeetingNotes?: string;
+  statusChangeReason?: string;
+  linkedTaskIds: string[];
+  history: DevelopmentGoalProgressEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StaffRecognitionSupportType =
+  | 'Recognition'
+  | 'Coaching Plan'
+  | 'Improvement Support Plan';
+
+export type StaffRecognitionSupportStatus =
+  | 'Active'
+  | 'Acknowledged'
+  | 'In Review'
+  | 'Completed'
+  | 'Closed';
+
+export interface StaffRecognitionSupportHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  details: string;
+}
+
+export interface StaffRecognitionSupportRecord {
+  id: string;
+  recordCode: string; // e.g. REC-2026-0001 or SUP-2026-0001
+  recordType: StaffRecognitionSupportType;
+  staffId: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  branchId: string;
+  authorUid: string;
+  authorName: string;
+  authorRole: StaffRole;
+  title: string;
+  summary: string;
+  positiveContribution?: string;
+  supportObjectives?: string[];
+  reviewDate?: string;
+  staffResponse?: string;
+  acknowledgedByStaff: boolean;
+  acknowledgedAt?: string;
+  confidentialReviewerNotes?: string;
+  status: StaffRecognitionSupportStatus;
+  nonDisciplinaryNotice: string;
+  history: StaffRecognitionSupportHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffPerformanceDashboardSummary {
+  totalAppraisals: number;
+  draftCount: number;
+  pendingSelfAssessmentCount: number;
+  pendingManagerReviewCount: number;
+  revisionRequestedCount: number;
+  approvedOrClosedCount: number;
+  acknowledgedCount: number;
+  overdueAppraisalsCount: number;
+  upcomingDeadlinesCount: number;
+  activeCyclesCount: number;
+  totalGoalsCount: number;
+  goalsInProgressCount: number;
+  goalsCompletedCount: number;
+  avgGoalProgressPercent: number;
+  recognitionCount: number;
+  coachingAndSupportCount: number;
+  departmentTrends: Array<{
+    department: string;
+    totalAppraisals: number;
+    completedCount: number;
+    pendingCount: number;
+    avgGoalProgress: number;
+  }>;
+  branchTrends: Array<{
+    branchId: string;
+    totalAppraisals: number;
+    completedCount: number;
+    pendingCount: number;
+    overdueCount: number;
+  }>;
+}
+
+
 
 
 

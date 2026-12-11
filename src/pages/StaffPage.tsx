@@ -11,6 +11,7 @@ import { PermissionMatrixTab } from '../components/staff/PermissionMatrixTab';
 import { AttendanceTab } from '../components/staff/AttendanceTab';
 import { DutySchedulingTab } from '../components/staff/DutySchedulingTab';
 import { LeaveManagementTab } from '../components/staff/LeaveManagementTab';
+import { summarizeStaffProfileCredentials } from '../lib/staffCredentials';
 import {
   Users,
   UserPlus,
@@ -31,6 +32,7 @@ import {
   Activity,
   Calendar,
   Coffee,
+  BadgeCheck,
 } from 'lucide-react';
 
 type StaffTab = 'overview' | 'attendance' | 'schedules' | 'leaves' | 'directory' | 'invitations' | 'permissions';
@@ -43,6 +45,7 @@ export const StaffPage: React.FC = () => {
     staffUsers,
     staffInvitations,
     leaveRequests,
+    staffCredentials,
     rolePermissions,
     auditLogs,
     canPerform,
@@ -60,6 +63,9 @@ export const StaffPage: React.FC = () => {
   const canCreateStaff = canPerform('staffRoles', 'create');
   const canManageStaff = canPerform('staffRoles', 'manage') && isAdmin;
   const canApproveStaff = canPerform('staffRoles', 'approve') && isAdmin;
+  const canViewCredentialRegistry = canPerform('staffCredentials', 'view');
+  const isConfidentialCredentialViewer =
+    isAdmin || currentUser?.role === 'Doctor' || currentUser?.role === 'Pharmacist';
 
   const [activeTab, setActiveTab] = useState<StaffTab>('overview');
   const [searchTerm, setSearchTerm] = useState('');
@@ -541,7 +547,14 @@ export const StaffPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredStaff.map((member) => (
+            {filteredStaff.map((member) => {
+              const canViewMemberNumbers =
+                isConfidentialCredentialViewer || (currentUser?.id && member.uid === currentUser.id);
+              const credSummary =
+                canViewCredentialRegistry || canViewMemberNumbers
+                  ? summarizeStaffProfileCredentials(member.uid, staffCredentials)
+                  : null;
+              return (
               <div
                 key={member.id}
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs flex flex-col justify-between space-y-4"
@@ -597,12 +610,46 @@ export const StaffPage: React.FC = () => {
                       <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <span>{member.phone}</span>
                     </div>
-                    {member.licenseNumber && (
+                    {member.licenseNumber && canViewMemberNumbers && (
                       <div className="text-[11px] text-slate-400 font-mono">
                         Reg: {member.licenseNumber}
                       </div>
                     )}
                   </div>
+
+                  {credSummary && credSummary.total > 0 && (
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex items-center gap-1 text-[10px] font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                        <BadgeCheck className="w-3 h-3 text-teal-600" />
+                        <span>Credential Registry ({credSummary.total})</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1 text-[10px] font-semibold">
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                          {credSummary.verifiedCount} Verified
+                        </span>
+                        {credSummary.pendingCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+                            {credSummary.pendingCount} Pending
+                          </span>
+                        )}
+                        {credSummary.upcomingRenewalCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">
+                            {credSummary.upcomingRenewalCount} Renewal Due
+                          </span>
+                        )}
+                        {credSummary.expiredCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                            {credSummary.expiredCount} Expired
+                          </span>
+                        )}
+                        {credSummary.suspendedOrRestrictedCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-200">
+                            {credSummary.suspendedOrRestrictedCount} Restricted
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
@@ -636,7 +683,8 @@ export const StaffPage: React.FC = () => {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -868,7 +916,13 @@ export const StaffPage: React.FC = () => {
       <StaffDetailModal
         member={viewingStaff}
         auditLogs={auditLogs}
+        staffCredentials={staffCredentials}
         canManage={canManageStaff}
+        canViewCredentialRegistry={canViewCredentialRegistry}
+        canViewConfidentialDetails={
+          isConfidentialCredentialViewer ||
+          Boolean(viewingStaff?.uid && currentUser?.id && viewingStaff.uid === currentUser.id)
+        }
         onClose={() => setViewingStaff(null)}
         onEdit={(member) => {
           setEditingStaff(member);
