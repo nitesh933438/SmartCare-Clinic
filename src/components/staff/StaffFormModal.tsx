@@ -53,6 +53,8 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
   const [clinicalAuditorAuthorized, setClinicalAuditorAuthorized] = useState(false);
   const [itAuthorized, setItAuthorized] = useState(false);
   const [privacyAuthorized, setPrivacyAuthorized] = useState(false);
+  const [safetyOfficerAuthorized, setSafetyOfficerAuthorized] = useState(false);
+  const [occupationalHealthAuthorized, setOccupationalHealthAuthorized] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,6 +85,8 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       setClinicalAuditorAuthorized(Boolean(initialStaff.clinicalAuditorAuthorized));
       setItAuthorized(Boolean(initialStaff.itAuthorized));
       setPrivacyAuthorized(Boolean(initialStaff.privacyAuthorized));
+      setSafetyOfficerAuthorized(Boolean(initialStaff.safetyOfficerAuthorized));
+      setOccupationalHealthAuthorized(Boolean(initialStaff.occupationalHealthAuthorized));
     } else {
       setEmployeeId('');
       setName('');
@@ -103,6 +107,8 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       setClinicalAuditorAuthorized(false);
       setItAuthorized(false);
       setPrivacyAuthorized(false);
+      setSafetyOfficerAuthorized(false);
+      setOccupationalHealthAuthorized(false);
     }
     setError(null);
   }, [initialStaff, isOpen, branches, departments]);
@@ -173,6 +179,8 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
           clinicalAuditorAuthorized,
           itAuthorized,
           privacyAuthorized,
+          safetyOfficerAuthorized,
+          occupationalHealthAuthorized: role === 'Doctor' || role === 'Admin' ? occupationalHealthAuthorized : false,
         },
         initialStaff?.id
       );
@@ -541,6 +549,43 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
                   </span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     Grants branch-scoped review of patient data access requests, controlled disclosure approvals, retention holds, and confidential privacy incident investigation notes.
+                  </span>
+                </div>
+              </label>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={safetyOfficerAuthorized}
+                  onChange={(e) => setSafetyOfficerAuthorized(e.target.checked)}
+                  className="mt-0.5 rounded text-teal-600"
+                />
+                <div>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                    Authorized Workplace Safety Officer
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Grants branch-scoped scheduling and verification of workplace safety inspections, exposure escalation follow-ups, and voluntary wellness programme publishing.
+                  </span>
+                </div>
+              </label>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={occupationalHealthAuthorized}
+                  onChange={(e) => setOccupationalHealthAuthorized(e.target.checked)}
+                  disabled={role !== 'Doctor' && role !== 'Admin'}
+                  className="mt-0.5 rounded text-teal-600"
+                />
+                <div>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                    Authorized Occupational Health Professional
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Grants confidential occupational health clinical review and fitness-for-duty sign-off for staff in assigned branches (strictly separated from ordinary Admin/HR view; Doctors or designated OH leads only).
                   </span>
                 </div>
               </label>

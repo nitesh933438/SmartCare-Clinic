@@ -15,6 +15,7 @@ import {
 import { NewVisitModal } from './NewVisitModal';
 import { PatientDocumentsPanel } from './PatientDocumentsPanel';
 import { PatientSafetyAlertBanner } from '../safety/PatientSafetyAlertBanner';
+import { ShareEducationPanel } from '../education/ShareEducationPanel';
 import { ChronicTrendChart } from './ChronicTrendChart';
 import { canRoleOpenPatientDocuments } from '../../lib/patientDocuments';
 import { filterPatientVisitsForStaff, resolveRecordBranchId } from '../../lib/branchIsolation';
@@ -1520,6 +1521,17 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
               <p className="text-xs text-slate-400 italic">No vaccination or immunization doses recorded yet.</p>
             )}
           </div>
+
+          {/* Patient Health Education Sharing */}
+          {currentUser?.role !== 'Accountant' && (
+            <div className="pt-2">
+              <ShareEducationPanel
+                patient={livePatient}
+                context="PatientProfile"
+                compact
+              />
+            </div>
+          )}
 
           {/* Billing & Purchase History */}
           <div className="space-y-3 pt-2">

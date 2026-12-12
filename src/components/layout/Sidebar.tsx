@@ -56,6 +56,8 @@ import {
   BadgeCheck,
   CalendarClock,
   Target,
+  BookOpen,
+  CircleDollarSign,
 } from 'lucide-react';
 
 export type NavModule =
@@ -113,6 +115,9 @@ export type NavModule =
   | 'staffCredentials'
   | 'staffScheduling'
   | 'staffPerformance'
+  | 'staffWellness'
+  | 'patientEducation'
+  | 'financialAssistance'
   | 'settings';
 
 interface SidebarProps {
@@ -192,6 +197,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'staffCredentials', label: t.nav.staffCredentials, icon: BadgeCheck },
     { id: 'staffScheduling', label: t.nav.staffScheduling, icon: CalendarClock },
     { id: 'staffPerformance', label: t.nav.staffPerformance, icon: Target },
+    { id: 'staffWellness', label: t.nav.staffWellness, icon: HeartPulse },
+    { id: 'patientEducation', label: t.nav.patientEducation, icon: BookOpen },
+    { id: 'financialAssistance', label: t.nav.financialAssistance, icon: CircleDollarSign },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];

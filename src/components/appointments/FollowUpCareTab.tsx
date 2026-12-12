@@ -23,8 +23,10 @@ import {
   sanitizeFollowUpReasonForRole,
 } from '../../lib/followUpCare';
 import { computeDoctorAvailableSlots } from '../../lib/patientPortal';
+import { ShareEducationPanel } from '../education/ShareEducationPanel';
 import {
   AlertCircle,
+  BookOpen,
   Calendar,
   CalendarCheck2,
   CalendarClock,
@@ -135,6 +137,10 @@ export const FollowUpCareTab: React.FC<FollowUpCareTabProps> = ({ mode }) => {
   const [cancelTarget, setCancelTarget] = useState<FollowUpRecommendation | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+
+  // Share Health Education Guide Modal (Phase 89)
+  const [shareEducationTarget, setShareEducationTarget] =
+    useState<FollowUpRecommendation | null>(null);
 
   const summary = useMemo(
     () => computeFollowUpDashboardSummary(followUps, todayIso),
@@ -734,6 +740,15 @@ export const FollowUpCareTab: React.FC<FollowUpCareTabProps> = ({ mode }) => {
                           <span>Mark Completed</span>
                         </button>
                       )}
+
+                    <button
+                      type="button"
+                      onClick={() => setShareEducationTarget(fu)}
+                      className="px-2.5 py-1.5 rounded-lg border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/30 font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Share Guide</span>
+                    </button>
 
                     {canSchedule &&
                       effectiveStatus !== 'Completed' &&
@@ -1356,6 +1371,37 @@ export const FollowUpCareTab: React.FC<FollowUpCareTabProps> = ({ mode }) => {
                 {isUpdatingStatus ? 'Cancelling...' : 'Confirm Cancel'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Share Patient Health Education Guide Modal */}
+      {shareEducationTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl p-5 space-y-3 text-xs">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Follow-Up Health Education Guide
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShareEducationTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ShareEducationPanel
+              patient={{
+                id: shareEducationTarget.patientId,
+                patientId: shareEducationTarget.patientCode || shareEducationTarget.patientId,
+                name: shareEducationTarget.patientName,
+                branchId: (shareEducationTarget as any).branchId || 'branch-main',
+                status: 'Active',
+              }}
+              context="FollowUp"
+              followUpId={shareEducationTarget.id}
+              compact
+            />
           </div>
         </div>
       )}

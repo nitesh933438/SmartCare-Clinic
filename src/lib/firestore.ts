@@ -235,6 +235,24 @@ import {
   StaffAppraisalRecord,
   StaffDevelopmentGoalRecord,
   StaffRecognitionSupportRecord,
+  StaffWellnessProgramRecord,
+  StaffWellnessParticipationRecord,
+  OccupationalHealthRecord,
+  OccupationalHealthConfidentialRecord,
+  WorkplaceExposureIncidentRecord,
+  WorkplaceSafetyInspectionRecord,
+  WorkloadFatiguePolicyConfig,
+  StaffWellnessSupportRequestRecord,
+  PatientEducationResourceRecord,
+  PatientEducationShareRecord,
+  PatientEducationBookmarkRecord,
+  PatientEducationFeedbackRecord,
+  PreventiveCareProgrammeRecord,
+  PreventiveCareParticipationRecord,
+  PreventiveCareReminderRecord,
+  FinancialAssistanceProgramRecord,
+  FinancialAssistanceApplicationRecord,
+  PaymentSupportRecord,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -475,6 +493,38 @@ export async function updateStaffPrivacyAuthorization(
   if (!db || !uid) return false;
   try {
     await updateDoc(doc(db, 'users', uid), { privacyAuthorized: Boolean(privacyAuthorized) });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+    return false;
+  }
+}
+
+export async function updateStaffSafetyOfficerAuthorization(
+  uid: string,
+  safetyOfficerAuthorized: boolean
+): Promise<boolean> {
+  if (!db || !uid) return false;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      safetyOfficerAuthorized: Boolean(safetyOfficerAuthorized),
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+    return false;
+  }
+}
+
+export async function updateStaffOccupationalHealthAuthorization(
+  uid: string,
+  occupationalHealthAuthorized: boolean
+): Promise<boolean> {
+  if (!db || !uid) return false;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      occupationalHealthAuthorized: Boolean(occupationalHealthAuthorized),
+    });
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
@@ -1546,6 +1596,13 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   safetyAlerts: PatientSafetyAlert[];
   dischargeSummaries: DischargeSummaryRecord[];
   visitInstructions: PatientVisitInstruction[];
+  educationResources: PatientEducationResourceRecord[];
+  educationShares: PatientEducationShareRecord[];
+  educationBookmarks: PatientEducationBookmarkRecord[];
+  educationFeedback: PatientEducationFeedbackRecord[];
+  preventiveProgrammes: PreventiveCareProgrammeRecord[];
+  preventiveParticipations: PreventiveCareParticipationRecord[];
+  preventiveReminders: PreventiveCareReminderRecord[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
   const emptyPrefs = createDefaultPatientCommunicationPreferences({
@@ -1591,6 +1648,13 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       safetyAlerts: [],
       dischargeSummaries: [],
       visitInstructions: [],
+      educationResources: [],
+      educationShares: [],
+      educationBookmarks: [],
+      educationFeedback: [],
+      preventiveProgrammes: [],
+      preventiveParticipations: [],
+      preventiveReminders: [],
     };
   }
 
@@ -1639,6 +1703,13 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     disclosures,
     visitInstructions,
     safetyAlertsRaw,
+    educationResources,
+    educationShares,
+    educationBookmarks,
+    educationFeedback,
+    preventiveProgrammes,
+    preventiveParticipations,
+    preventiveReminders,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch(() => null),
     safeQuery<Appointment>('appointments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
@@ -1765,6 +1836,36 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       where('status', 'in', ['Active', 'Verified']),
       limit(50),
     ]),
+    safeQuery<PatientEducationResourceRecord>('patientEducationResources', [
+      where('status', '==', 'Published'),
+      where('doctorApproved', '==', true),
+      limit(150),
+    ]),
+    safeQuery<PatientEducationShareRecord>('patientEducationShares', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<PatientEducationBookmarkRecord>('patientEducationBookmarks', [
+      where('patientUid', '==', uid),
+      limit(150),
+    ]),
+    safeQuery<PatientEducationFeedbackRecord>('patientEducationFeedback', [
+      where('patientUid', '==', uid),
+      limit(150),
+    ]),
+    safeQuery<PreventiveCareProgrammeRecord>('preventiveCareProgrammes', [
+      where('status', '==', 'Active'),
+      limit(100),
+    ]),
+    safeQuery<PreventiveCareParticipationRecord>('preventiveCareParticipations', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<PreventiveCareReminderRecord>('preventiveCareReminders', [
+      where('patientUid', '==', uid),
+      where('deliveryStatus', 'in', ['In-App Created', 'Read by Recipient']),
+      limit(100),
+    ]),
   ]);
 
   const rawPrefs = prefsSnap && prefsSnap.exists() ? (prefsSnap.data() as PatientCommunicationPreferences) : undefined;
@@ -1818,6 +1919,15 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     ),
     dischargeSummaries,
     visitInstructions,
+    educationResources: educationResources.filter(
+      (r) => r.status === 'Published' && r.doctorApproved === true
+    ),
+    educationShares,
+    educationBookmarks,
+    educationFeedback,
+    preventiveProgrammes: preventiveProgrammes.filter((p) => p.status === 'Active'),
+    preventiveParticipations,
+    preventiveReminders,
   };
 }
 
@@ -9113,6 +9223,833 @@ export async function saveStaffRecognitionSupportInFirestore(
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// PHASE 88 — STAFF WELLNESS, OCCUPATIONAL HEALTH & WORKPLACE SAFETY
+// ---------------------------------------------------------------------------
+
+export async function fetchStaffWellnessProgramsFromFirestore(
+  maxRecords = 150,
+  role?: StaffRole
+): Promise<StaffWellnessProgramRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'staffWellnessPrograms'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffWellnessProgramRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffWellnessPrograms');
+    return [];
+  }
+}
+
+export async function saveStaffWellnessProgramInFirestore(
+  program: StaffWellnessProgramRecord
+): Promise<boolean> {
+  if (!db || !program.id) return false;
+  try {
+    await setDoc(doc(db, 'staffWellnessPrograms', program.id), stripUndefinedFields(program));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffWellnessPrograms/${program.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffWellnessParticipationsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole,
+  uid?: string
+): Promise<StaffWellnessParticipationRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || !uid) return [];
+    // Strict least-privilege: individual participation and optional check-in feelings are private to the staff member
+    const snap = await getDocs(
+      query(
+        collection(db, 'staffWellnessParticipations'),
+        where('staffUid', '==', uid),
+        limit(maxRecords)
+      )
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as StaffWellnessParticipationRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffWellnessParticipations');
+    return [];
+  }
+}
+
+export async function saveStaffWellnessParticipationInFirestore(
+  record: StaffWellnessParticipationRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(doc(db, 'staffWellnessParticipations', record.id), stripUndefinedFields(record));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffWellnessParticipations/${record.id}`);
+    return false;
+  }
+}
+
+export async function fetchOccupationalHealthRecordsFromFirestore(
+  maxRecords = 250,
+  role?: StaffRole,
+  uid?: string,
+  occupationalHealthAuthorized?: boolean,
+  safetyOfficerAuthorized?: boolean
+): Promise<OccupationalHealthRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || !uid) return [];
+    if (
+      role === 'Admin' ||
+      occupationalHealthAuthorized === true ||
+      (role === 'Doctor' && safetyOfficerAuthorized === true)
+    ) {
+      const snap = await getDocs(
+        query(collection(db, 'occupationalHealthRecords'), limit(maxRecords))
+      );
+      return snap.docs.map(
+        (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as OccupationalHealthRecord
+      );
+    }
+    const ownSnap = await getDocs(
+      query(collection(db, 'occupationalHealthRecords'), where('staffUid', '==', uid), limit(maxRecords))
+    );
+    return ownSnap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as OccupationalHealthRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'occupationalHealthRecords');
+    return [];
+  }
+}
+
+export async function saveOccupationalHealthRecordInFirestore(
+  record: OccupationalHealthRecord,
+  expectedLockVersion?: number
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'occupationalHealthRecords', record.id);
+      const snap = await tx.get(ref);
+      if (snap.exists() && typeof expectedLockVersion === 'number') {
+        const current = snap.data() as OccupationalHealthRecord;
+        if (current.lockVersion !== expectedLockVersion) {
+          throw new Error(
+            `Transaction conflict on occupational health record ${record.recordCode}.`
+          );
+        }
+      }
+      tx.set(ref, stripUndefinedFields(record));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `occupationalHealthRecords/${record.id}`);
+    return false;
+  }
+}
+
+export async function fetchOccupationalHealthConfidentialFromFirestore(
+  maxRecords = 250,
+  role?: StaffRole,
+  uid?: string,
+  occupationalHealthAuthorized?: boolean
+): Promise<OccupationalHealthConfidentialRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || !uid) return [];
+    // Strict split-collection isolation: Admin/HR/Managers/Receptionist/Pharmacist/Accountant cannot list all confidential OH records
+    if (occupationalHealthAuthorized === true && (role === 'Doctor' || role === 'Admin')) {
+      const snap = await getDocs(
+        query(collection(db, 'occupationalHealthConfidential'), limit(maxRecords))
+      );
+      return snap.docs.map(
+        (d) =>
+          ({
+            id: d.id,
+            ...(d.data() as Record<string, unknown>),
+          }) as OccupationalHealthConfidentialRecord
+      );
+    }
+    const ownSnap = await getDocs(
+      query(
+        collection(db, 'occupationalHealthConfidential'),
+        where('staffUid', '==', uid),
+        limit(maxRecords)
+      )
+    );
+    return ownSnap.docs.map(
+      (d) =>
+        ({
+          id: d.id,
+          ...(d.data() as Record<string, unknown>),
+        }) as OccupationalHealthConfidentialRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'occupationalHealthConfidential');
+    return [];
+  }
+}
+
+export async function saveOccupationalHealthConfidentialInFirestore(
+  record: OccupationalHealthConfidentialRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'occupationalHealthConfidential', record.id),
+      stripUndefinedFields(record)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `occupationalHealthConfidential/${record.id}`);
+    return false;
+  }
+}
+
+export async function fetchWorkplaceExposureIncidentsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole,
+  uid?: string,
+  safetyOfficerAuthorized?: boolean,
+  occupationalHealthAuthorized?: boolean
+): Promise<WorkplaceExposureIncidentRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || !uid) return [];
+    if (
+      role === 'Admin' ||
+      role === 'Doctor' ||
+      safetyOfficerAuthorized === true ||
+      occupationalHealthAuthorized === true
+    ) {
+      const snap = await getDocs(
+        query(collection(db, 'workplaceExposureIncidents'), limit(maxRecords))
+      );
+      return snap.docs.map(
+        (d) =>
+          ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as WorkplaceExposureIncidentRecord
+      );
+    }
+    const ownSnap = await getDocs(
+      query(
+        collection(db, 'workplaceExposureIncidents'),
+        where('reportedByUid', '==', uid),
+        limit(maxRecords)
+      )
+    );
+    return ownSnap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as WorkplaceExposureIncidentRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workplaceExposureIncidents');
+    return [];
+  }
+}
+
+export async function saveWorkplaceExposureIncidentInFirestore(
+  record: WorkplaceExposureIncidentRecord,
+  expectedLockVersion?: number
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'workplaceExposureIncidents', record.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const current = snap.data() as WorkplaceExposureIncidentRecord;
+        if (
+          typeof expectedLockVersion === 'number' &&
+          current.lockVersion !== expectedLockVersion
+        ) {
+          throw new Error(
+            `Transaction conflict on exposure incident ${record.exposureCode}.`
+          );
+        }
+        if (current.followUpStatus === 'Verified & Closed') {
+          throw new Error(
+            `Closed workplace exposure incident ${record.exposureCode} is immutable.`
+          );
+        }
+      }
+      tx.set(ref, stripUndefinedFields(record));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workplaceExposureIncidents/${record.id}`);
+    return false;
+  }
+}
+
+export async function fetchWorkplaceSafetyInspectionsFromFirestore(
+  maxRecords = 250,
+  role?: StaffRole
+): Promise<WorkplaceSafetyInspectionRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'workplaceSafetyInspections'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as WorkplaceSafetyInspectionRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workplaceSafetyInspections');
+    return [];
+  }
+}
+
+export async function saveWorkplaceSafetyInspectionInFirestore(
+  record: WorkplaceSafetyInspectionRecord,
+  expectedLockVersion?: number
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'workplaceSafetyInspections', record.id);
+      const snap = await tx.get(ref);
+      if (snap.exists()) {
+        const current = snap.data() as WorkplaceSafetyInspectionRecord;
+        if (current.isFinalized) {
+          throw new Error(
+            `Finalized workplace safety inspection ${record.inspectionCode} is immutable.`
+          );
+        }
+        if (
+          typeof expectedLockVersion === 'number' &&
+          current.lockVersion !== expectedLockVersion
+        ) {
+          throw new Error(
+            `Transaction conflict on inspection ${record.inspectionCode}.`
+          );
+        }
+      }
+      tx.set(ref, stripUndefinedFields(record));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workplaceSafetyInspections/${record.id}`);
+    return false;
+  }
+}
+
+export async function fetchWorkloadFatiguePoliciesFromFirestore(
+  maxRecords = 20,
+  role?: StaffRole
+): Promise<WorkloadFatiguePolicyConfig[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient') return [];
+    const snap = await getDocs(
+      query(collection(db, 'workloadFatiguePolicies'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as WorkloadFatiguePolicyConfig
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'workloadFatiguePolicies');
+    return [];
+  }
+}
+
+export async function saveWorkloadFatiguePolicyInFirestore(
+  policy: WorkloadFatiguePolicyConfig
+): Promise<boolean> {
+  if (!db || !policy.id) return false;
+  try {
+    await setDoc(doc(db, 'workloadFatiguePolicies', policy.id), stripUndefinedFields(policy));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workloadFatiguePolicies/${policy.id}`);
+    return false;
+  }
+}
+
+export async function fetchStaffWellnessSupportRequestsFromFirestore(
+  maxRecords = 250,
+  role?: StaffRole,
+  uid?: string,
+  safetyOfficerAuthorized?: boolean,
+  occupationalHealthAuthorized?: boolean
+): Promise<StaffWellnessSupportRequestRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || !uid) return [];
+    if (
+      role === 'Admin' ||
+      occupationalHealthAuthorized === true ||
+      (role === 'Doctor' && safetyOfficerAuthorized === true)
+    ) {
+      const snap = await getDocs(
+        query(collection(db, 'staffWellnessSupportRequests'), limit(maxRecords))
+      );
+      return snap.docs.map(
+        (d) =>
+          ({
+            id: d.id,
+            ...(d.data() as Record<string, unknown>),
+          }) as StaffWellnessSupportRequestRecord
+      );
+    }
+    const ownSnap = await getDocs(
+      query(
+        collection(db, 'staffWellnessSupportRequests'),
+        where('staffUid', '==', uid),
+        limit(maxRecords)
+      )
+    );
+    return ownSnap.docs.map(
+      (d) =>
+        ({
+          id: d.id,
+          ...(d.data() as Record<string, unknown>),
+        }) as StaffWellnessSupportRequestRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffWellnessSupportRequests');
+    return [];
+  }
+}
+
+export async function saveStaffWellnessSupportRequestInFirestore(
+  record: StaffWellnessSupportRequestRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'staffWellnessSupportRequests', record.id),
+      stripUndefinedFields(record)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `staffWellnessSupportRequests/${record.id}`);
+    return false;
+  }
+}
+
+// ==========================================
+// Phase 89: Patient Education & Preventive Care Firestore Persistence
+// ==========================================
+
+export async function fetchPatientEducationResourcesFromFirestore(
+  maxRecords = 250,
+  role?: StaffRole,
+  uid?: string
+): Promise<PatientEducationResourceRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    if (role === 'Receptionist') {
+      const snap = await getDocs(
+        query(
+          collection(db, 'patientEducationResources'),
+          where('status', '==', 'Published'),
+          where('doctorApproved', '==', true),
+          limit(maxRecords)
+        )
+      );
+      return snap.docs.map(
+        (d) =>
+          ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientEducationResourceRecord
+      );
+    }
+    if (role === 'Pharmacist' && uid) {
+      const [pubSnap, ownSnap] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'patientEducationResources'),
+            where('status', '==', 'Published'),
+            where('doctorApproved', '==', true),
+            limit(maxRecords)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'patientEducationResources'),
+            where('authorUid', '==', uid),
+            where('category', '==', 'Medicine Safety Education'),
+            limit(maxRecords)
+          )
+        ),
+      ]);
+      const byId = new Map<string, PatientEducationResourceRecord>();
+      for (const d of [...pubSnap.docs, ...ownSnap.docs]) {
+        byId.set(d.id, {
+          id: d.id,
+          ...(d.data() as Record<string, unknown>),
+        } as PatientEducationResourceRecord);
+      }
+      return Array.from(byId.values());
+    }
+    const snap = await getDocs(query(collection(db, 'patientEducationResources'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientEducationResourceRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientEducationResources');
+    return [];
+  }
+}
+
+export async function savePatientEducationResourceInFirestore(
+  record: PatientEducationResourceRecord,
+  expectedLockVersion?: number
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'patientEducationResources', record.id);
+      const snap = await tx.get(ref);
+      if (snap.exists() && typeof expectedLockVersion === 'number') {
+        const current = snap.data() as PatientEducationResourceRecord;
+        if (current.lockVersion !== expectedLockVersion) {
+          throw new Error(
+            `Version conflict on education guide ${record.resourceCode}. Please refresh.`
+          );
+        }
+      }
+      tx.set(ref, stripUndefinedFields(record));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientEducationResources/${record.id}`);
+    return false;
+  }
+}
+
+export async function fetchPatientEducationSharesFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<PatientEducationShareRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    const snap = await getDocs(query(collection(db, 'patientEducationShares'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientEducationShareRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientEducationShares');
+    return [];
+  }
+}
+
+export async function savePatientEducationShareInFirestore(
+  share: PatientEducationShareRecord
+): Promise<boolean> {
+  if (!db || !share.id) return false;
+  try {
+    await setDoc(doc(db, 'patientEducationShares', share.id), stripUndefinedFields(share));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientEducationShares/${share.id}`);
+    return false;
+  }
+}
+
+export async function fetchPatientEducationBookmarksFromFirestore(
+  maxRecords = 400,
+  role?: StaffRole
+): Promise<PatientEducationBookmarkRecord[]> {
+  if (!db) return [];
+  try {
+    if (role !== 'Admin' && role !== 'Doctor') return [];
+    const snap = await getDocs(
+      query(collection(db, 'patientEducationBookmarks'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientEducationBookmarkRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientEducationBookmarks');
+    return [];
+  }
+}
+
+export async function savePatientEducationBookmarkInFirestore(
+  bookmark: PatientEducationBookmarkRecord
+): Promise<boolean> {
+  if (!db || !bookmark.id) return false;
+  try {
+    await setDoc(doc(db, 'patientEducationBookmarks', bookmark.id), stripUndefinedFields(bookmark));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientEducationBookmarks/${bookmark.id}`);
+    return false;
+  }
+}
+
+export async function fetchPatientEducationFeedbackFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<PatientEducationFeedbackRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    const snap = await getDocs(query(collection(db, 'patientEducationFeedback'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientEducationFeedbackRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientEducationFeedback');
+    return [];
+  }
+}
+
+export async function savePatientEducationFeedbackInFirestore(
+  feedback: PatientEducationFeedbackRecord
+): Promise<boolean> {
+  if (!db || !feedback.id) return false;
+  try {
+    await setDoc(doc(db, 'patientEducationFeedback', feedback.id), stripUndefinedFields(feedback));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientEducationFeedback/${feedback.id}`);
+    return false;
+  }
+}
+
+export async function fetchPreventiveCareProgrammesFromFirestore(
+  maxRecords = 150,
+  role?: StaffRole
+): Promise<PreventiveCareProgrammeRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    const snap = await getDocs(query(collection(db, 'preventiveCareProgrammes'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PreventiveCareProgrammeRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'preventiveCareProgrammes');
+    return [];
+  }
+}
+
+export async function savePreventiveCareProgrammeInFirestore(
+  programme: PreventiveCareProgrammeRecord,
+  expectedLockVersion?: number
+): Promise<boolean> {
+  if (!db || !programme.id) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'preventiveCareProgrammes', programme.id);
+      const snap = await tx.get(ref);
+      if (snap.exists() && typeof expectedLockVersion === 'number') {
+        const current = snap.data() as PreventiveCareProgrammeRecord;
+        if (current.lockVersion !== expectedLockVersion) {
+          throw new Error(`Concurrency conflict on programme ${programme.programCode}.`);
+        }
+      }
+      tx.set(ref, stripUndefinedFields(programme));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `preventiveCareProgrammes/${programme.id}`);
+    return false;
+  }
+}
+
+export async function fetchPreventiveCareParticipationsFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<PreventiveCareParticipationRecord[]> {
+  if (!db) return [];
+  try {
+    if (role !== 'Admin' && role !== 'Doctor') return [];
+    const snap = await getDocs(
+      query(collection(db, 'preventiveCareParticipations'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PreventiveCareParticipationRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'preventiveCareParticipations');
+    return [];
+  }
+}
+
+export async function savePreventiveCareParticipationInFirestore(
+  participation: PreventiveCareParticipationRecord
+): Promise<boolean> {
+  if (!db || !participation.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'preventiveCareParticipations', participation.id),
+      stripUndefinedFields(participation)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `preventiveCareParticipations/${participation.id}`
+    );
+    return false;
+  }
+}
+
+export async function fetchPreventiveCareRemindersFromFirestore(
+  maxRecords = 300,
+  role?: StaffRole
+): Promise<PreventiveCareReminderRecord[]> {
+  if (!db) return [];
+  try {
+    if ((role as string) === 'Patient' || role === 'Accountant') return [];
+    const snap = await getDocs(query(collection(db, 'preventiveCareReminders'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PreventiveCareReminderRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'preventiveCareReminders');
+    return [];
+  }
+}
+
+export async function savePreventiveCareReminderInFirestore(
+  reminder: PreventiveCareReminderRecord
+): Promise<boolean> {
+  if (!db || !reminder.id) return false;
+  try {
+    await setDoc(doc(db, 'preventiveCareReminders', reminder.id), stripUndefinedFields(reminder));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `preventiveCareReminders/${reminder.id}`);
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 90: FINANCIAL ASSISTANCE, SUBSIDY & PAYMENT SUPPORT FIRESTORE API
+// ============================================================================
+
+export async function fetchFinancialAssistanceProgramsFromFirestore(
+  maxRecords = 200
+): Promise<FinancialAssistanceProgramRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'financialAssistancePrograms'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as FinancialAssistanceProgramRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'financialAssistancePrograms');
+    return [];
+  }
+}
+
+export async function saveFinancialAssistanceProgramInFirestore(
+  program: FinancialAssistanceProgramRecord
+): Promise<boolean> {
+  if (!db || !program.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'financialAssistancePrograms', program.id),
+      stripUndefinedFields(program)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `financialAssistancePrograms/${program.id}`);
+    return false;
+  }
+}
+
+export async function fetchFinancialAssistanceApplicationsFromFirestore(
+  maxRecords = 300
+): Promise<FinancialAssistanceApplicationRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'financialAssistanceApplications'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({
+          id: d.id,
+          ...(d.data() as Record<string, unknown>),
+        }) as FinancialAssistanceApplicationRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'financialAssistanceApplications');
+    return [];
+  }
+}
+
+export async function saveFinancialAssistanceApplicationInFirestore(
+  application: FinancialAssistanceApplicationRecord
+): Promise<boolean> {
+  if (!db || !application.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'financialAssistanceApplications', application.id),
+      stripUndefinedFields(application)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `financialAssistanceApplications/${application.id}`
+    );
+    return false;
+  }
+}
+
+export async function fetchPaymentSupportRecordsFromFirestore(
+  maxRecords = 300
+): Promise<PaymentSupportRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'paymentSupportRecords'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PaymentSupportRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'paymentSupportRecords');
+    return [];
+  }
+}
+
+export async function savePaymentSupportRecordInFirestore(
+  record: PaymentSupportRecord
+): Promise<boolean> {
+  if (!db || !record.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'paymentSupportRecords', record.id),
+      stripUndefinedFields(record)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `paymentSupportRecords/${record.id}`);
+    return false;
+  }
+}
+
 
 
 

@@ -382,7 +382,9 @@ export function mapNotificationTypeToCategory(
   }
   if (
     type === 'follow_up_reminder' ||
-    type === 'vaccination_next_dose_recommended'
+    type === 'vaccination_next_dose_recommended' ||
+    type === 'education_resource_shared' ||
+    type === 'preventive_care_reminder'
   ) {
     return {
       commCategory: 'follow_up_reminder',

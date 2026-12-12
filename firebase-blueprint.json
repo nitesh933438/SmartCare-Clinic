@@ -22,6 +22,8 @@
         "clinicalAuditorAuthorized": { "type": "boolean" },
         "itAuthorized": { "type": "boolean" },
         "privacyAuthorized": { "type": "boolean" },
+        "safetyOfficerAuthorized": { "type": "boolean" },
+        "occupationalHealthAuthorized": { "type": "boolean" },
         "auditScopeBranchIds": { "type": "array" }
       },
       "required": ["uid", "name", "email", "role", "status"]
@@ -548,6 +550,8 @@
         "clinicalAuditorAuthorized": { "type": "boolean" },
         "itAuthorized": { "type": "boolean" },
         "privacyAuthorized": { "type": "boolean" },
+        "safetyOfficerAuthorized": { "type": "boolean" },
+        "occupationalHealthAuthorized": { "type": "boolean" },
         "auditScopeBranchIds": { "type": "array" },
         "createdAt": { "type": "string", "maxLength": 32 },
         "updatedAt": { "type": "string", "maxLength": 32 }
@@ -5284,6 +5288,346 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "recordCode", "recordType", "staffId", "staffUid", "authorUid", "department", "branchId", "title", "acknowledgedByStaff", "status", "createdAt", "updatedAt"]
+    },
+    "StaffWellnessProgramRecord": {
+      "title": "StaffWellnessProgramRecord",
+      "description": "Voluntary clinic staff wellness programmes, general wellbeing resources, and announcements",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "programCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Voluntary Programme", "General Wellbeing Resource", "Ergonomics & Rest Guide", "Peer Support Session", "Wellness Announcement"] },
+        "status": { "type": "string", "enum": ["Draft", "Active", "Archived"] },
+        "branchScopeIds": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "programCode", "title", "category", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "StaffWellnessParticipationRecord": {
+      "title": "StaffWellnessParticipationRecord",
+      "description": "Voluntary staff wellness enrollment, withdrawal, or minimal non-sensitive check-in isolated to own staffUid",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "programId": { "type": "string", "maxLength": 128 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "recordType": { "type": "string", "enum": ["Program Enrollment", "Optional Check-In"] },
+        "participating": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "programId", "staffUid", "branchId", "recordType", "participating", "createdAt", "updatedAt"]
+    },
+    "OccupationalHealthRecord": {
+      "title": "OccupationalHealthRecord",
+      "description": "Administrative occupational health tracking status strictly separated from confidential clinical details",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recordCode": { "type": "string", "maxLength": 64 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "assessmentType": { "type": "string" },
+        "assessmentStatus": { "type": "string", "enum": ["Pending Assignment", "Scheduled", "In Review", "Assessed", "Follow-Up Required", "Closed"] },
+        "fitnessForDutyStatus": { "type": "string", "enum": ["Not Assessed", "Fit for Duty", "Fit with Temporary Restriction", "Temporarily Restricted", "Pending OH Review"] },
+        "workRestrictionStatus": { "type": "string" },
+        "documentVerificationStatus": { "type": "string", "enum": ["Unverified", "Pending Verification", "Verified", "Expired"] },
+        "lockVersion": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "recordCode", "staffId", "staffUid", "branchId", "assessmentType", "assessmentStatus", "fitnessForDutyStatus", "workRestrictionStatus", "documentVerificationStatus", "lockVersion", "createdAt", "updatedAt"]
+    },
+    "OccupationalHealthConfidentialRecord": {
+      "title": "OccupationalHealthConfidentialRecord",
+      "description": "Split-collection confidential occupational health details restricted strictly to authorized Occupational Health Professionals",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ohRecordId": { "type": "string", "maxLength": 128 },
+        "recordCode": { "type": "string", "maxLength": 64 },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "confidentialAssessmentSummary": { "type": "string", "maxLength": 1500 },
+        "restrictedProtocolGuidance": { "type": "string", "maxLength": 1200 },
+        "supportingDocumentRef": { "type": "string", "maxLength": 256 },
+        "enteredByOhUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "ohRecordId", "recordCode", "staffUid", "branchId", "confidentialAssessmentSummary", "enteredByOhUid", "updatedAt"]
+    },
+    "WorkplaceExposureIncidentRecord": {
+      "title": "WorkplaceExposureIncidentRecord",
+      "description": "Workplace exposure and staff safety incident tracking integrated with safety incidents and corrective actions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "exposureCode": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string" },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 100 },
+        "incidentDate": { "type": "string", "maxLength": 32 },
+        "confidentialReport": { "type": "boolean" },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "followUpStatus": { "type": "string", "enum": ["Reported", "Escalated", "Under Review", "Corrective Action Assigned", "Follow-Up Pending", "Verified & Closed"] },
+        "lockVersion": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "exposureCode", "category", "branchId", "department", "incidentDate", "confidentialReport", "reportedByUid", "followUpStatus", "lockVersion", "createdAt", "updatedAt"]
+    },
+    "WorkplaceSafetyInspectionRecord": {
+      "title": "WorkplaceSafetyInspectionRecord",
+      "description": "Configurable workplace safety inspections with risk classification, corrective action tracking, and immutable finalized closure",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "inspectionCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "areaType": { "type": "string" },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 100 },
+        "inspectorUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Scheduled", "In Progress", "Findings Recorded", "Corrective Action Pending", "Verified & Closed"] },
+        "overallRiskLevel": { "type": "string", "enum": ["Low", "Moderate", "High", "Critical"] },
+        "isFinalized": { "type": "boolean" },
+        "lockVersion": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "inspectionCode", "title", "areaType", "branchId", "department", "inspectorUid", "status", "overallRiskLevel", "isFinalized", "lockVersion", "createdAt", "updatedAt"]
+    },
+    "WorkloadFatiguePolicyConfig": {
+      "title": "WorkloadFatiguePolicyConfig",
+      "description": "Admin-configurable clinic rest and workload advisory policy thresholds (read-only operational awareness)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "maxConsecutiveShiftDays": { "type": "number" },
+        "minRestHoursBetweenShifts": { "type": "number" },
+        "maxWeeklyScheduledHours": { "type": "number" },
+        "maxOvernightShiftsPerWeek": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "maxConsecutiveShiftDays", "minRestHoursBetweenShifts", "maxWeeklyScheduledHours", "maxOvernightShiftsPerWeek", "updatedAt"]
+    },
+    "StaffWellnessSupportRequestRecord": {
+      "title": "StaffWellnessSupportRequestRecord",
+      "description": "Voluntary staff support and fatigue concern requests with confidential assignment and workflow follow-up",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "requestCode": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string" },
+        "staffUid": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "isConfidential": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Submitted", "Assigned", "In Follow-Up", "Acknowledged", "Closed"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "requestCode", "category", "staffUid", "branchId", "isConfidential", "status", "createdAt", "updatedAt"]
+    },
+    "PatientEducationResourceRecord": {
+      "title": "PatientEducationResourceRecord",
+      "description": "Bilingual patient education articles, FAQs, preventive guides with clinical approval workflow and immutable version snapshots",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "resourceCode": { "type": "string", "maxLength": 64 },
+        "contentType": { "type": "string" },
+        "category": { "type": "string" },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleHi": { "type": "string", "maxLength": 200 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Draft", "Under Review", "Approved", "Published", "Archived"] },
+        "versionNumber": { "type": "number" },
+        "doctorApproved": { "type": "boolean" },
+        "approvedByDoctorUid": { "type": "string", "maxLength": 128 },
+        "reviewDueDate": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "resourceCode", "contentType", "category", "titleEn", "titleHi", "branchId", "status", "versionNumber", "doctorApproved", "reviewDueDate", "updatedAt"]
+    },
+    "PatientEducationShareRecord": {
+      "title": "PatientEducationShareRecord",
+      "description": "Controlled sharing of published doctor-approved guides with patients, consultations, or follow-ups",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "shareCode": { "type": "string", "maxLength": 64 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "resourceCategory": { "type": "string" },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "sharedFromContext": { "type": "string" },
+        "sharedByUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Active", "Acknowledged", "Revoked"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "shareCode", "resourceId", "resourceCategory", "patientId", "branchId", "sharedFromContext", "sharedByUid", "status", "updatedAt"]
+    },
+    "PatientEducationBookmarkRecord": {
+      "title": "PatientEducationBookmarkRecord",
+      "description": "Patient-owned reading views and bookmarks for published education resources",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "bookmarked": { "type": "boolean" },
+        "viewCount": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "patientUid", "patientId", "resourceId", "bookmarked", "viewCount", "updatedAt"]
+    },
+    "PatientEducationFeedbackRecord": {
+      "title": "PatientEducationFeedbackRecord",
+      "description": "Optional non-clinical patient helpfulness and accessibility feedback on educational materials",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "helpful": { "type": "boolean" },
+        "languageUnderstandable": { "type": "boolean" },
+        "accessible": { "type": "boolean" },
+        "acknowledged": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "patientUid", "patientId", "resourceId", "branchId", "helpful", "languageUnderstandable", "accessible", "acknowledged", "updatedAt"]
+    },
+    "PreventiveCareProgrammeRecord": {
+      "title": "PreventiveCareProgrammeRecord",
+      "description": "Clinic-defined voluntary preventive care awareness campaigns with doctor-approved eligibility summaries",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "programCode": { "type": "string", "maxLength": 64 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleHi": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string" },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Draft", "Approved", "Active", "Completed", "Archived"] },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "programCode", "titleEn", "titleHi", "category", "branchId", "status", "startDate", "endDate", "updatedAt"]
+    },
+    "PreventiveCareParticipationRecord": {
+      "title": "PreventiveCareParticipationRecord",
+      "description": "Voluntary patient opt-in and withdrawal records for active preventive care programmes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "programmeId": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Participating", "Withdrawn"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "programmeId", "patientUid", "patientId", "branchId", "status", "updatedAt"]
+    },
+    "PreventiveCareReminderRecord": {
+      "title": "PreventiveCareReminderRecord",
+      "description": "Consent-aware, doctor-approved preventive care and health education in-app reminder dispatch log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "reminderCode": { "type": "string", "maxLength": 64 },
+        "dedupKey": { "type": "string", "maxLength": 180 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "deliveryStatus": { "type": "string" },
+        "approvedByDoctorUid": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "reminderCode", "dedupKey", "patientUid", "patientId", "branchId", "deliveryStatus", "approvedByDoctorUid", "createdByUid", "updatedAt"]
+    },
+    "FinancialAssistanceProgramRecord": {
+      "title": "FinancialAssistanceProgramRecord",
+      "description": "Admin-controlled clinic financial assistance and subsidy programmes with integer-paise limits and policy history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["Active", "Suspended", "Closed"] },
+        "maxAssistanceLimitPaise": { "type": "number" },
+        "totalBudgetPaise": { "type": "number" },
+        "secondLevelApprovalThresholdPaise": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "name", "category", "status", "maxAssistanceLimitPaise", "totalBudgetPaise", "secondLevelApprovalThresholdPaise", "updatedAt"]
+    },
+    "FinancialAssistanceApplicationRecord": {
+      "title": "FinancialAssistanceApplicationRecord",
+      "description": "Patient financial assistance applications, supporting document references, human review notes, and dual-approval snapshots",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "applicationNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "programId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string" },
+        "requestedAmountPaise": { "type": "number" },
+        "status": { "type": "string", "enum": ["Draft", "Submitted", "Under Review", "More Information Required", "Approved", "Partially Approved", "Rejected", "Withdrawn", "Closed"] },
+        "submittedByUid": { "type": "string", "maxLength": 128 },
+        "approvedAmountPaise": { "type": "number" },
+        "remainingApprovedAmountPaise": { "type": "number" },
+        "utilizedAmountPaise": { "type": "number" },
+        "requiresSecondApproval": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "applicationNumber", "patientId", "programId", "branchId", "category", "requestedAmountPaise", "status", "submittedByUid", "approvedAmountPaise", "remainingApprovedAmountPaise", "utilizedAmountPaise", "requiresSecondApproval", "updatedAt"]
+    },
+    "PaymentSupportRecord": {
+      "title": "PaymentSupportRecord",
+      "description": "Structured patient payment support plans, payment deferrals, due date extensions, and installment tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "supportCode": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "supportType": { "type": "string", "enum": ["Partial Payment Plan", "Payment Deferral", "Due Date Extension"] },
+        "status": { "type": "string", "enum": ["Requested", "Under Review", "Approved", "Rejected", "Active", "Completed", "Defaulted", "Cancelled"] },
+        "subsidizedPayablePaise": { "type": "number" },
+        "downPaymentPaise": { "type": "number" },
+        "remainingBalancePaise": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "supportCode", "patientId", "invoiceId", "branchId", "supportType", "status", "subsidizedPayablePaise", "downPaymentPaise", "remainingBalancePaise", "updatedAt"]
+    },
+    "FinancialAssistanceAuditEntry": {
+      "title": "FinancialAssistanceAuditEntry",
+      "description": "Append-only immutable audit entries for financial assistance, subsidy applications, and payment plans",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string" }
+      },
+      "required": ["id", "timestamp", "action", "actorUid", "actorName", "actorRole"]
     }
   },
   "firestore": {
@@ -6067,6 +6411,82 @@
     "/staffRecognitionSupport/{recordId}": {
       "schema": { "$ref": "#/entities/StaffRecognitionSupportRecord" },
       "description": "Non-monetary recognition, coaching plans, and improvement support records separated from disciplinary workflows"
+    },
+    "/staffWellnessPrograms/{programId}": {
+      "schema": { "$ref": "#/entities/StaffWellnessProgramRecord" },
+      "description": "Voluntary clinic staff wellness programmes, general wellbeing resources, and announcements"
+    },
+    "/staffWellnessParticipations/{participationId}": {
+      "schema": { "$ref": "#/entities/StaffWellnessParticipationRecord" },
+      "description": "Voluntary wellness enrollments and minimal check-ins restricted strictly to own staffUid"
+    },
+    "/occupationalHealthRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthRecord" },
+      "description": "Administrative fitness-for-duty and restriction status tracking separated from confidential medical records"
+    },
+    "/occupationalHealthConfidential/{recordId}": {
+      "schema": { "$ref": "#/entities/OccupationalHealthConfidentialRecord" },
+      "description": "Split-collection confidential occupational health notes accessible strictly to authorized Occupational Health Professionals"
+    },
+    "/workplaceExposureIncidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/WorkplaceExposureIncidentRecord" },
+      "description": "Workplace exposure and staff safety incidents linked to Safety Incidents, IPC, Maintenance, and CAPA"
+    },
+    "/workplaceSafetyInspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/WorkplaceSafetyInspectionRecord" },
+      "description": "Branch-scoped workplace safety inspections with checklists, corrective actions, and immutable verified closure"
+    },
+    "/workloadFatiguePolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/WorkloadFatiguePolicyConfig" },
+      "description": "Configurable clinic workload and shift-rest advisory policy thresholds"
+    },
+    "/staffWellnessSupportRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/StaffWellnessSupportRequestRecord" },
+      "description": "Voluntary staff support and workload concern requests with confidential assignment and acknowledgement"
+    },
+    "/patientEducationResources/{resourceId}": {
+      "schema": { "$ref": "#/entities/PatientEducationResourceRecord" },
+      "description": "Bilingual patient education articles, FAQs, and preventive guides governed by clinical approval"
+    },
+    "/patientEducationShares/{shareId}": {
+      "schema": { "$ref": "#/entities/PatientEducationShareRecord" },
+      "description": "Patient-specific sharing records of published doctor-approved educational guides with acknowledgement and revocation audit"
+    },
+    "/patientEducationBookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/PatientEducationBookmarkRecord" },
+      "description": "Patient-owned bookmarks and reading progress for published health education guides"
+    },
+    "/patientEducationFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/PatientEducationFeedbackRecord" },
+      "description": "Optional non-clinical helpfulness and language accessibility feedback from patients"
+    },
+    "/preventiveCareProgrammes/{programmeId}": {
+      "schema": { "$ref": "#/entities/PreventiveCareProgrammeRecord" },
+      "description": "Voluntary clinic preventive health awareness programmes approved by Doctors"
+    },
+    "/preventiveCareParticipations/{participationId}": {
+      "schema": { "$ref": "#/entities/PreventiveCareParticipationRecord" },
+      "description": "Voluntary patient opt-in and withdrawal records for active preventive care awareness programmes"
+    },
+    "/preventiveCareReminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/PreventiveCareReminderRecord" },
+      "description": "Consent-aware, deduplicated, doctor-approved preventive care and health education reminders"
+    },
+    "/financialAssistancePrograms/{programId}": {
+      "schema": { "$ref": "#/entities/FinancialAssistanceProgramRecord" },
+      "description": "Admin-controlled clinic financial assistance and subsidy programmes with integer-paise limits and policy history"
+    },
+    "/financialAssistanceApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/FinancialAssistanceApplicationRecord" },
+      "description": "Patient financial assistance applications, supporting document references, human review notes, and dual-approval snapshots"
+    },
+    "/paymentSupportRecords/{supportId}": {
+      "schema": { "$ref": "#/entities/PaymentSupportRecord" },
+      "description": "Structured patient payment support plans, payment deferrals, due date extensions, and installment tracking"
+    },
+    "/financialAssistanceAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/FinancialAssistanceAuditEntry" },
+      "description": "Append-only immutable audit entries for financial assistance, subsidy applications, and payment plans"
     }
   }
 }

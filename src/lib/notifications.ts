@@ -303,14 +303,29 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'appraisal_revision_requested', label: 'Appraisal Revision Requested', category: 'staff_performance' },
   { type: 'appraisal_approved_closed', label: 'Appraisal Approved & Closed', category: 'staff_performance' },
   { type: 'performance_goal_due', label: 'Development Goal Review Due', category: 'staff_performance' },
+  { type: 'wellness_program_published', label: 'Wellness Programme Published', category: 'staff_wellness' },
+  { type: 'oh_assessment_assigned', label: 'Occupational Health Review Assigned', category: 'staff_wellness' },
+  { type: 'oh_restriction_review_due', label: 'Work Restriction Review Due', category: 'staff_wellness' },
+  { type: 'oh_followup_reminder', label: 'Occupational Health Follow-Up Due', category: 'staff_wellness' },
+  { type: 'exposure_incident_escalated', label: 'Workplace Exposure Incident Escalated', category: 'staff_wellness' },
+  { type: 'safety_inspection_assigned', label: 'Safety Inspection Assigned', category: 'staff_wellness' },
+  { type: 'safety_corrective_action_due', label: 'Safety Corrective Action Due', category: 'staff_wellness' },
+  { type: 'wellness_support_assigned', label: 'Staff Support Request Assigned', category: 'staff_wellness' },
+  { type: 'education_submitted_review', label: 'Patient Education Guide Submitted for Review', category: 'patient_education' },
+  { type: 'education_approved', label: 'Patient Education Guide Approved by Doctor', category: 'patient_education' },
+  { type: 'education_published', label: 'Patient Education Guide Published', category: 'patient_education' },
+  { type: 'education_archived', label: 'Patient Education Guide Archived / Withdrawn', category: 'patient_education' },
+  { type: 'education_review_due', label: 'Patient Education Content Review Due', category: 'patient_education' },
+  { type: 'education_resource_shared', label: 'Educational Health Guide Shared', category: 'patient_education' },
+  { type: 'preventive_care_reminder', label: 'Preventive Care Awareness Reminder', category: 'patient_education' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance'],
-  Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education'],
+  Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance', 'staff_wellness'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [
@@ -385,6 +400,8 @@ export function getAuthorizedRolesForNotification(
     staff_credentials: ['Admin', 'Doctor', 'Pharmacist'],
     staff_scheduling: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
     staff_performance: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+    staff_wellness: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+    patient_education: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -2088,6 +2105,138 @@ export function createStaffPerformanceNotification(params: {
       `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}${tagSuffix}`,
   });
 }
+
+export function createStaffWellnessNotification(params: {
+  type:
+    | 'wellness_program_published'
+    | 'oh_assessment_assigned'
+    | 'oh_restriction_review_due'
+    | 'oh_followup_reminder'
+    | 'exposure_incident_escalated'
+    | 'safety_inspection_assigned'
+    | 'safety_corrective_action_due'
+    | 'wellness_support_assigned';
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  department?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  tag?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const deptText = params.department && params.department !== 'all' ? ` (${params.department})` : '';
+  // Never include personal health details in notification messages
+  const safeDetail = params.details ? `: ${sanitizeNotificationText(params.details, 84)}` : '';
+
+  const titles: Record<typeof params.type, string> = {
+    wellness_program_published: `Voluntary Wellness Programme: ${params.referenceCode}`,
+    oh_assessment_assigned: `OH Administrative Review Assigned: ${params.referenceCode}`,
+    oh_restriction_review_due: `Work Restriction Review Due: ${params.referenceCode}`,
+    oh_followup_reminder: `OH Check-In Reminder: ${params.referenceCode}`,
+    exposure_incident_escalated: `Workplace Exposure Escalated: ${params.referenceCode}`,
+    safety_inspection_assigned: `Safety Inspection Assigned: ${params.referenceCode}`,
+    safety_corrective_action_due: `Safety Corrective Action Due: ${params.referenceCode}`,
+    wellness_support_assigned: `Support Request Assigned: ${params.referenceCode}`,
+  };
+
+  const messages: Record<typeof params.type, string> = {
+    wellness_program_published: `Voluntary wellbeing resource ${params.referenceCode}${branchText} is available${safeDetail}.`,
+    oh_assessment_assigned: `Occupational health case ${params.referenceCode}${branchText} assigned for confidential review (open module for details).`,
+    oh_restriction_review_due: `Scheduled restriction status review due for ${params.referenceCode}${branchText}${safeDetail}.`,
+    oh_followup_reminder: `Occupational health follow-up schedule reminder for ${params.referenceCode}${branchText}.`,
+    exposure_incident_escalated: `Workplace safety incident ${params.referenceCode}${branchText}${deptText} escalated per clinic protocol${safeDetail}.`,
+    safety_inspection_assigned: `Workplace safety inspection ${params.referenceCode}${branchText}${deptText} assigned${safeDetail}.`,
+    safety_corrective_action_due: `Safety corrective action verification due for ${params.referenceCode}${branchText}${safeDetail}.`,
+    wellness_support_assigned: `Staff support request ${params.referenceCode}${branchText} assigned for confidential follow-up.`,
+  };
+
+  const priority: 'normal' | 'high' =
+    params.type === 'exposure_incident_escalated' ||
+    params.type === 'oh_restriction_review_due' ||
+    params.type === 'safety_corrective_action_due'
+      ? 'high'
+      : 'normal';
+
+  const resolvedRoles = params.recipientUid
+    ? []
+    : params.recipientRoles ?? (['Admin'] as StaffRole[]);
+
+  const tagSuffix = params.tag ? `__${params.tag}` : '';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'staff_wellness',
+    relatedRecordId: params.recordId,
+    actionModule: 'staffWellness',
+    createdByUid: params.createdByUid,
+    priority,
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}${tagSuffix}`,
+  });
+}
+
+export function createPatientEducationNotification(params: {
+  type:
+    | 'education_submitted_review'
+    | 'education_approved'
+    | 'education_published'
+    | 'education_archived'
+    | 'education_review_due';
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const safeDetail = params.details ? `: ${sanitizeNotificationText(params.details, 90)}` : '';
+  const titles: Record<typeof params.type, string> = {
+    education_submitted_review: `Education Guide Review Requested: ${params.referenceCode}`,
+    education_approved: `Education Guide Clinically Approved: ${params.referenceCode}`,
+    education_published: `Education Guide Published: ${params.referenceCode}`,
+    education_archived: `Education Guide Withdrawn / Archived: ${params.referenceCode}`,
+    education_review_due: `Education Content Review Due: ${params.referenceCode}`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    education_submitted_review: `Bilingual education guide ${params.referenceCode}${branchText} submitted for Doctor review${safeDetail}.`,
+    education_approved: `Doctor approval recorded for patient education guide ${params.referenceCode}${branchText}.`,
+    education_published: `Patient education guide ${params.referenceCode}${branchText} is now published to Patient Portal.`,
+    education_archived: `Patient education guide ${params.referenceCode}${branchText} has been archived/withdrawn${safeDetail}.`,
+    education_review_due: `Periodic clinical review is due for education guide ${params.referenceCode}${branchText}${safeDetail}.`,
+  };
+  const resolvedRoles = params.recipientUid
+    ? []
+    : params.recipientRoles ?? (['Admin', 'Doctor'] as StaffRole[]);
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'patient_education',
+    relatedRecordId: params.recordId,
+    actionModule: 'patientEducation',
+    createdByUid: params.createdByUid,
+    priority: params.type === 'education_review_due' ? 'high' : 'normal',
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
 
 
 

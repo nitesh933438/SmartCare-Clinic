@@ -25,8 +25,10 @@ import {
   MonitoringMeasurementType,
   PatientCommunicationPreferences,
   PatientDataRequestType,
+  PatientEducationPortalResourceView,
   PatientPortalNavTab,
   PatientPrivacyPreferences,
+  EducationContentCategory,
 } from '../../types/clinic';
 import { FEEDBACK_ASPECT_LABELS } from '../../lib/serviceQuality';
 import {
@@ -56,6 +58,12 @@ import { PatientJourneyTimelineModal } from '../appointments/PatientJourneyPanel
 import { getVisibleInstructionsForAppointment } from '../../lib/patientJourney';
 import { PatientVisitSummarySection } from './PatientVisitSummarySection';
 import { PatientSafetyAlertBanner } from '../safety/PatientSafetyAlertBanner';
+import {
+  EDUCATION_CONTENT_CATEGORIES,
+  PATIENT_EDUCATION_DISCLOSURES,
+  buildManualPreventiveNavigationTarget,
+  resolveLocalizedEducationFields,
+} from '../../lib/patientEducation';
 import { ChronicTrendChart } from '../patients/ChronicTrendChart';
 import {
   aggregateLongitudinalPatientObservations,
@@ -118,6 +126,9 @@ import {
   Route,
   ClipboardCheck,
   CalendarClock,
+  BookOpen,
+  Bookmark,
+  Globe,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -130,6 +141,7 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'procedures', label: 'Procedures & Surgery', icon: Scissors },
   { id: 'vaccinations', label: 'Vaccinations', icon: Syringe },
   { id: 'care_plans', label: 'Care Plans', icon: HeartPulse },
+  { id: 'health_education', label: 'Health Education & Care', icon: BookOpen },
   { id: 'chronic_care', label: 'Chronic Care & Vitals', icon: Activity },
   { id: 'safety_notices', label: 'Safety Notices', icon: AlertOctagon },
   { id: 'referrals', label: 'Specialist Referrals', icon: Share2 },
@@ -224,6 +236,18 @@ export const PatientPortalShell: React.FC = () => {
     patientScopedSafetyNotices,
     submitPatientSelfMeasurement,
     patientScopedVisitSummaries,
+    patientScopedEducationResources,
+    patientScopedEducationShares,
+    patientScopedEducationBookmarks,
+    patientScopedEducationFeedback,
+    patientScopedPreventiveProgrammes,
+    patientScopedPreventiveParticipations,
+    patientScopedPreventiveReminders,
+    acknowledgePatientEducationShare,
+    recordPatientEducationBookmarkOrView,
+    submitPatientEducationResourceFeedback,
+    setVoluntaryPreventiveParticipation,
+    markPreventiveReminderRead,
     formatDate,
     formatDateTime,
     formatCurrency,
@@ -414,6 +438,21 @@ export const PatientPortalShell: React.FC = () => {
   const [clarificationDrafts, setClarificationDrafts] = useState<Record<string, string>>({});
   const [reopenDrafts, setReopenDrafts] = useState<Record<string, string>>({});
   const [cmpBusyId, setCmpBusyId] = useState<string | null>(null);
+
+  // Phase 89: Patient Health Education & Voluntary Preventive Care state
+  const [eduSearch, setEduSearch] = useState('');
+  const [eduCategoryFilter, setEduCategoryFilter] = useState<EducationContentCategory | 'all'>('all');
+  const [eduSavedOnly, setEduSavedOnly] = useState(false);
+  const [eduReaderLang, setEduReaderLang] = useState<'en' | 'hi'>(language === 'hi' ? 'hi' : 'en');
+  const [eduSelectedArticle, setEduSelectedArticle] =
+    useState<PatientEducationPortalResourceView | null>(null);
+  const [eduBusy, setEduBusy] = useState(false);
+  const [eduNotice, setEduNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [eduFbHelpful, setEduFbHelpful] = useState(true);
+  const [eduFbUnderstandable, setEduFbUnderstandable] = useState(true);
+  const [eduFbAccessible, setEduFbAccessible] = useState(true);
+  const [eduFbAcknowledged, setEduFbAcknowledged] = useState(true);
+  const [eduFbSuggestions, setEduFbSuggestions] = useState('');
 
   const scaleOptions = useMemo(() => {
     const out: number[] = [];
@@ -5480,6 +5519,493 @@ export const PatientPortalShell: React.FC = () => {
             </div>
           )}
 
+          {/* PHASE 89: PATIENT HEALTH EDUCATION & VOLUNTARY PREVENTIVE CARE TAB */}
+          {activeTab === 'health_education' && (
+            <div className="space-y-5">
+              {/* Awareness Boundary Header */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1 max-w-2xl">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <BookOpen className="w-5 h-5 text-teal-600 dark:text-teal-400" />
+                    <span>Health Education Library &amp; Voluntary Preventive Care</span>
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    {PATIENT_EDUCATION_DISCLOSURES.noAiClinicalDecisionNotice}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shrink-0 self-start">
+                  <button
+                    type="button"
+                    onClick={() => setEduReaderLang('en')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
+                      eduReaderLang === 'en'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEduReaderLang('hi')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
+                      eduReaderLang === 'hi'
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    हिंदी
+                  </button>
+                </div>
+              </div>
+
+              {eduNotice && (
+                <div
+                  className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                    eduNotice.type === 'ok'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                  }`}
+                >
+                  <span>{eduNotice.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setEduNotice(null)}
+                    className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* Guides Shared by Your Care Team */}
+              {patientScopedEducationShares.length > 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                  <div className="pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Shared by Your Clinic Care Team ({patientScopedEducationShares.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Educational guides personally shared during your clinic visits or follow-ups
+                    </p>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {patientScopedEducationShares.map((share) => {
+                      const guide = patientScopedEducationResources.find(
+                        (r) => r.id === share.resourceId
+                      );
+                      return (
+                        <div
+                          key={share.id}
+                          className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1">
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              {eduReaderLang === 'hi' && share.resourceTitleHi
+                                ? share.resourceTitleHi
+                                : share.resourceTitleEn}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              <span className="font-mono tabular-nums">{share.shareCode}</span> ·
+                              Shared by {share.sharedByName} ({share.sharedFromContext}) ·{' '}
+                              <span className="font-mono tabular-nums">
+                                {formatDateTime(share.sharedAt)}
+                              </span>
+                            </div>
+                            {share.patientSafeNote && (
+                              <div className="text-[11px] text-teal-700 dark:text-teal-300">
+                                Clinic Note: {share.patientSafeNote}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {guide && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setEduSelectedArticle(guide);
+                                  try {
+                                    await recordPatientEducationBookmarkOrView({
+                                      resourceId: guide.id,
+                                      incrementView: true,
+                                    });
+                                  } catch {
+                                    // View count failure does not block reading
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold cursor-pointer whitespace-nowrap"
+                              >
+                                Read Guide
+                              </button>
+                            )}
+                            {share.status === 'Acknowledged' ? (
+                              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                Acknowledged
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isLiveOffline || eduBusy}
+                                onClick={async () => {
+                                  setEduBusy(true);
+                                  setEduNotice(null);
+                                  try {
+                                    await acknowledgePatientEducationShare(share.id);
+                                    setEduNotice({
+                                      type: 'ok',
+                                      text: 'Thank you — receipt of this guide has been acknowledged.',
+                                    });
+                                  } catch (err: any) {
+                                    setEduNotice({
+                                      type: 'err',
+                                      text: err?.message || 'Unable to acknowledge share.',
+                                    });
+                                  } finally {
+                                    setEduBusy(false);
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                              >
+                                Acknowledge
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Consent-Aware Clinic Preventive Reminders */}
+              {patientScopedPreventiveReminders.length > 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                  <div className="pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Preventive Wellness Reminders ({patientScopedPreventiveReminders.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {PATIENT_EDUCATION_DISCLOSURES.nonDiagnosticReminderNotice}
+                    </p>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {patientScopedPreventiveReminders.map((rem) => (
+                      <div
+                        key={rem.id}
+                        className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {rem.title}
+                          </div>
+                          <p className="text-slate-600 dark:text-slate-300">{rem.message}</p>
+                          <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                            {rem.reminderCode} · {formatDate(rem.scheduledDate)} · {rem.deliveryStatus}
+                          </div>
+                        </div>
+                        {rem.deliveryStatus === 'In-App Created' && (
+                          <button
+                            type="button"
+                            disabled={isLiveOffline}
+                            onClick={() => void markPreventiveReminderRead(rem.id)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            Mark Read
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Voluntary Preventive Care Programmes */}
+              {patientScopedPreventiveProgrammes.length > 0 && (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                  <div className="pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Voluntary Preventive Care Awareness Programmes (
+                      {patientScopedPreventiveProgrammes.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {PATIENT_EDUCATION_DISCLOSURES.voluntaryParticipationNotice}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                    {patientScopedPreventiveProgrammes.map((prog) => {
+                      const participation = patientScopedPreventiveParticipations.find(
+                        (p) => p.programmeId === prog.id
+                      );
+                      const isParticipating = participation?.status === 'Participating';
+                      const navTarget = buildManualPreventiveNavigationTarget(prog);
+
+                      return (
+                        <div
+                          key={prog.id}
+                          className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex flex-col justify-between gap-3"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono tabular-nums">{prog.programCode}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{prog.category}</span>
+                              {isParticipating && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                    Participating (Voluntary)
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            <h4 className="font-bold text-sm text-slate-900 dark:text-white">
+                              {eduReaderLang === 'hi' && prog.titleHi.trim()
+                                ? prog.titleHi
+                                : prog.titleEn}
+                            </h4>
+                            <p className="text-slate-600 dark:text-slate-300">
+                              {eduReaderLang === 'hi' && prog.descriptionHi.trim()
+                                ? prog.descriptionHi
+                                : prog.descriptionEn}
+                            </p>
+                            <div className="text-[11px] text-slate-500">
+                              {prog.eligibilitySummary} · {formatDate(prog.startDate)} –{' '}
+                              {formatDate(prog.endDate)}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+                            <button
+                              type="button"
+                              disabled={isLiveOffline || eduBusy}
+                              onClick={async () => {
+                                setEduBusy(true);
+                                setEduNotice(null);
+                                try {
+                                  await setVoluntaryPreventiveParticipation({
+                                    programmeId: prog.id,
+                                    action: isParticipating ? 'Withdrawn' : 'Participating',
+                                    withdrawReason: isParticipating
+                                      ? 'Patient opted out voluntarily in Patient Portal'
+                                      : undefined,
+                                  });
+                                  setEduNotice({
+                                    type: 'ok',
+                                    text: isParticipating
+                                      ? `Withdrawn from ${prog.titleEn}. You can rejoin anytime.`
+                                      : `Voluntarily opted in to ${prog.titleEn}.`,
+                                  });
+                                } catch (err: any) {
+                                  setEduNotice({
+                                    type: 'err',
+                                    text: err?.message || 'Unable to update participation.',
+                                  });
+                                } finally {
+                                  setEduBusy(false);
+                                }
+                              }}
+                              className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer disabled:opacity-45 whitespace-nowrap ${
+                                isParticipating
+                                  ? 'border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                                  : 'bg-teal-600 hover:bg-teal-500 text-white'
+                              }`}
+                            >
+                              {isParticipating ? 'Withdraw Opt-In' : 'Join Voluntarily'}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab(navTarget.module)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer whitespace-nowrap"
+                            >
+                              {eduReaderLang === 'hi' ? navTarget.labelHi : navTarget.labelEn}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Searchable Bilingual Published Guides Library */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 text-xs">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Doctor-Approved Health Guides ({patientScopedEducationResources.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Only clinically reviewed and published clinic resources appear here.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={eduSearch}
+                      onChange={(e) => setEduSearch(e.target.value)}
+                      placeholder="Search health topics (EN / हिंदी)..."
+                      className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg min-w-48"
+                    />
+                    <select
+                      value={eduCategoryFilter}
+                      onChange={(e) =>
+                        setEduCategoryFilter(e.target.value as EducationContentCategory | 'all')
+                      }
+                      className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      <option value="all">All Categories</option>
+                      {EDUCATION_CONTENT_CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {eduReaderLang === 'hi' ? c.labelHi : c.labelEn}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setEduSavedOnly(!eduSavedOnly)}
+                      className={`px-3 py-1.5 rounded-lg border font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                        eduSavedOnly
+                          ? 'bg-teal-600 border-teal-600 text-white'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <Bookmark className="w-3.5 h-3.5" />
+                      <span>Bookmarked</span>
+                    </button>
+                  </div>
+                </div>
+
+                {(() => {
+                  const q = eduSearch.trim().toLowerCase();
+                  const visibleGuides = patientScopedEducationResources.filter((g) => {
+                    if (eduCategoryFilter !== 'all' && g.category !== eduCategoryFilter) return false;
+                    const bm = patientScopedEducationBookmarks.find(
+                      (b) => b.resourceId === g.id
+                    );
+                    if (eduSavedOnly && !bm?.bookmarked) return false;
+                    if (!q) return true;
+                    return (
+                      g.titleEn.toLowerCase().includes(q) ||
+                      g.titleHi.toLowerCase().includes(q) ||
+                      g.summaryEn.toLowerCase().includes(q) ||
+                      g.summaryHi.toLowerCase().includes(q) ||
+                      g.topics.some((tp) => tp.toLowerCase().includes(q))
+                    );
+                  });
+
+                  if (visibleGuides.length === 0) {
+                    return (
+                      <div className="py-10 text-center text-slate-500">
+                        No published health education guides match your current filter.
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {visibleGuides.map((guide) => {
+                        const loc = resolveLocalizedEducationFields(guide, eduReaderLang);
+                        const bm = patientScopedEducationBookmarks.find(
+                          (b) => b.resourceId === guide.id
+                        );
+                        const hasFeedback = patientScopedEducationFeedback.some(
+                          (f) => f.resourceId === guide.id
+                        );
+
+                        return (
+                          <div
+                            key={guide.id}
+                            className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3 bg-white dark:bg-slate-900"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                                <span>{guide.category}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{guide.contentType}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums">
+                                  v{guide.versionNumber}
+                                </span>
+                                {guide.approvedByDoctorName && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-teal-700 dark:text-teal-400">
+                                      Reviewed by {guide.approvedByDoctorName}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+
+                              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                                {loc.title}
+                              </h4>
+                              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                                {loc.summary}
+                              </p>
+                              {guide.ageGroupGuidance && (
+                                <div className="text-[11px] text-slate-400">
+                                  Audience: {guide.ageGroupGuidance}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setEduSelectedArticle(guide);
+                                    setEduFbSuggestions('');
+                                    try {
+                                      await recordPatientEducationBookmarkOrView({
+                                        resourceId: guide.id,
+                                        incrementView: true,
+                                      });
+                                    } catch {
+                                      // ignore transient view log error
+                                    }
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white font-semibold cursor-pointer whitespace-nowrap"
+                                >
+                                  Read Full Guide
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isLiveOffline}
+                                  onClick={() =>
+                                    void recordPatientEducationBookmarkOrView({
+                                      resourceId: guide.id,
+                                      toggleBookmark: true,
+                                    })
+                                  }
+                                  className={`px-3 py-1.5 rounded-lg border font-medium flex items-center gap-1 cursor-pointer disabled:opacity-45 whitespace-nowrap ${
+                                    bm?.bookmarked
+                                      ? 'border-teal-600 text-teal-700 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-950/30'
+                                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  <Bookmark className="w-3.5 h-3.5" />
+                                  <span>{bm?.bookmarked ? 'Saved' : 'Save'}</span>
+                                </button>
+                              </div>
+                              {hasFeedback && (
+                                <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                                  Feedback Shared
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
+
           {/* NOTIFICATIONS, PREFERENCES & CONSENT TAB */}
           {activeTab === 'notifications' && (
             <div className="space-y-4">
@@ -6221,6 +6747,150 @@ export const PatientPortalShell: React.FC = () => {
         timeline={journeyAppointmentId ? getPatientJourneyTimeline(journeyAppointmentId) : null}
         onClose={() => setJourneyAppointmentId(null)}
       />
+
+      {/* Phase 89: Full Bilingual Patient Education Guide Reader & Accessibility Feedback Modal */}
+      {eduSelectedArticle && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-xs">
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                  {eduSelectedArticle.resourceCode} · v{eduSelectedArticle.versionNumber} ·{' '}
+                  {eduSelectedArticle.category}
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {resolveLocalizedEducationFields(eduSelectedArticle, eduReaderLang).title}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEduReaderLang(eduReaderLang === 'en' ? 'hi' : 'en')}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-medium flex items-center gap-1 cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{eduReaderLang === 'en' ? 'हिंदी में पढ़ें' : 'Read in English'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEduSelectedArticle(null)}
+                  className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5">
+              <div className="space-y-3">
+                <p className="text-slate-600 dark:text-slate-300 font-medium">
+                  {resolveLocalizedEducationFields(eduSelectedArticle, eduReaderLang).summary}
+                </p>
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 whitespace-pre-line leading-relaxed text-slate-800 dark:text-slate-200">
+                  {resolveLocalizedEducationFields(eduSelectedArticle, eduReaderLang).content}
+                </div>
+                <div className="text-[11px] text-slate-500 space-y-0.5">
+                  <div>
+                    Clinically Reviewed by:{' '}
+                    <strong>{eduSelectedArticle.approvedByDoctorName || 'Clinic Physician'}</strong>{' '}
+                    · Effective {formatDate(eduSelectedArticle.effectiveDate)}
+                  </div>
+                  <div>{eduSelectedArticle.nonClinicalDisclaimer}</div>
+                </div>
+              </div>
+
+              {/* Optional Non-Clinical Helpfulness & Accessibility Feedback */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (eduBusy || isLiveOffline) return;
+                  setEduBusy(true);
+                  setEduNotice(null);
+                  try {
+                    await submitPatientEducationResourceFeedback({
+                      resourceId: eduSelectedArticle.id,
+                      helpful: eduFbHelpful,
+                      languageUnderstandable: eduFbUnderstandable,
+                      accessible: eduFbAccessible,
+                      acknowledged: eduFbAcknowledged,
+                      suggestions: eduFbSuggestions.trim() || undefined,
+                      preferredLanguage: eduReaderLang,
+                    });
+                    setEduFbSuggestions('');
+                    setEduNotice({
+                      type: 'ok',
+                      text: 'Thank you! Your readability and accessibility feedback has been saved.',
+                    });
+                  } catch (err: any) {
+                    setEduNotice({
+                      type: 'err',
+                      text: err?.message || 'Unable to save feedback.',
+                    });
+                  } finally {
+                    setEduBusy(false);
+                  }
+                }}
+                className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-3"
+              >
+                <div className="font-bold text-slate-900 dark:text-white">
+                  Was this health guide clear and accessible? (Optional)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eduFbHelpful}
+                      onChange={(e) => setEduFbHelpful(e.target.checked)}
+                    />
+                    <span>I found this guide helpful</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eduFbUnderstandable}
+                      onChange={(e) => setEduFbUnderstandable(e.target.checked)}
+                    />
+                    <span>Language was clear &amp; easy to understand</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eduFbAccessible}
+                      onChange={(e) => setEduFbAccessible(e.target.checked)}
+                    />
+                    <span>Formatting &amp; layout were accessible</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={eduFbAcknowledged}
+                      onChange={(e) => setEduFbAcknowledged(e.target.checked)}
+                    />
+                    <span>I acknowledge this is general awareness info</span>
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  maxLength={240}
+                  value={eduFbSuggestions}
+                  onChange={(e) => setEduFbSuggestions(e.target.value)}
+                  placeholder="Optional suggestion to make this guide clearer..."
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isLiveOffline || eduBusy}
+                    className="px-4 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold cursor-pointer disabled:opacity-45"
+                  >
+                    Submit Readability Feedback
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

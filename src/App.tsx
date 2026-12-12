@@ -218,6 +218,16 @@ const StaffPerformancePage = lazy(() =>
     default: m.StaffPerformancePage,
   }))
 );
+const StaffWellnessPage = lazy(() =>
+  import('./pages/StaffWellnessPage').then((m) => ({
+    default: m.StaffWellnessPage,
+  }))
+);
+const PatientEducationPage = lazy(() =>
+  import('./pages/PatientEducationPage').then((m) => ({
+    default: m.PatientEducationPage,
+  }))
+);
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -560,6 +570,10 @@ const ClinicPortal: React.FC = () => {
         return <StaffSchedulingPage />;
       case 'staffPerformance':
         return <StaffPerformancePage />;
+      case 'staffWellness':
+        return <StaffWellnessPage />;
+      case 'patientEducation':
+        return <PatientEducationPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:

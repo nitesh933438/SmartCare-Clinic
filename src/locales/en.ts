@@ -60,6 +60,9 @@ export const en = {
     staffCredentials: 'Staff Credentials & Licenses',
     staffScheduling: 'Staff Scheduling & Duty Roster',
     staffPerformance: 'Staff Performance & Appraisals',
+    staffWellness: 'Staff Wellness & Safety',
+    patientEducation: 'Patient Education & Preventive Care',
+    financialAssistance: 'Financial Assistance & Payment Support',
     auditLogs: 'Audit Logs',
     settings: 'Settings',
   },
@@ -484,6 +487,44 @@ export const en = {
     clinicDefinedTargetLabel: 'Clinic-Defined Target',
     accountantRestrictedBanner:
       'Financial & Governance Summary View: Aggregated indicator metrics and operational reports are visible. Clinical audit findings and patient details are restricted.',
+  },
+
+  patientEducation: {
+    title: 'Patient Education, Health Awareness & Preventive Care',
+    subtitle:
+      'Doctor-approved bilingual patient guides, clinic preventive care campaigns, safe consultation sharing, and consent-aware preventive reminders',
+    disclaimerBanner:
+      'General health awareness only — requires Doctor clinical review before publication. Never publishes unreviewed AI medical content or performs automated clinical diagnosis, prescribing, or scheduling.',
+    overviewTab: 'Overview & Analytics',
+    libraryTab: 'Content Library & Review',
+    programmesTab: 'Preventive Programmes',
+    sharingRemindersTab: 'Sharing & Consent Reminders',
+    feedbackTab: 'Feedback & Accessibility',
+    newGuideBtn: 'New Education Draft',
+    newProgrammeBtn: 'New Preventive Programme',
+    shareGuideBtn: 'Share Guide with Patient',
+    sendReminderBtn: 'Send Consent-Aware Reminder',
+    exportCsvBtn: 'Export Aggregate CSV (Zero PII)',
+    portalTabLabel: 'Health Education & Preventive Care',
+  },
+
+  financialAssistance: {
+    title: 'Patient Financial Assistance, Subsidy & Payment Support',
+    subtitle:
+      'Human-controlled financial subsidy programmes, patient assistance reviews, separation of duties, billing subsidy adjustments, and structured payment support plans.',
+    disclaimerBanner:
+      'Human-controlled approvals only — requires authorized Accountant or Admin review with mandatory separation of duties. Submissions cannot self-approve. No unverified or automated AI financial decisions.',
+    overviewTab: 'Overview & Analytics',
+    programmesTab: 'Assistance Programmes',
+    applicationsTab: 'Applications & Reviews',
+    paymentSupportTab: 'Payment Support & Plans',
+    reportsTab: 'Reports & Audit Log',
+    newProgrammeBtn: 'New Assistance Programme',
+    newApplicationBtn: 'New Assistance Application',
+    newPaymentSupportBtn: 'Request Payment Support',
+    applySubsidyBtn: 'Apply Subsidy to Invoice',
+    exportCsvBtn: 'Export Aggregate CSV (Zero PII)',
+    portalTabLabel: 'Financial Assistance & Payment Support',
   },
 };
 

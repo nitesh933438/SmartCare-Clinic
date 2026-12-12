@@ -4200,6 +4200,572 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
 
       await assertFails(deleteDoc(doc(receptionist, 'patientGuardians', 'guard_pat-1_1')));
     });
+
+    it('Phase 88: enforces voluntary wellness ownership, split-collection OH confidentiality, exposure escalation, and finalized inspection immutability', async () => {
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const receptionist = staffCtx();
+      const pharmacist = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+      const accountant = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+
+      // Authorize Doctor as Occupational Health Professional & Pharmacist as Branch Safety Officer via Admin
+      await assertSucceeds(
+        updateDoc(doc(admin, 'users', TEST_USERS.doctor.uid), {
+          occupationalHealthAuthorized: true,
+          safetyOfficerAuthorized: true,
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(admin, 'users', TEST_USERS.pharmacist.uid), {
+          safetyOfficerAuthorized: true,
+        })
+      );
+
+      // 1. Voluntary wellness participation: strictly owner-only (Admin cannot read staff voluntary check-ins)
+      const partDoc = {
+        id: 'chk_part_88_1',
+        programId: 'optional-checkin',
+        programCode: 'CHK-VOLUNTARY',
+        programTitle: 'Optional Daily Wellbeing Check-In',
+        staffUid: TEST_USERS.receptionist.uid,
+        staffName: 'Anita Desk',
+        staffRole: 'Receptionist',
+        branchId: 'branch-main',
+        department: 'Front Desk',
+        recordType: 'Optional Check-In',
+        participating: true,
+        energyBand: 'Balanced',
+        workloadFeel: 'Manageable',
+        restedBeforeShift: true,
+        checkedInDate: '2026-12-12',
+        createdAt: '2026-12-12T08:00:00Z',
+        updatedAt: '2026-12-12T08:00:00Z',
+      };
+      await assertSucceeds(setDoc(doc(receptionist, 'staffWellnessParticipations', 'chk_part_88_1'), partDoc));
+      await assertSucceeds(getDoc(doc(receptionist, 'staffWellnessParticipations', 'chk_part_88_1')));
+      await assertFails(getDoc(doc(admin, 'staffWellnessParticipations', 'chk_part_88_1')));
+      await assertFails(getDoc(doc(doctor, 'staffWellnessParticipations', 'chk_part_88_1')));
+      await assertFails(getDoc(doc(pat1, 'staffWellnessParticipations', 'chk_part_88_1')));
+
+      // 2. Split-collection OH governance
+      const ohAdminDoc = {
+        id: 'ohr_88_1',
+        recordCode: 'OHR-2026-8801',
+        staffId: 'stf-rec-1',
+        staffUid: TEST_USERS.receptionist.uid,
+        staffName: 'Anita Desk',
+        staffRole: 'Receptionist',
+        department: 'Front Desk',
+        branchId: 'branch-main',
+        assessmentType: 'Post-Exposure Review',
+        assessmentStatus: 'Scheduled',
+        fitnessForDutyStatus: 'Pending OH Review',
+        workRestrictionStatus: 'None',
+        documentVerificationStatus: 'Unverified',
+        humanApprovalNotice: 'Human Professional Decision Notice',
+        lockVersion: 1,
+        history: [],
+        createdByUid: TEST_USERS.admin.uid,
+        createdByName: 'Admin',
+        createdAt: '2026-12-12T08:00:00Z',
+        updatedAt: '2026-12-12T08:00:00Z',
+      };
+      await assertSucceeds(setDoc(doc(admin, 'occupationalHealthRecords', 'ohr_88_1'), ohAdminDoc));
+      // Admin CANNOT approve fitness status on administrative OH record
+      await assertFails(
+        updateDoc(doc(admin, 'occupationalHealthRecords', 'ohr_88_1'), {
+          fitnessForDutyStatus: 'Fit for Duty',
+          approvedByOhUid: TEST_USERS.admin.uid,
+        })
+      );
+      // Ordinary Receptionist/Accountant/Pharmacist denied OH confidential collection
+      const ohConfDoc = {
+        id: 'ohr_88_1',
+        ohRecordId: 'ohr_88_1',
+        recordCode: 'OHR-2026-8801',
+        staffUid: TEST_USERS.receptionist.uid,
+        branchId: 'branch-main',
+        confidentialAssessmentSummary: 'Authorized OH post-exposure review scheduled per clinic protocol.',
+        restrictedProtocolGuidance: 'Complete day-14 clinic OH follow-up.',
+        supportingDocumentRef: 'private/occupational-health/branch-main/oh-8801.pdf',
+        enteredByOhUid: TEST_USERS.doctor.uid,
+        enteredByOhName: TEST_USERS.doctor.name,
+        verifiedByOhUid: TEST_USERS.doctor.uid,
+        verifiedByOhName: TEST_USERS.doctor.name,
+        verifiedAt: '2026-12-12T09:00:00Z',
+        updatedAt: '2026-12-12T09:00:00Z',
+      };
+      await assertFails(setDoc(doc(admin, 'occupationalHealthConfidential', 'ohr_88_1'), ohConfDoc));
+      await assertFails(setDoc(doc(pharmacist, 'occupationalHealthConfidential', 'ohr_88_1'), ohConfDoc));
+      // Public URLs in supportingDocumentRef denied even for OH Doctor
+      await assertFails(
+        setDoc(doc(doctor, 'occupationalHealthConfidential', 'ohr_88_badref'), {
+          ...ohConfDoc,
+          id: 'ohr_88_badref',
+          supportingDocumentRef: 'https://public.example.com/leak.pdf',
+        })
+      );
+      // OH-authorized Doctor creates & reads confidential OH doc; Admin/HR strictly denied read!
+      await assertSucceeds(setDoc(doc(doctor, 'occupationalHealthConfidential', 'ohr_88_1'), ohConfDoc));
+      await assertSucceeds(getDoc(doc(doctor, 'occupationalHealthConfidential', 'ohr_88_1')));
+      await assertFails(getDoc(doc(admin, 'occupationalHealthConfidential', 'ohr_88_1')));
+      await assertFails(getDoc(doc(receptionist, 'occupationalHealthConfidential', 'ohr_88_1')));
+      await assertFails(getDoc(doc(accountant, 'occupationalHealthConfidential', 'ohr_88_1')));
+
+      // 3. Workplace Safety Inspection finalization immutability
+      const inspDoc = {
+        id: 'insp_88_1',
+        inspectionCode: 'INSP-2026-8801',
+        title: 'Pharmacy Safety Walk',
+        areaType: 'Pharmacy',
+        branchId: 'branch-main',
+        department: 'Pharmacy',
+        scheduledDate: '2026-12-12',
+        dueDate: '2026-12-14',
+        inspectorUid: TEST_USERS.pharmacist.uid,
+        inspectorName: 'Vikram Pharma',
+        inspectorRole: 'Pharmacist',
+        status: 'Scheduled',
+        overallRiskLevel: 'Low',
+        checklistItems: [],
+        linkedTaskIds: [],
+        nonCertificationNotice: 'Operational notice',
+        isFinalized: false,
+        lockVersion: 1,
+        history: [],
+        createdByUid: TEST_USERS.admin.uid,
+        createdByName: 'Admin',
+        createdAt: '2026-12-12T08:00:00Z',
+        updatedAt: '2026-12-12T08:00:00Z',
+      };
+      await assertSucceeds(setDoc(doc(admin, 'workplaceSafetyInspections', 'insp_88_1'), inspDoc));
+      await assertSucceeds(
+        updateDoc(doc(admin, 'workplaceSafetyInspections', 'insp_88_1'), {
+          status: 'Verified & Closed',
+          isFinalized: true,
+          verifiedByUid: TEST_USERS.admin.uid,
+          verifiedAt: '2026-12-12T10:00:00Z',
+          lockVersion: 2,
+          updatedAt: '2026-12-12T10:00:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(admin, 'workplaceSafetyInspections', 'insp_88_1'), {
+          findingsSummary: 'Post-finalization edit attempt',
+        })
+      );
+
+      // 4. Delete denied on all Phase 88 collections
+      await assertFails(deleteDoc(doc(admin, 'staffWellnessParticipations', 'chk_part_88_1')));
+      await assertFails(deleteDoc(doc(admin, 'occupationalHealthRecords', 'ohr_88_1')));
+      await assertFails(deleteDoc(doc(doctor, 'occupationalHealthConfidential', 'ohr_88_1')));
+      await assertFails(deleteDoc(doc(admin, 'workplaceSafetyInspections', 'insp_88_1')));
+    });
+
+    it('Phase 89: enforces Doctor approval before portal publication, Pharmacist/Receptionist category limits, patient ownership isolation, and zero deletes', async () => {
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const receptionist = staffCtx();
+      const pharmacist = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+      const accountant = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      // 1. patientEducationResources creation & approval rules
+      const medDraft = {
+        id: 'edu_89_med',
+        resourceCode: 'EDU-2026-8901',
+        contentType: 'Patient-Friendly Instruction',
+        category: 'Medicine Safety Education',
+        topics: ['Storage'],
+        titleEn: 'Medicine Storage Safety',
+        titleHi: 'दवा भंडारण सुरक्षा',
+        summaryEn: 'Safe storage instructions.',
+        summaryHi: 'सुरक्षित भंडारण निर्देश।',
+        contentEn: 'Store away from heat and moisture.',
+        contentHi: 'गर्मी और नमी से दूर रखें।',
+        branchId: 'branch-main',
+        status: 'Draft',
+        versionNumber: 1,
+        versions: [],
+        effectiveDate: '2026-12-12',
+        reviewDueDate: '2027-06-12',
+        authorUid: TEST_USERS.pharmacist.uid,
+        authorName: 'Vikram Pharma',
+        authorRole: 'Pharmacist',
+        doctorApproved: false,
+        aiContentReviewedNotice: 'No unreviewed AI medical content.',
+        nonClinicalDisclaimer: 'General health awareness only.',
+        lockVersion: 1,
+        auditHistory: [],
+        createdAt: '2026-12-12T08:00:00Z',
+        updatedAt: '2026-12-12T08:00:00Z',
+      };
+
+      // Accountant and Receptionist cannot create drafts; Pharmacist cannot create non-Medicine drafts
+      await assertFails(setDoc(doc(accountant, 'patientEducationResources', 'edu_89_acct'), { ...medDraft, id: 'edu_89_acct', authorUid: TEST_USERS.accountant.uid }));
+      await assertFails(setDoc(doc(receptionist, 'patientEducationResources', 'edu_89_rec'), { ...medDraft, id: 'edu_89_rec', authorUid: TEST_USERS.receptionist.uid }));
+      await assertFails(setDoc(doc(pharmacist, 'patientEducationResources', 'edu_89_wrongcat'), { ...medDraft, id: 'edu_89_wrongcat', category: 'Preventive Health' }));
+
+      // Pharmacist creates Medicine Safety draft -> Patient cannot read Draft
+      await assertSucceeds(setDoc(doc(pharmacist, 'patientEducationResources', 'edu_89_med'), medDraft));
+      await assertFails(getDoc(doc(pat1, 'patientEducationResources', 'edu_89_med')));
+      await assertFails(getDoc(doc(accountant, 'patientEducationResources', 'edu_89_med')));
+
+      // Non-Doctor (Admin & Pharmacist) cannot approve or publish unapproved content
+      await assertFails(
+        updateDoc(doc(pharmacist, 'patientEducationResources', 'edu_89_med'), {
+          status: 'Published',
+          doctorApproved: true,
+          approvedByDoctorUid: TEST_USERS.pharmacist.uid,
+        })
+      );
+      await assertFails(
+        updateDoc(doc(admin, 'patientEducationResources', 'edu_89_med'), {
+          status: 'Published',
+          doctorApproved: true,
+          approvedByDoctorUid: TEST_USERS.admin.uid,
+        })
+      );
+
+      // Doctor approves & publishes -> Patient 1 can now read
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'patientEducationResources', 'edu_89_med'), {
+          status: 'Published',
+          doctorApproved: true,
+          approvedByDoctorUid: TEST_USERS.doctor.uid,
+          approvedByDoctorName: TEST_USERS.doctor.name,
+          approvedAt: '2026-12-12T09:00:00Z',
+          publishedByUid: TEST_USERS.doctor.uid,
+          publishedByName: TEST_USERS.doctor.name,
+          publishedAt: '2026-12-12T09:00:00Z',
+          updatedAt: '2026-12-12T09:00:00Z',
+        })
+      );
+      await assertSucceeds(getDoc(doc(pat1, 'patientEducationResources', 'edu_89_med')));
+
+      // 2. patientEducationShares category limits & ownership isolation
+      const baseShare = {
+        id: 'edushare_89_1',
+        shareCode: 'EDS-2026-8901',
+        resourceId: 'edu_89_med',
+        resourceCode: 'EDU-2026-8901',
+        resourceCategory: 'Medicine Safety Education',
+        resourceTitleEn: 'Medicine Storage Safety',
+        resourceTitleHi: 'दवा भंडारण सुरक्षा',
+        resourceVersion: 1,
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientUid: TEST_USERS.patient1.uid,
+        patientName: TEST_USERS.patient1.name,
+        branchId: 'branch-main',
+        sharedFromContext: 'PatientProfile',
+        sharedByUid: TEST_USERS.pharmacist.uid,
+        sharedByName: 'Vikram Pharma',
+        sharedByRole: 'Pharmacist',
+        sharedAt: '2026-12-12T09:10:00Z',
+        status: 'Active',
+        consentChecked: true,
+        nonDiagnosticNotice: 'General preventive notice.',
+        history: [],
+        createdAt: '2026-12-12T09:10:00Z',
+        updatedAt: '2026-12-12T09:10:00Z',
+      };
+
+      // Receptionist cannot share Medicine Safety Education
+      await assertFails(
+        setDoc(doc(receptionist, 'patientEducationShares', 'edushare_89_rec_fail'), {
+          ...baseShare,
+          id: 'edushare_89_rec_fail',
+          sharedByUid: TEST_USERS.receptionist.uid,
+          sharedByRole: 'Receptionist',
+        })
+      );
+      await assertSucceeds(setDoc(doc(pharmacist, 'patientEducationShares', 'edushare_89_1'), baseShare));
+
+      // Patient 1 reads & acknowledges own share; Patient 2 denied
+      await assertSucceeds(getDoc(doc(pat1, 'patientEducationShares', 'edushare_89_1')));
+      await assertFails(getDoc(doc(pat2, 'patientEducationShares', 'edushare_89_1')));
+      await assertSucceeds(
+        updateDoc(doc(pat1, 'patientEducationShares', 'edushare_89_1'), {
+          status: 'Acknowledged',
+          acknowledgedAt: '2026-12-12T09:15:00Z',
+          acknowledgedByUid: TEST_USERS.patient1.uid,
+          history: [],
+          updatedAt: '2026-12-12T09:15:00Z',
+        })
+      );
+
+      // 3. Bookmarks & non-clinical feedback strictly patient-owned
+      const bmkDoc = {
+        id: 'edubmk_89_1',
+        patientUid: TEST_USERS.patient1.uid,
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        resourceId: 'edu_89_med',
+        resourceCode: 'EDU-2026-8901',
+        bookmarked: true,
+        viewCount: 1,
+        lastViewedAt: '2026-12-12T09:20:00Z',
+        updatedAt: '2026-12-12T09:20:00Z',
+      };
+      await assertSucceeds(setDoc(doc(pat1, 'patientEducationBookmarks', 'edubmk_89_1'), bmkDoc));
+      await assertFails(getDoc(doc(pat2, 'patientEducationBookmarks', 'edubmk_89_1')));
+      await assertFails(getDoc(doc(accountant, 'patientEducationBookmarks', 'edubmk_89_1')));
+
+      const fbDoc = {
+        id: 'edufb_89_1',
+        patientUid: TEST_USERS.patient1.uid,
+        patientId: TEST_USERS.patient1.patientDocId,
+        resourceId: 'edu_89_med',
+        resourceCode: 'EDU-2026-8901',
+        branchId: 'branch-main',
+        helpful: true,
+        languageUnderstandable: true,
+        accessible: true,
+        acknowledged: true,
+        preferredLanguage: 'en',
+        submittedAt: '2026-12-12T09:25:00Z',
+        updatedAt: '2026-12-12T09:25:00Z',
+      };
+      await assertSucceeds(setDoc(doc(pat1, 'patientEducationFeedback', 'edufb_89_1'), fbDoc));
+      await assertFails(getDoc(doc(pat2, 'patientEducationFeedback', 'edufb_89_1')));
+      await assertFails(getDoc(doc(accountant, 'patientEducationFeedback', 'edufb_89_1')));
+
+      // 4. Preventive programmes, voluntary participation, and reminders
+      const progDoc = {
+        id: 'prv_89_1',
+        programCode: 'PRV-2026-8901',
+        titleEn: 'Seasonal Hygiene Awareness',
+        titleHi: 'मौसमी स्वच्छता जागरूकता',
+        category: 'Hygiene & Sanitation',
+        descriptionEn: 'General hygiene awareness programme.',
+        descriptionHi: 'सामान्य स्वच्छता जागरूकता कार्यक्रम।',
+        eligibilitySummary: 'Open voluntarily to all clinic visitors.',
+        startDate: '2026-12-12',
+        endDate: '2027-03-12',
+        branchId: 'branch-main',
+        status: 'Draft',
+        linkedResourceIds: ['edu_89_med'],
+        voluntaryNotice: 'Voluntary only.',
+        noAutoClinicalScheduleNotice: 'Manual booking only.',
+        createdByUid: TEST_USERS.admin.uid,
+        createdByName: 'Admin',
+        createdByRole: 'Admin',
+        lockVersion: 1,
+        auditHistory: [],
+        createdAt: '2026-12-12T08:30:00Z',
+        updatedAt: '2026-12-12T08:30:00Z',
+      };
+      await assertSucceeds(setDoc(doc(admin, 'preventiveCareProgrammes', 'prv_89_1'), progDoc));
+      // Cannot activate without Doctor approval
+      await assertFails(updateDoc(doc(admin, 'preventiveCareProgrammes', 'prv_89_1'), { status: 'Active' }));
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'preventiveCareProgrammes', 'prv_89_1'), {
+          status: 'Active',
+          approvedByDoctorUid: TEST_USERS.doctor.uid,
+          approvedByDoctorName: TEST_USERS.doctor.name,
+          approvedAt: '2026-12-12T09:30:00Z',
+        })
+      );
+
+      const partDoc = {
+        id: 'pcp_89_1',
+        programmeId: 'prv_89_1',
+        programCode: 'PRV-2026-8901',
+        patientUid: TEST_USERS.patient1.uid,
+        patientId: TEST_USERS.patient1.patientDocId,
+        branchId: 'branch-main',
+        status: 'Participating',
+        optedInAt: '2026-12-12T09:35:00Z',
+        updatedAt: '2026-12-12T09:35:00Z',
+      };
+      await assertSucceeds(setDoc(doc(pat1, 'preventiveCareParticipations', 'pcp_89_1'), partDoc));
+      await assertFails(getDoc(doc(pat2, 'preventiveCareParticipations', 'pcp_89_1')));
+
+      const remDoc = {
+        id: 'prm_89_1',
+        reminderCode: 'PRM-2026-8901',
+        dedupKey: 'prevrem__p1__prv_89_1__2026-12-12',
+        patientUid: TEST_USERS.patient1.uid,
+        patientId: TEST_USERS.patient1.patientDocId,
+        branchId: 'branch-main',
+        programmeId: 'prv_89_1',
+        title: 'Seasonal Hygiene Awareness',
+        message: 'Check the general hygiene guide in your portal.',
+        channel: 'In-App Portal',
+        consentPurpose: 'general_clinic_announcements',
+        consentStatusAtSend: 'Granted',
+        preferenceAllowed: true,
+        deliveryStatus: 'In-App Created',
+        educationalNotice: 'General preventive awareness notice.',
+        approvedByDoctorUid: TEST_USERS.doctor.uid,
+        approvedByDoctorName: TEST_USERS.doctor.name,
+        createdByUid: TEST_USERS.doctor.uid,
+        createdByName: TEST_USERS.doctor.name,
+        createdByRole: 'Doctor',
+        scheduledDate: '2026-12-12',
+        createdAt: '2026-12-12T09:40:00Z',
+        updatedAt: '2026-12-12T09:40:00Z',
+      };
+      await assertSucceeds(setDoc(doc(doctor, 'preventiveCareReminders', 'prm_89_1'), remDoc));
+      await assertSucceeds(getDoc(doc(pat1, 'preventiveCareReminders', 'prm_89_1')));
+      await assertFails(getDoc(doc(pat2, 'preventiveCareReminders', 'prm_89_1')));
+      await assertFails(getDoc(doc(accountant, 'preventiveCareReminders', 'prm_89_1')));
+
+      // 5. Delete denied on all 7 Phase 89 collections
+      await assertFails(deleteDoc(doc(admin, 'patientEducationResources', 'edu_89_med')));
+      await assertFails(deleteDoc(doc(admin, 'patientEducationShares', 'edushare_89_1')));
+      await assertFails(deleteDoc(doc(admin, 'patientEducationBookmarks', 'edubmk_89_1')));
+      await assertFails(deleteDoc(doc(admin, 'patientEducationFeedback', 'edufb_89_1')));
+      await assertFails(deleteDoc(doc(admin, 'preventiveCareProgrammes', 'prv_89_1')));
+      await assertFails(deleteDoc(doc(admin, 'preventiveCareParticipations', 'pcp_89_1')));
+      await assertFails(deleteDoc(doc(admin, 'preventiveCareReminders', 'prm_89_1')));
+    });
+
+    it('Phase 90: Financial Assistance, Subsidy & Payment Support security rules', async () => {
+      // 1. Programme creation and policy updates
+      const progDoc = {
+        id: 'fap_90_1',
+        code: 'FAP-2026-0001',
+        name: 'Senior Citizen Care Subsidy',
+        category: 'Senior Citizen Care',
+        status: 'Active',
+        maxAssistanceLimitPaise: 500000,
+        totalBudgetPaise: 50000000,
+        secondLevelApprovalThresholdPaise: 1000000,
+        createdByUid: 'usr_admin',
+        branchId: 'main-branch',
+        updatedAt: '2026-12-12T10:00:00Z',
+      };
+      await assertSucceeds(setDoc(doc(admin, 'financialAssistancePrograms', 'fap_90_1'), progDoc));
+      await assertFails(setDoc(doc(doctor, 'financialAssistancePrograms', 'fap_90_doc'), progDoc));
+      await assertSucceeds(getDoc(doc(pat1, 'financialAssistancePrograms', 'fap_90_1')));
+
+      // 2. Application creation & separation of duties
+      const appDoc = {
+        id: 'faa_90_1',
+        applicationNumber: 'FAA-2026-0001',
+        patientId: 'pat_01',
+        patientUid: 'pat_user_1',
+        programId: 'fap_90_1',
+        branchId: 'main-branch',
+        category: 'Senior Citizen Care',
+        requestedAmountPaise: 250000,
+        status: 'Submitted',
+        submittedByUid: 'pat_user_1',
+        approvedAmountPaise: 0,
+        remainingApprovedAmountPaise: 0,
+        utilizedAmountPaise: 0,
+        requiresSecondApproval: false,
+        updatedAt: '2026-12-12T10:05:00Z',
+      };
+      await assertSucceeds(setDoc(doc(pat1, 'financialAssistanceApplications', 'faa_90_1'), appDoc));
+      await assertSucceeds(getDoc(doc(pat1, 'financialAssistanceApplications', 'faa_90_1')));
+      await assertFails(getDoc(doc(pat2, 'financialAssistanceApplications', 'faa_90_1')));
+
+      // Submitter cannot approve their own application
+      const selfApproveDoc = {
+        ...appDoc,
+        status: 'Approved',
+        submittedByUid: 'usr_accountant',
+      };
+      await assertSucceeds(setDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_acc'), selfApproveDoc));
+      await assertFails(updateDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_acc'), {
+        status: 'Approved',
+        approvedAmountPaise: 200000,
+      }));
+
+      // Authorized accountant can approve an application submitted by another user
+      await assertSucceeds(updateDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_1'), {
+        status: 'Approved',
+        approvedAmountPaise: 250000,
+        remainingApprovedAmountPaise: 250000,
+      }));
+
+      // 3. Payment support record
+      const psDoc = {
+        id: 'psr_90_1',
+        supportCode: 'PSR-2026-0001',
+        patientId: 'pat_01',
+        patientUid: 'pat_user_1',
+        invoiceId: 'inv_01',
+        branchId: 'main-branch',
+        supportType: 'Partial Payment Plan',
+        status: 'Requested',
+        requestedByUid: 'usr_receptionist',
+        subsidizedPayablePaise: 100000,
+        downPaymentPaise: 20000,
+        remainingBalancePaise: 80000,
+        updatedAt: '2026-12-12T10:10:00Z',
+      };
+      await assertSucceeds(setDoc(doc(receptionist, 'paymentSupportRecords', 'psr_90_1'), psDoc));
+      await assertSucceeds(getDoc(doc(pat1, 'paymentSupportRecords', 'psr_90_1')));
+      await assertFails(getDoc(doc(pat2, 'paymentSupportRecords', 'psr_90_1')));
+      await assertSucceeds(updateDoc(doc(accountant, 'paymentSupportRecords', 'psr_90_1'), {
+        status: 'Active',
+      }));
+
+      // 4. Audit entries
+      const auditDoc = {
+        id: 'fa_aud_1',
+        timestamp: '2026-12-12T10:15:00Z',
+        action: 'Application Approved',
+        actorUid: 'usr_accountant',
+        actorName: 'Clinic Accountant',
+        actorRole: 'Accountant',
+      };
+      await assertSucceeds(setDoc(doc(accountant, 'financialAssistanceAudits', 'fa_aud_1'), auditDoc));
+      await assertSucceeds(getDoc(doc(accountant, 'financialAssistanceAudits', 'fa_aud_1')));
+      await assertFails(updateDoc(doc(accountant, 'financialAssistanceAudits', 'fa_aud_1'), { action: 'Tampered' }));
+
+      // 5. Deletion denied on all Phase 90 collections
+      await assertFails(deleteDoc(doc(admin, 'financialAssistancePrograms', 'fap_90_1')));
+      await assertFails(deleteDoc(doc(admin, 'financialAssistanceApplications', 'faa_90_1')));
+      await assertFails(deleteDoc(doc(admin, 'paymentSupportRecords', 'psr_90_1')));
+      await assertFails(deleteDoc(doc(admin, 'financialAssistanceAudits', 'fa_aud_1')));
+    });
   });
 });
 

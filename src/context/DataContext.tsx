@@ -560,6 +560,56 @@ import {
   StaffRecognitionSupportRecord,
   StaffRecognitionSupportType,
   StaffPerformanceDashboardSummary,
+  WellnessProgramCategory,
+  WellnessProgramStatus,
+  WellnessEnergyBand,
+  WellnessWorkloadFeel,
+  StaffWellnessProgramRecord,
+  StaffWellnessParticipationRecord,
+  OccupationalHealthAssessmentType,
+  OccupationalHealthAssessmentStatus,
+  OccupationalFitnessStatus,
+  OccupationalWorkRestrictionType,
+  OccupationalDocumentVerificationStatus,
+  OccupationalHealthRecord,
+  OccupationalHealthConfidentialRecord,
+  WorkplaceExposureCategory,
+  WorkplaceExposureFollowUpStatus,
+  WorkplaceExposureIncidentRecord,
+  SafetyInspectionAreaType,
+  SafetyInspectionChecklistItem,
+  SafetyInspectionRiskLevel,
+  WorkplaceSafetyInspectionRecord,
+  WorkloadFatiguePolicyConfig,
+  StaffWorkloadAwarenessSummary,
+  WellnessSupportRequestCategory,
+  StaffWellnessSupportRequestRecord,
+  StaffWellnessDashboardSummary,
+  EducationContentType,
+  EducationContentCategory,
+  PatientEducationResourceRecord,
+  PatientEducationShareContext,
+  PatientEducationShareRecord,
+  PatientEducationBookmarkRecord,
+  PatientEducationFeedbackRecord,
+  PreventiveProgrammeCategory,
+  PreventiveProgrammeStatus,
+  PreventiveCareProgrammeRecord,
+  PreventiveCareParticipationRecord,
+  PreventiveCareReminderRecord,
+  PatientEducationPortalResourceView,
+  PatientEducationAnalyticsSummary,
+  FinancialAssistanceProgramRecord,
+  FinancialAssistanceApplicationRecord,
+  PaymentSupportRecord,
+  FinancialAssistanceAnalyticsSummary,
+  AssistanceCategory,
+  AssistanceProgramStatus,
+  AssistanceApplicationStatus,
+  PaymentSupportType,
+  PaymentSupportStatus,
+  AssistanceDocumentRef,
+  AssistanceChecklistItem,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -739,6 +789,24 @@ import {
   INITIAL_STAFF_APPRAISALS,
   INITIAL_STAFF_DEVELOPMENT_GOALS,
   INITIAL_STAFF_RECOGNITION_SUPPORT,
+  INITIAL_WELLNESS_PROGRAMS,
+  INITIAL_WELLNESS_PARTICIPATIONS,
+  INITIAL_OCCUPATIONAL_HEALTH_RECORDS,
+  INITIAL_OCCUPATIONAL_HEALTH_CONFIDENTIAL,
+  INITIAL_WORKPLACE_EXPOSURE_INCIDENTS,
+  INITIAL_WORKPLACE_SAFETY_INSPECTIONS,
+  INITIAL_WORKLOAD_FATIGUE_POLICY,
+  INITIAL_WELLNESS_SUPPORT_REQUESTS,
+  INITIAL_PATIENT_EDUCATION_RESOURCES,
+  INITIAL_PATIENT_EDUCATION_SHARES,
+  INITIAL_PATIENT_EDUCATION_BOOKMARKS,
+  INITIAL_PATIENT_EDUCATION_FEEDBACK,
+  INITIAL_PREVENTIVE_CARE_PROGRAMMES,
+  INITIAL_PREVENTIVE_CARE_PARTICIPATIONS,
+  INITIAL_PREVENTIVE_CARE_REMINDERS,
+  INITIAL_FINANCIAL_ASSISTANCE_PROGRAMS,
+  INITIAL_FINANCIAL_ASSISTANCE_APPLICATIONS,
+  INITIAL_PAYMENT_SUPPORT_RECORDS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -819,6 +887,84 @@ import {
   exportStaffPerformanceCsv as exportStaffPerformanceCsvEngine,
   buildStaffPerformanceAlertNotifications,
 } from '../lib/staffPerformance';
+import {
+  StaffWellnessActorContext,
+  isSafetyOfficer,
+  isOccupationalHealthProfessional,
+  canViewConfidentialOccupationalHealth,
+  redactOccupationalHealthForViewer,
+  sanitizeExposureIncidentForViewer,
+  canViewWellnessSupportRequest,
+  computeAggregateWellnessStats,
+  createWellnessProgram as createWellnessProgramEngine,
+  participateOrWithdrawWellnessProgram as participateWellnessProgramEngine,
+  submitOptionalWellnessCheckIn as submitOptionalWellnessCheckInEngine,
+  createOccupationalHealthAdminRecord as createOhAdminRecordEngine,
+  recordOccupationalHealthClinicalAssessment as recordOhClinicalAssessmentEngine,
+  updateOccupationalHealthAdminAssignment as updateOhAdminAssignmentEngine,
+  reportWorkplaceExposureIncident as reportWorkplaceExposureEngine,
+  updateExposureIncidentWorkflow as updateExposureWorkflowEngine,
+  scheduleWorkplaceSafetyInspection as scheduleSafetyInspectionEngine,
+  recordSafetyInspectionFindings as recordInspectionFindingsEngine,
+  verifyAndCloseSafetyInspection as verifySafetyInspectionEngine,
+  updateWorkloadFatiguePolicy as updateWorkloadPolicyEngine,
+  computeWorkloadFatigueAwareness as computeWorkloadAwarenessEngine,
+  submitWellnessSupportRequest as submitWellnessSupportEngine,
+  assignOrFollowUpSupportRequest as assignWellnessSupportEngine,
+  acknowledgeOrCloseSupportRequest as ackOrCloseWellnessSupportEngine,
+  buildStaffWellnessAlertCandidates,
+  exportOperationalSafetyCsv as exportOperationalSafetyCsvEngine,
+  buildStaffWellnessDashboardSummary as buildWellnessDashboardSummaryEngine,
+} from '../lib/staffWellness';
+import {
+  PatientEducationActor,
+  canAccessPatientEducationModule,
+  canExportEducationAnalytics,
+  filterEducationResourcesForStaff,
+  filterPublishedEducationForPatient,
+  getEducationReviewDueState,
+  createEducationDraft as createEducationDraftEngine,
+  editEducationDraft as editEducationDraftEngine,
+  submitEducationForReview as submitEducationReviewEngine,
+  doctorApproveEducation as doctorApproveEducationEngine,
+  requestEducationRevision as requestEducationRevisionEngine,
+  publishEducation as publishEducationEngine,
+  archiveOrWithdrawEducation as archiveEducationEngine,
+  startEducationNewVersion as startEducationNewVersionEngine,
+  shareEducationWithPatient as shareEducationWithPatientEngine,
+  acknowledgeEducationShare as acknowledgeEducationShareEngine,
+  revokeEducationShare as revokeEducationShareEngine,
+  upsertEducationBookmarkOrView as upsertEducationBookmarkEngine,
+  submitPatientEducationFeedback as submitEducationFeedbackEngine,
+  createPreventiveProgramme as createPreventiveProgrammeEngine,
+  transitionPreventiveProgrammeStatus as transitionPreventiveProgrammeEngine,
+  setPatientProgrammeParticipation as setProgrammeParticipationEngine,
+  createConsentAwarePreventiveReminder as createPreventiveReminderEngine,
+  computePatientEducationAnalytics as computePatientEducationAnalyticsEngine,
+  buildPatientEducationCsvContent as buildPatientEducationCsvEngine,
+} from '../lib/patientEducation';
+import {
+  createFinancialAssistanceProgram as createProgramEngine,
+  updateFinancialAssistanceProgram as updateProgramEngine,
+  setFinancialAssistanceProgramStatus as setProgramStatusEngine,
+  createFinancialAssistanceApplication as createApplicationEngine,
+  assignApplicationReviewer as assignReviewerEngine,
+  requestMoreApplicationInfo as requestMoreInfoEngine,
+  submitAdditionalApplicationInfo as submitAdditionalInfoEngine,
+  recordApplicationDecision as recordDecisionEngine,
+  calculateInvoiceSubsidyAdjustment as calculateSubsidyEngine,
+  applyAssistanceSubsidyToInvoice as applySubsidyEngine,
+  createPaymentSupportPlan as createPaymentSupportEngine,
+  approvePaymentSupportPlan as approvePaymentSupportEngine,
+  recordInstallmentPayment as recordInstallmentEngine,
+  computeFinancialAssistanceAnalytics as computeAnalyticsEngine,
+  exportFinancialAssistanceSanitizedCsv as exportSanitizedCsvEngine,
+  CreateProgramInput,
+  CreateApplicationInput,
+  ApplicationDecisionInput,
+  CreatePaymentSupportInput,
+  AssistanceActorContext,
+} from '../lib/financialAssistance';
 import {
   cloneDefaultRolePermissions,
   normalizeRolePermissions,
@@ -1242,6 +1388,44 @@ import {
   saveStaffDevelopmentGoalInFirestore,
   fetchStaffRecognitionSupportFromFirestore,
   saveStaffRecognitionSupportInFirestore,
+  updateStaffSafetyOfficerAuthorization,
+  updateStaffOccupationalHealthAuthorization,
+  fetchStaffWellnessProgramsFromFirestore,
+  saveStaffWellnessProgramInFirestore,
+  fetchStaffWellnessParticipationsFromFirestore,
+  saveStaffWellnessParticipationInFirestore,
+  fetchOccupationalHealthRecordsFromFirestore,
+  saveOccupationalHealthRecordInFirestore,
+  fetchOccupationalHealthConfidentialFromFirestore,
+  saveOccupationalHealthConfidentialInFirestore,
+  fetchWorkplaceExposureIncidentsFromFirestore,
+  saveWorkplaceExposureIncidentInFirestore,
+  fetchWorkplaceSafetyInspectionsFromFirestore,
+  saveWorkplaceSafetyInspectionInFirestore,
+  fetchWorkloadFatiguePoliciesFromFirestore,
+  saveWorkloadFatiguePolicyInFirestore,
+  fetchStaffWellnessSupportRequestsFromFirestore,
+  saveStaffWellnessSupportRequestInFirestore,
+  fetchPatientEducationResourcesFromFirestore,
+  savePatientEducationResourceInFirestore,
+  fetchPatientEducationSharesFromFirestore,
+  savePatientEducationShareInFirestore,
+  fetchPatientEducationBookmarksFromFirestore,
+  savePatientEducationBookmarkInFirestore,
+  fetchPatientEducationFeedbackFromFirestore,
+  savePatientEducationFeedbackInFirestore,
+  fetchPreventiveCareProgrammesFromFirestore,
+  savePreventiveCareProgrammeInFirestore,
+  fetchPreventiveCareParticipationsFromFirestore,
+  savePreventiveCareParticipationInFirestore,
+  fetchPreventiveCareRemindersFromFirestore,
+  savePreventiveCareReminderInFirestore,
+  fetchFinancialAssistanceProgramsFromFirestore,
+  saveFinancialAssistanceProgramInFirestore,
+  fetchFinancialAssistanceApplicationsFromFirestore,
+  saveFinancialAssistanceApplicationInFirestore,
+  fetchPaymentSupportRecordsFromFirestore,
+  savePaymentSupportRecordInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -1762,6 +1946,8 @@ import {
   createStaffCredentialNotification,
   createStaffSchedulingNotification,
   createStaffPerformanceNotification,
+  createStaffWellnessNotification,
+  createPatientEducationNotification,
   createServiceQualityNotification,
   canUserViewNotification,
   createSafeNotification,
@@ -6817,6 +7003,326 @@ interface DataContextType {
   }) => Promise<string>;
   dispatchStaffPerformanceAlerts: (todayIso?: string) => Promise<number>;
   getStaffPerformanceDashboardSummary: (branchId?: string) => StaffPerformanceDashboardSummary;
+
+  // Phase 88: Staff Wellness, Occupational Health & Workplace Safety Management
+  wellnessPrograms: StaffWellnessProgramRecord[];
+  myWellnessParticipations: StaffWellnessParticipationRecord[];
+  wellnessAggregateStats: ReturnType<typeof computeAggregateWellnessStats>;
+  occupationalHealthRecords: OccupationalHealthRecord[];
+  occupationalHealthConfidential: OccupationalHealthConfidentialRecord[];
+  workplaceExposureIncidents: WorkplaceExposureIncidentRecord[];
+  workplaceSafetyInspections: WorkplaceSafetyInspectionRecord[];
+  workloadFatiguePolicy: WorkloadFatiguePolicyConfig;
+  staffWellnessSupportRequests: StaffWellnessSupportRequestRecord[];
+  createWellnessProgramRecord: (params: {
+    title: string;
+    category: WellnessProgramCategory;
+    description: string;
+    resourceGuidance: string;
+    internalKbDocRef?: string;
+    branchScopeIds?: string[];
+    department?: string;
+    scheduleLabel?: string;
+    initialStatus?: WellnessProgramStatus;
+  }) => Promise<StaffWellnessProgramRecord>;
+  respondToWellnessProgram: (params: {
+    programId: string;
+    action: 'enroll' | 'decline' | 'withdraw';
+  }) => Promise<StaffWellnessParticipationRecord>;
+  submitOptionalWellbeingCheckIn: (params: {
+    energyBand: WellnessEnergyBand;
+    workloadFeel: WellnessWorkloadFeel;
+    restedBeforeShift: boolean;
+    nonSensitiveNote?: string;
+  }) => Promise<StaffWellnessParticipationRecord>;
+  createOccupationalHealthTrackingRecord: (params: {
+    staffIdOrUid: string;
+    assessmentType: OccupationalHealthAssessmentType;
+    exposureIncidentId?: string;
+    assignedOhReviewerIdOrUid?: string;
+    followUpDueDate?: string;
+    privateDocumentKey?: string;
+    privateDocumentFileName?: string;
+    nonMedicalSummary?: string;
+  }) => Promise<OccupationalHealthRecord>;
+  assignOccupationalHealthReviewer: (params: {
+    ohRecordId: string;
+    reviewerIdOrUid: string;
+    followUpDueDate?: string;
+  }) => Promise<OccupationalHealthRecord>;
+  submitOccupationalHealthAssessment: (params: {
+    ohRecordId: string;
+    fitnessForDutyStatus: OccupationalFitnessStatus;
+    workRestrictionStatus: OccupationalWorkRestrictionType;
+    workRestrictionReviewDate?: string;
+    followUpDueDate?: string;
+    documentVerificationStatus: OccupationalDocumentVerificationStatus;
+    assessmentStatus: OccupationalHealthAssessmentStatus;
+    confidentialAssessmentSummary: string;
+    restrictedProtocolGuidance: string;
+    supportingDocumentRef?: string;
+    supportingDocumentFileName?: string;
+    approveDecision: boolean;
+  }) => Promise<{
+    adminRecord: OccupationalHealthRecord;
+    confidentialRecord: OccupationalHealthConfidentialRecord;
+  }>;
+  logConfidentialOhAccess: (ohRecordId: string, actionLabel: string) => Promise<void>;
+  reportWorkplaceExposure: (params: {
+    category: WorkplaceExposureCategory;
+    branchId: string;
+    department: string;
+    locationArea: string;
+    incidentDate: string;
+    incidentTime?: string;
+    confidentialReport: boolean;
+    affectedStaffIdOrUid?: string;
+    description: string;
+    immediateEscalation: boolean;
+    linkedSafetyIncidentId?: string;
+    linkedIpcIncidentId?: string;
+    linkedMaintenanceRequestId?: string;
+    createLinkedWorkflowTask?: boolean;
+  }) => Promise<WorkplaceExposureIncidentRecord>;
+  updateWorkplaceExposureFollowUp: (params: {
+    incidentId: string;
+    assignedReviewerIdOrUid?: string;
+    immediateEscalationStatus?: WorkplaceExposureIncidentRecord['immediateEscalationStatus'];
+    followUpStatus: WorkplaceExposureFollowUpStatus;
+    linkedSafetyIncidentId?: string;
+    linkedIpcIncidentId?: string;
+    linkedMaintenanceRequestId?: string;
+    linkedOhRecordId?: string;
+    addCorrectiveActionRef?: string;
+    createFollowUpTask?: {
+      title: string;
+      assigneeIdOrUid?: string;
+      dueDate: string;
+    };
+    notes: string;
+  }) => Promise<WorkplaceExposureIncidentRecord>;
+  scheduleSafetyInspection: (params: {
+    title: string;
+    areaType: SafetyInspectionAreaType;
+    branchId: string;
+    department: string;
+    scheduledDate: string;
+    dueDate: string;
+    inspectorIdOrUid: string;
+    customChecklistTitles?: string[];
+    linkedIpcAuditId?: string;
+    linkedMaintenanceRequestId?: string;
+  }) => Promise<WorkplaceSafetyInspectionRecord>;
+  saveSafetyInspectionFindings: (params: {
+    inspectionId: string;
+    checklistItems: SafetyInspectionChecklistItem[];
+    overallRiskLevel: SafetyInspectionRiskLevel;
+    findingsSummary: string;
+    correctiveActionOwnerIdOrUid?: string;
+    correctiveActionDueDate?: string;
+    linkedMaintenanceRequestId?: string;
+    linkedIpcAuditId?: string;
+    linkedExposureIncidentId?: string;
+    linkedSafetyIncidentId?: string;
+    createCorrectiveTask?: boolean;
+  }) => Promise<WorkplaceSafetyInspectionRecord>;
+  verifyAndCloseInspection: (params: {
+    inspectionId: string;
+    verificationNotes: string;
+  }) => Promise<WorkplaceSafetyInspectionRecord>;
+  saveWorkloadFatiguePolicyConfig: (params: {
+    maxConsecutiveShiftDays: number;
+    minRestHoursBetweenShifts: number;
+    maxWeeklyScheduledHours: number;
+    maxOvernightShiftsPerWeek: number;
+  }) => Promise<WorkloadFatiguePolicyConfig>;
+  getWorkloadFatigueAwareness: (params: {
+    periodStart: string;
+    periodEnd: string;
+    branchId?: string;
+  }) => StaffWorkloadAwarenessSummary;
+  submitStaffSupportRequest: (params: {
+    category: WellnessSupportRequestCategory;
+    summary: string;
+    isConfidential: boolean;
+    preferredFollowUpChannel: StaffWellnessSupportRequestRecord['preferredFollowUpChannel'];
+  }) => Promise<StaffWellnessSupportRequestRecord>;
+  assignOrFollowUpWellnessSupport: (params: {
+    requestId: string;
+    assignedReviewerIdOrUid: string;
+    status: 'Assigned' | 'In Follow-Up';
+    followUpNotes: string;
+    createWorkflowTask?: boolean;
+    taskDueDate?: string;
+  }) => Promise<StaffWellnessSupportRequestRecord>;
+  acknowledgeOrCloseWellnessSupport: (params: {
+    requestId: string;
+    action: 'acknowledge' | 'close';
+    notes?: string;
+  }) => Promise<StaffWellnessSupportRequestRecord>;
+  dispatchStaffWellnessAlerts: (todayIso?: string) => Promise<number>;
+  exportStaffWorkplaceSafetyCsv: (branchId?: string) => Promise<string>;
+  getStaffWellnessDashboardSummary: (params?: {
+    branchId?: string;
+    periodStart?: string;
+    periodEnd?: string;
+  }) => StaffWellnessDashboardSummary;
+
+  // Phase 89: Patient Education, Health Awareness & Preventive Care Management
+  patientEducationResources: PatientEducationResourceRecord[];
+  patientEducationShares: PatientEducationShareRecord[];
+  patientEducationBookmarks: PatientEducationBookmarkRecord[];
+  patientEducationFeedback: PatientEducationFeedbackRecord[];
+  preventiveCareProgrammes: PreventiveCareProgrammeRecord[];
+  preventiveCareParticipations: PreventiveCareParticipationRecord[];
+  preventiveCareReminders: PreventiveCareReminderRecord[];
+  patientScopedEducationResources: PatientEducationPortalResourceView[];
+  patientScopedEducationShares: PatientEducationShareRecord[];
+  patientScopedEducationBookmarks: PatientEducationBookmarkRecord[];
+  patientScopedEducationFeedback: PatientEducationFeedbackRecord[];
+  patientScopedPreventiveProgrammes: PreventiveCareProgrammeRecord[];
+  patientScopedPreventiveParticipations: PreventiveCareParticipationRecord[];
+  patientScopedPreventiveReminders: PreventiveCareReminderRecord[];
+  createEducationResourceDraft: (params: {
+    contentType: EducationContentType;
+    category: EducationContentCategory;
+    topics: string[];
+    titleEn: string;
+    titleHi: string;
+    summaryEn: string;
+    summaryHi: string;
+    contentEn: string;
+    contentHi: string;
+    ageGroupGuidance?: string;
+    branchId: string;
+    effectiveDate: string;
+    reviewDueDate: string;
+  }) => Promise<PatientEducationResourceRecord>;
+  editEducationResourceDraft: (params: {
+    resourceId: string;
+    contentType: EducationContentType;
+    category: EducationContentCategory;
+    topics: string[];
+    titleEn: string;
+    titleHi: string;
+    summaryEn: string;
+    summaryHi: string;
+    contentEn: string;
+    contentHi: string;
+    ageGroupGuidance?: string;
+    effectiveDate: string;
+    reviewDueDate: string;
+    changeNote?: string;
+  }) => Promise<PatientEducationResourceRecord>;
+  submitEducationResourceForReview: (params: {
+    resourceId: string;
+    reviewerUid?: string;
+    reviewerName?: string;
+  }) => Promise<PatientEducationResourceRecord>;
+  approvePatientEducationResource: (params: {
+    resourceId: string;
+    reviewNotes?: string;
+    publishImmediately?: boolean;
+  }) => Promise<PatientEducationResourceRecord>;
+  requestEducationResourceRevision: (params: {
+    resourceId: string;
+    reviewNotes: string;
+  }) => Promise<PatientEducationResourceRecord>;
+  publishPatientEducationResource: (resourceId: string) => Promise<PatientEducationResourceRecord>;
+  archivePatientEducationResource: (params: {
+    resourceId: string;
+    reason: string;
+    isWithdrawal?: boolean;
+  }) => Promise<PatientEducationResourceRecord>;
+  startEducationResourceNewVersion: (params: {
+    resourceId: string;
+    changeNote: string;
+    effectiveDate?: string;
+    reviewDueDate?: string;
+  }) => Promise<PatientEducationResourceRecord>;
+  shareEducationGuideWithPatient: (params: {
+    resourceId: string;
+    patientId: string;
+    context: PatientEducationShareContext;
+    consultationId?: string;
+    followUpId?: string;
+    programmeId?: string;
+    patientSafeNote?: string;
+  }) => Promise<PatientEducationShareRecord>;
+  acknowledgePatientEducationShare: (shareId: string) => Promise<PatientEducationShareRecord>;
+  revokePatientEducationShare: (params: {
+    shareId: string;
+    reason: string;
+  }) => Promise<PatientEducationShareRecord>;
+  recordPatientEducationBookmarkOrView: (params: {
+    resourceId: string;
+    toggleBookmark?: boolean;
+    incrementView?: boolean;
+  }) => Promise<PatientEducationBookmarkRecord>;
+  submitPatientEducationResourceFeedback: (params: {
+    resourceId: string;
+    helpful: boolean;
+    languageUnderstandable: boolean;
+    accessible: boolean;
+    acknowledged: boolean;
+    suggestions?: string;
+    preferredLanguage?: 'en' | 'hi';
+  }) => Promise<PatientEducationFeedbackRecord>;
+  createPreventiveCareProgramme: (params: {
+    titleEn: string;
+    titleHi: string;
+    category: PreventiveProgrammeCategory;
+    descriptionEn: string;
+    descriptionHi: string;
+    eligibilitySummary: string;
+    ageGroupGuidance?: string;
+    startDate: string;
+    endDate: string;
+    branchId: string;
+    linkedResourceIds: string[];
+    linkedFollowUpGuidance?: string;
+  }) => Promise<PreventiveCareProgrammeRecord>;
+  transitionPreventiveCareProgrammeStatus: (params: {
+    programmeId: string;
+    nextStatus: PreventiveProgrammeStatus;
+    reason?: string;
+  }) => Promise<PreventiveCareProgrammeRecord>;
+  setVoluntaryPreventiveParticipation: (params: {
+    programmeId: string;
+    action: 'Participating' | 'Withdrawn';
+    withdrawReason?: string;
+  }) => Promise<PreventiveCareParticipationRecord>;
+  sendConsentAwarePreventiveReminder: (params: {
+    patientId: string;
+    title: string;
+    message: string;
+    programmeId?: string;
+    resourceId?: string;
+    followUpId?: string;
+    scheduledDate?: string;
+  }) => Promise<PreventiveCareReminderRecord>;
+  markPreventiveReminderRead: (reminderId: string) => Promise<void>;
+  dispatchEducationReviewDueNotifications: (todayIso?: string) => Promise<number>;
+  getPatientEducationAnalyticsSummary: (branchId?: string) => PatientEducationAnalyticsSummary;
+  exportPatientEducationAnalyticsCsv: (branchId?: string) => Promise<string>;
+  // Phase 90: Financial Assistance, Subsidy & Payment Support
+  financialAssistancePrograms: FinancialAssistanceProgramRecord[];
+  financialAssistanceApplications: FinancialAssistanceApplicationRecord[];
+  paymentSupportRecords: PaymentSupportRecord[];
+  createFinancialAssistanceProgram: (input: CreateProgramInput) => Promise<FinancialAssistanceProgramRecord>;
+  updateFinancialAssistanceProgram: (programId: string, updates: Partial<CreateProgramInput>, changeSummary: string) => Promise<FinancialAssistanceProgramRecord>;
+  setFinancialAssistanceProgramStatus: (programId: string, newStatus: AssistanceProgramStatus) => Promise<boolean>;
+  submitFinancialAssistanceApplication: (input: CreateApplicationInput) => Promise<FinancialAssistanceApplicationRecord>;
+  assignApplicationReviewer: (applicationId: string, reviewerUid: string, reviewerName: string, reviewerRole: StaffRole) => Promise<boolean>;
+  requestMoreApplicationInfo: (applicationId: string, notes: string) => Promise<boolean>;
+  submitAdditionalApplicationInfo: (applicationId: string, additionalDocs: AssistanceDocumentRef[], notes: string) => Promise<boolean>;
+  recordApplicationDecision: (applicationId: string, decisionInput: ApplicationDecisionInput, secondApproverContext?: AssistanceActorContext) => Promise<FinancialAssistanceApplicationRecord>;
+  applyAssistanceSubsidyToInvoice: (invoiceId: string, applicationId: string, subsidyPaise?: number) => Promise<{ success: boolean; netPayablePaise: number }>;
+  createPaymentSupportPlan: (input: CreatePaymentSupportInput) => Promise<PaymentSupportRecord>;
+  approvePaymentSupportPlan: (supportId: string) => Promise<boolean>;
+  recordInstallmentPayment: (supportId: string, installmentNumber: number, paidPaise: number, receiptNumber?: string) => Promise<boolean>;
+  getFinancialAssistanceAnalytics: () => FinancialAssistanceAnalyticsSummary;
+  exportFinancialAssistanceCsv: () => Promise<string>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -7394,6 +7900,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const [patientScopedDischargeSummariesRaw, setPatientScopedDischargeSummariesRaw] = useState<
     DischargeSummaryRecord[]
+  >([]);
+  const [patientScopedEducationResourcesRaw, setPatientScopedEducationResourcesRaw] = useState<
+    PatientEducationResourceRecord[]
+  >([]);
+  const [patientScopedEducationSharesRaw, setPatientScopedEducationSharesRaw] = useState<
+    PatientEducationShareRecord[]
+  >([]);
+  const [patientScopedEducationBookmarksRaw, setPatientScopedEducationBookmarksRaw] = useState<
+    PatientEducationBookmarkRecord[]
+  >([]);
+  const [patientScopedEducationFeedbackRaw, setPatientScopedEducationFeedbackRaw] = useState<
+    PatientEducationFeedbackRecord[]
+  >([]);
+  const [patientScopedPreventiveProgrammesRaw, setPatientScopedPreventiveProgrammesRaw] = useState<
+    PreventiveCareProgrammeRecord[]
+  >([]);
+  const [patientScopedPreventiveParticipationsRaw, setPatientScopedPreventiveParticipationsRaw] = useState<
+    PreventiveCareParticipationRecord[]
+  >([]);
+  const [patientScopedPreventiveRemindersRaw, setPatientScopedPreventiveRemindersRaw] = useState<
+    PreventiveCareReminderRecord[]
   >([]);
   const [clinicAssets, setClinicAssets] = useState<ClinicAssetRecord[]>(INITIAL_CLINIC_ASSETS);
   const [maintenanceRequests, setMaintenanceRequests] = useState<MaintenanceRequestRecord[]>(
@@ -8986,6 +9513,464 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       })
       .map((r) => redactRecognitionSupportForViewer(actorCtx, r, rolePermissions));
   }, [isPatientSession, currentUser, staffRecognitionSupportRaw, rolePermissions]);
+
+  // Phase 88: Staff Wellness, Occupational Health & Workplace Safety State & Least-Privilege Selectors
+  const [wellnessProgramsRaw, setWellnessProgramsRaw] = useState<StaffWellnessProgramRecord[]>(INITIAL_WELLNESS_PROGRAMS);
+  const [wellnessParticipationsRaw, setWellnessParticipationsRaw] = useState<StaffWellnessParticipationRecord[]>(INITIAL_WELLNESS_PARTICIPATIONS);
+  const [occupationalHealthRecordsRaw, setOccupationalHealthRecordsRaw] = useState<OccupationalHealthRecord[]>(INITIAL_OCCUPATIONAL_HEALTH_RECORDS);
+  const [occupationalHealthConfidentialRaw, setOccupationalHealthConfidentialRaw] = useState<OccupationalHealthConfidentialRecord[]>(INITIAL_OCCUPATIONAL_HEALTH_CONFIDENTIAL);
+  const [workplaceExposureIncidentsRaw, setWorkplaceExposureIncidentsRaw] = useState<WorkplaceExposureIncidentRecord[]>(INITIAL_WORKPLACE_EXPOSURE_INCIDENTS);
+  const [workplaceSafetyInspectionsRaw, setWorkplaceSafetyInspectionsRaw] = useState<WorkplaceSafetyInspectionRecord[]>(INITIAL_WORKPLACE_SAFETY_INSPECTIONS);
+  const [workloadFatiguePolicy, setWorkloadFatiguePolicy] = useState<WorkloadFatiguePolicyConfig>(INITIAL_WORKLOAD_FATIGUE_POLICY);
+  const [staffWellnessSupportRequestsRaw, setStaffWellnessSupportRequestsRaw] = useState<StaffWellnessSupportRequestRecord[]>(INITIAL_WELLNESS_SUPPORT_REQUESTS);
+
+  const currentWellnessActor: StaffWellnessActorContext | null = useMemo(() => {
+    if (isPatientSession || !currentUser) return null;
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: currentUser.department,
+      occupationalHealthAuthorized: Boolean(currentUser.occupationalHealthAuthorized),
+      safetyOfficerAuthorized: Boolean(currentUser.safetyOfficerAuthorized),
+    };
+  }, [isPatientSession, currentUser]);
+
+  const wellnessPrograms = useMemo(() => {
+    if (!currentWellnessActor) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser!.role, currentUser!.status, 'staffWellness', 'view')) {
+      return [];
+    }
+    if (currentUser!.role === 'Admin') return wellnessProgramsRaw;
+    return wellnessProgramsRaw.filter(
+      (p) =>
+        p.branchScopeIds.length === 0 ||
+        p.branchScopeIds.some((b) => canStaffAccessBranch(currentUser!, resolveRecordBranchId(b)))
+    );
+  }, [currentWellnessActor, currentUser, wellnessProgramsRaw, rolePermissions]);
+
+  const myWellnessParticipations = useMemo(() => {
+    if (!currentWellnessActor || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffWellness', 'view')) {
+      return [];
+    }
+    return wellnessParticipationsRaw.filter((p) => p.staffUid === currentWellnessActor.uid);
+  }, [currentWellnessActor, currentUser, wellnessParticipationsRaw, rolePermissions]);
+
+  const wellnessAggregateStats = useMemo(() => {
+    if (!currentWellnessActor) {
+      return {
+        activeProgramsCount: 0,
+        enrolledParticipantsCount: 0,
+        declinedOrWithdrawnCount: 0,
+        optionalCheckInsCount: 0,
+        restedPercentage: null,
+        energyDistribution: {
+          Energized: 0,
+          Balanced: 0,
+          Stretched: 0,
+          'Need Break': 0,
+        },
+      };
+    }
+    return computeAggregateWellnessStats({
+      programs: wellnessPrograms,
+      participations: wellnessParticipationsRaw,
+    });
+  }, [currentWellnessActor, wellnessPrograms, wellnessParticipationsRaw]);
+
+  const occupationalHealthRecords = useMemo(() => {
+    if (!currentWellnessActor || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffWellness', 'view')) {
+      return [];
+    }
+    const confById = new Map(occupationalHealthConfidentialRaw.map((c) => [c.ohRecordId, c]));
+    return occupationalHealthRecordsRaw
+      .map(
+        (rec) =>
+          redactOccupationalHealthForViewer({
+            adminRecord: rec,
+            confidentialRecord: confById.get(rec.id),
+            actor: currentWellnessActor,
+          }).adminRecord
+      )
+      .filter((r): r is OccupationalHealthRecord => Boolean(r));
+  }, [
+    currentWellnessActor,
+    currentUser,
+    occupationalHealthRecordsRaw,
+    occupationalHealthConfidentialRaw,
+    rolePermissions,
+  ]);
+
+  const occupationalHealthConfidential = useMemo(() => {
+    if (!currentWellnessActor || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffWellness', 'view')) {
+      return [];
+    }
+    const adminById = new Map(occupationalHealthRecordsRaw.map((r) => [r.id, r]));
+    return occupationalHealthConfidentialRaw.filter((conf) => {
+      const adminRec = adminById.get(conf.ohRecordId);
+      if (!adminRec) return false;
+      return canViewConfidentialOccupationalHealth(currentWellnessActor, adminRec);
+    });
+  }, [
+    currentWellnessActor,
+    currentUser,
+    occupationalHealthRecordsRaw,
+    occupationalHealthConfidentialRaw,
+    rolePermissions,
+  ]);
+
+  const workplaceExposureIncidents = useMemo(() => {
+    if (!currentWellnessActor || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffWellness', 'view')) {
+      return [];
+    }
+    return workplaceExposureIncidentsRaw
+      .map((inc) => sanitizeExposureIncidentForViewer(inc, currentWellnessActor))
+      .filter((inc): inc is WorkplaceExposureIncidentRecord => Boolean(inc));
+  }, [currentWellnessActor, currentUser, workplaceExposureIncidentsRaw, rolePermissions]);
+
+  const workplaceSafetyInspections = useMemo(() => {
+    if (!currentWellnessActor || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffWellness', 'view')) {
+      return [];
+    }
+    if (currentUser.role === 'Admin') return workplaceSafetyInspectionsRaw;
+    return workplaceSafetyInspectionsRaw.filter((insp) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(insp.branchId))
+    );
+  }, [currentWellnessActor, currentUser, workplaceSafetyInspectionsRaw, rolePermissions]);
+
+  const staffWellnessSupportRequests = useMemo(() => {
+    if (!currentWellnessActor || !currentUser) return [];
+    if (!canUserPerformAction(rolePermissions, currentUser.role, currentUser.status, 'staffWellness', 'view')) {
+      return [];
+    }
+    return staffWellnessSupportRequestsRaw.filter((req) =>
+      canViewWellnessSupportRequest(req, currentWellnessActor)
+    );
+  }, [currentWellnessActor, currentUser, staffWellnessSupportRequestsRaw, rolePermissions]);
+
+  // Phase 89: Patient Education, Health Awareness & Preventive Care State & Selectors
+  const [patientEducationResourcesRaw, setPatientEducationResourcesRaw] = useState<
+    PatientEducationResourceRecord[]
+  >(INITIAL_PATIENT_EDUCATION_RESOURCES);
+  const [patientEducationSharesRaw, setPatientEducationSharesRaw] = useState<
+    PatientEducationShareRecord[]
+  >(INITIAL_PATIENT_EDUCATION_SHARES);
+  const [patientEducationBookmarksRaw, setPatientEducationBookmarksRaw] = useState<
+    PatientEducationBookmarkRecord[]
+  >(INITIAL_PATIENT_EDUCATION_BOOKMARKS);
+  const [patientEducationFeedbackRaw, setPatientEducationFeedbackRaw] = useState<
+    PatientEducationFeedbackRecord[]
+  >(INITIAL_PATIENT_EDUCATION_FEEDBACK);
+  const [preventiveCareProgrammesRaw, setPreventiveCareProgrammesRaw] = useState<
+    PreventiveCareProgrammeRecord[]
+  >(INITIAL_PREVENTIVE_CARE_PROGRAMMES);
+  const [preventiveCareParticipationsRaw, setPreventiveCareParticipationsRaw] = useState<
+    PreventiveCareParticipationRecord[]
+  >(INITIAL_PREVENTIVE_CARE_PARTICIPATIONS);
+  const [preventiveCareRemindersRaw, setPreventiveCareRemindersRaw] = useState<
+    PreventiveCareReminderRecord[]
+  >(INITIAL_PREVENTIVE_CARE_REMINDERS);
+
+  const currentEducationActor: PatientEducationActor | null = useMemo(() => {
+    if (isPatientSession) {
+      return {
+        uid: firebaseUser?.uid || patientAccount?.uid || 'patient',
+        name: myPatientRecord?.name || patientAccount?.name || 'Patient',
+        isPatientSession: true,
+        patientDocId: myPatientRecord?.id || patientAccount?.linkedPatientDocId,
+        patientCode: myPatientRecord?.patientId || patientAccount?.linkedPatientId,
+        branchId: myPatientRecord?.branchId,
+      };
+    }
+    if (!currentUser) return null;
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      isPatientSession: false,
+    };
+  }, [isPatientSession, firebaseUser?.uid, patientAccount, myPatientRecord, currentUser]);
+
+  const patientEducationResources = useMemo(() => {
+    if (isPatientSession || !currentEducationActor) return [];
+    return filterEducationResourcesForStaff(
+      patientEducationResourcesRaw,
+      currentEducationActor,
+      rolePermissions
+    );
+  }, [isPatientSession, currentEducationActor, patientEducationResourcesRaw, rolePermissions]);
+
+  const patientEducationShares = useMemo(() => {
+    if (isPatientSession || !currentEducationActor) return [];
+    if (!canAccessPatientEducationModule(currentEducationActor, rolePermissions)) return [];
+    if (currentUser?.role === 'Admin') return patientEducationSharesRaw;
+    return patientEducationSharesRaw.filter((s) =>
+      s.branchId === 'all' || canStaffAccessBranch(currentUser!, resolveRecordBranchId(s.branchId))
+    );
+  }, [isPatientSession, currentEducationActor, currentUser, patientEducationSharesRaw, rolePermissions]);
+
+  const patientEducationBookmarks = useMemo(() => {
+    if (isPatientSession || !currentEducationActor) return [];
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Doctor') return [];
+    return patientEducationBookmarksRaw;
+  }, [isPatientSession, currentEducationActor, currentUser?.role, patientEducationBookmarksRaw]);
+
+  const patientEducationFeedback = useMemo(() => {
+    if (isPatientSession || !currentEducationActor) return [];
+    if (!canAccessPatientEducationModule(currentEducationActor, rolePermissions)) return [];
+    if (currentUser?.role === 'Admin') return patientEducationFeedbackRaw;
+    return patientEducationFeedbackRaw.filter((f) =>
+      f.branchId === 'all' || canStaffAccessBranch(currentUser!, resolveRecordBranchId(f.branchId))
+    );
+  }, [isPatientSession, currentEducationActor, currentUser, patientEducationFeedbackRaw, rolePermissions]);
+
+  const preventiveCareProgrammes = useMemo(() => {
+    if (isPatientSession || !currentEducationActor) return [];
+    if (!canAccessPatientEducationModule(currentEducationActor, rolePermissions)) return [];
+    if (currentUser?.role === 'Admin') return preventiveCareProgrammesRaw;
+    return preventiveCareProgrammesRaw.filter((p) =>
+      p.branchId === 'all' || canStaffAccessBranch(currentUser!, resolveRecordBranchId(p.branchId))
+    );
+  }, [isPatientSession, currentEducationActor, currentUser, preventiveCareProgrammesRaw, rolePermissions]);
+
+  const preventiveCareParticipations = useMemo(() => {
+    if (isPatientSession || !currentEducationActor) return [];
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Doctor') return [];
+    if (currentUser.role === 'Admin') return preventiveCareParticipationsRaw;
+    return preventiveCareParticipationsRaw.filter((p) =>
+      p.branchId === 'all' || canStaffAccessBranch(currentUser, resolveRecordBranchId(p.branchId))
+    );
+  }, [isPatientSession, currentEducationActor, currentUser, preventiveCareParticipationsRaw]);
+
+  const preventiveCareReminders = useMemo(() => {
+    if (isPatientSession || !currentEducationActor) return [];
+    if (!canAccessPatientEducationModule(currentEducationActor, rolePermissions)) return [];
+    if (currentUser?.role === 'Admin') return preventiveCareRemindersRaw;
+    return preventiveCareRemindersRaw.filter((r) =>
+      r.branchId === 'all' || canStaffAccessBranch(currentUser!, resolveRecordBranchId(r.branchId))
+    );
+  }, [isPatientSession, currentEducationActor, currentUser, preventiveCareRemindersRaw, rolePermissions]);
+
+  const patientScopedEducationResources = useMemo(() => {
+    if (!isPatientSession) return [];
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedEducationResourcesRaw
+        : patientEducationResourcesRaw;
+    return filterPublishedEducationForPatient(source, myPatientRecord?.branchId);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedEducationResourcesRaw,
+    patientEducationResourcesRaw,
+    myPatientRecord?.branchId,
+  ]);
+
+  const patientScopedEducationShares = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pid = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedEducationSharesRaw
+        : patientEducationSharesRaw;
+    return source.filter(
+      (s) =>
+        s.status !== 'Revoked' &&
+        ((pUid && s.patientUid === pUid) || isRecordOwnedByPatient(s.patientId, pid, pCode))
+    );
+  }, [
+    isPatientSession,
+    myPatientRecord?.id,
+    myPatientRecord?.patientId,
+    patientAccount?.linkedPatientDocId,
+    patientAccount?.linkedPatientId,
+    patientAccount?.uid,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedEducationSharesRaw,
+    patientEducationSharesRaw,
+  ]);
+
+  const patientScopedEducationBookmarks = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedEducationBookmarksRaw
+        : patientEducationBookmarksRaw;
+    return source.filter((b) => pUid && b.patientUid === pUid);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount?.uid,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedEducationBookmarksRaw,
+    patientEducationBookmarksRaw,
+  ]);
+
+  const patientScopedEducationFeedback = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedEducationFeedbackRaw
+        : patientEducationFeedbackRaw;
+    return source.filter((f) => pUid && f.patientUid === pUid);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount?.uid,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedEducationFeedbackRaw,
+    patientEducationFeedbackRaw,
+  ]);
+
+  const patientScopedPreventiveProgrammes = useMemo(() => {
+    if (!isPatientSession) return [];
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedPreventiveProgrammesRaw
+        : preventiveCareProgrammesRaw;
+    return source.filter(
+      (p) =>
+        p.status === 'Active' &&
+        (p.branchId === 'all' || !myPatientRecord?.branchId || p.branchId === myPatientRecord.branchId)
+    );
+  }, [
+    isPatientSession,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedPreventiveProgrammesRaw,
+    preventiveCareProgrammesRaw,
+    myPatientRecord?.branchId,
+  ]);
+
+  const patientScopedPreventiveParticipations = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedPreventiveParticipationsRaw
+        : preventiveCareParticipationsRaw;
+    return source.filter((p) => pUid && p.patientUid === pUid);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount?.uid,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedPreventiveParticipationsRaw,
+    preventiveCareParticipationsRaw,
+  ]);
+
+  const patientScopedPreventiveReminders = useMemo(() => {
+    if (!isPatientSession) return [];
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const source =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedPreventiveRemindersRaw
+        : preventiveCareRemindersRaw;
+    return source.filter(
+      (r) =>
+        pUid &&
+        r.patientUid === pUid &&
+        (r.deliveryStatus === 'In-App Created' || r.deliveryStatus === 'Read by Recipient')
+    );
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount?.uid,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedPreventiveRemindersRaw,
+    preventiveCareRemindersRaw,
+  ]);
+
+  // Phase 90: Financial Assistance, Subsidy & Payment Support State & Selectors
+  const [financialAssistanceProgramsRaw, setFinancialAssistanceProgramsRaw] = useState<
+    FinancialAssistanceProgramRecord[]
+  >(INITIAL_FINANCIAL_ASSISTANCE_PROGRAMS);
+  const [financialAssistanceApplicationsRaw, setFinancialAssistanceApplicationsRaw] = useState<
+    FinancialAssistanceApplicationRecord[]
+  >(INITIAL_FINANCIAL_ASSISTANCE_APPLICATIONS);
+  const [paymentSupportRecordsRaw, setPaymentSupportRecordsRaw] = useState<
+    PaymentSupportRecord[]
+  >(INITIAL_PAYMENT_SUPPORT_RECORDS);
+
+  const currentAssistanceActor: AssistanceActorContext = useMemo(() => {
+    if (isPatientSession) {
+      return {
+        uid: firebaseUser?.uid || patientAccount?.uid || 'patient',
+        name: myPatientRecord?.name || patientAccount?.name || 'Patient',
+        role: 'Patient',
+        branchId: myPatientRecord?.branchId,
+      };
+    }
+    return {
+      uid: currentUser?.uid || currentUser?.id || 'usr-staff',
+      name: currentUser?.name || 'Clinic Staff',
+      role: (currentUser?.role as StaffRole) || 'Receptionist',
+      branchId: currentUser?.branchId,
+    };
+  }, [isPatientSession, firebaseUser?.uid, patientAccount, myPatientRecord, currentUser]);
+
+  const financialAssistancePrograms = useMemo(() => {
+    if (isPatientSession) {
+      return financialAssistanceProgramsRaw.filter((p) => p.status === 'Active');
+    }
+    return financialAssistanceProgramsRaw;
+  }, [isPatientSession, financialAssistanceProgramsRaw]);
+
+  const financialAssistanceApplications = useMemo(() => {
+    if (isPatientSession) {
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId;
+      return financialAssistanceApplicationsRaw.filter(
+        (a) => a.patientId === patId || a.submittedByUid === currentAssistanceActor.uid
+      );
+    }
+    if (currentUser?.role === 'Admin' || currentUser?.role === 'Accountant') {
+      return financialAssistanceApplicationsRaw;
+    }
+    const userBranch = currentUser?.branchId;
+    if (!userBranch || userBranch === 'all') return financialAssistanceApplicationsRaw;
+    return financialAssistanceApplicationsRaw.filter(
+      (a) => a.branchId === 'all' || a.branchId === userBranch
+    );
+  }, [isPatientSession, myPatientRecord, patientAccount, currentAssistanceActor, currentUser, financialAssistanceApplicationsRaw]);
+
+  const paymentSupportRecords = useMemo(() => {
+    if (isPatientSession) {
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId;
+      return paymentSupportRecordsRaw.filter((p) => p.patientId === patId);
+    }
+    if (currentUser?.role === 'Admin' || currentUser?.role === 'Accountant') {
+      return paymentSupportRecordsRaw;
+    }
+    const userBranch = currentUser?.branchId;
+    if (!userBranch || userBranch === 'all') return paymentSupportRecordsRaw;
+    return paymentSupportRecordsRaw.filter(
+      (p) => p.branchId === 'all' || p.branchId === userBranch
+    );
+  }, [isPatientSession, myPatientRecord, patientAccount, currentUser, paymentSupportRecordsRaw]);
 
   const clinicalDocTemplates = useMemo(() => {
     if (!currentUser || isPatientSession) return [];
@@ -11463,6 +12448,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteStaffAppraisals,
         remoteStaffDevelopmentGoals,
         remoteStaffRecognitionSupport,
+        remoteWellnessPrograms,
+        remoteWellnessParticipations,
+        remoteOhRecords,
+        remoteOhConfidential,
+        remoteExposureIncidents,
+        remoteSafetyInspections,
+        remoteWorkloadPolicies,
+        remoteWellnessSupportRequests,
+        remoteEduResources,
+        remoteEduShares,
+        remoteEduBookmarks,
+        remoteEduFeedback,
+        remotePrevProgrammes,
+        remotePrevParticipations,
+        remotePrevReminders,
+        remoteFaPrograms,
+        remoteFaApplications,
+        remotePsRecords,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -11613,6 +12616,47 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role !== 'Accountant'
           ? fetchStaffRecognitionSupportFromFirestore(300, role, firebaseUser.uid).catch(() => [])
           : Promise.resolve([]),
+        fetchStaffWellnessProgramsFromFirestore(150, role).catch(() => []),
+        fetchStaffWellnessParticipationsFromFirestore(300, role, firebaseUser.uid).catch(() => []),
+        fetchOccupationalHealthRecordsFromFirestore(
+          250,
+          role,
+          firebaseUser.uid,
+          Boolean(currentUser?.occupationalHealthAuthorized),
+          Boolean(currentUser?.safetyOfficerAuthorized)
+        ).catch(() => []),
+        fetchOccupationalHealthConfidentialFromFirestore(
+          250,
+          role,
+          firebaseUser.uid,
+          Boolean(currentUser?.occupationalHealthAuthorized)
+        ).catch(() => []),
+        fetchWorkplaceExposureIncidentsFromFirestore(
+          300,
+          role,
+          firebaseUser.uid,
+          Boolean(currentUser?.safetyOfficerAuthorized),
+          Boolean(currentUser?.occupationalHealthAuthorized)
+        ).catch(() => []),
+        fetchWorkplaceSafetyInspectionsFromFirestore(250, role).catch(() => []),
+        fetchWorkloadFatiguePoliciesFromFirestore(20, role).catch(() => []),
+        fetchStaffWellnessSupportRequestsFromFirestore(
+          250,
+          role,
+          firebaseUser.uid,
+          Boolean(currentUser?.safetyOfficerAuthorized),
+          Boolean(currentUser?.occupationalHealthAuthorized)
+        ).catch(() => []),
+        fetchPatientEducationResourcesFromFirestore(250, role, firebaseUser.uid).catch(() => []),
+        fetchPatientEducationSharesFromFirestore(300, role).catch(() => []),
+        fetchPatientEducationBookmarksFromFirestore(400, role).catch(() => []),
+        fetchPatientEducationFeedbackFromFirestore(300, role).catch(() => []),
+        fetchPreventiveCareProgrammesFromFirestore(150, role).catch(() => []),
+        fetchPreventiveCareParticipationsFromFirestore(300, role).catch(() => []),
+        fetchPreventiveCareRemindersFromFirestore(300, role).catch(() => []),
+        fetchFinancialAssistanceProgramsFromFirestore(150).catch(() => []),
+        fetchFinancialAssistanceApplicationsFromFirestore(300).catch(() => []),
+        fetchPaymentSupportRecordsFromFirestore(300).catch(() => []),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -11784,6 +12828,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (remoteStaffAppraisals.length > 0) setStaffAppraisalsRaw(remoteStaffAppraisals);
       if (remoteStaffDevelopmentGoals.length > 0) setStaffDevelopmentGoalsRaw(remoteStaffDevelopmentGoals);
       if (remoteStaffRecognitionSupport.length > 0) setStaffRecognitionSupportRaw(remoteStaffRecognitionSupport);
+      if (remoteWellnessPrograms.length > 0) setWellnessProgramsRaw(remoteWellnessPrograms);
+      if (remoteWellnessParticipations.length > 0) setWellnessParticipationsRaw(remoteWellnessParticipations);
+      if (remoteOhRecords.length > 0) setOccupationalHealthRecordsRaw(remoteOhRecords);
+      if (remoteOhConfidential.length > 0) setOccupationalHealthConfidentialRaw(remoteOhConfidential);
+      if (remoteExposureIncidents.length > 0) setWorkplaceExposureIncidentsRaw(remoteExposureIncidents);
+      if (remoteSafetyInspections.length > 0) setWorkplaceSafetyInspectionsRaw(remoteSafetyInspections);
+      if (remoteWorkloadPolicies.length > 0) setWorkloadFatiguePolicy(remoteWorkloadPolicies[0]);
+      if (remoteWellnessSupportRequests.length > 0) setStaffWellnessSupportRequestsRaw(remoteWellnessSupportRequests);
+      if (remoteEduResources.length > 0) setPatientEducationResourcesRaw(remoteEduResources);
+      if (remoteEduShares.length > 0) setPatientEducationSharesRaw(remoteEduShares);
+      if (remoteEduBookmarks.length > 0) setPatientEducationBookmarksRaw(remoteEduBookmarks);
+      if (remoteEduFeedback.length > 0) setPatientEducationFeedbackRaw(remoteEduFeedback);
+      if (remotePrevProgrammes.length > 0) setPreventiveCareProgrammesRaw(remotePrevProgrammes);
+      if (remotePrevParticipations.length > 0) setPreventiveCareParticipationsRaw(remotePrevParticipations);
+      if (remotePrevReminders.length > 0) setPreventiveCareRemindersRaw(remotePrevReminders);
+      if (remoteFaPrograms.length > 0) setFinancialAssistanceProgramsRaw(remoteFaPrograms);
+      if (remoteFaApplications.length > 0) setFinancialAssistanceApplicationsRaw(remoteFaApplications);
+      if (remotePsRecords.length > 0) setPaymentSupportRecordsRaw(remotePsRecords);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -12212,6 +13274,38 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       if (firebaseUser && !isDemoMode) {
         await updateStaffPrivacyAuthorization(updated.uid, nextPrivacyAuth);
+      }
+    }
+
+    if (
+      updated.uid &&
+      updates.safetyOfficerAuthorized !== undefined &&
+      Boolean(updates.safetyOfficerAuthorized) !== Boolean(existing.safetyOfficerAuthorized)
+    ) {
+      const nextSafetyOfficerAuth = Boolean(updates.safetyOfficerAuthorized);
+      setStaffUsers((prev) =>
+        prev.map((u) =>
+          u.uid === updated.uid ? { ...u, safetyOfficerAuthorized: nextSafetyOfficerAuth } : u
+        )
+      );
+      if (firebaseUser && !isDemoMode) {
+        await updateStaffSafetyOfficerAuthorization(updated.uid, nextSafetyOfficerAuth);
+      }
+    }
+
+    if (
+      updated.uid &&
+      updates.occupationalHealthAuthorized !== undefined &&
+      Boolean(updates.occupationalHealthAuthorized) !== Boolean(existing.occupationalHealthAuthorized)
+    ) {
+      const nextOhAuth = Boolean(updates.occupationalHealthAuthorized);
+      setStaffUsers((prev) =>
+        prev.map((u) =>
+          u.uid === updated.uid ? { ...u, occupationalHealthAuthorized: nextOhAuth } : u
+        )
+      );
+      if (firebaseUser && !isDemoMode) {
+        await updateStaffOccupationalHealthAuthorization(updated.uid, nextOhAuth);
       }
     }
 
@@ -40016,6 +41110,1775 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ]
   );
 
+  // ---------------------------------------------------------------------------
+  // PHASE 88: STAFF WELLNESS, OCCUPATIONAL HEALTH & WORKPLACE SAFETY ACTIONS
+  // ---------------------------------------------------------------------------
+
+  const requireWellnessActor = (): StaffWellnessActorContext => {
+    if (!currentWellnessActor) {
+      throw new Error('Staff authentication is required.');
+    }
+    return currentWellnessActor;
+  };
+
+  const createWellnessProgramRecord: DataContextType['createWellnessProgramRecord'] = async (params) => {
+    assertOnlineForLiveWrite('create wellness programme');
+    const actor = requireWellnessActor();
+    if (!canPerform('staffWellness', 'create')) {
+      await logAccessDenied('staffWellness', 'create_wellness_program');
+      throw new Error('Access denied: Unauthorized to create wellness programmes.');
+    }
+    const created = createWellnessProgramEngine({
+      ...params,
+      actor,
+      rolePermissions,
+    });
+    const ok = await saveStaffWellnessProgramInFirestore(created);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save wellness programme to Firestore.');
+    }
+    setWellnessProgramsRaw((prev) => [created, ...prev]);
+    await createNotification(
+      createStaffWellnessNotification({
+        type: 'wellness_program_published',
+        recordId: created.id,
+        referenceCode: created.programCode,
+        branchId: created.branchScopeIds[0] || 'all',
+        department: created.department,
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'],
+        createdByUid: actor.uid,
+        details: `${created.title} (Strictly Voluntary)`,
+      })
+    );
+    await logAction(
+      'CREATE_WELLNESS_PROGRAM',
+      'staffWellness',
+      `Published voluntary wellness resource/programme ${created.programCode}: ${created.title}`,
+      actor.name
+    );
+    return created;
+  };
+
+  const respondToWellnessProgram: DataContextType['respondToWellnessProgram'] = async (params) => {
+    assertOnlineForLiveWrite('update voluntary wellness participation');
+    const actor = requireWellnessActor();
+    if (!canPerform('staffWellness', 'view')) {
+      await logAccessDenied('staffWellness', 'wellness_participation');
+      throw new Error('Access denied: Staff wellness view access required.');
+    }
+    const program = wellnessProgramsRaw.find((p) => p.id === params.programId);
+    if (!program) throw new Error('Wellness programme not found.');
+    const existing = wellnessParticipationsRaw.find(
+      (p) => p.programId === params.programId && p.staffUid === actor.uid
+    );
+    const updated = participateWellnessProgramEngine({
+      program,
+      existing,
+      action: params.action,
+      actor,
+    });
+    const ok = await saveStaffWellnessParticipationInFirestore(updated);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to persist voluntary participation preference.');
+    }
+    setWellnessParticipationsRaw((prev) => {
+      const idx = prev.findIndex((p) => p.id === updated.id);
+      if (idx >= 0) {
+        const clone = [...prev];
+        clone[idx] = updated;
+        return clone;
+      }
+      return [updated, ...prev];
+    });
+    return updated;
+  };
+
+  const submitOptionalWellbeingCheckIn: DataContextType['submitOptionalWellbeingCheckIn'] = async (params) => {
+    assertOnlineForLiveWrite('submit optional wellbeing check-in');
+    const actor = requireWellnessActor();
+    if (!canPerform('staffWellness', 'view')) {
+      await logAccessDenied('staffWellness', 'optional_checkin');
+      throw new Error('Access denied: Staff wellness access required.');
+    }
+    const checkIn = submitOptionalWellnessCheckInEngine({
+      ...params,
+      checkedInDate: getTodayInTimezone(clinicSettings.timezone),
+      actor,
+    });
+    const ok = await saveStaffWellnessParticipationInFirestore(checkIn);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save optional wellbeing check-in.');
+    }
+    setWellnessParticipationsRaw((prev) => {
+      const idx = prev.findIndex((p) => p.id === checkIn.id);
+      if (idx >= 0) {
+        const clone = [...prev];
+        clone[idx] = checkIn;
+        return clone;
+      }
+      return [checkIn, ...prev];
+    });
+    return checkIn;
+  };
+
+  const createOccupationalHealthTrackingRecord: DataContextType['createOccupationalHealthTrackingRecord'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create occupational health administrative record');
+    const actor = requireWellnessActor();
+    const targetStaff = staff.find(
+      (s) => s.uid === params.staffIdOrUid || s.id === params.staffIdOrUid
+    );
+    if (!targetStaff) throw new Error('Target staff profile not found.');
+    const reviewer = params.assignedOhReviewerIdOrUid
+      ? staff.find(
+          (s) =>
+            s.uid === params.assignedOhReviewerIdOrUid ||
+            s.id === params.assignedOhReviewerIdOrUid
+        )
+      : undefined;
+    const exposure = params.exposureIncidentId
+      ? workplaceExposureIncidentsRaw.find((e) => e.id === params.exposureIncidentId)
+      : undefined;
+
+    const record = createOhAdminRecordEngine({
+      targetStaff,
+      assessmentType: params.assessmentType,
+      exposureIncidentId: exposure?.id,
+      exposureIncidentRef: exposure?.exposureCode,
+      assignedOhReviewerUid: reviewer ? reviewer.uid || reviewer.id : undefined,
+      assignedOhReviewerName: reviewer?.name,
+      followUpDueDate: params.followUpDueDate,
+      privateDocumentKey: params.privateDocumentKey,
+      privateDocumentFileName: params.privateDocumentFileName,
+      nonMedicalSummary: params.nonMedicalSummary,
+      actor,
+    });
+
+    const ok = await saveOccupationalHealthRecordInFirestore(record);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to create occupational health tracking record in Firestore.');
+    }
+    setOccupationalHealthRecordsRaw((prev) => [record, ...prev]);
+
+    if (record.assignedOhReviewerUid) {
+      await createNotification(
+        createStaffWellnessNotification({
+          type: 'oh_followup_reminder',
+          recordId: record.id,
+          referenceCode: record.recordCode,
+          branchId: record.branchId,
+          department: record.department,
+          recipientUid: record.assignedOhReviewerUid,
+          createdByUid: actor.uid,
+          tag: 'assigned',
+          details: `Assigned ${record.assessmentType} review for ${record.staffName}`,
+        })
+      );
+    }
+
+    await logAction(
+      'CREATE_OH_ADMIN_RECORD',
+      'staffWellness',
+      `Created OH administrative tracking record ${record.recordCode} (${record.assessmentType}, branch: ${record.branchId}).`,
+      actor.name
+    );
+    return record;
+  };
+
+  const assignOccupationalHealthReviewer: DataContextType['assignOccupationalHealthReviewer'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('assign OH reviewer');
+    const actor = requireWellnessActor();
+    const existing = occupationalHealthRecordsRaw.find((r) => r.id === params.ohRecordId);
+    if (!existing) throw new Error('Occupational health record not found.');
+    const reviewer = staff.find(
+      (s) => s.uid === params.reviewerIdOrUid || s.id === params.reviewerIdOrUid
+    );
+    if (!reviewer) throw new Error('Selected Occupational Health reviewer not found.');
+    const updated = updateOhAdminAssignmentEngine({
+      adminRecord: existing,
+      assignedOhReviewerUid: reviewer.uid || reviewer.id,
+      assignedOhReviewerName: reviewer.name,
+      followUpDueDate: params.followUpDueDate,
+      actor,
+    });
+    const ok = await saveOccupationalHealthRecordInFirestore(updated, existing.lockVersion);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to update OH reviewer assignment in Firestore.');
+    }
+    setOccupationalHealthRecordsRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    await logAction(
+      'ASSIGN_OH_REVIEWER',
+      'staffWellness',
+      `Assigned OH reviewer ${reviewer.name} on ${updated.recordCode}.`,
+      actor.name
+    );
+    return updated;
+  };
+
+  const submitOccupationalHealthAssessment: DataContextType['submitOccupationalHealthAssessment'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('record occupational health clinical assessment');
+    const actor = requireWellnessActor();
+    const existingAdmin = occupationalHealthRecordsRaw.find((r) => r.id === params.ohRecordId);
+    if (!existingAdmin) throw new Error('Occupational health tracking record not found.');
+    const existingConf =
+      occupationalHealthConfidentialRaw.find((c) => c.ohRecordId === existingAdmin.id) || null;
+
+    if (!isOccupationalHealthProfessional(actor, existingAdmin.branchId)) {
+      await logAccessDenied('staffWellness', 'oh_clinical_assessment', existingAdmin.recordCode);
+      throw new Error(
+        'Access denied: Only explicitly authorized Occupational Health Professionals may enter or approve OH assessments.'
+      );
+    }
+
+    const { updatedAdminRecord, confidentialRecord } = recordOhClinicalAssessmentEngine({
+      adminRecord: existingAdmin,
+      existingConfidential: existingConf,
+      fitnessForDutyStatus: params.fitnessForDutyStatus,
+      workRestrictionStatus: params.workRestrictionStatus,
+      workRestrictionReviewDate: params.workRestrictionReviewDate,
+      followUpDueDate: params.followUpDueDate,
+      documentVerificationStatus: params.documentVerificationStatus,
+      assessmentStatus: params.assessmentStatus,
+      confidentialAssessmentSummary: params.confidentialAssessmentSummary,
+      restrictedProtocolGuidance: params.restrictedProtocolGuidance,
+      supportingDocumentRef: params.supportingDocumentRef,
+      supportingDocumentFileName: params.supportingDocumentFileName,
+      approveDecision: params.approveDecision,
+      expectedLockVersion: existingAdmin.lockVersion,
+      actor,
+    });
+
+    const okAdmin = await saveOccupationalHealthRecordInFirestore(
+      updatedAdminRecord,
+      existingAdmin.lockVersion
+    );
+    const okConf = await saveOccupationalHealthConfidentialInFirestore(confidentialRecord);
+    if ((!okAdmin || !okConf) && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to persist split occupational health records in Firestore.');
+    }
+
+    setOccupationalHealthRecordsRaw((prev) =>
+      prev.map((r) => (r.id === updatedAdminRecord.id ? updatedAdminRecord : r))
+    );
+    setOccupationalHealthConfidentialRaw((prev) => {
+      const idx = prev.findIndex((c) => c.id === confidentialRecord.id);
+      if (idx >= 0) {
+        const clone = [...prev];
+        clone[idx] = confidentialRecord;
+        return clone;
+      }
+      return [confidentialRecord, ...prev];
+    });
+
+    await createNotification(
+      createStaffWellnessNotification({
+        type: 'oh_followup_reminder',
+        recordId: updatedAdminRecord.id,
+        referenceCode: updatedAdminRecord.recordCode,
+        branchId: updatedAdminRecord.branchId,
+        department: updatedAdminRecord.department,
+        recipientUid: updatedAdminRecord.staffUid,
+        createdByUid: actor.uid,
+        tag: `assessed_${updatedAdminRecord.lockVersion}`,
+        details: 'Occupational health administrative status updated (confidential details restricted).',
+      })
+    );
+
+    await logAction(
+      'OH_CLINICAL_ASSESSMENT_SAVED',
+      'staffWellness',
+      `OH assessment saved on ${updatedAdminRecord.recordCode} (status: ${updatedAdminRecord.fitnessForDutyStatus}, clinical notes isolated).`,
+      actor.name
+    );
+
+    return {
+      adminRecord: updatedAdminRecord,
+      confidentialRecord,
+    };
+  };
+
+  const logConfidentialOhAccess: DataContextType['logConfidentialOhAccess'] = async (
+    ohRecordId,
+    actionLabel
+  ) => {
+    const actor = requireWellnessActor();
+    await logAction(
+      'CONFIDENTIAL_OH_ACCESS',
+      'staffWellness',
+      `Confidential OH access (${actionLabel}) for record ID ${ohRecordId} by ${actor.name}`,
+      actor.name
+    );
+  };
+
+  const reportWorkplaceExposure: DataContextType['reportWorkplaceExposure'] = async (params) => {
+    assertOnlineForLiveWrite('report workplace exposure or safety incident');
+    const actor = requireWellnessActor();
+    if (!canPerform('staffWellness', 'create')) {
+      await logAccessDenied('staffWellness', 'report_workplace_exposure');
+      throw new Error('Access denied: Role cannot report workplace exposure incidents.');
+    }
+    const affected = params.affectedStaffIdOrUid
+      ? staff.find(
+          (s) => s.uid === params.affectedStaffIdOrUid || s.id === params.affectedStaffIdOrUid
+        )
+      : undefined;
+    const linkedSafety = params.linkedSafetyIncidentId
+      ? patientSafetyIncidents.find((i) => i.id === params.linkedSafetyIncidentId)
+      : undefined;
+
+    let incident = reportWorkplaceExposureEngine({
+      category: params.category,
+      branchId: params.branchId,
+      department: params.department,
+      locationArea: params.locationArea,
+      incidentDate: params.incidentDate,
+      incidentTime: params.incidentTime,
+      confidentialReport: params.confidentialReport,
+      affectedStaffUid: affected ? affected.uid || affected.id : undefined,
+      affectedStaffName: affected?.name,
+      description: params.description,
+      immediateEscalation: params.immediateEscalation,
+      linkedSafetyIncidentId: linkedSafety?.id || params.linkedSafetyIncidentId,
+      linkedSafetyIncidentRef: linkedSafety?.incidentReference,
+      linkedIpcIncidentId: params.linkedIpcIncidentId,
+      linkedMaintenanceRequestId: params.linkedMaintenanceRequestId,
+      actor,
+    });
+
+    if (params.createLinkedWorkflowTask && canPerform('tasks', 'create')) {
+      const task = await createWorkflowTask({
+        title: `Workplace Exposure Protocol Follow-Up: ${incident.exposureCode}`,
+        description: `Review ${incident.category} at ${incident.locationArea} (${incident.department}) per clinic safety protocol.`,
+        category: 'Other Clinic-Defined Task',
+        branchId: incident.branchId,
+        departmentName: incident.department,
+        priority: incident.immediateEscalationStatus === 'Immediate Escalation Required' ? 'Urgent' : 'High',
+        dueDate: getTodayInTimezone(clinicSettings.timezone),
+        sourceModule: 'staffWellness',
+        sourceRecordId: incident.id,
+        sourceRecordReference: incident.exposureCode,
+      });
+      incident = {
+        ...incident,
+        linkedTaskIds: [task.id],
+        correctiveActionRefs: [task.taskReference],
+      };
+    }
+
+    const ok = await saveWorkplaceExposureIncidentInFirestore(incident);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to persist workplace exposure incident in Firestore.');
+    }
+    setWorkplaceExposureIncidentsRaw((prev) => [incident, ...prev]);
+
+    await createNotification(
+      createStaffWellnessNotification({
+        type:
+          incident.immediateEscalationStatus === 'Immediate Escalation Required'
+            ? 'exposure_incident_escalated'
+            : 'safety_corrective_action_due',
+        recordId: incident.id,
+        referenceCode: incident.exposureCode,
+        branchId: incident.branchId,
+        department: incident.department,
+        recipientRoles: ['Admin', 'Doctor'],
+        createdByUid: actor.uid,
+        details: `${incident.category} at ${incident.locationArea} — follow clinic safety protocol`,
+      })
+    );
+
+    await logAction(
+      'WORKPLACE_EXPOSURE_REPORTED',
+      'staffWellness',
+      `Logged ${incident.exposureCode} (${incident.category}, branch: ${incident.branchId}, confidential: ${incident.confidentialReport ? 'yes' : 'no'}).`,
+      actor.name
+    );
+    return incident;
+  };
+
+  const updateWorkplaceExposureFollowUp: DataContextType['updateWorkplaceExposureFollowUp'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update workplace exposure follow-up');
+    const actor = requireWellnessActor();
+    const existing = workplaceExposureIncidentsRaw.find((e) => e.id === params.incidentId);
+    if (!existing) throw new Error('Workplace exposure incident not found.');
+
+    const reviewer = params.assignedReviewerIdOrUid
+      ? staff.find(
+          (s) =>
+            s.uid === params.assignedReviewerIdOrUid ||
+            s.id === params.assignedReviewerIdOrUid
+        )
+      : undefined;
+    const linkedSafety = params.linkedSafetyIncidentId
+      ? patientSafetyIncidents.find((i) => i.id === params.linkedSafetyIncidentId)
+      : undefined;
+
+    let createdTaskRef: string | undefined;
+    let createdTaskId: string | undefined;
+    if (params.createFollowUpTask && canPerform('tasks', 'create')) {
+      const task = await createWorkflowTask({
+        title: params.createFollowUpTask.title,
+        description: `Follow-up corrective action for exposure ${existing.exposureCode} (${existing.category}).`,
+        category: 'Other Clinic-Defined Task',
+        branchId: existing.branchId,
+        departmentName: existing.department,
+        priority: 'High',
+        dueDate: params.createFollowUpTask.dueDate,
+        assigneeStaffId: params.createFollowUpTask.assigneeIdOrUid,
+        sourceModule: 'staffWellness',
+        sourceRecordId: existing.id,
+        sourceRecordReference: existing.exposureCode,
+      });
+      createdTaskId = task.id;
+      createdTaskRef = task.taskReference;
+    }
+
+    const updated = updateExposureWorkflowEngine({
+      incident: existing,
+      assignedReviewerUid: reviewer ? reviewer.uid || reviewer.id : undefined,
+      assignedReviewerName: reviewer?.name,
+      assignedReviewerRole: reviewer?.role,
+      immediateEscalationStatus: params.immediateEscalationStatus,
+      followUpStatus: params.followUpStatus,
+      linkedSafetyIncidentId: linkedSafety?.id || params.linkedSafetyIncidentId,
+      linkedSafetyIncidentRef: linkedSafety?.incidentReference,
+      linkedIpcIncidentId: params.linkedIpcIncidentId,
+      linkedMaintenanceRequestId: params.linkedMaintenanceRequestId,
+      linkedOhRecordId: params.linkedOhRecordId,
+      addCorrectiveActionRef: createdTaskRef || params.addCorrectiveActionRef,
+      addTaskId: createdTaskId,
+      notes: params.notes,
+      actor,
+    });
+
+    const ok = await saveWorkplaceExposureIncidentInFirestore(updated, existing.lockVersion);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save exposure follow-up to Firestore.');
+    }
+    setWorkplaceExposureIncidentsRaw((prev) =>
+      prev.map((e) => (e.id === updated.id ? updated : e))
+    );
+
+    await logAction(
+      'WORKPLACE_EXPOSURE_UPDATED',
+      'staffWellness',
+      `Updated exposure incident ${updated.exposureCode} to status "${updated.followUpStatus}".`,
+      actor.name
+    );
+    return updated;
+  };
+
+  const scheduleSafetyInspection: DataContextType['scheduleSafetyInspection'] = async (params) => {
+    assertOnlineForLiveWrite('schedule workplace safety inspection');
+    const actor = requireWellnessActor();
+    if (!canPerform('staffWellness', 'create')) {
+      await logAccessDenied('staffWellness', 'schedule_inspection');
+      throw new Error('Access denied: Unauthorized to schedule workplace safety inspections.');
+    }
+    const inspector = staff.find(
+      (s) => s.uid === params.inspectorIdOrUid || s.id === params.inspectorIdOrUid
+    );
+    if (!inspector) throw new Error('Assigned inspector staff member not found.');
+
+    const created = scheduleSafetyInspectionEngine({
+      title: params.title,
+      areaType: params.areaType,
+      branchId: params.branchId,
+      department: params.department,
+      scheduledDate: params.scheduledDate,
+      dueDate: params.dueDate,
+      inspectorUid: inspector.uid || inspector.id,
+      inspectorName: inspector.name,
+      inspectorRole: inspector.role,
+      customChecklistTitles: params.customChecklistTitles,
+      linkedIpcAuditId: params.linkedIpcAuditId,
+      linkedMaintenanceRequestId: params.linkedMaintenanceRequestId,
+      actor,
+    });
+
+    const ok = await saveWorkplaceSafetyInspectionInFirestore(created);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save scheduled safety inspection to Firestore.');
+    }
+    setWorkplaceSafetyInspectionsRaw((prev) => [created, ...prev]);
+
+    await createNotification(
+      createStaffWellnessNotification({
+        type: 'safety_inspection_assigned',
+        recordId: created.id,
+        referenceCode: created.inspectionCode,
+        branchId: created.branchId,
+        department: created.department,
+        recipientUid: created.inspectorUid,
+        createdByUid: actor.uid,
+        details: `${created.areaType}: ${created.title} (Due ${created.dueDate})`,
+      })
+    );
+
+    await logAction(
+      'SCHEDULE_SAFETY_INSPECTION',
+      'staffWellness',
+      `Scheduled safety inspection ${created.inspectionCode} for ${created.areaType} (${created.branchId}).`,
+      actor.name
+    );
+    return created;
+  };
+
+  const saveSafetyInspectionFindings: DataContextType['saveSafetyInspectionFindings'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('save workplace safety inspection findings');
+    const actor = requireWellnessActor();
+    const existing = workplaceSafetyInspectionsRaw.find((i) => i.id === params.inspectionId);
+    if (!existing) throw new Error('Workplace safety inspection not found.');
+
+    const owner = params.correctiveActionOwnerIdOrUid
+      ? staff.find(
+          (s) =>
+            s.uid === params.correctiveActionOwnerIdOrUid ||
+            s.id === params.correctiveActionOwnerIdOrUid
+        )
+      : undefined;
+
+    let linkedTaskId: string | undefined;
+    if (params.createCorrectiveTask && owner && canPerform('tasks', 'create')) {
+      const task = await createWorkflowTask({
+        title: `Safety Inspection Corrective Action: ${existing.inspectionCode}`,
+        description:
+          params.findingsSummary ||
+          `Address flagged hazard(s) from ${existing.areaType} inspection (${existing.title}).`,
+        category: 'Other Clinic-Defined Task',
+        branchId: existing.branchId,
+        departmentName: existing.department,
+        priority:
+          params.overallRiskLevel === 'Critical' || params.overallRiskLevel === 'High'
+            ? 'Urgent'
+            : 'High',
+        dueDate:
+          params.correctiveActionDueDate ||
+          existing.dueDate ||
+          getTodayInTimezone(clinicSettings.timezone),
+        assigneeStaffId: owner.uid || owner.id,
+        sourceModule: 'staffWellness',
+        sourceRecordId: existing.id,
+        sourceRecordReference: existing.inspectionCode,
+      });
+      linkedTaskId = task.id;
+    }
+
+    const updated = recordInspectionFindingsEngine({
+      inspection: existing,
+      checklistItems: params.checklistItems,
+      overallRiskLevel: params.overallRiskLevel,
+      findingsSummary: params.findingsSummary,
+      correctiveActionOwnerUid: owner ? owner.uid || owner.id : undefined,
+      correctiveActionOwnerName: owner?.name,
+      correctiveActionDueDate: params.correctiveActionDueDate,
+      linkedMaintenanceRequestId: params.linkedMaintenanceRequestId,
+      linkedIpcAuditId: params.linkedIpcAuditId,
+      linkedExposureIncidentId: params.linkedExposureIncidentId,
+      linkedSafetyIncidentId: params.linkedSafetyIncidentId,
+      addTaskId: linkedTaskId,
+      actor,
+    });
+
+    const ok = await saveWorkplaceSafetyInspectionInFirestore(updated, existing.lockVersion);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to persist safety inspection findings in Firestore.');
+    }
+    setWorkplaceSafetyInspectionsRaw((prev) =>
+      prev.map((i) => (i.id === updated.id ? updated : i))
+    );
+
+    if (updated.correctiveActionOwnerUid) {
+      await createNotification(
+        createStaffWellnessNotification({
+          type: 'safety_corrective_action_due',
+          recordId: updated.id,
+          referenceCode: updated.inspectionCode,
+          branchId: updated.branchId,
+          department: updated.department,
+          recipientUid: updated.correctiveActionOwnerUid,
+          createdByUid: actor.uid,
+          details: `${updated.areaType} inspection corrective action assigned (${updated.overallRiskLevel} risk)`,
+        })
+      );
+    }
+
+    await logAction(
+      'RECORD_SAFETY_INSPECTION_FINDINGS',
+      'staffWellness',
+      `Recorded findings for ${updated.inspectionCode} (risk: ${updated.overallRiskLevel}, status: ${updated.status}).`,
+      actor.name
+    );
+    return updated;
+  };
+
+  const verifyAndCloseInspection: DataContextType['verifyAndCloseInspection'] = async (params) => {
+    assertOnlineForLiveWrite('verify and close workplace safety inspection');
+    const actor = requireWellnessActor();
+    const existing = workplaceSafetyInspectionsRaw.find((i) => i.id === params.inspectionId);
+    if (!existing) throw new Error('Workplace safety inspection not found.');
+
+    const updated = verifySafetyInspectionEngine({
+      inspection: existing,
+      verificationNotes: params.verificationNotes,
+      actor,
+    });
+
+    const ok = await saveWorkplaceSafetyInspectionInFirestore(updated, existing.lockVersion);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to verify & close inspection in Firestore.');
+    }
+    setWorkplaceSafetyInspectionsRaw((prev) =>
+      prev.map((i) => (i.id === updated.id ? updated : i))
+    );
+    await logAction(
+      'VERIFY_CLOSE_SAFETY_INSPECTION',
+      'staffWellness',
+      `Verified and finalized workplace safety inspection ${updated.inspectionCode}.`,
+      actor.name
+    );
+    return updated;
+  };
+
+  const saveWorkloadFatiguePolicyConfig: DataContextType['saveWorkloadFatiguePolicyConfig'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update workload and fatigue awareness thresholds');
+    const actor = requireWellnessActor();
+    const nextPolicy = updateWorkloadPolicyEngine({
+      current: workloadFatiguePolicy,
+      ...params,
+      actor,
+    });
+    const ok = await saveWorkloadFatiguePolicyInFirestore(nextPolicy);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save workload awareness policy in Firestore.');
+    }
+    setWorkloadFatiguePolicy(nextPolicy);
+    await logAction(
+      'UPDATE_WORKLOAD_FATIGUE_POLICY',
+      'staffWellness',
+      `Updated clinic workload awareness thresholds (maxConsecutive=${nextPolicy.maxConsecutiveShiftDays}, minRest=${nextPolicy.minRestHoursBetweenShifts}h, maxWeekly=${nextPolicy.maxWeeklyScheduledHours}h).`,
+      actor.name
+    );
+    return nextPolicy;
+  };
+
+  const getWorkloadFatigueAwareness: DataContextType['getWorkloadFatigueAwareness'] = useCallback(
+    (params) => {
+      const canSeeAll =
+        currentUser?.role === 'Admin' ||
+        isSafetyOfficer(currentWellnessActor) ||
+        isOccupationalHealthProfessional(currentWellnessActor) ||
+        currentUser?.role === 'Doctor';
+      const scopedStaff = canSeeAll
+        ? staff
+        : staff.filter(
+            (s) => (s.uid || s.id) === (currentUser?.uid || currentUser?.id)
+          );
+      return computeWorkloadAwarenessEngine({
+        staff: scopedStaff,
+        workforceShifts: workforceShiftsRaw,
+        dutySchedules,
+        attendanceRecords,
+        leaveRequests,
+        swapRequests: shiftSwapRequestsRaw,
+        supportRequests: staffWellnessSupportRequestsRaw,
+        policy: workloadFatiguePolicy,
+        periodStart: params.periodStart,
+        periodEnd: params.periodEnd,
+        branchFilter: params.branchId,
+      });
+    },
+    [
+      currentUser,
+      currentWellnessActor,
+      staff,
+      workforceShiftsRaw,
+      dutySchedules,
+      attendanceRecords,
+      leaveRequests,
+      shiftSwapRequestsRaw,
+      staffWellnessSupportRequestsRaw,
+      workloadFatiguePolicy,
+    ]
+  );
+
+  const submitStaffSupportRequest: DataContextType['submitStaffSupportRequest'] = async (params) => {
+    assertOnlineForLiveWrite('submit staff wellness support request');
+    const actor = requireWellnessActor();
+    if (!canPerform('staffWellness', 'create')) {
+      await logAccessDenied('staffWellness', 'submit_support_request');
+      throw new Error('Access denied: Role cannot submit support requests.');
+    }
+    const created = submitWellnessSupportEngine({
+      ...params,
+      actor,
+    });
+    const ok = await saveStaffWellnessSupportRequestInFirestore(created);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save staff wellness support request to Firestore.');
+    }
+    setStaffWellnessSupportRequestsRaw((prev) => [created, ...prev]);
+
+    await createNotification(
+      createStaffWellnessNotification({
+        type: 'wellness_support_assigned',
+        recordId: created.id,
+        referenceCode: created.requestCode,
+        branchId: created.branchId,
+        department: created.department,
+        recipientRoles:
+          created.category === 'Confidential OH Callback Request'
+            ? ['Doctor']
+            : ['Admin', 'Doctor'],
+        createdByUid: actor.uid,
+        details: `${created.category} support request submitted (confidential channel protected)`,
+      })
+    );
+
+    await logAction(
+      'SUBMIT_WELLNESS_SUPPORT_REQUEST',
+      'staffWellness',
+      `Submitted support request ${created.requestCode} (${created.category}).`,
+      actor.name
+    );
+    return created;
+  };
+
+  const assignOrFollowUpWellnessSupport: DataContextType['assignOrFollowUpWellnessSupport'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('assign wellness support follow-up');
+    const actor = requireWellnessActor();
+    const existing = staffWellnessSupportRequestsRaw.find((r) => r.id === params.requestId);
+    if (!existing) throw new Error('Wellness support request not found.');
+    const reviewer = staff.find(
+      (s) =>
+        s.uid === params.assignedReviewerIdOrUid ||
+        s.id === params.assignedReviewerIdOrUid
+    );
+    if (!reviewer) throw new Error('Assigned reviewer staff profile not found.');
+
+    let linkedTaskId: string | undefined;
+    if (params.createWorkflowTask && canPerform('tasks', 'create')) {
+      const task = await createWorkflowTask({
+        title: `Staff Support Follow-Up: ${existing.requestCode}`,
+        description: existing.isConfidential
+          ? `Follow up confidentially with staff on ${existing.category} (${existing.requestCode}).`
+          : `${existing.category}: ${existing.summary}`,
+        category: 'Administrative Task',
+        branchId: existing.branchId,
+        departmentName: existing.department,
+        priority: 'Medium',
+        dueDate: params.taskDueDate || getTodayInTimezone(clinicSettings.timezone),
+        assigneeStaffId: reviewer.uid || reviewer.id,
+        sourceModule: 'staffWellness',
+        sourceRecordId: existing.id,
+        sourceRecordReference: existing.requestCode,
+      });
+      linkedTaskId = task.id;
+    }
+
+    const updated = assignWellnessSupportEngine({
+      request: existing,
+      assignedReviewerUid: reviewer.uid || reviewer.id,
+      assignedReviewerName: reviewer.name,
+      assignedReviewerRole: reviewer.role,
+      status: params.status,
+      followUpNotes: params.followUpNotes,
+      linkedTaskId,
+      actor,
+    });
+    const ok = await saveStaffWellnessSupportRequestInFirestore(updated);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to save support request follow-up to Firestore.');
+    }
+    setStaffWellnessSupportRequestsRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    await logAction(
+      'FOLLOWUP_WELLNESS_SUPPORT_REQUEST',
+      'staffWellness',
+      `Updated support request ${updated.requestCode} (${updated.status}).`,
+      actor.name
+    );
+    return updated;
+  };
+
+  const acknowledgeOrCloseWellnessSupport: DataContextType['acknowledgeOrCloseWellnessSupport'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('acknowledge or close wellness support request');
+    const actor = requireWellnessActor();
+    const existing = staffWellnessSupportRequestsRaw.find((r) => r.id === params.requestId);
+    if (!existing) throw new Error('Wellness support request not found.');
+    const updated = ackOrCloseWellnessSupportEngine({
+      request: existing,
+      action: params.action,
+      notes: params.notes,
+      actor,
+    });
+    const ok = await saveStaffWellnessSupportRequestInFirestore(updated);
+    if (!ok && firebaseUser && !isDemoMode) {
+      throw new Error('Failed to update support request status in Firestore.');
+    }
+    setStaffWellnessSupportRequestsRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    await logAction(
+      params.action === 'acknowledge'
+        ? 'ACKNOWLEDGE_WELLNESS_SUPPORT_REQUEST'
+        : 'CLOSE_WELLNESS_SUPPORT_REQUEST',
+      'staffWellness',
+      `${params.action === 'acknowledge' ? 'Acknowledged' : 'Closed'} support request ${updated.requestCode}.`,
+      actor.name
+    );
+    return updated;
+  };
+
+  const dispatchStaffWellnessAlerts: DataContextType['dispatchStaffWellnessAlerts'] = async (
+    todayIso
+  ) => {
+    assertOnlineForLiveWrite('dispatch occupational health and safety alerts');
+    const actor = requireWellnessActor();
+    if (!canPerform('staffWellness', 'approve')) {
+      await logAccessDenied('staffWellness', 'dispatch_alerts');
+      throw new Error('Access denied: Unauthorized to dispatch safety/OH reminders.');
+    }
+    const targetToday = todayIso || getTodayInTimezone(clinicSettings.timezone);
+    const alerts = buildStaffWellnessAlertCandidates({
+      occupationalHealthRecords,
+      inspections: workplaceSafetyInspections,
+      exposureIncidents: workplaceExposureIncidents,
+      existingNotifications: notifications,
+      todayIso: targetToday,
+      actorUid: actor.uid,
+    });
+    for (const notif of alerts) {
+      await createNotification(notif);
+    }
+    if (alerts.length > 0) {
+      await logAction(
+        'DISPATCH_STAFF_WELLNESS_ALERTS',
+        'staffWellness',
+        `Dispatched ${alerts.length} privacy-safe OH review, safety inspection, and exposure escalation reminder(s).`,
+        actor.name
+      );
+    }
+    return alerts.length;
+  };
+
+  const exportStaffWorkplaceSafetyCsv: DataContextType['exportStaffWorkplaceSafetyCsv'] = async (
+    branchId
+  ) => {
+    const actor = requireWellnessActor();
+    if (!canPerform('staffWellness', 'export')) {
+      await logAccessDenied('staffWellness', 'export_safety_csv');
+      throw new Error('Access denied: Your role cannot export workplace safety operational reports.');
+    }
+    const filteredInspections =
+      branchId && branchId !== 'all'
+        ? workplaceSafetyInspections.filter((i) => i.branchId === branchId)
+        : workplaceSafetyInspections;
+    const filteredExposures =
+      branchId && branchId !== 'all'
+        ? workplaceExposureIncidents.filter((e) => e.branchId === branchId)
+        : workplaceExposureIncidents;
+
+    const csv = exportOperationalSafetyCsvEngine({
+      inspections: filteredInspections,
+      exposureIncidents: filteredExposures,
+      actor,
+      rolePermissions,
+    });
+
+    await logAction(
+      'EXPORT_WORKPLACE_SAFETY_CSV',
+      'staffWellness',
+      `Exported privacy-filtered operational workplace safety CSV (branch: ${branchId || 'all'}; confidential OH details excluded).`,
+      actor.name
+    );
+    return csv;
+  };
+
+  const getStaffWellnessDashboardSummary: DataContextType['getStaffWellnessDashboardSummary'] = useCallback(
+    (params) => {
+      const todayIso = getTodayInTimezone(clinicSettings.timezone);
+      const start = params?.periodStart || todayIso;
+      const end = params?.periodEnd || todayIso;
+      const workloadSummary = getWorkloadFatigueAwareness({
+        periodStart: start,
+        periodEnd: end,
+        branchId: params?.branchId,
+      });
+      return buildWellnessDashboardSummaryEngine({
+        programs: wellnessPrograms,
+        participations: wellnessParticipationsRaw,
+        occupationalHealthRecords,
+        exposureIncidents: workplaceExposureIncidents,
+        inspections: workplaceSafetyInspections,
+        supportRequests: staffWellnessSupportRequests,
+        workloadSummary,
+        todayIso,
+      });
+    },
+    [
+      clinicSettings.timezone,
+      getWorkloadFatigueAwareness,
+      wellnessPrograms,
+      wellnessParticipationsRaw,
+      occupationalHealthRecords,
+      workplaceExposureIncidents,
+      workplaceSafetyInspections,
+      staffWellnessSupportRequests,
+    ]
+  );
+
+  // ==========================================
+  // Phase 89: Patient Education, Health Awareness & Preventive Care Handlers
+  // ==========================================
+
+  const dispatchNotification = async (notif: AppNotification) => {
+    setNotifications((prev) => [notif, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await createNotificationInFirestore(notif).catch(() => {});
+    }
+  };
+
+  const logAudit = async (
+    action: string,
+    moduleName: string,
+    targetId: string,
+    summary: string,
+    result = 'Success',
+    reason?: string
+  ) => {
+    await logAction(
+      action,
+      moduleName,
+      summary,
+      currentUser?.name || currentEducationActor?.name || 'Clinic Staff',
+      {
+        targetId,
+        result: result as any,
+        ...(reason ? { reason } : {}),
+      }
+    );
+  };
+
+  const createEducationResourceDraft = async (params: {
+    contentType: EducationContentType;
+    category: EducationContentCategory;
+    topics: string[];
+    titleEn: string;
+    titleHi: string;
+    summaryEn: string;
+    summaryHi: string;
+    contentEn: string;
+    contentHi: string;
+    ageGroupGuidance?: string;
+    branchId: string;
+    effectiveDate: string;
+    reviewDueDate: string;
+  }): Promise<PatientEducationResourceRecord> => {
+    assertOnlineForLiveWrite('create patient education draft');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const created = createEducationDraftEngine({
+      actor: currentEducationActor,
+      existingResources: patientEducationResourcesRaw,
+      ...params,
+      rolePermissions,
+    });
+    setPatientEducationResourcesRaw((prev) => [created, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationResourceInFirestore(created);
+    }
+    await logAudit(
+      'CREATE_EDUCATION_DRAFT',
+      'Patient Education',
+      created.id,
+      `Created bilingual education draft ${created.resourceCode} (${created.category}).`
+    );
+    return created;
+  };
+
+  const editEducationResourceDraft = async (params: {
+    resourceId: string;
+    contentType: EducationContentType;
+    category: EducationContentCategory;
+    topics: string[];
+    titleEn: string;
+    titleHi: string;
+    summaryEn: string;
+    summaryHi: string;
+    contentEn: string;
+    contentHi: string;
+    ageGroupGuidance?: string;
+    effectiveDate: string;
+    reviewDueDate: string;
+    changeNote?: string;
+  }): Promise<PatientEducationResourceRecord> => {
+    assertOnlineForLiveWrite('edit patient education draft');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const existing = patientEducationResourcesRaw.find((r) => r.id === params.resourceId);
+    if (!existing) throw new Error('Education resource not found.');
+    const updated = editEducationDraftEngine({
+      actor: currentEducationActor,
+      existing,
+      ...params,
+      rolePermissions,
+    });
+    setPatientEducationResourcesRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationResourceInFirestore(updated, existing.lockVersion);
+    }
+    await logAudit(
+      'EDIT_EDUCATION_DRAFT',
+      'Patient Education',
+      updated.id,
+      `Edited draft ${updated.resourceCode} v${updated.versionNumber}.`
+    );
+    return updated;
+  };
+
+  const submitEducationResourceForReview = async (params: {
+    resourceId: string;
+    reviewerUid?: string;
+    reviewerName?: string;
+  }): Promise<PatientEducationResourceRecord> => {
+    assertOnlineForLiveWrite('submit patient education for clinical review');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const existing = patientEducationResourcesRaw.find((r) => r.id === params.resourceId);
+    if (!existing) throw new Error('Education resource not found.');
+    const updated = submitEducationReviewEngine({
+      actor: currentEducationActor,
+      existing,
+      reviewerUid: params.reviewerUid,
+      reviewerName: params.reviewerName,
+      rolePermissions,
+    });
+    setPatientEducationResourcesRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationResourceInFirestore(updated, existing.lockVersion);
+    }
+    await dispatchNotification(
+      createPatientEducationNotification({
+        type: 'education_submitted_review',
+        recordId: updated.id,
+        referenceCode: updated.resourceCode,
+        branchId: updated.branchId,
+        recipientUid: params.reviewerUid,
+        recipientRoles: params.reviewerUid ? undefined : ['Doctor', 'Admin'],
+        createdByUid: currentEducationActor.uid,
+        details: updated.titleEn,
+      })
+    );
+    await logAudit(
+      'SUBMIT_EDUCATION_REVIEW',
+      'Patient Education',
+      updated.id,
+      `Submitted ${updated.resourceCode} v${updated.versionNumber} for Doctor review.`
+    );
+    return updated;
+  };
+
+  const approvePatientEducationResource = async (params: {
+    resourceId: string;
+    reviewNotes?: string;
+    publishImmediately?: boolean;
+  }): Promise<PatientEducationResourceRecord> => {
+    assertOnlineForLiveWrite('clinically approve patient education content');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Doctor authentication required.');
+    }
+    const existing = patientEducationResourcesRaw.find((r) => r.id === params.resourceId);
+    if (!existing) throw new Error('Education resource not found.');
+    const updated = doctorApproveEducationEngine({
+      actor: currentEducationActor,
+      existing,
+      reviewNotes: params.reviewNotes,
+      publishImmediately: params.publishImmediately,
+      rolePermissions,
+    });
+    setPatientEducationResourcesRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationResourceInFirestore(updated, existing.lockVersion);
+    }
+    await dispatchNotification(
+      createPatientEducationNotification({
+        type: params.publishImmediately ? 'education_published' : 'education_approved',
+        recordId: updated.id,
+        referenceCode: updated.resourceCode,
+        branchId: updated.branchId,
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+        createdByUid: currentEducationActor.uid,
+        details: updated.titleEn,
+      })
+    );
+    await logAudit(
+      params.publishImmediately ? 'DOCTOR_APPROVE_AND_PUBLISH_EDUCATION' : 'DOCTOR_APPROVE_EDUCATION',
+      'Patient Education',
+      updated.id,
+      `Doctor approved ${updated.resourceCode} v${updated.versionNumber} (${updated.status}).`
+    );
+    return updated;
+  };
+
+  const requestEducationResourceRevision = async (params: {
+    resourceId: string;
+    reviewNotes: string;
+  }): Promise<PatientEducationResourceRecord> => {
+    assertOnlineForLiveWrite('request education content revision');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Doctor authentication required.');
+    }
+    const existing = patientEducationResourcesRaw.find((r) => r.id === params.resourceId);
+    if (!existing) throw new Error('Education resource not found.');
+    const updated = requestEducationRevisionEngine({
+      actor: currentEducationActor,
+      existing,
+      reviewNotes: params.reviewNotes,
+      rolePermissions,
+    });
+    setPatientEducationResourcesRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationResourceInFirestore(updated, existing.lockVersion);
+    }
+    await logAudit(
+      'REQUEST_EDUCATION_REVISION',
+      'Patient Education',
+      updated.id,
+      `Returned ${updated.resourceCode} v${updated.versionNumber} to Draft for revision.`,
+      'Success',
+      params.reviewNotes
+    );
+    return updated;
+  };
+
+  const publishPatientEducationResource = async (
+    resourceId: string
+  ): Promise<PatientEducationResourceRecord> => {
+    assertOnlineForLiveWrite('publish approved patient education guide');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const existing = patientEducationResourcesRaw.find((r) => r.id === resourceId);
+    if (!existing) throw new Error('Education resource not found.');
+    const updated = publishEducationEngine({
+      actor: currentEducationActor,
+      existing,
+      rolePermissions,
+    });
+    setPatientEducationResourcesRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationResourceInFirestore(updated, existing.lockVersion);
+    }
+    await dispatchNotification(
+      createPatientEducationNotification({
+        type: 'education_published',
+        recordId: updated.id,
+        referenceCode: updated.resourceCode,
+        branchId: updated.branchId,
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
+        createdByUid: currentEducationActor.uid,
+        details: updated.titleEn,
+      })
+    );
+    await logAudit(
+      'PUBLISH_EDUCATION',
+      'Patient Education',
+      updated.id,
+      `Published ${updated.resourceCode} v${updated.versionNumber} to Patient Portal.`
+    );
+    return updated;
+  };
+
+  const archivePatientEducationResource = async (params: {
+    resourceId: string;
+    reason: string;
+    isWithdrawal?: boolean;
+  }): Promise<PatientEducationResourceRecord> => {
+    assertOnlineForLiveWrite('archive or withdraw patient education guide');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const existing = patientEducationResourcesRaw.find((r) => r.id === params.resourceId);
+    if (!existing) throw new Error('Education resource not found.');
+    const updated = archiveEducationEngine({
+      actor: currentEducationActor,
+      existing,
+      reason: params.reason,
+      isWithdrawal: params.isWithdrawal,
+      rolePermissions,
+    });
+    setPatientEducationResourcesRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationResourceInFirestore(updated, existing.lockVersion);
+    }
+    await dispatchNotification(
+      createPatientEducationNotification({
+        type: 'education_archived',
+        recordId: updated.id,
+        referenceCode: updated.resourceCode,
+        branchId: updated.branchId,
+        recipientRoles: ['Admin', 'Doctor'],
+        createdByUid: currentEducationActor.uid,
+        details: params.reason,
+      })
+    );
+    await logAudit(
+      params.isWithdrawal ? 'WITHDRAW_EDUCATION' : 'ARCHIVE_EDUCATION',
+      'Patient Education',
+      updated.id,
+      `Archived/withdrew ${updated.resourceCode} v${updated.versionNumber}.`,
+      'Success',
+      params.reason
+    );
+    return updated;
+  };
+
+  const startEducationResourceNewVersion = async (params: {
+    resourceId: string;
+    changeNote: string;
+    effectiveDate?: string;
+    reviewDueDate?: string;
+  }): Promise<PatientEducationResourceRecord> => {
+    assertOnlineForLiveWrite('start new version of patient education guide');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const existing = patientEducationResourcesRaw.find((r) => r.id === params.resourceId);
+    if (!existing) throw new Error('Education resource not found.');
+    const updated = startEducationNewVersionEngine({
+      actor: currentEducationActor,
+      existing,
+      changeNote: params.changeNote,
+      effectiveDate: params.effectiveDate,
+      reviewDueDate: params.reviewDueDate,
+      rolePermissions,
+    });
+    setPatientEducationResourcesRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationResourceInFirestore(updated, existing.lockVersion);
+    }
+    await logAudit(
+      'START_EDUCATION_NEW_VERSION',
+      'Patient Education',
+      updated.id,
+      `Started draft v${updated.versionNumber} for ${updated.resourceCode}.`,
+      'Success',
+      params.changeNote
+    );
+    return updated;
+  };
+
+  const shareEducationGuideWithPatient = async (params: {
+    resourceId: string;
+    patientId: string;
+    context: PatientEducationShareContext;
+    consultationId?: string;
+    followUpId?: string;
+    programmeId?: string;
+    patientSafeNote?: string;
+  }): Promise<PatientEducationShareRecord> => {
+    assertOnlineForLiveWrite('share educational guide with patient');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const resource = patientEducationResourcesRaw.find((r) => r.id === params.resourceId);
+    if (!resource) throw new Error('Education guide not found.');
+    const patient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    if (!patient) throw new Error('Patient record not found.');
+    const linkedPrefs = patient.portalUid
+      ? patientCommPreferencesList.find((p) => p.patientUid === patient.portalUid) || null
+      : null;
+
+    const { share, notification } = shareEducationWithPatientEngine({
+      actor: currentEducationActor,
+      resource,
+      patient,
+      context: params.context,
+      consultationId: params.consultationId,
+      followUpId: params.followUpId,
+      programmeId: params.programmeId,
+      patientSafeNote: params.patientSafeNote,
+      existingShares: patientEducationSharesRaw,
+      consents: patientConsents,
+      preferences: linkedPrefs,
+      rolePermissions,
+    });
+
+    setPatientEducationSharesRaw((prev) => [share, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationShareInFirestore(share);
+    }
+    if (notification) {
+      await dispatchNotification(notification);
+    }
+    await logAudit(
+      'SHARE_PATIENT_EDUCATION',
+      'Patient Education',
+      share.id,
+      `Shared ${share.resourceCode} with ${patient.patientId} via ${share.sharedFromContext}.`
+    );
+    return share;
+  };
+
+  const acknowledgePatientEducationShare = async (
+    shareId: string
+  ): Promise<PatientEducationShareRecord> => {
+    assertOnlineForLiveWrite('acknowledge shared education resource');
+    const source = isPatientSession ? patientScopedEducationShares : patientEducationSharesRaw;
+    const share = source.find((s) => s.id === shareId);
+    if (!share) throw new Error('Shared educational link not found.');
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const updated = acknowledgeEducationShareEngine({
+      share,
+      patientUid: pUid,
+      patientDocId: myPatientRecord?.id || patientAccount?.linkedPatientDocId,
+      patientCode: myPatientRecord?.patientId || patientAccount?.linkedPatientId,
+      actorName: myPatientRecord?.name || patientAccount?.name || 'Patient',
+    });
+    setPatientEducationSharesRaw((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    setPatientScopedEducationSharesRaw((prev) =>
+      prev.map((s) => (s.id === updated.id ? updated : s))
+    );
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await savePatientEducationShareInFirestore(updated);
+    }
+    return updated;
+  };
+
+  const revokePatientEducationShare = async (params: {
+    shareId: string;
+    reason: string;
+  }): Promise<PatientEducationShareRecord> => {
+    assertOnlineForLiveWrite('revoke shared education link');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const existing = patientEducationSharesRaw.find((s) => s.id === params.shareId);
+    if (!existing) throw new Error('Share record not found.');
+    const updated = revokeEducationShareEngine({
+      actor: currentEducationActor,
+      share: existing,
+      reason: params.reason,
+      rolePermissions,
+    });
+    setPatientEducationSharesRaw((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    if (firebaseUser && !isDemoMode) {
+      await savePatientEducationShareInFirestore(updated);
+    }
+    await logAudit(
+      'REVOKE_PATIENT_EDUCATION_SHARE',
+      'Patient Education',
+      updated.id,
+      `Revoked shared guide ${updated.shareCode}.`,
+      'Success',
+      params.reason
+    );
+    return updated;
+  };
+
+  const recordPatientEducationBookmarkOrView = async (params: {
+    resourceId: string;
+    toggleBookmark?: boolean;
+    incrementView?: boolean;
+  }): Promise<PatientEducationBookmarkRecord> => {
+    assertOnlineForLiveWrite('update education bookmark');
+    if (!isPatientSession) throw new Error('Patient session required.');
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const pId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId;
+    const resource = patientScopedEducationResources.find((r) => r.id === params.resourceId);
+    if (!resource) throw new Error('Published education resource not available.');
+    const existing = patientScopedEducationBookmarks.find(
+      (b) => b.resourceId === params.resourceId
+    );
+    const updated = upsertEducationBookmarkEngine({
+      existing,
+      patientUid: pUid,
+      patientId: pId,
+      patientCode: pCode,
+      resource,
+      toggleBookmark: params.toggleBookmark,
+      incrementView: params.incrementView,
+    });
+    setPatientEducationBookmarksRaw((prev) => {
+      const idx = prev.findIndex((b) => b.id === updated.id);
+      if (idx >= 0) return prev.map((b) => (b.id === updated.id ? updated : b));
+      return [updated, ...prev];
+    });
+    setPatientScopedEducationBookmarksRaw((prev) => {
+      const idx = prev.findIndex((b) => b.id === updated.id);
+      if (idx >= 0) return prev.map((b) => (b.id === updated.id ? updated : b));
+      return [updated, ...prev];
+    });
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await savePatientEducationBookmarkInFirestore(updated);
+    }
+    return updated;
+  };
+
+  const submitPatientEducationResourceFeedback = async (params: {
+    resourceId: string;
+    helpful: boolean;
+    languageUnderstandable: boolean;
+    accessible: boolean;
+    acknowledged: boolean;
+    suggestions?: string;
+    preferredLanguage?: 'en' | 'hi';
+  }): Promise<PatientEducationFeedbackRecord> => {
+    assertOnlineForLiveWrite('submit patient education feedback');
+    if (!isPatientSession) throw new Error('Patient session required.');
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const pId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId;
+    const resource = patientScopedEducationResources.find((r) => r.id === params.resourceId);
+    if (!resource) throw new Error('Published education resource not available.');
+    const updated = submitEducationFeedbackEngine({
+      patientUid: pUid,
+      patientId: pId,
+      patientCode: pCode,
+      resource,
+      helpful: params.helpful,
+      languageUnderstandable: params.languageUnderstandable,
+      accessible: params.accessible,
+      acknowledged: params.acknowledged,
+      suggestions: params.suggestions,
+      preferredLanguage: params.preferredLanguage,
+    });
+    setPatientEducationFeedbackRaw((prev) => {
+      const idx = prev.findIndex((f) => f.id === updated.id);
+      if (idx >= 0) return prev.map((f) => (f.id === updated.id ? updated : f));
+      return [updated, ...prev];
+    });
+    setPatientScopedEducationFeedbackRaw((prev) => {
+      const idx = prev.findIndex((f) => f.id === updated.id);
+      if (idx >= 0) return prev.map((f) => (f.id === updated.id ? updated : f));
+      return [updated, ...prev];
+    });
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await savePatientEducationFeedbackInFirestore(updated);
+    }
+    return updated;
+  };
+
+  const createPreventiveCareProgramme = async (params: {
+    titleEn: string;
+    titleHi: string;
+    category: PreventiveProgrammeCategory;
+    descriptionEn: string;
+    descriptionHi: string;
+    eligibilitySummary: string;
+    ageGroupGuidance?: string;
+    startDate: string;
+    endDate: string;
+    branchId: string;
+    linkedResourceIds: string[];
+    linkedFollowUpGuidance?: string;
+  }): Promise<PreventiveCareProgrammeRecord> => {
+    assertOnlineForLiveWrite('create preventive care programme');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const created = createPreventiveProgrammeEngine({
+      actor: currentEducationActor,
+      existingProgrammes: preventiveCareProgrammesRaw,
+      ...params,
+      rolePermissions,
+    });
+    setPreventiveCareProgrammesRaw((prev) => [created, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await savePreventiveCareProgrammeInFirestore(created);
+    }
+    await logAudit(
+      'CREATE_PREVENTIVE_PROGRAMME',
+      'Patient Education',
+      created.id,
+      `Created preventive awareness programme ${created.programCode} (${created.status}).`
+    );
+    return created;
+  };
+
+  const transitionPreventiveCareProgrammeStatus = async (params: {
+    programmeId: string;
+    nextStatus: PreventiveProgrammeStatus;
+    reason?: string;
+  }): Promise<PreventiveCareProgrammeRecord> => {
+    assertOnlineForLiveWrite('update preventive care programme status');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const existing = preventiveCareProgrammesRaw.find((p) => p.id === params.programmeId);
+    if (!existing) throw new Error('Preventive care programme not found.');
+    const updated = transitionPreventiveProgrammeEngine({
+      actor: currentEducationActor,
+      existing,
+      nextStatus: params.nextStatus,
+      reason: params.reason,
+      rolePermissions,
+    });
+    setPreventiveCareProgrammesRaw((prev) =>
+      prev.map((p) => (p.id === updated.id ? updated : p))
+    );
+    if (firebaseUser && !isDemoMode) {
+      await savePreventiveCareProgrammeInFirestore(updated, existing.lockVersion);
+    }
+    await logAudit(
+      'UPDATE_PREVENTIVE_PROGRAMME',
+      'Patient Education',
+      updated.id,
+      `Updated programme ${updated.programCode} -> ${updated.status}.`,
+      'Success',
+      params.reason
+    );
+    return updated;
+  };
+
+  const setVoluntaryPreventiveParticipation = async (params: {
+    programmeId: string;
+    action: 'Participating' | 'Withdrawn';
+    withdrawReason?: string;
+  }): Promise<PreventiveCareParticipationRecord> => {
+    assertOnlineForLiveWrite('update voluntary preventive programme participation');
+    if (!isPatientSession) throw new Error('Patient session required.');
+    const sourceProgs =
+      firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedPreventiveProgrammesRaw
+        : preventiveCareProgrammesRaw;
+    const programme = sourceProgs.find((p) => p.id === params.programmeId);
+    if (!programme) throw new Error('Preventive programme not found.');
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const pId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const pCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId;
+    const existing = patientScopedPreventiveParticipations.find(
+      (p) => p.programmeId === params.programmeId
+    );
+    const updated = setProgrammeParticipationEngine({
+      programme,
+      patientUid: pUid,
+      patientId: pId,
+      patientCode: pCode,
+      action: params.action,
+      withdrawReason: params.withdrawReason,
+      existing,
+    });
+    setPreventiveCareParticipationsRaw((prev) => {
+      const idx = prev.findIndex((p) => p.id === updated.id);
+      if (idx >= 0) return prev.map((p) => (p.id === updated.id ? updated : p));
+      return [updated, ...prev];
+    });
+    setPatientScopedPreventiveParticipationsRaw((prev) => {
+      const idx = prev.findIndex((p) => p.id === updated.id);
+      if (idx >= 0) return prev.map((p) => (p.id === updated.id ? updated : p));
+      return [updated, ...prev];
+    });
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await savePreventiveCareParticipationInFirestore(updated);
+    }
+    return updated;
+  };
+
+  const sendConsentAwarePreventiveReminder = async (params: {
+    patientId: string;
+    title: string;
+    message: string;
+    programmeId?: string;
+    resourceId?: string;
+    followUpId?: string;
+    scheduledDate?: string;
+  }): Promise<PreventiveCareReminderRecord> => {
+    assertOnlineForLiveWrite('send consent-aware preventive care reminder');
+    if (!currentEducationActor || isPatientSession) {
+      throw new Error('Staff authentication required.');
+    }
+    const patient = patients.find(
+      (p) => p.id === params.patientId || p.patientId === params.patientId
+    );
+    if (!patient) throw new Error('Patient record not found.');
+    const programme = params.programmeId
+      ? preventiveCareProgrammesRaw.find((p) => p.id === params.programmeId) || null
+      : null;
+    const resource = params.resourceId
+      ? patientEducationResourcesRaw.find((r) => r.id === params.resourceId) || null
+      : null;
+    const approvedDocUid =
+      (currentUser?.role === 'Doctor' ? currentUser.uid || currentUser.id : '') ||
+      resource?.approvedByDoctorUid ||
+      programme?.approvedByDoctorUid ||
+      '';
+    const approvedDocName =
+      (currentUser?.role === 'Doctor' ? currentUser.name : '') ||
+      resource?.approvedByDoctorName ||
+      programme?.approvedByDoctorName ||
+      '';
+    const linkedPrefs = patient.portalUid
+      ? patientCommPreferencesList.find((p) => p.patientUid === patient.portalUid) || null
+      : null;
+
+    const { reminder, notification } = createPreventiveReminderEngine({
+      actor: currentEducationActor,
+      patient,
+      approvedByDoctorUid: approvedDocUid,
+      approvedByDoctorName: approvedDocName,
+      title: params.title,
+      message: params.message,
+      programme,
+      resource,
+      followUpId: params.followUpId,
+      scheduledDate: params.scheduledDate || getClinicToday(),
+      existingReminders: preventiveCareRemindersRaw,
+      consents: patientConsents,
+      preferences: linkedPrefs,
+      rolePermissions,
+    });
+
+    setPreventiveCareRemindersRaw((prev) => [reminder, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await savePreventiveCareReminderInFirestore(reminder);
+    }
+    if (notification) {
+      await dispatchNotification(notification);
+    }
+    await logAudit(
+      'PREVENTIVE_CARE_REMINDER',
+      'Patient Education',
+      reminder.id,
+      `Preventive reminder ${reminder.reminderCode} (${reminder.deliveryStatus}) for ${patient.patientId}.`
+    );
+    return reminder;
+  };
+
+  const markPreventiveReminderRead = async (reminderId: string): Promise<void> => {
+    if (!isPatientSession) return;
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const existing = patientScopedPreventiveReminders.find((r) => r.id === reminderId);
+    if (!existing || existing.patientUid !== pUid || existing.deliveryStatus !== 'In-App Created') {
+      return;
+    }
+    const updated: PreventiveCareReminderRecord = {
+      ...existing,
+      deliveryStatus: 'Read by Recipient',
+      updatedAt: new Date().toISOString(),
+    };
+    setPreventiveCareRemindersRaw((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    setPatientScopedPreventiveRemindersRaw((prev) =>
+      prev.map((r) => (r.id === updated.id ? updated : r))
+    );
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await savePreventiveCareReminderInFirestore(updated);
+    }
+  };
+
+  const dispatchEducationReviewDueNotifications = async (todayIso?: string): Promise<number> => {
+    if (!currentEducationActor || isPatientSession) return 0;
+    const refDate = todayIso || getClinicToday();
+    let count = 0;
+    for (const r of patientEducationResources) {
+      if (r.status === 'Archived') continue;
+      const due = getEducationReviewDueState(r.reviewDueDate, refDate);
+      if (due.state === 'Overdue' || due.state === 'Due Soon') {
+        const candidate = createPatientEducationNotification({
+          type: 'education_review_due',
+          recordId: r.id,
+          referenceCode: r.resourceCode,
+          branchId: r.branchId,
+          recipientRoles: ['Doctor', 'Admin'],
+          createdByUid: currentEducationActor.uid,
+          details: `${due.state}: ${r.titleEn}`,
+          dedupKey: `education_review_due__${r.id}__${refDate}`,
+        });
+        if (!shouldSuppressDuplicateNotification(notifications, candidate, 24 * 60)) {
+          await dispatchNotification(candidate);
+          count++;
+        }
+      }
+    }
+    return count;
+  };
+
+  const getPatientEducationAnalyticsSummary = useCallback(
+    (branchId?: string): PatientEducationAnalyticsSummary => {
+      return computePatientEducationAnalyticsEngine({
+        resources: patientEducationResources,
+        bookmarks: patientEducationBookmarks,
+        shares: patientEducationShares,
+        feedback: patientEducationFeedback,
+        programmes: preventiveCareProgrammes,
+        participations: preventiveCareParticipations,
+        reminders: preventiveCareReminders,
+        branchFilter: branchId || 'all',
+        referenceDate: getClinicToday(),
+      });
+    },
+    [
+      patientEducationResources,
+      patientEducationBookmarks,
+      patientEducationShares,
+      patientEducationFeedback,
+      preventiveCareProgrammes,
+      preventiveCareParticipations,
+      preventiveCareReminders,
+      getClinicToday,
+    ]
+  );
+
+  const exportPatientEducationAnalyticsCsv = async (branchId?: string): Promise<string> => {
+    if (!canExportEducationAnalytics(currentEducationActor, rolePermissions)) {
+      await logAccessDenied('patientEducation', 'export', 'analytics-csv');
+      throw new Error('Access denied: role does not have export permission for Patient Education analytics.');
+    }
+    const summary = getPatientEducationAnalyticsSummary(branchId);
+    const csv = buildPatientEducationCsvEngine({
+      clinicName: clinicSettings.clinicName,
+      generatedBy: `${currentUser?.name || 'Clinic Staff'} (${currentUser?.role || ''})`,
+      branchLabel: branchId && branchId !== 'all' ? branchId : 'All Accessible Branches',
+      analytics: summary,
+    });
+    await logAudit(
+      'EXPORT_PATIENT_EDUCATION_ANALYTICS',
+      'Patient Education',
+      'aggregate-csv',
+      `Exported anonymized Patient Education aggregate CSV (${branchId || 'all'}).`
+    );
+    return csv;
+  };
+
   const addConsultation = async (
     data: Omit<Consultation, 'id' | 'date'> & {
       idempotencyKey?: string;
@@ -41542,6 +44405,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (scoped.visitInstructions && scoped.visitInstructions.length > 0) {
             setPatientVisitInstructionsRaw(scoped.visitInstructions);
           }
+          setPatientScopedEducationResourcesRaw(scoped.educationResources || []);
+          setPatientScopedEducationSharesRaw(scoped.educationShares || []);
+          setPatientScopedEducationBookmarksRaw(scoped.educationBookmarks || []);
+          setPatientScopedEducationFeedbackRaw(scoped.educationFeedback || []);
+          setPatientScopedPreventiveProgrammesRaw(scoped.preventiveProgrammes || []);
+          setPatientScopedPreventiveParticipationsRaw(scoped.preventiveParticipations || []);
+          setPatientScopedPreventiveRemindersRaw(scoped.preventiveReminders || []);
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -53716,6 +56586,70 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         exportStaffPerformanceCsv,
         dispatchStaffPerformanceAlerts,
         getStaffPerformanceDashboardSummary,
+        wellnessPrograms,
+        myWellnessParticipations,
+        wellnessAggregateStats,
+        occupationalHealthRecords,
+        occupationalHealthConfidential,
+        workplaceExposureIncidents,
+        workplaceSafetyInspections,
+        workloadFatiguePolicy,
+        staffWellnessSupportRequests,
+        createWellnessProgramRecord,
+        respondToWellnessProgram,
+        submitOptionalWellbeingCheckIn,
+        createOccupationalHealthTrackingRecord,
+        assignOccupationalHealthReviewer,
+        submitOccupationalHealthAssessment,
+        logConfidentialOhAccess,
+        reportWorkplaceExposure,
+        updateWorkplaceExposureFollowUp,
+        scheduleSafetyInspection,
+        saveSafetyInspectionFindings,
+        verifyAndCloseInspection,
+        saveWorkloadFatiguePolicyConfig,
+        getWorkloadFatigueAwareness,
+        submitStaffSupportRequest,
+        assignOrFollowUpWellnessSupport,
+        acknowledgeOrCloseWellnessSupport,
+        dispatchStaffWellnessAlerts,
+        exportStaffWorkplaceSafetyCsv,
+        getStaffWellnessDashboardSummary,
+        patientEducationResources,
+        patientEducationShares,
+        patientEducationBookmarks,
+        patientEducationFeedback,
+        preventiveCareProgrammes,
+        preventiveCareParticipations,
+        preventiveCareReminders,
+        patientScopedEducationResources,
+        patientScopedEducationShares,
+        patientScopedEducationBookmarks,
+        patientScopedEducationFeedback,
+        patientScopedPreventiveProgrammes,
+        patientScopedPreventiveParticipations,
+        patientScopedPreventiveReminders,
+        createEducationResourceDraft,
+        editEducationResourceDraft,
+        submitEducationResourceForReview,
+        approvePatientEducationResource,
+        requestEducationResourceRevision,
+        publishPatientEducationResource,
+        archivePatientEducationResource,
+        startEducationResourceNewVersion,
+        shareEducationGuideWithPatient,
+        acknowledgePatientEducationShare,
+        revokePatientEducationShare,
+        recordPatientEducationBookmarkOrView,
+        submitPatientEducationResourceFeedback,
+        createPreventiveCareProgramme,
+        transitionPreventiveCareProgrammeStatus,
+        setVoluntaryPreventiveParticipation,
+        sendConsentAwarePreventiveReminder,
+        markPreventiveReminderRead,
+        dispatchEducationReviewDueNotifications,
+        getPatientEducationAnalyticsSummary,
+        exportPatientEducationAnalyticsCsv,
       }}
     >
       {children}

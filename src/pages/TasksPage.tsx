@@ -73,6 +73,8 @@ const SOURCE_MODULE_OPTIONS: Array<{ value: WorkflowTaskSourceModule; label: str
   { value: 'medicineInventory', label: 'Medicine Inventory' },
   { value: 'patients', label: 'Patient Administration' },
   { value: 'staffPerformance', label: 'Staff Performance & Development' },
+  { value: 'staffWellness', label: 'Staff Wellness & Workplace Safety' },
+  { value: 'patientEducation', label: 'Patient Education & Preventive Care' },
 ];
 
 export const TasksPage: React.FC = () => {

@@ -162,6 +162,25 @@ service cloud.firestore {
       );
     }
 
+    // Phase 88: Occupational Health Professional & Safety Officer Helpers
+    // CRITICAL: Does NOT grant Admin/HR default access to confidential OH clinical records.
+    function isOccupationalHealthProfessional() {
+      return isStaffUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        'occupationalHealthAuthorized' in staffUserDoc() &&
+        staffUserDoc().occupationalHealthAuthorized == true &&
+        staffUserDoc().role in ['Doctor', 'Admin'];
+    }
+
+    function isSafetyOfficer() {
+      return isStaffUser() && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         'safetyOfficerAuthorized' in staffUserDoc() &&
+         staffUserDoc().safetyOfficerAuthorized == true)
+      );
+    }
+
     // --- Phase 13: Patient Portal Security Helpers ---
     function isEmailVerified() {
       return isSignedIn() && request.auth.token.email_verified == true;
@@ -212,6 +231,8 @@ service cloud.firestore {
         (!('branchIds' in data) || (data.branchIds is list && data.branchIds.size() <= 32)) &&
         (!('labAuthorized' in data) || data.labAuthorized is bool) &&
         (!('clinicalAuditorAuthorized' in data) || data.clinicalAuditorAuthorized is bool) &&
+        (!('safetyOfficerAuthorized' in data) || data.safetyOfficerAuthorized is bool) &&
+        (!('occupationalHealthAuthorized' in data) || data.occupationalHealthAuthorized is bool) &&
         (!('auditScopeBranchIds' in data) || (data.auditScopeBranchIds is list && data.auditScopeBranchIds.size() <= 32));
     }
 
@@ -806,6 +827,8 @@ service cloud.firestore {
         (!('departmentIds' in data) || (data.departmentIds is list && data.departmentIds.size() <= 32)) &&
         (!('labAuthorized' in data) || data.labAuthorized is bool) &&
         (!('clinicalAuditorAuthorized' in data) || data.clinicalAuditorAuthorized is bool) &&
+        (!('safetyOfficerAuthorized' in data) || data.safetyOfficerAuthorized is bool) &&
+        (!('occupationalHealthAuthorized' in data) || data.occupationalHealthAuthorized is bool) &&
         (!('auditScopeBranchIds' in data) || (data.auditScopeBranchIds is list && data.auditScopeBranchIds.size() <= 32)) &&
         (!('employmentCategory' in data) || data.employmentCategory in ['Full-Time', 'Part-Time', 'Visiting Consultant', 'Contract', 'Trainee / Intern']) &&
         (!('employmentSubStatus' in data) || data.employmentSubStatus in ['Confirmed', 'Probation', 'Notice Period', 'Separated']);
@@ -1710,6 +1733,8 @@ service cloud.firestore {
            incoming().role in ['Doctor', 'Receptionist', 'Pharmacist'] &&
            (!('labAuthorized' in incoming()) || incoming().labAuthorized == false) &&
            (!('clinicalAuditorAuthorized' in incoming()) || incoming().clinicalAuditorAuthorized == false) &&
+           (!('safetyOfficerAuthorized' in incoming()) || incoming().safetyOfficerAuthorized == false) &&
+           (!('occupationalHealthAuthorized' in incoming()) || incoming().occupationalHealthAuthorized == false) &&
            !('auditScopeBranchIds' in incoming()) &&
            (!('branchId' in incoming()) || incoming().branchId == 'branch-main') &&
            (!('branchIds' in incoming()) || incoming().branchIds == ['branch-main'])) ||
@@ -1724,7 +1749,7 @@ service cloud.firestore {
         incoming().uid == existing().uid &&
         !(existing().email == 'nitesh933438@gmail.com' && (incoming().role != 'Admin' || incoming().status != 'active')) &&
         !(request.auth.uid == userId && (incoming().role != 'Admin' || incoming().status != 'active')) &&
-        !(request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasAny(['labAuthorized', 'clinicalAuditorAuthorized', 'auditScopeBranchIds'])) &&
+        !(request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasAny(['labAuthorized', 'clinicalAuditorAuthorized', 'safetyOfficerAuthorized', 'occupationalHealthAuthorized', 'auditScopeBranchIds'])) &&
         !(incoming().role == 'Accountant' && 'clinicalAuditorAuthorized' in incoming() && incoming().clinicalAuditorAuthorized == true)
       ) || (
         isSignedIn() && request.auth.uid == userId &&
@@ -8531,6 +8556,526 @@ service cloud.firestore {
         )
       );
       allow delete: if false;
+    }
+
+    // =========================================================================
+    // PHASE 88 — STAFF WELLNESS, OCCUPATIONAL HEALTH & WORKPLACE SAFETY
+    // =========================================================================
+
+    match /staffWellnessPrograms/{programId} {
+      allow get, list: if isStaffUser() && (
+        isAdmin() ||
+        resource.data.branchScopeIds.size() == 0 ||
+        ('branchId' in staffUserDoc() && staffUserDoc().branchId in resource.data.branchScopeIds)
+      );
+      allow create, update: if isValidId(programId) &&
+        (isAdmin() || isOccupationalHealthProfessional() || isSafetyOfficer()) &&
+        incoming().title is string &&
+        incoming().title.size() >= 4 &&
+        incoming().title.size() <= 160;
+      allow delete: if false;
+    }
+
+    match /staffWellnessParticipations/{participationId} {
+      // Strictly isolated to owning staff member: zero manager/Admin surveillance of voluntary check-ins
+      allow get, list: if isStaffUser() && resource.data.staffUid == request.auth.uid;
+      allow create: if isValidId(participationId) &&
+        isStaffUser() &&
+        incoming().staffUid == request.auth.uid &&
+        staffCanAccessRecordBranch(incoming().branchId);
+      allow update: if isValidId(participationId) &&
+        isStaffUser() &&
+        existing().staffUid == request.auth.uid &&
+        incoming().staffUid == existing().staffUid &&
+        staffCanAccessRecordBranch(existing().branchId);
+      allow delete: if false;
+    }
+
+    match /occupationalHealthRecords/{recordId} {
+      // Administrative fitness & restriction status ONLY (never contains confidential medical notes)
+      allow get, list: if isStaffUser() && (
+        isAdmin() ||
+        resource.data.staffUid == request.auth.uid ||
+        (isOccupationalHealthProfessional() && staffCanAccessRecordBranch(resource.data.branchId))
+      );
+      allow create: if isValidId(recordId) &&
+        (isAdmin() || isOccupationalHealthProfessional()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().fitnessForDutyStatus in ['Not Assessed', 'Pending OH Review'] &&
+        !('approvedByOhUid' in incoming());
+      allow update: if isValidId(recordId) && (
+        (
+          isOccupationalHealthProfessional() &&
+          staffCanAccessRecordBranch(existing().branchId) &&
+          existing().staffUid != request.auth.uid &&
+          incoming().staffUid == existing().staffUid
+        ) || (
+          isAdmin() &&
+          incoming().staffUid == existing().staffUid &&
+          incoming().fitnessForDutyStatus == existing().fitnessForDutyStatus &&
+          incoming().workRestrictionStatus == existing().workRestrictionStatus &&
+          incoming().approvedByOhUid == existing().approvedByOhUid &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'assignedOhReviewerUid',
+            'assignedOhReviewerName',
+            'followUpDueDate',
+            'assessmentStatus',
+            'lockVersion',
+            'history',
+            'updatedAt'
+          ])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /occupationalHealthConfidential/{recordId} {
+      // Split-collection confidential occupational health details:
+      // Strictly restricted to explicitly authorized Occupational Health Professionals (never Admin/HR by default).
+      allow get, list: if isOccupationalHealthProfessional() &&
+        staffCanAccessRecordBranch(resource.data.branchId);
+      allow create, update: if isValidId(recordId) &&
+        isOccupationalHealthProfessional() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().staffUid != request.auth.uid &&
+        incoming().confidentialAssessmentSummary is string &&
+        incoming().confidentialAssessmentSummary.size() >= 8 &&
+        incoming().confidentialAssessmentSummary.size() <= 1500 &&
+        (!('supportingDocumentRef' in incoming()) ||
+         (incoming().supportingDocumentRef is string &&
+          !incoming().supportingDocumentRef.matches('^https?://.*') &&
+          !incoming().supportingDocumentRef.matches('^data:.*')));
+      allow delete: if false;
+    }
+
+    match /workplaceExposureIncidents/{incidentId} {
+      allow get, list: if isStaffUser() && (
+        isAdmin() ||
+        (
+          staffCanAccessRecordBranch(resource.data.branchId) && (
+            isSafetyOfficer() ||
+            isOccupationalHealthProfessional() ||
+            isDoctorRoleOnly() ||
+            resource.data.reportedByUid == request.auth.uid ||
+            resource.data.affectedStaffUid == request.auth.uid ||
+            resource.data.assignedReviewerUid == request.auth.uid
+          )
+        )
+      );
+      allow create: if isValidId(incidentId) &&
+        isStaffUser() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().reportedByUid == request.auth.uid &&
+        incoming().followUpStatus in ['Reported', 'Escalated'];
+      allow update: if isValidId(incidentId) &&
+        existing().followUpStatus != 'Verified & Closed' &&
+        (
+          isAdmin() ||
+          ((isSafetyOfficer() || isOccupationalHealthProfessional()) && staffCanAccessRecordBranch(existing().branchId))
+        ) &&
+        !(incoming().followUpStatus == 'Verified & Closed' && existing().reportedByUid == request.auth.uid && !isAdmin());
+      allow delete: if false;
+    }
+
+    match /workplaceSafetyInspections/{inspectionId} {
+      allow get, list: if isStaffUser() && (
+        isAdmin() ||
+        (
+          staffCanAccessRecordBranch(resource.data.branchId) && (
+            isSafetyOfficer() ||
+            isDoctorRoleOnly() ||
+            resource.data.inspectorUid == request.auth.uid ||
+            resource.data.correctiveActionOwnerUid == request.auth.uid
+          )
+        )
+      );
+      allow create: if isValidId(inspectionId) &&
+        (isAdmin() || (isSafetyOfficer() && staffCanAccessRecordBranch(incoming().branchId))) &&
+        incoming().isFinalized == false &&
+        incoming().status != 'Verified & Closed';
+      allow update: if isValidId(inspectionId) &&
+        existing().isFinalized == false &&
+        existing().status != 'Verified & Closed' && (
+          isAdmin() ||
+          (isSafetyOfficer() && staffCanAccessRecordBranch(existing().branchId)) ||
+          (
+            isStaffUser() &&
+            existing().inspectorUid == request.auth.uid &&
+            staffCanAccessRecordBranch(existing().branchId) &&
+            incoming().isFinalized == false &&
+            incoming().status != 'Verified & Closed'
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /workloadFatiguePolicies/{policyId} {
+      allow get, list: if isStaffUser();
+      allow create, update: if isValidId(policyId) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /staffWellnessSupportRequests/{requestId} {
+      allow get, list: if isStaffUser() && (
+        resource.data.staffUid == request.auth.uid ||
+        resource.data.assignedReviewerUid == request.auth.uid ||
+        (
+          resource.data.category == 'Confidential OH Callback Request' &&
+          isOccupationalHealthProfessional() &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) || (
+          resource.data.category != 'Confidential OH Callback Request' &&
+          resource.data.isConfidential == true &&
+          (isOccupationalHealthProfessional() || isSafetyOfficer()) &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) || (
+          resource.data.isConfidential == false &&
+          (isAdmin() || isSafetyOfficer() || isOccupationalHealthProfessional()) &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        )
+      );
+      allow create: if isValidId(requestId) &&
+        isStaffUser() &&
+        incoming().staffUid == request.auth.uid &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().status == 'Submitted';
+      allow update: if isValidId(requestId) &&
+        isStaffUser() &&
+        existing().status != 'Closed' && (
+          (
+            existing().staffUid == request.auth.uid &&
+            incoming().status in ['Acknowledged', 'Closed'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'staffAcknowledgedAt',
+              'closedByUid',
+              'closedByName',
+              'closedAt',
+              'history',
+              'updatedAt'
+            ])
+          ) || (
+            existing().category == 'Confidential OH Callback Request' &&
+            isOccupationalHealthProfessional() &&
+            staffCanAccessRecordBranch(existing().branchId)
+          ) || (
+            existing().category != 'Confidential OH Callback Request' &&
+            (isAdmin() || isSafetyOfficer() || isOccupationalHealthProfessional() || existing().assignedReviewerUid == request.auth.uid) &&
+            staffCanAccessRecordBranch(existing().branchId)
+          )
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Phase 89: Patient Education, Health Awareness & Preventive Care Rules
+    // =========================================================================
+
+    match /patientEducationResources/{resourceId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        resource.data.status == 'Published' &&
+        resource.data.doctorApproved == true
+      ) || (
+        isNonAccountantStaff() &&
+        (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId)) && (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          (resource.data.status == 'Published' && resource.data.doctorApproved == true) ||
+          (hasRole('Pharmacist') && resource.data.authorUid == request.auth.uid && resource.data.category == 'Medicine Safety Education')
+        )
+      );
+      allow create: if isValidId(resourceId) &&
+        isNonAccountantStaff() &&
+        (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId)) &&
+        incoming().status == 'Draft' &&
+        incoming().doctorApproved == false && (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          (hasRole('Pharmacist') && incoming().category == 'Medicine Safety Education' && incoming().authorUid == request.auth.uid)
+        );
+      allow update: if isValidId(resourceId) &&
+        isNonAccountantStaff() &&
+        (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) && (
+          // Doctor clinical approval, direct approval+publish, revision request, or archive/withdrawal
+          (
+            isDoctorRoleOnly() &&
+            incoming().status in ['Draft', 'Under Review', 'Approved', 'Published', 'Archived'] &&
+            (
+              !(incoming().status in ['Approved', 'Published']) ||
+              (incoming().doctorApproved == true && incoming().approvedByDoctorUid is string && incoming().approvedByDoctorUid.size() > 0)
+            ) &&
+            (
+              incoming().status != 'Archived' ||
+              (incoming().archiveReason is string && incoming().archiveReason.size() > 0)
+            )
+          ) ||
+          // Admin can edit drafts/metadata, start new version drafts, publish already doctor-approved content, or archive/withdraw
+          (
+            isAdmin() && (
+              (incoming().status in ['Draft', 'Under Review'] && incoming().doctorApproved == false) ||
+              (existing().doctorApproved == true && existing().status == 'Approved' && incoming().status == 'Published' && incoming().doctorApproved == true && incoming().approvedByDoctorUid == existing().approvedByDoctorUid) ||
+              (incoming().status == 'Archived' && incoming().archiveReason is string && incoming().archiveReason.size() > 0)
+            )
+          ) ||
+          // Pharmacist can edit and submit own Medicine Safety Education drafts for review (never approve/publish)
+          (
+            hasRole('Pharmacist') &&
+            existing().category == 'Medicine Safety Education' &&
+            existing().authorUid == request.auth.uid &&
+            existing().status in ['Draft', 'Published', 'Approved', 'Archived'] &&
+            incoming().category == 'Medicine Safety Education' &&
+            incoming().status in ['Draft', 'Under Review'] &&
+            incoming().doctorApproved == false
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /patientEducationShares/{shareId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        (resource.data.patientUid == request.auth.uid || matchesOwnPatient(resource.data))
+      ) || (
+        isNonAccountantStaff() &&
+        (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId))
+      );
+      allow create: if isValidId(shareId) &&
+        isNonAccountantStaff() &&
+        incoming().sharedByUid == request.auth.uid &&
+        incoming().status == 'Active' &&
+        (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId)) &&
+        exists(/databases/$(database)/documents/patientEducationResources/$(incoming().resourceId)) &&
+        get(/databases/$(database)/documents/patientEducationResources/$(incoming().resourceId)).data.status == 'Published' &&
+        get(/databases/$(database)/documents/patientEducationResources/$(incoming().resourceId)).data.doctorApproved == true && (
+          isAdmin() ||
+          isDoctorRoleOnly() ||
+          (hasRole('Pharmacist') && incoming().resourceCategory == 'Medicine Safety Education') ||
+          (hasRole('Receptionist') && incoming().resourceCategory != 'Medicine Safety Education')
+        );
+      allow update: if isValidId(shareId) &&
+        existing().status != 'Revoked' && (
+          (
+            isVerifiedActivePatient() &&
+            (existing().patientUid == request.auth.uid || matchesOwnPatient(existing())) &&
+            existing().status == 'Active' &&
+            incoming().status == 'Acknowledged' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acknowledgedAt', 'acknowledgedByUid', 'history', 'updatedAt'])
+          ) || (
+            isNonAccountantStaff() &&
+            (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) &&
+            (isAdmin() || isDoctorRoleOnly() || existing().sharedByUid == request.auth.uid) &&
+            incoming().status == 'Revoked' &&
+            incoming().revokeReason is string &&
+            incoming().revokeReason.size() > 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revokedAt', 'revokedByUid', 'revokedByName', 'revokeReason', 'history', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /patientEducationBookmarks/{bookmarkId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        resource.data.patientUid == request.auth.uid
+      ) || (
+        isAdmin() || isDoctorRoleOnly()
+      );
+      allow create, update: if isValidId(bookmarkId) &&
+        isVerifiedActivePatient() &&
+        incoming().patientUid == request.auth.uid &&
+        matchesOwnPatient(incoming()) &&
+        incoming().bookmarked is bool &&
+        incoming().viewCount is number;
+      allow delete: if false;
+    }
+
+    match /patientEducationFeedback/{feedbackId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        resource.data.patientUid == request.auth.uid
+      ) || (
+        isNonAccountantStaff() &&
+        (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId))
+      );
+      allow create, update: if isValidId(feedbackId) &&
+        isVerifiedActivePatient() &&
+        incoming().patientUid == request.auth.uid &&
+        matchesOwnPatient(incoming()) &&
+        incoming().helpful is bool &&
+        incoming().languageUnderstandable is bool &&
+        incoming().accessible is bool &&
+        incoming().acknowledged is bool;
+      allow delete: if false;
+    }
+
+    match /preventiveCareProgrammes/{programmeId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        resource.data.status == 'Active'
+      ) || (
+        isNonAccountantStaff() &&
+        (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId))
+      );
+      allow create: if isValidId(programmeId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId)) && (
+          isDoctorRoleOnly() ||
+          incoming().status == 'Draft'
+        );
+      allow update: if isValidId(programmeId) &&
+        (isAdmin() || isDoctorRoleOnly()) &&
+        (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) && (
+          (isDoctorRoleOnly() && incoming().status in ['Draft', 'Approved', 'Active', 'Completed', 'Archived']) ||
+          (
+            isAdmin() &&
+            incoming().status in ['Draft', 'Active', 'Completed', 'Archived'] &&
+            (
+              incoming().status != 'Active' ||
+              (existing().approvedByDoctorUid is string && existing().approvedByDoctorUid.size() > 0)
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /preventiveCareParticipations/{participationId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        resource.data.patientUid == request.auth.uid
+      ) || (
+        (isAdmin() || isDoctorRoleOnly()) &&
+        (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId))
+      );
+      allow create, update: if isValidId(participationId) && (
+        (
+          isVerifiedActivePatient() &&
+          incoming().patientUid == request.auth.uid &&
+          matchesOwnPatient(incoming()) &&
+          incoming().status in ['Participating', 'Withdrawn'] && (
+            incoming().status == 'Withdrawn' ||
+            (
+              exists(/databases/$(database)/documents/preventiveCareProgrammes/$(incoming().programmeId)) &&
+              get(/databases/$(database)/documents/preventiveCareProgrammes/$(incoming().programmeId)).data.status == 'Active'
+            )
+          )
+        ) || (
+          isDoctorRoleOnly() &&
+          exists(/databases/$(database)/documents/preventiveCareParticipations/$(participationId)) &&
+          incoming().status == existing().status &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'doctorClinicalEligibilityConfirmed',
+            'doctorEligibilityNote',
+            'doctorEligibilityUpdatedByUid',
+            'updatedAt'
+          ])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /preventiveCareReminders/{reminderId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        resource.data.patientUid == request.auth.uid &&
+        resource.data.deliveryStatus in ['In-App Created', 'Read by Recipient']
+      ) || (
+        isNonAccountantStaff() &&
+        (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId))
+      );
+      allow create: if isValidId(reminderId) &&
+        isNonAccountantStaff() &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().approvedByDoctorUid is string &&
+        incoming().approvedByDoctorUid.size() > 0 &&
+        (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId));
+      allow update: if isValidId(reminderId) &&
+        isVerifiedActivePatient() &&
+        existing().patientUid == request.auth.uid &&
+        incoming().deliveryStatus in ['Read by Recipient', 'Cancelled / Opted Out'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ============================================================================
+    // PHASE 90: FINANCIAL ASSISTANCE, SUBSIDY & PAYMENT SUPPORT
+    // ============================================================================
+
+    match /financialAssistancePrograms/{programId} {
+      allow get, list: if isStaffUser() || (
+        isVerifiedActivePatient() && resource.data.status == 'Active'
+      );
+      allow create: if isValidId(programId) && isAdmin() &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isValidId(programId) && isAccountantOrAdmin();
+      allow delete: if false;
+    }
+
+    match /financialAssistanceApplications/{applicationId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        resource.data.patientUid == request.auth.uid
+      ) || (
+        isStaffUser() &&
+        (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId))
+      );
+      allow create: if isValidId(applicationId) && (
+        (
+          isVerifiedActivePatient() &&
+          incoming().patientUid == request.auth.uid &&
+          incoming().submittedByUid == request.auth.uid &&
+          incoming().status in ['Draft', 'Submitted']
+        ) || (
+          isStaffUser() &&
+          incoming().submittedByUid == request.auth.uid &&
+          (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId))
+        )
+      );
+      allow update: if isValidId(applicationId) && (
+        (
+          isVerifiedActivePatient() &&
+          existing().patientUid == request.auth.uid &&
+          incoming().patientUid == request.auth.uid &&
+          existing().status in ['Draft', 'More Information Required'] &&
+          incoming().status in ['Draft', 'Submitted', 'Under Review', 'Withdrawn']
+        ) || (
+          isAccountantOrAdmin() &&
+          (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) &&
+          // Submitter cannot approve their own application
+          (incoming().status != 'Approved' || existing().submittedByUid != request.auth.uid)
+        ) || (
+          isStaffUser() &&
+          (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) &&
+          existing().status == 'Draft'
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /paymentSupportRecords/{supportId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        resource.data.patientUid == request.auth.uid
+      ) || (
+        isStaffUser() &&
+        (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId))
+      );
+      allow create: if isValidId(supportId) &&
+        isStaffUser() &&
+        incoming().requestedByUid == request.auth.uid &&
+        (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId));
+      allow update: if isValidId(supportId) &&
+        isAccountantOrAdmin() &&
+        (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId));
+      allow delete: if false;
+    }
+
+    match /financialAssistanceAudits/{auditId} {
+      allow get, list: if isAccountantOrAdmin();
+      allow create: if isValidId(auditId) &&
+        (isStaffUser() || isVerifiedActivePatient()) &&
+        incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
     }
   }
 }

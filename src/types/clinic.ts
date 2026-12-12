@@ -18,6 +18,8 @@ export interface UserProfile {
   itAuthorized?: boolean;
   privacyAuthorized?: boolean;
   recoveryAuthorized?: boolean;
+  safetyOfficerAuthorized?: boolean;
+  occupationalHealthAuthorized?: boolean;
   auditScopeBranchIds?: string[];
   createdAt: string;
   lastLogin?: string;
@@ -42,6 +44,8 @@ export interface AuthUser {
   itAuthorized?: boolean;
   privacyAuthorized?: boolean;
   recoveryAuthorized?: boolean;
+  safetyOfficerAuthorized?: boolean;
+  occupationalHealthAuthorized?: boolean;
   auditScopeBranchIds?: string[];
 }
 
@@ -316,7 +320,7 @@ export interface PrescriptionRecord {
   allergyCheckSnapshot?: AllergyCheckResult;
 }
 
-export type MedicineCategory = 
+export type MedicineCategory =
   | 'Antibiotics'
   | 'Analgesics & Pain'
   | 'Cardiovascular'
@@ -438,6 +442,16 @@ export interface Invoice {
   idempotencyKey?: string;
   returnedQtyByItem?: Record<string, number>;
   branchId?: string;
+  // Phase 90 Financial Assistance & Subsidy
+  financialAssistanceApplicationId?: string;
+  financialAssistanceProgramId?: string;
+  subsidyAmountPaise?: number;
+  subsidyAppliedAt?: string;
+  subsidyAppliedByUid?: string;
+  originalGrandTotalPaise?: number;
+  netPatientPayablePaise?: number;
+  hasActivePaymentSupport?: boolean;
+  paymentSupportId?: string;
 }
 
 export interface PaymentRecord {
@@ -933,6 +947,397 @@ export interface MaintenanceDashboardMetrics {
   }>;
 }
 
+// ==========================================
+// Phase 89: Patient Education, Health Awareness & Preventive Care Management
+// ==========================================
+
+export type EducationContentType =
+  | 'Article'
+  | 'Preventive Guide'
+  | 'Wellness Information'
+  | 'FAQ'
+  | 'Patient-Friendly Instruction';
+
+export type EducationContentCategory =
+  | 'Preventive Health'
+  | 'Nutrition & Lifestyle'
+  | 'Hygiene & Infection Prevention'
+  | 'Appointment & Procedure Preparation'
+  | 'Chronic Care Awareness'
+  | 'Vaccination Awareness'
+  | 'Mental Wellbeing & Sleep'
+  | 'Medicine Safety Education'
+  | 'Maternal & Child Wellness'
+  | 'Emergency & First-Aid Awareness';
+
+export type EducationContentStatus =
+  | 'Draft'
+  | 'Under Review'
+  | 'Approved'
+  | 'Published'
+  | 'Archived';
+
+export type EducationReviewDueState = 'Current' | 'Due Soon' | 'Overdue';
+
+export type EducationAuditAction =
+  | 'Created Draft'
+  | 'Edited Draft'
+  | 'Submitted for Review'
+  | 'Reviewer Assigned'
+  | 'Doctor Approved'
+  | 'Revision Requested'
+  | 'Published'
+  | 'Archived'
+  | 'Withdrawn'
+  | 'Started New Version';
+
+export interface PatientEducationAuditEntry {
+  id: string;
+  timestamp: string;
+  action: EducationAuditAction;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  versionNumber: number;
+  details: string;
+  reason?: string;
+}
+
+export interface PatientEducationVersionSnapshot {
+  versionNumber: number;
+  titleEn: string;
+  titleHi: string;
+  summaryEn: string;
+  summaryHi: string;
+  contentEn: string;
+  contentHi: string;
+  category: EducationContentCategory;
+  contentType: EducationContentType;
+  topics: string[];
+  status: EducationContentStatus;
+  effectiveDate: string;
+  reviewDueDate: string;
+  savedAt: string;
+  savedByUid: string;
+  savedByName: string;
+  savedByRole: StaffRole;
+  changeNote: string;
+  approvedByDoctorUid?: string;
+  approvedByDoctorName?: string;
+  approvedAt?: string;
+  publishedByUid?: string;
+  publishedByName?: string;
+  publishedAt?: string;
+}
+
+export interface PatientEducationResourceRecord {
+  id: string;
+  resourceCode: string; // e.g. EDU-2026-0001
+  contentType: EducationContentType;
+  category: EducationContentCategory;
+  topics: string[];
+  titleEn: string;
+  titleHi: string;
+  summaryEn: string;
+  summaryHi: string;
+  contentEn: string;
+  contentHi: string;
+  ageGroupGuidance?: string; // Display guidance only (never automated clinical eligibility)
+  branchId: string; // 'all' or specific branchId
+  status: EducationContentStatus;
+  versionNumber: number;
+  versions: PatientEducationVersionSnapshot[];
+  effectiveDate: string; // YYYY-MM-DD
+  reviewDueDate: string; // YYYY-MM-DD
+  authorUid: string;
+  authorName: string;
+  authorRole: StaffRole;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  doctorApproved: boolean;
+  approvedByDoctorUid?: string;
+  approvedByDoctorName?: string;
+  approvedAt?: string;
+  reviewNotes?: string; // Internal only — never exposed in Patient Portal
+  publishedByUid?: string;
+  publishedByName?: string;
+  publishedAt?: string;
+  archivedByUid?: string;
+  archivedByName?: string;
+  archivedAt?: string;
+  archiveReason?: string;
+  aiContentReviewedNotice: string;
+  nonClinicalDisclaimer: string;
+  lockVersion: number;
+  auditHistory: PatientEducationAuditEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PatientEducationShareContext =
+  | 'PatientProfile'
+  | 'Consultation'
+  | 'FollowUp'
+  | 'PreventiveProgramme';
+
+export type PatientEducationShareStatus = 'Active' | 'Acknowledged' | 'Revoked';
+
+export interface PatientEducationShareHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: 'Shared' | 'Acknowledged' | 'Revoked';
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole | 'Patient';
+  details: string;
+  reason?: string;
+}
+
+export interface PatientEducationShareRecord {
+  id: string;
+  shareCode: string; // e.g. EDS-2026-0001
+  resourceId: string;
+  resourceCode: string;
+  resourceCategory: EducationContentCategory;
+  resourceTitleEn: string;
+  resourceTitleHi: string;
+  resourceVersion: number;
+  patientId: string;
+  patientCode?: string;
+  patientUid?: string;
+  patientName?: string;
+  branchId: string;
+  sharedFromContext: PatientEducationShareContext;
+  consultationId?: string;
+  followUpId?: string;
+  programmeId?: string;
+  patientSafeNote?: string;
+  sharedByUid: string;
+  sharedByName: string;
+  sharedByRole: StaffRole;
+  sharedAt: string;
+  status: PatientEducationShareStatus;
+  acknowledgedAt?: string;
+  acknowledgedByUid?: string;
+  revokedAt?: string;
+  revokedByUid?: string;
+  revokedByName?: string;
+  revokeReason?: string;
+  consentChecked: boolean;
+  nonDiagnosticNotice: string;
+  history: PatientEducationShareHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PatientEducationBookmarkRecord {
+  id: string; // edubmk_<uid>_<resourceId>
+  patientUid: string;
+  patientId: string;
+  patientCode?: string;
+  resourceId: string;
+  resourceCode: string;
+  bookmarked: boolean;
+  viewCount: number;
+  lastViewedAt: string;
+  updatedAt: string;
+}
+
+export interface PatientEducationFeedbackRecord {
+  id: string; // edufb_<uid>_<resourceId>
+  patientUid: string;
+  patientId: string;
+  patientCode?: string;
+  resourceId: string;
+  resourceCode: string;
+  branchId: string;
+  helpful: boolean;
+  languageUnderstandable: boolean;
+  accessible: boolean;
+  acknowledged: boolean;
+  suggestions?: string;
+  preferredLanguage?: 'en' | 'hi';
+  submittedAt: string;
+  updatedAt: string;
+}
+
+export type PreventiveProgrammeCategory =
+  | 'General Preventive Awareness'
+  | 'Vaccination Awareness'
+  | 'Health Screening Awareness'
+  | 'Lifestyle & Nutrition'
+  | 'Seasonal Wellness'
+  | 'Hygiene & Sanitation'
+  | 'Medicine Safety Awareness';
+
+export type PreventiveProgrammeStatus =
+  | 'Draft'
+  | 'Approved'
+  | 'Active'
+  | 'Completed'
+  | 'Archived';
+
+export interface PreventiveCareProgrammeAuditEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  details: string;
+  reason?: string;
+}
+
+export interface PreventiveCareProgrammeRecord {
+  id: string;
+  programCode: string; // e.g. PRV-2026-0001
+  titleEn: string;
+  titleHi: string;
+  category: PreventiveProgrammeCategory;
+  descriptionEn: string;
+  descriptionHi: string;
+  eligibilitySummary: string; // Human-approved general guidance only
+  ageGroupGuidance?: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  branchId: string; // 'all' or specific branchId
+  status: PreventiveProgrammeStatus;
+  linkedResourceIds: string[];
+  linkedFollowUpGuidance?: string;
+  approvedByDoctorUid?: string;
+  approvedByDoctorName?: string;
+  approvedAt?: string;
+  voluntaryNotice: string;
+  noAutoClinicalScheduleNotice: string;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  lockVersion: number;
+  auditHistory: PreventiveCareProgrammeAuditEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PreventiveParticipationStatus = 'Participating' | 'Withdrawn';
+
+export interface PreventiveCareParticipationRecord {
+  id: string; // pcp_<programmeId>_<patientUid>
+  programmeId: string;
+  programCode: string;
+  patientUid: string;
+  patientId: string;
+  patientCode?: string;
+  branchId: string;
+  status: PreventiveParticipationStatus;
+  optedInAt: string;
+  withdrawnAt?: string;
+  withdrawReason?: string;
+  doctorClinicalEligibilityConfirmed?: boolean;
+  doctorEligibilityNote?: string;
+  doctorEligibilityUpdatedByUid?: string;
+  updatedAt: string;
+}
+
+export type PreventiveReminderDeliveryStatus =
+  | 'In-App Created'
+  | 'Read by Recipient'
+  | 'Suppressed (No Consent)'
+  | 'Suppressed (Preference Disabled)'
+  | 'Cancelled / Opted Out';
+
+export interface PreventiveCareReminderRecord {
+  id: string;
+  reminderCode: string; // e.g. PRM-2026-0001
+  dedupKey: string;
+  patientUid: string;
+  patientId: string;
+  patientCode?: string;
+  branchId: string;
+  programmeId?: string;
+  programCode?: string;
+  resourceId?: string;
+  resourceCode?: string;
+  followUpId?: string;
+  title: string;
+  message: string;
+  channel: 'In-App Portal' | 'Manual Clinic Notice';
+  consentPurpose: ConsentPurpose;
+  consentStatusAtSend: ConsentStatus | 'Not Recorded' | 'Essential (Consent Not Required)';
+  preferenceAllowed: boolean;
+  deliveryStatus: PreventiveReminderDeliveryStatus;
+  educationalNotice: string;
+  approvedByDoctorUid: string;
+  approvedByDoctorName: string;
+  notificationId?: string;
+  createdByUid: string;
+  createdByName: string;
+  createdByRole: StaffRole;
+  scheduledDate: string; // YYYY-MM-DD
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PatientEducationPortalResourceView {
+  id: string;
+  resourceCode: string;
+  contentType: EducationContentType;
+  category: EducationContentCategory;
+  topics: string[];
+  titleEn: string;
+  titleHi: string;
+  summaryEn: string;
+  summaryHi: string;
+  contentEn: string;
+  contentHi: string;
+  ageGroupGuidance?: string;
+  branchId: string;
+  versionNumber: number;
+  effectiveDate: string;
+  reviewDueDate: string;
+  approvedByDoctorName?: string;
+  publishedAt?: string;
+  nonClinicalDisclaimer: string;
+}
+
+export interface PatientEducationAnalyticsSummary {
+  totalResources: number;
+  publishedResources: number;
+  underReviewResources: number;
+  draftResources: number;
+  archivedResources: number;
+  overdueReviewCount: number;
+  dueSoonReviewCount: number;
+  totalViewsCount: number;
+  totalBookmarksCount: number;
+  totalSharesCount: number;
+  activeSharesCount: number;
+  acknowledgedSharesCount: number;
+  revokedSharesCount: number;
+  totalFeedbackCount: number;
+  helpfulRatePercent: number | null;
+  understandableRatePercent: number | null;
+  accessibleRatePercent: number | null;
+  activeProgrammesCount: number;
+  totalParticipatingCount: number;
+  totalRemindersCreatedCount: number;
+  suppressedRemindersCount: number;
+  categoryBreakdown: Array<{
+    category: EducationContentCategory;
+    publishedCount: number;
+    sharesCount: number;
+    bookmarksCount: number;
+  }>;
+  topResources: Array<{
+    resourceId: string;
+    resourceCode: string;
+    titleEn: string;
+    category: EducationContentCategory;
+    viewCount: number;
+    bookmarkCount: number;
+    shareCount: number;
+  }>;
+}
+
 
 export interface PurchaseItem {
   medicineId: string;
@@ -1214,6 +1619,8 @@ export interface StaffMember {
   itAuthorized?: boolean;
   privacyAuthorized?: boolean;
   recoveryAuthorized?: boolean;
+  safetyOfficerAuthorized?: boolean;
+  occupationalHealthAuthorized?: boolean;
   auditScopeBranchIds?: string[];
   employmentCategory?: EmploymentCategory;
   employmentSubStatus?: 'Confirmed' | 'Probation' | 'Notice Period' | 'Separated';
@@ -1310,7 +1717,10 @@ export type ClinicModuleId =
   | 'staffTraining'
   | 'staffCredentials'
   | 'staffScheduling'
-  | 'staffPerformance';
+  | 'staffPerformance'
+  | 'staffWellness'
+  | 'patientEducation'
+  | 'financialAssistance';
 
 export type PermissionAction =
   | 'view'
@@ -1748,7 +2158,36 @@ export type NotificationType =
   | 'appraisal_review_completed'
   | 'appraisal_revision_requested'
   | 'appraisal_approved_closed'
-  | 'performance_goal_due';
+  | 'performance_goal_due'
+  | 'wellness_program_published'
+  | 'oh_assessment_assigned'
+  | 'oh_restriction_review_due'
+  | 'oh_followup_reminder'
+  | 'exposure_incident_escalated'
+  | 'safety_inspection_assigned'
+  | 'safety_corrective_action_due'
+  | 'wellness_support_assigned'
+  | 'education_submitted_review'
+  | 'education_approved'
+  | 'education_published'
+  | 'education_archived'
+  | 'education_review_due'
+  | 'education_resource_shared'
+  | 'preventive_care_reminder'
+  | 'assistance_application_submitted'
+  | 'assistance_application_assigned'
+  | 'assistance_info_requested'
+  | 'assistance_info_submitted'
+  | 'assistance_first_approved'
+  | 'assistance_approved'
+  | 'assistance_partially_approved'
+  | 'assistance_rejected'
+  | 'assistance_subsidy_applied'
+  | 'payment_support_requested'
+  | 'payment_support_approved'
+  | 'payment_support_rejected'
+  | 'payment_support_installment_due'
+  | 'payment_support_completed';
 
 export type NotificationCategory =
   | 'appointments'
@@ -1791,7 +2230,10 @@ export type NotificationCategory =
   | 'staff_training'
   | 'staff_credentials'
   | 'staff_scheduling'
-  | 'staff_performance';
+  | 'staff_performance'
+  | 'staff_wellness'
+  | 'patient_education'
+  | 'financial_assistance';
 
 export interface AppNotification {
   id: string;
@@ -2040,6 +2482,7 @@ export type PatientPortalNavTab =
   | 'chronic_care'
   | 'safety_notices'
   | 'privacy_rights'
+  | 'health_education'
   | 'profile'
   | 'notifications';
 
@@ -5083,6 +5526,8 @@ export type WorkflowTaskSourceModule =
   | 'medicineInventory'
   | 'patients'
   | 'staffPerformance'
+  | 'staffWellness'
+  | 'patientEducation'
   | 'manual';
 
 export interface WorkflowTaskProgressNote {
@@ -13352,6 +13797,724 @@ export interface StaffPerformanceDashboardSummary {
     overdueCount: number;
   }>;
 }
+
+// ============================================================================
+// PHASE 88 — CLINIC STAFF WELLNESS, OCCUPATIONAL HEALTH & WORKPLACE SAFETY
+// ============================================================================
+
+export type WellnessProgramCategory =
+  | 'Voluntary Programme'
+  | 'General Wellbeing Resource'
+  | 'Ergonomics & Rest Guide'
+  | 'Peer Support Session'
+  | 'Wellness Announcement';
+
+export type WellnessProgramStatus = 'Draft' | 'Active' | 'Archived';
+
+export type WellnessEnergyBand = 'Energized' | 'Balanced' | 'Stretched' | 'Need Break';
+export type WellnessWorkloadFeel = 'Manageable' | 'Busy' | 'Heavy';
+
+export interface StaffWellnessProgramRecord {
+  id: string;
+  programCode: string; // e.g. WEL-2026-0001
+  title: string;
+  category: WellnessProgramCategory;
+  description: string;
+  resourceGuidance: string;
+  internalKbDocRef?: string;
+  branchScopeIds: string[]; // Empty = all branches
+  department?: string;
+  scheduleLabel?: string;
+  status: WellnessProgramStatus;
+  voluntaryParticipationNotice: string;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffWellnessParticipationRecord {
+  id: string; // deterministic `${programId}__${staffUid}` or check-in id
+  programId: string;
+  programCode: string;
+  programTitle: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  branchId: string;
+  department: string;
+  recordType: 'Program Enrollment' | 'Optional Check-In';
+  participating: boolean;
+  declinedExplicitly?: boolean;
+  withdrawnAt?: string;
+  energyBand?: WellnessEnergyBand;
+  workloadFeel?: WellnessWorkloadFeel;
+  restedBeforeShift?: boolean;
+  nonSensitiveNote?: string;
+  checkedInDate?: string; // YYYY-MM-DD
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OccupationalHealthAssessmentType =
+  | 'Post-Exposure Review'
+  | 'Fitness-for-Duty Administrative Status'
+  | 'Immunization / Screening Status'
+  | 'Work Restriction Review'
+  | 'Scheduled Follow-Up';
+
+export type OccupationalHealthAssessmentStatus =
+  | 'Pending Assignment'
+  | 'Scheduled'
+  | 'In Review'
+  | 'Assessed'
+  | 'Follow-Up Required'
+  | 'Closed';
+
+export type OccupationalFitnessStatus =
+  | 'Not Assessed'
+  | 'Fit for Duty'
+  | 'Fit with Temporary Restriction'
+  | 'Temporarily Restricted'
+  | 'Pending OH Review';
+
+export type OccupationalWorkRestrictionType =
+  | 'None'
+  | 'Temporary Light Duty'
+  | 'Avoid Heavy Lifting'
+  | 'No Sterile / Sharps Duty Pending Review'
+  | 'Modified Shift Pattern'
+  | 'Other Authorized Restriction';
+
+export type OccupationalDocumentVerificationStatus =
+  | 'Unverified'
+  | 'Pending Verification'
+  | 'Verified'
+  | 'Expired';
+
+export interface OccupationalHealthHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  previousStatus?: OccupationalHealthAssessmentStatus;
+  newStatus: OccupationalHealthAssessmentStatus;
+  nonMedicalSummary: string;
+}
+
+/**
+ * Administrative & Scheduling-Safe Occupational Health Record.
+ * Deliberately excludes clinical diagnoses, detailed medical histories, prescriptions,
+ * or confidential assessment notes (which live in OccupationalHealthConfidentialRecord).
+ */
+export interface OccupationalHealthRecord {
+  id: string;
+  recordCode: string; // e.g. OHR-2026-0001
+  staffId: string;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  department: string;
+  branchId: string;
+  assessmentType: OccupationalHealthAssessmentType;
+  assessmentStatus: OccupationalHealthAssessmentStatus;
+  fitnessForDutyStatus: OccupationalFitnessStatus;
+  workRestrictionStatus: OccupationalWorkRestrictionType;
+  workRestrictionReviewDate?: string; // YYYY-MM-DD
+  followUpDueDate?: string; // YYYY-MM-DD
+  documentVerificationStatus: OccupationalDocumentVerificationStatus;
+  privateDocumentKey?: string; // Private clinic storage key only (no public URLs)
+  privateDocumentFileName?: string;
+  exposureIncidentId?: string;
+  exposureIncidentRef?: string;
+  assignedOhReviewerUid?: string;
+  assignedOhReviewerName?: string;
+  approvedByOhUid?: string;
+  approvedByOhName?: string;
+  approvedAt?: string;
+  humanApprovalNotice: string;
+  lockVersion: number;
+  history: OccupationalHealthHistoryEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Split-collection Confidential Occupational Health Record.
+ * Accessible strictly to authorized Occupational Health Professionals (and read-only by own staff if permitted),
+ * NEVER exposed to Admin/HR, ordinary managers, Receptionist, Pharmacist, or Accountant by default.
+ */
+export interface OccupationalHealthConfidentialRecord {
+  id: string; // Matches OccupationalHealthRecord.id
+  ohRecordId: string;
+  recordCode: string;
+  staffUid: string;
+  branchId: string;
+  confidentialAssessmentSummary: string;
+  restrictedProtocolGuidance: string;
+  supportingDocumentRef?: string;
+  supportingDocumentFileName?: string;
+  enteredByOhUid: string;
+  enteredByOhName: string;
+  verifiedByOhUid?: string;
+  verifiedByOhName?: string;
+  verifiedAt?: string;
+  updatedAt: string;
+}
+
+export type WorkplaceExposureCategory =
+  | 'Needlestick / Sharps Exposure'
+  | 'Blood / Body-Fluid Exposure'
+  | 'Chemical Exposure'
+  | 'Workplace Injury'
+  | 'Infection-Control Exposure'
+  | 'Equipment-Related Safety Incident'
+  | 'Other Workplace Hazard';
+
+export type WorkplaceExposureFollowUpStatus =
+  | 'Reported'
+  | 'Escalated'
+  | 'Under Review'
+  | 'Corrective Action Assigned'
+  | 'Follow-Up Pending'
+  | 'Verified & Closed';
+
+export type ImmediateEscalationStatus =
+  | 'Standard Review'
+  | 'Immediate Escalation Required'
+  | 'Escalated to Safety & OH';
+
+export interface WorkplaceExposureHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  status: WorkplaceExposureFollowUpStatus;
+  notes: string;
+}
+
+export interface WorkplaceExposureIncidentRecord {
+  id: string;
+  exposureCode: string; // e.g. EXP-2026-0001
+  category: WorkplaceExposureCategory;
+  branchId: string;
+  department: string;
+  locationArea: string;
+  incidentDate: string; // YYYY-MM-DD
+  incidentTime?: string;
+  confidentialReport: boolean;
+  reportedByUid: string;
+  reportedByName: string;
+  reportedByRole: StaffRole;
+  affectedStaffUid?: string;
+  affectedStaffName?: string;
+  description: string; // Sanitized operational summary; zero diagnoses/treatments
+  immediateEscalationStatus: ImmediateEscalationStatus;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  assignedReviewerRole?: string;
+  followUpStatus: WorkplaceExposureFollowUpStatus;
+  linkedSafetyIncidentId?: string; // Links to PatientSafetyIncidentRecord
+  linkedSafetyIncidentRef?: string;
+  linkedIpcIncidentId?: string; // Links to InfectionControlIncidentRecord
+  linkedMaintenanceRequestId?: string; // Links to MaintenanceRequestRecord
+  linkedOhRecordId?: string; // Links to OccupationalHealthRecord
+  correctiveActionRefs: string[]; // Links to SafetyCapa / Maintenance / WorkflowTask refs
+  linkedTaskIds: string[];
+  protocolNotice: string;
+  closureVerifiedByUid?: string;
+  closureVerifiedByName?: string;
+  closureVerifiedAt?: string;
+  closureVerificationNotes?: string;
+  lockVersion: number;
+  history: WorkplaceExposureHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SafetyInspectionAreaType =
+  | 'Clinical Work Areas'
+  | 'Pharmacy'
+  | 'Laboratory'
+  | 'Radiology'
+  | 'Reception & Waiting Areas'
+  | 'Storage & Utility Areas'
+  | 'Staff Facilities';
+
+export type SafetyInspectionRiskLevel = 'Low' | 'Moderate' | 'High' | 'Critical';
+
+export type SafetyInspectionStatus =
+  | 'Scheduled'
+  | 'In Progress'
+  | 'Findings Recorded'
+  | 'Corrective Action Pending'
+  | 'Verified & Closed';
+
+export interface SafetyInspectionChecklistItem {
+  id: string;
+  itemTitle: string;
+  category: string;
+  result: 'Pending' | 'Pass' | 'Attention Needed' | 'Hazard Flagged' | 'N/A';
+  riskLevel: SafetyInspectionRiskLevel;
+  findingNotes?: string;
+  correctiveActionAssigned?: string;
+  correctiveActionDueDate?: string;
+  verifiedAt?: string;
+}
+
+export interface SafetyInspectionHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  previousStatus?: SafetyInspectionStatus;
+  newStatus: SafetyInspectionStatus;
+  details: string;
+}
+
+export interface WorkplaceSafetyInspectionRecord {
+  id: string;
+  inspectionCode: string; // e.g. INSP-2026-0001
+  title: string;
+  areaType: SafetyInspectionAreaType;
+  branchId: string;
+  department: string;
+  scheduledDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  inspectorUid: string;
+  inspectorName: string;
+  inspectorRole: string;
+  status: SafetyInspectionStatus;
+  overallRiskLevel: SafetyInspectionRiskLevel;
+  checklistItems: SafetyInspectionChecklistItem[];
+  findingsSummary?: string;
+  correctiveActionOwnerUid?: string;
+  correctiveActionOwnerName?: string;
+  correctiveActionDueDate?: string;
+  linkedMaintenanceRequestId?: string;
+  linkedIpcAuditId?: string;
+  linkedExposureIncidentId?: string;
+  linkedSafetyIncidentId?: string;
+  linkedTaskIds: string[];
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  nonCertificationNotice: string;
+  isFinalized: boolean;
+  lockVersion: number;
+  history: SafetyInspectionHistoryEntry[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkloadFatiguePolicyConfig {
+  id: string;
+  maxConsecutiveShiftDays: number;
+  minRestHoursBetweenShifts: number;
+  maxWeeklyScheduledHours: number;
+  maxOvernightShiftsPerWeek: number;
+  operationalAwarenessNotice: string;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export interface StaffWorkloadWarningItem {
+  staffUid: string;
+  staffId: string;
+  staffName: string;
+  staffRole: StaffRole;
+  branchId: string;
+  department: string;
+  consecutiveScheduledDays: number;
+  overnightShiftsCount: number;
+  weeklyScheduledHours: number;
+  shortRestIntervalsCount: number;
+  minObservedRestHours?: number;
+  hasLeaveConflictOrCoverageGap: boolean;
+  warningReasons: string[];
+  severity: 'Normal' | 'Advisory' | 'Elevated Workload';
+}
+
+export interface StaffWorkloadAwarenessSummary {
+  periodStart: string;
+  periodEnd: string;
+  policySnapshot: WorkloadFatiguePolicyConfig;
+  operationalNotice: string;
+  staffWarnings: StaffWorkloadWarningItem[];
+  unfilledShiftsCount: number;
+  missingCoverageAlerts: Array<{
+    shiftId: string;
+    shiftCode: string;
+    branchId: string;
+    department: string;
+    date: string;
+    reason: string;
+  }>;
+  openFatigueConcernRequestsCount: number;
+}
+
+export type WellnessSupportRequestCategory =
+  | 'Fatigue / Workload Concern'
+  | 'Schedule & Rest Support'
+  | 'Workplace Ergonomics'
+  | 'Workplace Safety Hazard'
+  | 'Wellbeing Support Request'
+  | 'Confidential OH Callback Request';
+
+export type WellnessSupportRequestStatus =
+  | 'Submitted'
+  | 'Assigned'
+  | 'In Follow-Up'
+  | 'Acknowledged'
+  | 'Closed';
+
+export interface WellnessSupportHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole;
+  status: WellnessSupportRequestStatus;
+  summary: string;
+}
+
+export interface StaffWellnessSupportRequestRecord {
+  id: string;
+  requestCode: string; // e.g. WSR-2026-0001
+  category: WellnessSupportRequestCategory;
+  staffUid: string;
+  staffName: string;
+  staffRole: StaffRole;
+  branchId: string;
+  department: string;
+  isConfidential: boolean;
+  summary: string;
+  preferredFollowUpChannel: 'In-Person Confidential' | 'Private Phone / Call' | 'Clinic Workflow Task';
+  status: WellnessSupportRequestStatus;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  assignedReviewerRole?: string;
+  followUpNotes?: string;
+  linkedTaskId?: string;
+  staffAcknowledgedAt?: string;
+  closedByUid?: string;
+  closedByName?: string;
+  closedAt?: string;
+  nonSurveillanceNotice: string;
+  history: WellnessSupportHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaffWellnessDashboardSummary {
+  activeProgramsCount: number;
+  aggregateParticipantCount: number;
+  totalOptionalCheckInsCount: number;
+  openExposureIncidentsCount: number;
+  immediateEscalationIncidentsCount: number;
+  scheduledInspectionsCount: number;
+  inspectionsPendingVerificationCount: number;
+  highOrCriticalHazardCount: number;
+  pendingOhReviewsCount: number;
+  upcomingRestrictionReviewsCount: number;
+  staffWorkloadAdvisoryCount: number;
+  missingCoverageAlertsCount: number;
+  openSupportRequestsCount: number;
+  branchOperationalSummary: Array<{
+    branchId: string;
+    openExposures: number;
+    pendingInspections: number;
+    workloadAdvisories: number;
+    openSupportRequests: number;
+  }>;
+}
+
+// ============================================================================
+// PHASE 90: CLINIC PATIENT FINANCIAL ASSISTANCE, SUBSIDY & PAYMENT SUPPORT MANAGEMENT
+// ============================================================================
+
+export type AssistanceCategory =
+  | 'Low Income Subsidy'
+  | 'Senior Citizen Care'
+  | 'Emergency Relief'
+  | 'Chronic Disease Support'
+  | 'Maternal & Child Assistance'
+  | 'BPL / Ayushman Co-pay Relief'
+  | 'Staff & Community Hardship'
+  | 'Disaster & Epidemic Relief'
+  | 'Custom Clinic Relief';
+
+export type AssistanceProgramStatus = 'Active' | 'Suspended' | 'Closed';
+
+export type AssistanceApplicationStatus =
+  | 'Draft'
+  | 'Submitted'
+  | 'Under Review'
+  | 'More Information Required'
+  | 'Approved'
+  | 'Partially Approved'
+  | 'Rejected'
+  | 'Withdrawn'
+  | 'Closed';
+
+export type PaymentSupportType =
+  | 'Partial Payment Plan'
+  | 'Payment Deferral'
+  | 'Due Date Extension';
+
+export type PaymentSupportStatus =
+  | 'Requested'
+  | 'Under Review'
+  | 'Approved'
+  | 'Rejected'
+  | 'Active'
+  | 'Completed'
+  | 'Defaulted'
+  | 'Cancelled';
+
+export interface AssistanceDocumentRef {
+  id: string;
+  docType: string;
+  title: string;
+  docRefNumber?: string;
+  issuingAuthority?: string;
+  issueDate?: string;
+  expiryDate?: string;
+  verified: boolean;
+  verifiedByUid?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  notes?: string;
+}
+
+export interface AssistanceChecklistItem {
+  id: string;
+  criterion: string;
+  satisfied: boolean;
+  reviewerNotes?: string;
+}
+
+export interface AssistancePolicyVersion {
+  version: number;
+  effectiveFrom: string;
+  updatedByUid: string;
+  updatedByName: string;
+  summaryOfChanges: string;
+  maxAssistanceLimitPaise: number;
+  maxPercentage?: number;
+  requiredDocumentTypes: string[];
+}
+
+export interface FinancialAssistanceProgramRecord {
+  id: string;
+  code: string; // e.g. FAP-2026-001
+  name: string;
+  description: string;
+  category: AssistanceCategory;
+  status: AssistanceProgramStatus;
+  effectiveStartDate: string;
+  effectiveEndDate?: string;
+  applicableBranchIds: string[]; // ['all'] or specific branch IDs
+  assistanceType: 'Fixed' | 'Percentage' | 'Hybrid';
+  maxAssistanceLimitPaise: number; // in integer paise (e.g. 500000 = ₹5,000)
+  maxPercentage?: number; // e.g. 50%
+  secondLevelApprovalThresholdPaise: number; // default e.g. 1000000 paise (₹10,000)
+  totalBudgetPaise: number;
+  totalUtilizedPaise: number;
+  eligibilityCriteria: string[];
+  requiredDocumentTypes: string[];
+  version: number;
+  policyHistory: AssistancePolicyVersion[];
+  createdByUid: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssistanceDecisionSnapshot {
+  decision: AssistanceApplicationStatus;
+  approvedAmountPaise: number;
+  approvedPercentage?: number;
+  decisionDate: string;
+  firstApproverUid: string;
+  firstApproverName: string;
+  firstApproverRole: StaffRole;
+  secondApproverUid?: string;
+  secondApproverName?: string;
+  secondApproverRole?: StaffRole;
+  secondApprovedAt?: string;
+  reason?: string; // Mandatory when Rejected or Partially Approved
+  specialConditions?: string;
+  validUntil?: string;
+}
+
+export type AssistanceAuditAction =
+  | 'Program Created'
+  | 'Program Updated'
+  | 'Program Status Changed'
+  | 'Application Draft Created'
+  | 'Application Submitted'
+  | 'Reviewer Assigned'
+  | 'More Information Requested'
+  | 'More Information Provided'
+  | 'First Level Approved'
+  | 'Fully Approved'
+  | 'Partially Approved'
+  | 'Application Rejected'
+  | 'Application Withdrawn'
+  | 'Subsidy Applied To Invoice'
+  | 'Subsidy Reversed'
+  | 'Payment Support Requested'
+  | 'Payment Support Approved'
+  | 'Payment Support Rejected'
+  | 'Installment Recorded'
+  | 'Payment Support Completed'
+  | 'Application Closed';
+
+export interface AssistanceAuditHistoryEntry {
+  id: string;
+  timestamp: string;
+  action: AssistanceAuditAction;
+  actorUid: string;
+  actorName: string;
+  actorRole: StaffRole | 'Patient';
+  notes?: string;
+  previousStatus?: string;
+  newStatus?: string;
+}
+
+export interface FinancialAssistanceApplicationRecord {
+  id: string;
+  applicationNumber: string; // e.g. FAA-2026-0001
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  patientPhone: string;
+  branchId: string;
+  programId: string;
+  programName: string;
+  category: AssistanceCategory;
+  requestedAmountPaise: number;
+  requestedPercentage?: number;
+  requestedReason: string;
+  status: AssistanceApplicationStatus;
+  submittedByUid: string; // Separation of duties: submitter cannot approve
+  submittedByName: string;
+  submittedByRole: StaffRole | 'Patient';
+  submittedAt: string;
+  assignedReviewerUid?: string;
+  assignedReviewerName?: string;
+  assignedReviewerRole?: StaffRole;
+  assignedAt?: string;
+  documents: AssistanceDocumentRef[];
+  eligibilityChecklist: AssistanceChecklistItem[];
+  reviewerNotes?: string;
+  moreInfoRequestedNotes?: string;
+  moreInfoRequestedAt?: string;
+  moreInfoSubmittedAt?: string;
+  rejectionReason?: string;
+  partialApprovalReason?: string;
+  decision?: AssistanceDecisionSnapshot;
+  approvedAmountPaise: number;
+  utilizedAmountPaise: number;
+  remainingApprovedAmountPaise: number;
+  appliedInvoiceIds: string[];
+  requiresSecondApproval: boolean;
+  revision: number;
+  history: AssistanceAuditHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentSupportInstallment {
+  installmentNumber: number;
+  dueDate: string;
+  amountPaise: number;
+  status: 'Pending' | 'Paid' | 'Overdue';
+  paidAmountPaise?: number;
+  paidAt?: string;
+  paymentRecordId?: string;
+  receiptNumber?: string;
+}
+
+export interface PaymentSupportRecord {
+  id: string;
+  supportCode: string; // e.g. PSR-2026-0001
+  patientId: string;
+  patientCode: string;
+  patientName: string;
+  branchId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  supportType: PaymentSupportType;
+  status: PaymentSupportStatus;
+  requestedByUid: string;
+  requestedByName: string;
+  requestedAt: string;
+  reason: string;
+  originalInvoiceAmountPaise: number;
+  subsidizedPayablePaise: number;
+  downPaymentPaise: number;
+  remainingBalancePaise: number;
+  // For Deferral & Extension
+  originalDueDate?: string;
+  extendedDueDate?: string;
+  // For Installment Plan
+  numberOfInstallments?: number;
+  frequency?: 'Weekly' | 'Bi-weekly' | 'Monthly';
+  installments: PaymentSupportInstallment[];
+  // Approvals
+  approvedByUid?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  rejectionReason?: string;
+  history: AssistanceAuditHistoryEntry[];
+  reminderSentCount: number;
+  lastReminderSentAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinancialAssistanceAnalyticsSummary {
+  totalProgramsCount: number;
+  activeProgramsCount: number;
+  totalApplicationsCount: number;
+  pendingReviewCount: number;
+  approvedApplicationsCount: number;
+  rejectedApplicationsCount: number;
+  totalAllocatedBudgetPaise: number;
+  totalApprovedAssistancePaise: number;
+  totalUtilizedSubsidyPaise: number;
+  totalActivePaymentPlansCount: number;
+  totalPaymentPlanOutstandingPaise: number;
+  overdueInstallmentsCount: number;
+  branchBreakdown: Array<{
+    branchId: string;
+    applicationsCount: number;
+    approvedAmountPaise: number;
+    utilizedAmountPaise: number;
+    activePaymentPlansCount: number;
+  }>;
+  categoryBreakdown: Array<{
+    category: AssistanceCategory;
+    applicationsCount: number;
+    approvedAmountPaise: number;
+  }>;
+}
+
+
 
 
 

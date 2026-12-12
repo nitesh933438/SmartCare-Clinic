@@ -26,6 +26,7 @@ import {
   DoctorWorkspaceView,
 } from '../components/consultations/DoctorWorkspaceView';
 import { PatientSafetyAlertBanner } from '../components/safety/PatientSafetyAlertBanner';
+import { ShareEducationPanel } from '../components/education/ShareEducationPanel';
 import {
   Stethoscope,
   Plus,
@@ -1455,6 +1456,26 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         </div>
                       );
                     })}
+                  </div>
+                );
+              })()}
+
+              {/* Share Doctor-Approved Health Education Guide */}
+              {(() => {
+                const targetPat = patients.find(
+                  (p) =>
+                    p.id === activeConsultation.patientId ||
+                    p.patientId === activeConsultation.patientId
+                );
+                if (!targetPat || currentUser?.role === 'Accountant') return null;
+                return (
+                  <div className="pt-2">
+                    <ShareEducationPanel
+                      patient={targetPat}
+                      context="Consultation"
+                      consultationId={activeConsultation.id}
+                      compact
+                    />
                   </div>
                 );
               })()}
