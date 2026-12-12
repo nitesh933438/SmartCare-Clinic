@@ -124,6 +124,8 @@ function getSeverityBadge(severity: WasteExceptionSeverity): string {
       return 'bg-sky-600 text-white';
     case 'Low':
       return 'bg-slate-500 text-white';
+    default:
+      return 'bg-slate-500 text-white';
   }
 }
 
@@ -1433,7 +1435,7 @@ export const BiomedicalWastePage: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {visibleStorageLocations.map((loc) => {
-                const stockEntries = Object.values(loc.categoryStock || {});
+                const stockEntries = Object.values(loc.categoryStock || {}) as any[];
                 const storedCols = visibleCollections.filter(
                   (c) => c.storageLocationId === loc.id && c.status === 'In Temporary Storage'
                 );

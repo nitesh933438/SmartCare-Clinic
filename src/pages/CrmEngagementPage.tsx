@@ -17,6 +17,13 @@ import {
   PatientRelationshipStatus,
 } from '../types/clinic';
 import { CRM_DISCLOSURES } from '../lib/crmEngagement';
+import {
+  SatisfactionSurveysPanel,
+  ExperienceFollowUpPanel,
+  GovernedLoyaltyPanel,
+  CommunityOutreachPanel,
+  SatisfactionOutreachAnalyticsPanel,
+} from '../components/engagement/SatisfactionOutreachPanels';
 
 export const CrmEngagementPage: React.FC = () => {
   const { currentUser } = useAuth();
@@ -47,7 +54,18 @@ export const CrmEngagementPage: React.FC = () => {
   } = useData();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'patients' | 'segments' | 'campaigns' | 'templates' | 'tasks' | 'loyalty' | 'feedback'
+    | 'overview'
+    | 'patients'
+    | 'segments'
+    | 'campaigns'
+    | 'templates'
+    | 'tasks'
+    | 'loyalty'
+    | 'feedback'
+    | 'surveys'
+    | 'followups'
+    | 'outreach'
+    | 'analytics'
   >('overview');
   const [selectedBranch, setSelectedBranch] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -476,6 +494,18 @@ export const CrmEngagementPage: React.FC = () => {
           { id: 'tasks', label: `Engagement Tasks (${filteredTasks.length})` },
           { id: 'loyalty', label: 'Loyalty Programme' },
           { id: 'feedback', label: `Feedback Recovery (${unresolvedFeedbackQueue.length})` },
+          ...(currentUser?.role !== 'Accountant'
+            ? [
+                { id: 'surveys', label: 'Satisfaction Surveys' },
+                { id: 'followups', label: 'Experience Follow-Up' },
+                ...(currentUser?.role !== 'Pharmacist' || currentUser?.crmAuthorized
+                  ? [
+                      { id: 'outreach', label: 'Community Outreach' },
+                      { id: 'analytics', label: 'Privacy-Safe Analytics' },
+                    ]
+                  : []),
+              ]
+            : []),
         ].map((tab) => (
           <button
             key={tab.id}
@@ -1177,6 +1207,11 @@ export const CrmEngagementPage: React.FC = () => {
                 </table>
               </div>
             </div>
+
+            {/* Phase 93 Governed Non-Cash Loyalty Policy, Rules & Pause/Closure Controls */}
+            <div className="pt-4 border-t border-slate-200">
+              <GovernedLoyaltyPanel selectedBranch={selectedBranch} />
+            </div>
           </div>
         )}
 
@@ -1256,6 +1291,26 @@ export const CrmEngagementPage: React.FC = () => {
               </table>
             </div>
           </div>
+        )}
+
+        {/* TAB 9: SATISFACTION SURVEYS (PHASE 93) */}
+        {activeTab === 'surveys' && (
+          <SatisfactionSurveysPanel selectedBranch={selectedBranch} />
+        )}
+
+        {/* TAB 10: PATIENT EXPERIENCE FOLLOW-UP (PHASE 93) */}
+        {activeTab === 'followups' && (
+          <ExperienceFollowUpPanel selectedBranch={selectedBranch} />
+        )}
+
+        {/* TAB 11: COMMUNITY OUTREACH PROGRAMMES (PHASE 93) */}
+        {activeTab === 'outreach' && (
+          <CommunityOutreachPanel selectedBranch={selectedBranch} />
+        )}
+
+        {/* TAB 12: PRIVACY-SAFE ANALYTICS & ZERO-PII EXPORT (PHASE 93) */}
+        {activeTab === 'analytics' && (
+          <SatisfactionOutreachAnalyticsPanel selectedBranch={selectedBranch} />
         )}
       </div>
 

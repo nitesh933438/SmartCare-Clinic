@@ -32,7 +32,9 @@ import {
   Award,
   BarChart3,
   CheckCircle2,
+  ClipboardList,
   Clock,
+  HeartHandshake,
   Lock,
   MessageSquare,
   Plus,
@@ -43,8 +45,18 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import {
+  SatisfactionSurveysPanel,
+  ExperienceFollowUpPanel,
+} from '../components/engagement/SatisfactionOutreachPanels';
 
-type QualitySubTab = 'dashboard' | 'complaints' | 'feedback' | 'governance';
+type QualitySubTab =
+  | 'dashboard'
+  | 'complaints'
+  | 'feedback'
+  | 'surveys'
+  | 'followups'
+  | 'governance';
 
 const PRIORITY_COLORS: Record<ComplaintPriority, string> = {
   Low: 'text-slate-600 dark:text-slate-400',
@@ -337,6 +349,20 @@ export const ServiceQualityPage: React.FC = () => {
               label: `Feedback (${scopedFeedback.length})`,
               icon: Star,
             },
+            ...(currentUser?.role !== 'Accountant'
+              ? [
+                  {
+                    id: 'surveys' as const,
+                    label: 'Satisfaction Surveys',
+                    icon: ClipboardList,
+                  },
+                  {
+                    id: 'followups' as const,
+                    label: 'Experience Follow-Up',
+                    icon: HeartHandshake,
+                  },
+                ]
+              : []),
             ...(isGovernanceAdmin
               ? [{ id: 'governance' as const, label: 'Categories & SLA Policy', icon: Settings }]
               : []),
@@ -1185,6 +1211,16 @@ export const ServiceQualityPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* SUB-TAB 5: PHASE 93 SATISFACTION SURVEYS */}
+      {subTab === 'surveys' && (
+        <SatisfactionSurveysPanel selectedBranch={branchFilter} />
+      )}
+
+      {/* SUB-TAB 6: PHASE 93 PATIENT EXPERIENCE FOLLOW-UP */}
+      {subTab === 'followups' && (
+        <ExperienceFollowUpPanel selectedBranch={branchFilter} />
       )}
 
       {/* COMPLAINT CASE MANAGEMENT MODAL */}

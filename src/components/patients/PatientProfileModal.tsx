@@ -50,7 +50,9 @@ import {
   HeartPulse,
   Calendar,
   AlertOctagon,
+  Truck,
 } from 'lucide-react';
+import { formatPaiseToInr } from '../../lib/transportCoordination';
 import { canStaffAccessBranch as canAccessBranch } from '../../lib/branchIsolation';
 import { isSafetyCaseOpen, isSafetyReviewOverdue } from '../../lib/clinicalSafety';
 
@@ -88,6 +90,8 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
     patientInsuranceProfiles,
     insurancePreAuths,
     insuranceClaims,
+    transportRequests,
+    medicalTransfers,
     canPerform,
     createPatientAllergy,
     reportAdverseDrugReaction,
@@ -215,6 +219,20 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   const patientClaimsList = canViewInsuranceSummary
     ? insuranceClaims.filter(
         (c) => c.patientId === livePatient.id || c.patientId === livePatient.patientId
+      )
+    : [];
+  const canViewTransportSummary =
+    !!currentUser &&
+    (currentUser.role !== 'Pharmacist' || !!currentUser.transportStaffAuthorized) &&
+    canPerform('patientTransport', 'view');
+  const patientTransportList = canViewTransportSummary
+    ? transportRequests.filter(
+        (tr) => tr.patientId === livePatient.id || tr.patientCode === livePatient.patientId
+      )
+    : [];
+  const patientTransfersList = canViewTransportSummary
+    ? medicalTransfers.filter(
+        (mt) => mt.patientId === livePatient.id || mt.patientCode === livePatient.patientId
       )
     : [];
 
@@ -1629,6 +1647,64 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
                       <span className="font-semibold text-indigo-700 dark:text-indigo-300">
                         {cl.status} · Ins {formatInsurancePaise(cl.approvedAmountPaise)} · Settled{' '}
                         {formatInsurancePaise(cl.settledAmountPaise)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Phase 92: Patient Transport & Medical Transfers Summary (Role-Restricted) */}
+          {canViewTransportSummary && (
+            <div className="space-y-3 pt-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Truck className="w-3.5 h-3.5 text-teal-600" />
+                Patient Transport &amp; Medical Transfers ({patientTransportList.length} Trips · {patientTransfersList.length} Transfers)
+              </h4>
+              {patientTransportList.length === 0 && patientTransfersList.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">
+                  No transport requests or inter-facility transfers recorded for this patient.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {patientTransportList.slice(0, 4).map((tr) => (
+                    <div
+                      key={tr.id}
+                      className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                    >
+                      <div>
+                        <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                          {tr.transportCode}
+                        </span>{' '}
+                        · {tr.purpose} · {tr.scheduledDateTime.slice(0, 16).replace('T', ' ')}
+                        {tr.assignedVehicleRef ? ` · Vehicle ${tr.assignedVehicleRef}` : ''}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {tr.chargeable && (
+                          <span className="font-mono text-slate-600 dark:text-slate-300">
+                            {formatPaiseToInr(tr.finalCostPaise > 0 ? tr.finalCostPaise : tr.estimatedCostPaise)} ({tr.billingStatus})
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-semibold text-[10px]">
+                          {tr.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  {patientTransfersList.slice(0, 3).map((mt) => (
+                    <div
+                      key={mt.id}
+                      className="px-3 py-2 rounded-lg border border-indigo-200/70 dark:border-indigo-900/60 bg-indigo-50/30 dark:bg-indigo-950/20 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                    >
+                      <div>
+                        <span className="font-mono font-semibold text-indigo-800 dark:text-indigo-300">
+                          {mt.transferCode}
+                        </span>{' '}
+                        · To {mt.receivingFacilityName} · Dr. Auth: {mt.doctorAuthorizationName}
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold text-[10px]">
+                        {mt.status}
                       </span>
                     </div>
                   ))}

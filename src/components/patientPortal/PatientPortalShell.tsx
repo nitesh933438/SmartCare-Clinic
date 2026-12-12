@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { PatientOutreachLoyaltyPanel } from './PatientOutreachLoyaltyPanel';
 import {
   Appointment,
   AdrReactionType,
@@ -50,6 +51,12 @@ import {
   formatInsurancePaise,
   toPaise as insToPaise,
 } from '../../lib/insuranceClaims';
+import {
+  EMERGENCY_PROTOCOL_NOTICE,
+  IN_APP_COMMUNICATION_NOTICE,
+  NO_LIVE_TRACKING_NOTICE,
+  formatPaiseToInr,
+} from '../../lib/transportCoordination';
 import { INSURANCE_PATIENT_UPLOADABLE_CATEGORIES } from '../../lib/patientDocuments';
 import { resolveRecordBranchId } from '../../lib/branchIsolation';
 import { FEEDBACK_ASPECT_LABELS } from '../../lib/serviceQuality';
@@ -153,6 +160,8 @@ import {
   Globe,
   BadgeIndianRupee,
   Info,
+  Truck,
+  HeartHandshake,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -169,6 +178,7 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'chronic_care', label: 'Chronic Care & Vitals', icon: Activity },
   { id: 'safety_notices', label: 'Safety Notices', icon: AlertOctagon },
   { id: 'referrals', label: 'Specialist Referrals', icon: Share2 },
+  { id: 'transport', label: 'Medical Transport', icon: Truck },
   { id: 'allergies_adr', label: 'Allergies & ADRs', icon: ShieldAlert },
   { id: 'documents', label: 'Documents', icon: FolderOpen },
   { id: 'certificates', label: 'Medical Certificates', icon: Award },
@@ -176,6 +186,7 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'financial_assistance', label: 'Financial Assistance & Plans', icon: BadgeIndianRupee },
   { id: 'insurance', label: 'Insurance & Claims', icon: ShieldCheck },
   { id: 'feedback_complaints', label: 'Feedback & Complaints', icon: Star },
+  { id: 'outreach_loyalty', label: 'Surveys, Loyalty & Outreach', icon: HeartHandshake },
   { id: 'privacy_rights', label: 'Privacy & Data Rights', icon: ShieldCheck },
   { id: 'profile', label: 'Profile & Corrections', icon: User },
   { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -291,6 +302,7 @@ export const PatientPortalShell: React.FC = () => {
     uploadInsurancePrivateDocument,
     attachDocumentToInsuranceEntity,
     raiseOrRespondInsuranceQuery,
+    transportRequests,
     formatDate,
     formatDateTime,
     formatCurrency,
@@ -386,6 +398,9 @@ export const PatientPortalShell: React.FC = () => {
     telemedicine_participation: 'In-App Portal',
     external_record_sharing: 'In-App Portal',
     medical_document_sharing: 'In-App Portal',
+    community_outreach_events: 'In-App Portal',
+    promotional_outreach: 'In-App Portal',
+    satisfaction_survey_invitations: 'In-App Portal',
   });
 
   // Phase 71: Privacy & Data Rights portal state
@@ -7559,6 +7574,174 @@ export const PatientPortalShell: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* PHASE 92: PATIENT PORTAL MEDICAL TRANSPORT TAB (OWN RECORDS ONLY) */}
+          {activeTab === 'transport' && (
+            <div className="space-y-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Truck className="w-4 h-4 text-teal-600" />
+                      <span>{t.patientTransport.portalTabLabel}</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Read-only coordination updates for clinic-arranged patient transport and ambulance pickups.
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                    {transportRequests.length} {transportRequests.length === 1 ? 'Trip' : 'Trips'}
+                  </span>
+                </div>
+
+                {/* Mandatory Safety & Non-Live Tracking Disclosures */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{EMERGENCY_PROTOCOL_NOTICE}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-start gap-2">
+                    <Info className="w-4 h-4 shrink-0 mt-0.5 text-teal-600" />
+                    <div className="space-y-1">
+                      <div>{NO_LIVE_TRACKING_NOTICE}</div>
+                      <div>{IN_APP_COMMUNICATION_NOTICE}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {transportRequests.length === 0 ? (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-2">
+                  <Truck className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                    No transport requests scheduled for your profile.
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Contact the clinic reception desk if you require wheelchair, stretcher, or ambulance transport coordination for an upcoming visit.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {transportRequests.map((tr) => (
+                    <div
+                      key={tr.id}
+                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 text-xs"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                              {tr.transportCode}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-semibold text-[11px]">
+                              {tr.status}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px]">
+                              {tr.purpose}
+                            </span>
+                            {tr.emergencyLinked && (
+                              <span className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-semibold text-[11px]">
+                                Emergency Coordination
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono mt-1">
+                            Scheduled: {formatDateTime(tr.scheduledDateTime)} · Mobility: {tr.mobilityRequirement}
+                            {tr.requiresWheelchair ? ' · Wheelchair' : ''}
+                            {tr.requiresStretcher ? ' · Stretcher' : ''}
+                            {tr.requiresOxygen ? ' · Oxygen Support' : ''}
+                          </div>
+                        </div>
+                        {tr.chargeable && (
+                          <div className="text-right font-mono tabular-nums">
+                            <div className="text-[10px] text-slate-500 uppercase">
+                              Transport Charge ({tr.billingStatus})
+                            </div>
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {formatPaiseToInr(tr.finalCostPaise > 0 ? tr.finalCostPaise : tr.estimatedCostPaise)}
+                            </div>
+                            {tr.invoiceNumber && (
+                              <div className="text-[10px] text-teal-700 dark:text-teal-400">
+                                Invoice: {tr.invoiceNumber}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/70">
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            Pickup Location
+                          </div>
+                          <div className="font-medium text-slate-800 dark:text-slate-200 mt-0.5 flex items-start gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
+                            <span>{tr.pickupLocation}</span>
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            Destination
+                          </div>
+                          <div className="font-medium text-slate-800 dark:text-slate-200 mt-0.5 flex items-start gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                            <span>{tr.destinationLocation}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {tr.assignedProviderName && (
+                        <div className="p-3 rounded-xl border border-teal-200/70 dark:border-teal-800/60 bg-teal-50/40 dark:bg-teal-950/20 flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              Assigned Vehicle &amp; Provider: {tr.assignedProviderName}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300 font-mono">
+                              {tr.assignedVehicleRef ? `Vehicle ${tr.assignedVehicleRef}` : 'Vehicle pending confirmation'}
+                              {tr.assignedDriverName ? ` · Driver: ${tr.assignedDriverName}` : ''}
+                              {tr.assignedDriverPhone ? ` (${tr.assignedDriverPhone})` : ''}
+                            </div>
+                          </div>
+                          {tr.attendantInfo && (
+                            <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                              Attendant: {tr.attendantInfo}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {tr.cancellationOrFailureReason && (
+                        <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200">
+                          <strong>Cancellation / Failure Update:</strong> {tr.cancellationOrFailureReason}
+                        </div>
+                      )}
+
+                      {tr.statusHistory && tr.statusHistory.length > 0 && (
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            Status Timeline (Manually Updated by Clinic Desk)
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {tr.statusHistory.map((step, idx) => (
+                              <span
+                                key={`${tr.id}-st-${idx}`}
+                                className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-[10px]"
+                              >
+                                {step.newStatus} · {step.timestamp.slice(0, 16).replace('T', ' ')}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PHASE 93: SURVEYS, LOYALTY & COMMUNITY OUTREACH TAB */}
+          {activeTab === 'outreach_loyalty' && <PatientOutreachLoyaltyPanel />}
 
           {/* NOTIFICATIONS, PREFERENCES & CONSENT TAB */}
           {activeTab === 'notifications' && (

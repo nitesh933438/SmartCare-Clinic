@@ -709,6 +709,12 @@ export function computeQualityIndicatorMetricValue(params: {
         computationNote: `Computed across ${durations.length} resolved patient complaints (zero PII).`,
       };
     }
+    default:
+      return {
+        measuredValue: 0,
+        sampleSize: 0,
+        computationNote: 'Metric computation not defined or applicable in current scope.',
+      };
   }
 }
 

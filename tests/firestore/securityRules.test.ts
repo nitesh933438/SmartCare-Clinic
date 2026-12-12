@@ -5069,6 +5069,459 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       await assertFails(deleteDoc(doc(admin, 'insuranceSettlements', 'set_91_1')));
     });
   });
+
+  // =========================================================================
+  // PHASE 92: Patient Transport, Ambulance & Medical Transfer Coordination
+  // =========================================================================
+  describe('Phase 92 — Patient Transport, Ambulance & Medical Transfer Security Rules', () => {
+    it('enforces RBAC, branch isolation, patient ownership, Accountant billing-only updates, completed lock, and append-only audits', async () => {
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const recep = staffCtx();
+      const pharma = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+      const acct = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      // 1. Transport Providers: Admin-only create/update, Pharmacist denied
+      const provDoc = {
+        id: 'trp_92_1',
+        providerCode: 'TRP-2026-0092',
+        name: 'SmartCare ALS Unit 92 (Demo)',
+        category: 'ALS Ambulance',
+        isClinicOwned: true,
+        vehicleNumberOrRef: 'DL-01-SC-0092',
+        branchId: 'branch-main',
+        status: 'Available',
+        isServiceable: true,
+        maintenanceStatus: 'Operational',
+        createdAt: '2026-12-12T10:00:00Z',
+        updatedAt: '2026-12-12T10:00:00Z',
+      };
+      await assertFails(setDoc(doc(recep, 'transportProviders', 'trp_92_bad'), provDoc));
+      await assertFails(setDoc(doc(pharma, 'transportProviders', 'trp_92_pharma'), provDoc));
+      await assertSucceeds(setDoc(doc(admin, 'transportProviders', 'trp_92_1'), provDoc));
+      await assertFails(getDoc(doc(pharma, 'transportProviders', 'trp_92_1')));
+      await assertSucceeds(getDoc(doc(recep, 'transportProviders', 'trp_92_1')));
+
+      // 2. Transport Requests: Receptionist/Doctor create, Pharmacist denied, Patient own-record read only
+      const reqDoc = {
+        id: 'trq_92_1',
+        transportCode: 'TRQ-2026-0092',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        branchId: 'branch-main',
+        pickupLocation: 'SmartCare Main OPD',
+        destinationLocation: 'City Referral Hospital',
+        scheduledDateTime: '2026-12-20T10:00:00Z',
+        purpose: 'Inter-Facility Transfer',
+        priority: 'Urgent',
+        status: 'Requested',
+        chargeable: true,
+        estimatedCostPaise: 150000,
+        finalCostPaise: 0,
+        billingStatus: 'Estimated',
+        billingLocked: false,
+        completedLocked: false,
+        emergencyEscalationConfirmed: false,
+        patientPortalVisible: true,
+        createdByUid: TEST_USERS.receptionist.uid,
+        createdAt: '2026-12-12T10:05:00Z',
+        updatedAt: '2026-12-12T10:05:00Z',
+      };
+      await assertFails(setDoc(doc(pharma, 'transportRequests', 'trq_92_bad'), reqDoc));
+      await assertFails(setDoc(doc(acct, 'transportRequests', 'trq_92_acct'), reqDoc));
+      await assertSucceeds(setDoc(doc(recep, 'transportRequests', 'trq_92_1'), reqDoc));
+
+      await assertFails(getDoc(doc(pharma, 'transportRequests', 'trq_92_1')));
+      await assertFails(getDoc(doc(pat2, 'transportRequests', 'trq_92_1')));
+      await assertSucceeds(getDoc(doc(pat1, 'transportRequests', 'trq_92_1')));
+
+      // Accountant can update billing fields ONLY (cannot tamper clinical/operational fields)
+      await assertFails(
+        updateDoc(doc(acct, 'transportRequests', 'trq_92_1'), {
+          status: 'Completed',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(acct, 'transportRequests', 'trq_92_1'), {
+          finalCostPaise: 165000,
+          billingStatus: 'Finalized',
+          updatedAt: '2026-12-12T10:10:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(acct, 'transportRequests', 'trq_92_1'), {
+          billingStatus: 'Invoiced',
+          invoiceId: 'inv_92_1',
+          invoiceNumber: 'INV-2026-0092',
+          billingLocked: true,
+          updatedAt: '2026-12-12T10:12:00Z',
+        })
+      );
+      // Duplicate billing change blocked once billingLocked == true
+      await assertFails(
+        updateDoc(doc(acct, 'transportRequests', 'trq_92_1'), {
+          invoiceId: 'inv_92_dup',
+          billingStatus: 'Invoiced',
+        })
+      );
+
+      // Completed transport request becomes immutable
+      await assertSucceeds(
+        updateDoc(doc(recep, 'transportRequests', 'trq_92_1'), {
+          status: 'Completed',
+          completedLocked: true,
+          updatedAt: '2026-12-12T10:20:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(admin, 'transportRequests', 'trq_92_1'), {
+          status: 'Cancelled',
+        })
+      );
+
+      // 3. Medical Transfers: Doctor/Admin create only, Accountant & Pharmacist denied, Completed immutable
+      const transferDoc = {
+        id: 'mtr_92_1',
+        transferCode: 'MTR-2026-0092',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        sendingBranchId: 'branch-main',
+        receivingFacilityName: 'Metro Tertiary Care',
+        transferReason: 'Specialist observation and inpatient telemetry',
+        doctorAuthorizationUid: TEST_USERS.doctor.uid,
+        patientConsentVerified: true,
+        status: 'Authorized by Doctor',
+        completedLocked: false,
+        createdByUid: TEST_USERS.doctor.uid,
+        createdAt: '2026-12-12T10:30:00Z',
+        updatedAt: '2026-12-12T10:30:00Z',
+      };
+      await assertFails(setDoc(doc(recep, 'medicalTransfers', 'mtr_92_bad'), transferDoc));
+      await assertFails(setDoc(doc(acct, 'medicalTransfers', 'mtr_92_acct'), transferDoc));
+      await assertSucceeds(setDoc(doc(doctor, 'medicalTransfers', 'mtr_92_1'), transferDoc));
+      await assertFails(getDoc(doc(pharma, 'medicalTransfers', 'mtr_92_1')));
+      await assertFails(getDoc(doc(acct, 'medicalTransfers', 'mtr_92_1')));
+      await assertSucceeds(getDoc(doc(recep, 'medicalTransfers', 'mtr_92_1')));
+
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'medicalTransfers', 'mtr_92_1'), {
+          status: 'Completed',
+          completedLocked: true,
+          updatedAt: '2026-12-12T11:00:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(doctor, 'medicalTransfers', 'mtr_92_1'), {
+          status: 'Cancelled',
+        })
+      );
+
+      // 4. Transport Audits: append-only & deletes blocked
+      await assertSucceeds(
+        setDoc(doc(recep, 'transportAudits', 'taud_92_1'), {
+          id: 'taud_92_1',
+          timestamp: '2026-12-12T11:05:00Z',
+          entityType: 'transport_request',
+          entityId: 'trq_92_1',
+          referenceCode: 'TRQ-2026-0092',
+          branchId: 'branch-main',
+          action: 'Handover Acknowledged',
+          actorUid: TEST_USERS.receptionist.uid,
+          actorRole: 'Receptionist',
+          summary: 'Handover acknowledged at destination.',
+        })
+      );
+      await assertFails(updateDoc(doc(admin, 'transportAudits', 'taud_92_1'), { action: 'Tamper' }));
+      await assertFails(deleteDoc(doc(admin, 'transportAudits', 'taud_92_1')));
+      await assertFails(deleteDoc(doc(admin, 'transportRequests', 'trq_92_1')));
+      await assertFails(deleteDoc(doc(admin, 'medicalTransfers', 'mtr_92_1')));
+    });
+  });
+
+  describe('Phase 93: Patient Satisfaction Surveys, Governed Loyalty & Community Outreach Rules', () => {
+    const adminCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+    const doctorCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+    const recepCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.receptionist.uid, {
+          email: TEST_USERS.receptionist.email,
+          email_verified: true,
+        })
+      );
+    const pharmaCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+    const acctCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+    const patient1Ctx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient1.uid, {
+          email: TEST_USERS.patient1.email,
+          email_verified: true,
+        })
+      );
+    const patient2Ctx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient2.uid, {
+          email: TEST_USERS.patient2.email,
+          email_verified: true,
+        })
+      );
+
+    it('enforces least-privilege RBAC, Accountant denial, Pharmacist pharmacy-only scope, immutability, non-cash loyalty, and explicit outreach consent', async () => {
+      const admin = adminCtx();
+      const doctor = doctorCtx();
+      const recep = recepCtx();
+      const pharma = pharmaCtx();
+      const acct = acctCtx();
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      // 1. Survey Templates: Admin/Doctor/Receptionist create; Accountant denied; Patients read Published only
+      const consultTemplate = {
+        id: 'srv_tmpl_93_consult',
+        templateCode: 'SRV-2026-0093',
+        version: 1,
+        category: 'consultation_experience',
+        branchScope: 'branch-main',
+        titleEn: 'OPD Consultation Feedback',
+        titleHi: 'ओपीडी परामर्श प्रतिक्रिया',
+        allowAnonymous: true,
+        requireExplicitConsent: true,
+        status: 'Published',
+        createdByUid: TEST_USERS.receptionist.uid,
+        createdAt: '2026-12-12T08:00:00Z',
+        updatedAt: '2026-12-12T08:00:00Z',
+      };
+      const pharmacyTemplate = {
+        ...consultTemplate,
+        id: 'srv_tmpl_93_pharma',
+        templateCode: 'SRV-2026-0094',
+        category: 'pharmacy_service',
+        titleEn: 'Pharmacy Counter Feedback',
+        titleHi: 'फार्मेसी काउंटर प्रतिक्रिया',
+        createdByUid: TEST_USERS.admin.uid,
+      };
+      await assertFails(setDoc(doc(acct, 'surveyTemplates', 'srv_tmpl_93_acct'), { ...consultTemplate, id: 'srv_tmpl_93_acct', createdByUid: TEST_USERS.accountant.uid }));
+      await assertSucceeds(setDoc(doc(recep, 'surveyTemplates', 'srv_tmpl_93_consult'), consultTemplate));
+      await assertSucceeds(setDoc(doc(admin, 'surveyTemplates', 'srv_tmpl_93_pharma'), pharmacyTemplate));
+      await assertSucceeds(getDoc(doc(pat1, 'surveyTemplates', 'srv_tmpl_93_consult')));
+      await assertFails(getDoc(doc(pharma, 'surveyTemplates', 'srv_tmpl_93_consult')));
+      await assertSucceeds(getDoc(doc(pharma, 'surveyTemplates', 'srv_tmpl_93_pharma')));
+      await assertFails(deleteDoc(doc(admin, 'surveyTemplates', 'srv_tmpl_93_consult')));
+
+      // 2. Survey Responses: Patient own create only; immutable; Accountant denied; Pharmacist pharmacy_service only
+      const consultResponse = {
+        id: 'srsp_93_consult_1',
+        responseCode: 'RSP-2026-0093',
+        templateId: 'srv_tmpl_93_consult',
+        templateVersion: 1,
+        category: 'consultation_experience',
+        branchId: 'branch-main',
+        patientUid: TEST_USERS.patient1.uid,
+        patientId: TEST_USERS.patient1.patientDocId,
+        anonymous: true,
+        consentConfirmed: true,
+        idempotencyKey: 'srsp_93_consult_1',
+        overallRating: 5,
+        submittedAt: '2026-12-12T09:00:00Z',
+        immutableLocked: true,
+      };
+      const pharmacyResponse = {
+        ...consultResponse,
+        id: 'srsp_93_pharma_1',
+        responseCode: 'RSP-2026-0094',
+        templateId: 'srv_tmpl_93_pharma',
+        category: 'pharmacy_service',
+        anonymous: false,
+        idempotencyKey: 'srsp_93_pharma_1',
+      };
+      // Patient cannot spoof another patient or omit explicit consent
+      await assertFails(setDoc(doc(pat2, 'surveyResponses', 'srsp_93_consult_1'), consultResponse));
+      await assertFails(setDoc(doc(pat1, 'surveyResponses', 'srsp_93_noconsent'), { ...consultResponse, id: 'srsp_93_noconsent', consentConfirmed: false }));
+      await assertSucceeds(setDoc(doc(pat1, 'surveyResponses', 'srsp_93_consult_1'), consultResponse));
+      await assertSucceeds(setDoc(doc(pat1, 'surveyResponses', 'srsp_93_pharma_1'), pharmacyResponse));
+      // Immutability enforced
+      await assertFails(updateDoc(doc(admin, 'surveyResponses', 'srsp_93_consult_1'), { overallRating: 1 }));
+      await assertFails(deleteDoc(doc(admin, 'surveyResponses', 'srsp_93_consult_1')));
+      // Role isolation
+      await assertFails(getDoc(doc(acct, 'surveyResponses', 'srsp_93_consult_1')));
+      await assertFails(getDoc(doc(pharma, 'surveyResponses', 'srsp_93_consult_1')));
+      await assertSucceeds(getDoc(doc(pharma, 'surveyResponses', 'srsp_93_pharma_1')));
+      await assertFails(getDoc(doc(pat2, 'surveyResponses', 'srsp_93_consult_1')));
+      await assertSucceeds(getDoc(doc(doctor, 'surveyResponses', 'srsp_93_consult_1')));
+
+      // 3. Feedback Follow-Ups: Accountant denied; Patient acknowledges non-anonymous own follow-up only
+      const followUpDoc = {
+        id: 'fup_93_1',
+        followUpCode: 'FUP-2026-0093',
+        sourceType: 'survey_response',
+        sourceRecordId: 'srsp_93_pharma_1',
+        category: 'pharmacy_service',
+        branchId: 'branch-main',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        anonymous: false,
+        status: 'Under Review',
+        history: [{ id: 'h1', timestamp: '2026-12-12T09:10:00Z', action: 'Follow-up Initiated' }],
+        createdByUid: TEST_USERS.receptionist.uid,
+        createdAt: '2026-12-12T09:10:00Z',
+        updatedAt: '2026-12-12T09:10:00Z',
+      };
+      await assertFails(setDoc(doc(acct, 'feedbackFollowUps', 'fup_93_acct'), { ...followUpDoc, id: 'fup_93_acct', createdByUid: TEST_USERS.accountant.uid }));
+      await assertSucceeds(setDoc(doc(recep, 'feedbackFollowUps', 'fup_93_1'), followUpDoc));
+      await assertFails(getDoc(doc(acct, 'feedbackFollowUps', 'fup_93_1')));
+      await assertSucceeds(getDoc(doc(pharma, 'feedbackFollowUps', 'fup_93_1')));
+      await assertSucceeds(
+        updateDoc(doc(pat1, 'feedbackFollowUps', 'fup_93_1'), {
+          status: 'Patient Acknowledged',
+          patientAcknowledgedAt: '2026-12-12T09:30:00Z',
+          patientAcknowledgementNote: 'Acknowledged clinic follow-up.',
+          history: [...followUpDoc.history, { id: 'h2', timestamp: '2026-12-12T09:30:00Z', action: 'Patient Acknowledged' }],
+          updatedAt: '2026-12-12T09:30:00Z',
+        })
+      );
+      await assertFails(deleteDoc(doc(admin, 'feedbackFollowUps', 'fup_93_1')));
+
+      // 4. Governed Loyalty Policy & Append-Only Loyalty Ledger
+      const loyaltyPolicy = {
+        enabled: true,
+        programName: 'SmartCare Appreciation',
+        nonCashOnly: true,
+        nonTransferable: true,
+        lifecycleStatus: 'Active',
+        updatedAt: '2026-12-12T09:00:00Z',
+        updatedByUid: TEST_USERS.admin.uid,
+      };
+      await assertFails(setDoc(doc(recep, 'loyaltyProgramPolicies', 'default_loyalty_policy'), { ...loyaltyPolicy, updatedByUid: TEST_USERS.receptionist.uid }));
+      await assertFails(setDoc(doc(admin, 'loyaltyProgramPolicies', 'bad_cash_policy'), { ...loyaltyPolicy, nonCashOnly: false }));
+      await assertSucceeds(setDoc(doc(admin, 'loyaltyProgramPolicies', 'default_loyalty_policy'), loyaltyPolicy));
+
+      const loyaltyEntry = {
+        id: 'loy_93_1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        branchId: 'branch-main',
+        type: 'Earned',
+        pointsDelta: 25,
+        balanceAfter: 25,
+        reason: 'Completed scheduled outpatient check-in (Non-cash appreciation).',
+        authorizedByUid: TEST_USERS.receptionist.uid,
+        createdAt: '2026-12-12T09:40:00Z',
+      };
+      await assertFails(setDoc(doc(acct, 'loyaltyLedger', 'loy_93_acct'), { ...loyaltyEntry, id: 'loy_93_acct', authorizedByUid: TEST_USERS.accountant.uid }));
+      // Receptionist cannot perform Admin-only Adjusted manual correction
+      await assertFails(setDoc(doc(recep, 'loyaltyLedger', 'loy_93_adj_bad'), { ...loyaltyEntry, id: 'loy_93_adj_bad', type: 'Adjusted' }));
+      await assertSucceeds(setDoc(doc(recep, 'loyaltyLedger', 'loy_93_1'), loyaltyEntry));
+      await assertSucceeds(getDoc(doc(pat1, 'loyaltyLedger', 'loy_93_1')));
+      await assertFails(getDoc(doc(pat2, 'loyaltyLedger', 'loy_93_1')));
+      await assertFails(updateDoc(doc(admin, 'loyaltyLedger', 'loy_93_1'), { pointsDelta: 500 }));
+      await assertFails(deleteDoc(doc(admin, 'loyaltyLedger', 'loy_93_1')));
+
+      // 5. Community Outreach Programmes & Consent-Gated Registrations (Accountant & default Pharmacist denied)
+      const outreachProg = {
+        id: 'out_prog_93_1',
+        programmeCode: 'OUT-2026-0093',
+        programmeType: 'Health Education Workshop',
+        titleEn: 'Hydration & Preventive Wellness',
+        titleHi: 'जलयोजन एवं निवारक स्वास्थ्य कार्यशाला',
+        branchId: 'branch-main',
+        eventDate: '2026-12-22',
+        venue: 'SmartCare Hall',
+        status: 'Published',
+        requiresOutreachConsent: true,
+        createdByUid: TEST_USERS.admin.uid,
+        createdAt: '2026-12-12T08:30:00Z',
+        updatedAt: '2026-12-12T08:30:00Z',
+      };
+      await assertFails(setDoc(doc(acct, 'outreachProgrammes', 'out_prog_93_acct'), { ...outreachProg, id: 'out_prog_93_acct', createdByUid: TEST_USERS.accountant.uid }));
+      await assertSucceeds(setDoc(doc(admin, 'outreachProgrammes', 'out_prog_93_1'), outreachProg));
+      await assertFails(getDoc(doc(acct, 'outreachProgrammes', 'out_prog_93_1')));
+      await assertFails(getDoc(doc(pharma, 'outreachProgrammes', 'out_prog_93_1')));
+      await assertSucceeds(getDoc(doc(pat1, 'outreachProgrammes', 'out_prog_93_1')));
+
+      const outreachReg = {
+        id: 'oreg_93_1',
+        registrationCode: 'OREG-2026-0093',
+        programmeId: 'out_prog_93_1',
+        branchId: 'branch-main',
+        patientUid: TEST_USERS.patient1.uid,
+        patientId: TEST_USERS.patient1.patientDocId,
+        consentConfirmedByPatient: true,
+        consentTimestamp: '2026-12-12T09:50:00Z',
+        status: 'Registered',
+        registeredAt: '2026-12-12T09:50:00Z',
+        updatedAt: '2026-12-12T09:50:00Z',
+      };
+      // Auto-registration with consentConfirmedByPatient == false blocked at Firestore rules layer
+      await assertFails(setDoc(doc(recep, 'outreachRegistrations', 'oreg_93_noconsent'), { ...outreachReg, id: 'oreg_93_noconsent', consentConfirmedByPatient: false }));
+      await assertSucceeds(setDoc(doc(pat1, 'outreachRegistrations', 'oreg_93_1'), outreachReg));
+      await assertFails(getDoc(doc(acct, 'outreachRegistrations', 'oreg_93_1')));
+      await assertFails(getDoc(doc(pat2, 'outreachRegistrations', 'oreg_93_1')));
+
+      // 6. Append-Only Engagement Audits (Accountant denied; immutable)
+      await assertSucceeds(
+        setDoc(doc(recep, 'engagementAudits', 'eaud_93_1'), {
+          id: 'eaud_93_1',
+          timestamp: '2026-12-12T10:00:00Z',
+          entityType: 'survey_template',
+          entityId: 'srv_tmpl_93_consult',
+          referenceCode: 'SRV-2026-0093',
+          branchId: 'branch-main',
+          action: 'Survey Template Created',
+          actorUid: TEST_USERS.receptionist.uid,
+          actorRole: 'Receptionist',
+          summary: 'Created OPD feedback template.',
+        })
+      );
+      await assertFails(getDoc(doc(acct, 'engagementAudits', 'eaud_93_1')));
+      await assertFails(updateDoc(doc(admin, 'engagementAudits', 'eaud_93_1'), { action: 'Tamper' }));
+      await assertFails(deleteDoc(doc(admin, 'engagementAudits', 'eaud_93_1')));
+    });
+  });
 });
 
 

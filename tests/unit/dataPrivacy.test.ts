@@ -185,9 +185,10 @@ describe('Phase 71 - Clinic Data Privacy, Consent & Data Protection', () => {
   });
 
   it('2. manages unbundled purpose-based consents, requires staff withdrawal reason, and preserves emergency care', () => {
-    expect(CONSENT_PURPOSE_CATALOG.length).toBe(8);
+    expect(CONSENT_PURPOSE_CATALOG.length).toBe(11);
     expect(CONSENT_PURPOSE_CATALOG.some((c) => c.purpose === 'telemedicine_participation')).toBe(true);
     expect(CONSENT_PURPOSE_CATALOG.some((c) => c.purpose === 'external_record_sharing')).toBe(true);
+    expect(CONSENT_PURPOSE_CATALOG.some((c) => c.purpose === 'community_outreach_events')).toBe(true);
 
     // Staff withdrawal without reason is rejected
     expect(() =>

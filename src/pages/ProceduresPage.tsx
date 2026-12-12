@@ -30,6 +30,8 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { resolveRecordBranchId } from '../lib/branchIsolation';
+import { EquipmentSafetyWarningBanner } from '../components/biomedical/BiomedicalCompliancePanels';
+import { evaluateEquipmentForClinicalProcedure } from '../lib/biomedicalEquipment';
 
 export const ProceduresPage: React.FC = () => {
   const { t } = useLanguage();
@@ -48,6 +50,8 @@ export const ProceduresPage: React.FC = () => {
     documentProcedure,
     updateProcedureStatus,
     rescheduleClinicalProcedure,
+    biomedicalAssets,
+    equipmentPreventivePlans,
   } = useData();
   const { currentUser } = useAuth();
 
@@ -85,6 +89,7 @@ export const ProceduresPage: React.FC = () => {
   const [schedDateTime, setSchedDateTime] = useState('');
   const [schedDepartment, setSchedDepartment] = useState('General Surgery');
   const [schedConsultationId, setSchedConsultationId] = useState('');
+  const [schedEquipmentAssetId, setSchedEquipmentAssetId] = useState('');
 
   // Catalogue Form State
   const [catName, setCatName] = useState('');
@@ -164,6 +169,7 @@ export const ProceduresPage: React.FC = () => {
         scheduledDateTime: schedDateTime,
         department: schedDepartment,
         consultationId: schedConsultationId || undefined,
+        linkedEquipmentAssetId: schedEquipmentAssetId || undefined,
       });
 
       setIsScheduleModalOpen(false);
@@ -172,6 +178,7 @@ export const ProceduresPage: React.FC = () => {
       setSchedPatientId('');
       setSchedCatalogueId('');
       setSchedDateTime('');
+      setSchedEquipmentAssetId('');
     } catch (err: any) {
       setActionError(err.message || 'Failed to schedule procedure.');
     } finally {
@@ -305,6 +312,12 @@ export const ProceduresPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Phase 94: Procedures & Minor Surgery Equipment Calibration & Safety Warnings */}
+      <EquipmentSafetyWarningBanner
+        departmentKeywords={['proc', 'surg', 'autoclave', 'steril', 'monitor', 'defib', 'ecg']}
+        departmentLabel="Procedures & Minor Surgery"
+      />
 
       {actionSuccess && (
         <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
@@ -636,6 +649,37 @@ export const ProceduresPage: React.FC = () => {
                   required
                   className="w-full py-2 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Medical Equipment Assignment (Optional — Safety Checked)
+                </label>
+                <select
+                  value={schedEquipmentAssetId}
+                  onChange={(e) => setSchedEquipmentAssetId(e.target.value)}
+                  className="w-full py-2 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"
+                >
+                  <option value="">-- No Specific Equipment Linked --</option>
+                  {biomedicalAssets.map((asset) => {
+                    const check = evaluateEquipmentForClinicalProcedure(
+                      asset,
+                      equipmentPreventivePlans
+                    );
+                    return (
+                      <option key={asset.id} value={asset.id} disabled={!check.allowed}>
+                        {asset.name} ({asset.assetCode}) —{' '}
+                        {check.allowed
+                          ? `${check.effectiveStatus}`
+                          : t.biomedicalEquipment.outOfServiceBlockedLabel}
+                      </option>
+                    );
+                  })}
+                </select>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Out-of-Service or calibration-overdue policy-blocked equipment cannot be selected
+                  for new procedures.
+                </p>
               </div>
 
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">

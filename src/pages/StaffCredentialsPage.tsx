@@ -734,7 +734,7 @@ export const StaffCredentialsPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {Object.entries(summary.departmentBreakdown).map(([dept, stats]) => (
+                    {(Object.entries(summary.departmentBreakdown) as [string, any][]).map(([dept, stats]) => (
                       <tr key={dept}>
                         <td className="py-2 font-medium text-slate-900 dark:text-white">{dept}</td>
                         <td className="py-2">{stats.total}</td>
@@ -765,7 +765,7 @@ export const StaffCredentialsPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {Object.entries(summary.branchBreakdown).map(([br, stats]) => {
+                    {(Object.entries(summary.branchBreakdown) as [string, any][]).map(([br, stats]) => {
                       const branchName = branches.find((b) => b.id === br)?.name || br;
                       return (
                         <tr key={br}>

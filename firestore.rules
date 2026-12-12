@@ -181,6 +181,23 @@ service cloud.firestore {
       );
     }
 
+    function isEquipmentManager() {
+      return isStaffUser() && !hasRole('Accountant') && (
+        isAdmin() ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         'equipmentManagerAuthorized' in staffUserDoc() &&
+         staffUserDoc().equipmentManagerAuthorized == true)
+      );
+    }
+
+    function isBiomedicalTechnician() {
+      return isStaffUser() && !hasRole('Accountant') && (
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        'biomedicalTechnicianAuthorized' in staffUserDoc() &&
+        staffUserDoc().biomedicalTechnicianAuthorized == true
+      );
+    }
+
     // --- Phase 13: Patient Portal Security Helpers ---
     function isEmailVerified() {
       return isSignedIn() && request.auth.token.email_verified == true;
@@ -233,6 +250,8 @@ service cloud.firestore {
         (!('clinicalAuditorAuthorized' in data) || data.clinicalAuditorAuthorized is bool) &&
         (!('safetyOfficerAuthorized' in data) || data.safetyOfficerAuthorized is bool) &&
         (!('occupationalHealthAuthorized' in data) || data.occupationalHealthAuthorized is bool) &&
+        (!('equipmentManagerAuthorized' in data) || data.equipmentManagerAuthorized is bool) &&
+        (!('biomedicalTechnicianAuthorized' in data) || data.biomedicalTechnicianAuthorized is bool) &&
         (!('auditScopeBranchIds' in data) || (data.auditScopeBranchIds is list && data.auditScopeBranchIds.size() <= 32));
     }
 
@@ -874,7 +893,8 @@ service cloud.firestore {
           'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa',
           'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control',
           'quality_management', 'legal_documents', 'procurement', 'it_infrastructure',
-          'security', 'data_privacy', 'business_continuity', 'knowledge_base'
+          'security', 'data_privacy', 'business_continuity', 'knowledge_base',
+          'patient_transport', 'community_outreach', 'biomedical_equipment'
         ] &&
         data.recipientRoles is list && data.recipientRoles.size() <= 5 &&
         data.readByUids is list && data.readByUids.size() <= 200 &&
@@ -902,6 +922,10 @@ service cloud.firestore {
         data.prescriptionReady is bool &&
         data.billingAndPayment is bool &&
         data.generalAnnouncements is bool &&
+        (!('communityOutreachUpdates' in data) || (data.communityOutreachUpdates is bool)) &&
+        (!('promotionalOutreach' in data) || (data.promotionalOutreach is bool)) &&
+        (!('surveyInvitations' in data) || (data.surveyInvitations is bool)) &&
+        (!('outreachPreferredChannel' in data) || data.outreachPreferredChannel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk']) &&
         data.accountSecurity == true &&
         data.updatedAt is string &&
         data.updatedByUid is string &&
@@ -918,7 +942,9 @@ service cloud.firestore {
           'appointment_followup_reminders', 'prescription_billing_notices',
           'general_clinic_announcements', 'recall_outreach_calls',
           'patient_portal_access', 'telemedicine_participation',
-          'external_record_sharing', 'medical_document_sharing'
+          'external_record_sharing', 'medical_document_sharing',
+          'community_outreach_events', 'promotional_outreach',
+          'satisfaction_survey_invitations'
         ] &&
         data.channel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk'] &&
         data.status in ['Granted', 'Withdrawn'] &&
@@ -943,7 +969,9 @@ service cloud.firestore {
           'appointment_followup_reminders', 'prescription_billing_notices',
           'general_clinic_announcements', 'recall_outreach_calls',
           'patient_portal_access', 'telemedicine_participation',
-          'external_record_sharing', 'medical_document_sharing'
+          'external_record_sharing', 'medical_document_sharing',
+          'community_outreach_events', 'promotional_outreach',
+          'satisfaction_survey_invitations'
         ] &&
         data.channel in ['In-App Portal', 'Phone Outreach', 'In-Person Desk'] &&
         data.action in ['Granted', 'Withdrawn'] &&
@@ -975,7 +1003,12 @@ service cloud.firestore {
         data.responsibleName is string &&
         data.responsibleRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant', 'System'] &&
         data.consentStatusAtTime in ['Not Recorded', 'Granted', 'Withdrawn', 'Essential (Consent Not Required)'] &&
-        (!('consentPurpose' in data) || data.consentPurpose in ['appointment_followup_reminders', 'prescription_billing_notices', 'general_clinic_announcements', 'recall_outreach_calls']) &&
+        (!('consentPurpose' in data) || data.consentPurpose in [
+          'appointment_followup_reminders', 'prescription_billing_notices',
+          'general_clinic_announcements', 'recall_outreach_calls',
+          'community_outreach_events', 'promotional_outreach',
+          'satisfaction_survey_invitations'
+        ]) &&
         (!('notes' in data) || (data.notes is string)) &&
         (!('dedupKey' in data) || (data.dedupKey is string)) &&
         (!('metadataCorrections' in data) || data.metadataCorrections is list) &&
@@ -1742,6 +1775,8 @@ service cloud.firestore {
            (!('clinicalAuditorAuthorized' in incoming()) || incoming().clinicalAuditorAuthorized == false) &&
            (!('safetyOfficerAuthorized' in incoming()) || incoming().safetyOfficerAuthorized == false) &&
            (!('occupationalHealthAuthorized' in incoming()) || incoming().occupationalHealthAuthorized == false) &&
+           (!('equipmentManagerAuthorized' in incoming()) || incoming().equipmentManagerAuthorized == false) &&
+           (!('biomedicalTechnicianAuthorized' in incoming()) || incoming().biomedicalTechnicianAuthorized == false) &&
            !('auditScopeBranchIds' in incoming()) &&
            (!('branchId' in incoming()) || incoming().branchId == 'branch-main') &&
            (!('branchIds' in incoming()) || incoming().branchIds == ['branch-main'])) ||
@@ -1756,8 +1791,10 @@ service cloud.firestore {
         incoming().uid == existing().uid &&
         !(existing().email == 'nitesh933438@gmail.com' && (incoming().role != 'Admin' || incoming().status != 'active')) &&
         !(request.auth.uid == userId && (incoming().role != 'Admin' || incoming().status != 'active')) &&
-        !(request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasAny(['labAuthorized', 'clinicalAuditorAuthorized', 'safetyOfficerAuthorized', 'occupationalHealthAuthorized', 'auditScopeBranchIds'])) &&
-        !(incoming().role == 'Accountant' && 'clinicalAuditorAuthorized' in incoming() && incoming().clinicalAuditorAuthorized == true)
+        !(request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasAny(['labAuthorized', 'clinicalAuditorAuthorized', 'safetyOfficerAuthorized', 'occupationalHealthAuthorized', 'equipmentManagerAuthorized', 'biomedicalTechnicianAuthorized', 'auditScopeBranchIds'])) &&
+        !(incoming().role == 'Accountant' && 'clinicalAuditorAuthorized' in incoming() && incoming().clinicalAuditorAuthorized == true) &&
+        !(incoming().role == 'Accountant' && 'equipmentManagerAuthorized' in incoming() && incoming().equipmentManagerAuthorized == true) &&
+        !(incoming().role == 'Accountant' && 'biomedicalTechnicianAuthorized' in incoming() && incoming().biomedicalTechnicianAuthorized == true)
       ) || (
         isSignedIn() && request.auth.uid == userId &&
         existing().status in ['active', 'pending'] &&
@@ -2466,7 +2503,7 @@ service cloud.firestore {
       ) || (
         isVerifiedActivePatient() &&
         resource.data.recipientUid == request.auth.uid &&
-        resource.data.category in ['appointments', 'finance', 'patient_portal', 'laboratory', 'radiology', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'data_privacy']
+        resource.data.category in ['appointments', 'finance', 'patient_portal', 'laboratory', 'radiology', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'data_privacy', 'patient_transport', 'community_outreach']
       );
       allow create: if (
         isStaffUser() && isValidId(notificationId) && isValidNotification(incoming()) &&
@@ -2480,7 +2517,10 @@ service cloud.firestore {
            incoming().type in ['new_appointment', 'appointment_cancelled'] &&
            !('recipientUid' in incoming())) ||
           (incoming().category == 'service_quality' &&
-           incoming().type in ['feedback_submitted', 'complaint_submitted', 'complaint_clarification_submitted', 'complaint_reopened'] &&
+           incoming().type in ['feedback_submitted', 'complaint_submitted', 'complaint_clarification_submitted', 'complaint_reopened', 'survey_response_received'] &&
+           (!('recipientUid' in incoming()) || incoming().recipientUid == request.auth.uid)) ||
+          (incoming().category == 'community_outreach' &&
+           incoming().type in ['outreach_registration_confirmed'] &&
            (!('recipientUid' in incoming()) || incoming().recipientUid == request.auth.uid)) ||
           (incoming().category == 'data_privacy' &&
            incoming().type in ['privacy_consent_updated', 'privacy_consent_withdrawn', 'privacy_data_request_submitted'] &&
@@ -4434,7 +4474,7 @@ service cloud.firestore {
       allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
       allow create: if isValidId(assetId) &&
         isStaffUser() &&
-        (isAdmin() || isDoctorRoleOnly() || (isItAuthorizedStaff() && incoming().category == 'IT & Computing')) &&
+        (isAdmin() || isDoctorRoleOnly() || isEquipmentManager() || (isItAuthorizedStaff() && incoming().category == 'IT & Computing')) &&
         staffCanAccessRecordBranch(incoming().branchId) &&
         isValidClinicAsset(incoming()) &&
         incoming().id == assetId;
@@ -4443,6 +4483,8 @@ service cloud.firestore {
         (
           isAdmin() ||
           isDoctorRoleOnly() ||
+          isEquipmentManager() ||
+          isSafetyOfficer() ||
           (isItAuthorizedStaff() && existing().category == 'IT & Computing' && incoming().category == 'IT & Computing')
         ) &&
         staffCanAccessRecordBranch(existing().branchId) &&
@@ -4476,6 +4518,8 @@ service cloud.firestore {
         (
           isAdmin() ||
           isDoctorRoleOnly() ||
+          isEquipmentManager() ||
+          isSafetyOfficer() ||
           (
             isNonAccountantStaff() &&
             existing().requesterUid == request.auth.uid &&
@@ -4490,13 +4534,13 @@ service cloud.firestore {
       allow read: if isStaffUser() && staffCanAccessRecordBranch(existing().branchId);
       allow create: if isValidId(woId) &&
         isStaffUser() &&
-        (isAdmin() || isDoctorRoleOnly()) &&
+        (isAdmin() || isDoctorRoleOnly() || isEquipmentManager() || isSafetyOfficer()) &&
         staffCanAccessRecordBranch(incoming().branchId) &&
         isValidWorkOrder(incoming()) &&
         incoming().id == woId;
       allow update: if isValidId(woId) &&
         isStaffUser() &&
-        (isAdmin() || isDoctorRoleOnly()) &&
+        (isAdmin() || isDoctorRoleOnly() || isEquipmentManager() || isSafetyOfficer()) &&
         staffCanAccessRecordBranch(existing().branchId) &&
         staffCanAccessRecordBranch(incoming().branchId) &&
         isValidWorkOrder(incoming()) &&
@@ -9419,8 +9463,1115 @@ service cloud.firestore {
         incoming().actorUid == request.auth.uid;
       allow update, delete: if false;
     }
+
+    // =========================================================================
+    // PHASE 92: PATIENT TRANSPORT, AMBULANCE & MEDICAL TRANSFER COORDINATION
+    // Least-privilege RBAC, branch isolation, patient ownership, completed lock,
+    // duplicate billing prevention, and append-only audit logs.
+    // =========================================================================
+
+    function isTransportStaffOnly() {
+      return isActiveStaff() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.transportStaffAuthorized == true &&
+        !isAdmin() &&
+        !hasRole('Doctor') &&
+        !hasRole('Receptionist') &&
+        !hasRole('Accountant');
+    }
+
+    function isAuthorizedTransportCoordinator() {
+      return isAdmin() || hasRole('Doctor') || hasRole('Receptionist');
+    }
+
+    function isValidTransportProvider(data) {
+      return data.keys().hasAll([
+          'id', 'providerCode', 'name', 'category', 'vehicleNumberOrRef',
+          'status', 'isServiceable', 'branchId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.providerCode is string && data.providerCode.size() > 0 && data.providerCode.size() <= 64 &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 200 &&
+        data.category in [
+          'Clinic Owned Ambulance',
+          'BLS Ambulance',
+          'ALS Ambulance',
+          'Patient Transport Van',
+          'Wheelchair Accessible Vehicle',
+          'External Partner'
+        ] &&
+        data.vehicleNumberOrRef is string && data.vehicleNumberOrRef.size() >= 3 && data.vehicleNumberOrRef.size() <= 64 &&
+        data.status in ['Available', 'Dispatched', 'In Maintenance', 'Out of Service'] &&
+        data.isServiceable is bool &&
+        data.branchId is string && data.branchId.size() > 0 && data.branchId.size() <= 64 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidTransportRequest(data) {
+      return data.keys().hasAll([
+          'id', 'transportCode', 'patientId', 'branchId', 'pickupLocation',
+          'destinationLocation', 'scheduledDateTime', 'purpose', 'priority',
+          'status', 'chargeable', 'billingStatus', 'estimatedCostPaise',
+          'finalCostPaise', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.transportCode is string && data.transportCode.size() > 0 && data.transportCode.size() <= 64 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.branchId is string && data.branchId.size() > 0 && data.branchId.size() <= 64 &&
+        data.pickupLocation is string && data.pickupLocation.size() >= 3 && data.pickupLocation.size() <= 300 &&
+        data.destinationLocation is string && data.destinationLocation.size() >= 3 && data.destinationLocation.size() <= 300 &&
+        data.scheduledDateTime is string && data.scheduledDateTime.size() >= 10 && data.scheduledDateTime.size() <= 64 &&
+        data.priority in ['Routine', 'Urgent', 'Emergency'] &&
+        data.status in [
+          'Requested', 'Under Review', 'Approved', 'Assigned',
+          'Ready for Pickup', 'Patient Picked Up', 'In Transit',
+          'Arrived', 'Handover Pending', 'Completed', 'Cancelled', 'Failed'
+        ] &&
+        data.chargeable is bool &&
+        data.billingStatus in ['Not Chargeable', 'Estimated', 'Finalized', 'Invoiced'] &&
+        data.estimatedCostPaise is int && data.estimatedCostPaise >= 0 && data.estimatedCostPaise <= 100000000 &&
+        data.finalCostPaise is int && data.finalCostPaise >= 0 && data.finalCostPaise <= 100000000 &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidMedicalTransfer(data) {
+      return data.keys().hasAll([
+          'id', 'transferCode', 'patientId', 'sendingBranchId',
+          'receivingFacilityName', 'transferReason', 'doctorAuthorizationUid',
+          'patientConsentVerified', 'status', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.transferCode is string && data.transferCode.size() > 0 && data.transferCode.size() <= 64 &&
+        data.patientId is string && data.patientId.size() > 0 && data.patientId.size() <= 128 &&
+        data.sendingBranchId is string && data.sendingBranchId.size() > 0 && data.sendingBranchId.size() <= 64 &&
+        data.receivingFacilityName is string && data.receivingFacilityName.size() >= 3 && data.receivingFacilityName.size() <= 240 &&
+        data.transferReason is string && data.transferReason.size() >= 10 && data.transferReason.size() <= 1000 &&
+        data.doctorAuthorizationUid is string && data.doctorAuthorizationUid.size() > 0 && data.doctorAuthorizationUid.size() <= 128 &&
+        data.patientConsentVerified is bool &&
+        data.status in [
+          'Initiated', 'Checklist Pending', 'Authorized by Doctor',
+          'In Transit', 'Arrived at Receiving Facility', 'Acknowledged by Receiver',
+          'Completed', 'Cancelled', 'Failed'
+        ] &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidTransportAudit(data) {
+      return data.keys().hasAll([
+          'id', 'timestamp', 'entityType', 'entityId', 'referenceCode',
+          'branchId', 'action', 'actorUid', 'actorRole', 'summary'
+        ]) &&
+        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.timestamp is string && data.timestamp.size() <= 64 &&
+        data.entityType in ['transport_request', 'transport_provider', 'medical_transfer', 'transport_billing'] &&
+        data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
+        data.referenceCode is string && data.referenceCode.size() > 0 && data.referenceCode.size() <= 64 &&
+        data.branchId is string && data.branchId.size() > 0 && data.branchId.size() <= 64 &&
+        data.action is string && data.action.size() > 0 && data.action.size() <= 100 &&
+        data.actorUid is string && data.actorUid == request.auth.uid &&
+        data.actorRole is string && data.actorRole.size() <= 40 &&
+        data.summary is string && data.summary.size() > 0 && data.summary.size() <= 500;
+    }
+
+    match /transportProviders/{providerId} {
+      allow get: if isValidId(providerId) && (
+        isAdmin() ||
+        (
+          (hasRole('Doctor') || hasRole('Receptionist')) &&
+          staffCanAccessRecordBranch(existing().branchId)
+        ) ||
+        (
+          isTransportStaffOnly() &&
+          existing().get('driverUid', '') == request.auth.uid
+        )
+      );
+      allow list: if isAdmin() ||
+        (
+          (hasRole('Doctor') || hasRole('Receptionist')) &&
+          staffCanAccessRecordBranch(resource.data.branchId)
+        ) ||
+        (
+          isTransportStaffOnly() &&
+          resource.data.get('driverUid', '') == request.auth.uid
+        );
+
+      allow create: if isValidId(providerId) &&
+        isAdmin() &&
+        isValidTransportProvider(incoming()) &&
+        incoming().id == providerId;
+
+      allow update: if isValidId(providerId) &&
+        isAdmin() &&
+        isValidTransportProvider(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().providerCode == existing().providerCode &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if false;
+    }
+
+    match /transportRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        (
+          isVerifiedActivePatient() &&
+          matchesOwnPatient(existing()) &&
+          existing().get('patientPortalVisible', false) == true
+        ) ||
+        isAdmin() ||
+        (
+          (hasRole('Doctor') || hasRole('Receptionist')) &&
+          staffCanAccessRecordBranch(existing().branchId)
+        ) ||
+        (
+          hasRole('Accountant') &&
+          staffCanAccessRecordBranch(existing().branchId) &&
+          (existing().chargeable == true || existing().finalCostPaise > 0)
+        ) ||
+        (
+          isTransportStaffOnly() &&
+          existing().get('assignedDriverUid', '') == request.auth.uid
+        )
+      );
+
+      allow list: if (
+        isVerifiedActivePatient() &&
+        matchesOwnPatient(resource.data) &&
+        resource.data.get('patientPortalVisible', false) == true
+      ) ||
+      isAdmin() ||
+      (
+        (hasRole('Doctor') || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(resource.data.branchId)
+      ) ||
+      (
+        hasRole('Accountant') &&
+        staffCanAccessRecordBranch(resource.data.branchId) &&
+        (resource.data.chargeable == true || resource.data.finalCostPaise > 0)
+      ) ||
+      (
+        isTransportStaffOnly() &&
+        resource.data.get('assignedDriverUid', '') == request.auth.uid
+      );
+
+      allow create: if isValidId(requestId) &&
+        isAuthorizedTransportCoordinator() &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidTransportRequest(incoming()) &&
+        incoming().id == requestId &&
+        incoming().status == 'Requested' &&
+        incoming().get('completedLocked', false) == false &&
+        incoming().get('billingLocked', false) == false &&
+        incoming().createdByUid == request.auth.uid &&
+        !(incoming().get('emergencyEscalationConfirmed', false) == true && hasRole('Receptionist'));
+
+      allow update: if isValidId(requestId) &&
+        isValidTransportRequest(incoming()) &&
+        existing().status != 'Completed' &&
+        existing().get('completedLocked', false) != true &&
+        incoming().id == existing().id &&
+        incoming().transportCode == existing().transportCode &&
+        incoming().patientId == existing().patientId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (
+            hasRole('Doctor') &&
+            staffCanAccessRecordBranch(existing().branchId)
+          ) ||
+          (
+            hasRole('Receptionist') &&
+            staffCanAccessRecordBranch(existing().branchId) &&
+            incoming().get('emergencyEscalationConfirmed', false) == existing().get('emergencyEscalationConfirmed', false) &&
+            incoming().get('billingLocked', false) == existing().get('billingLocked', false) &&
+            incoming().get('invoiceId', '') == existing().get('invoiceId', '')
+          ) ||
+          (
+            hasRole('Accountant') &&
+            staffCanAccessRecordBranch(existing().branchId) &&
+            existing().chargeable == true &&
+            existing().get('billingLocked', false) != true &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'finalCostPaise', 'billingStatus', 'invoiceId', 'invoiceNumber', 'billingLocked', 'updatedAt'
+            ])
+          ) ||
+          (
+            isTransportStaffOnly() &&
+            existing().get('assignedDriverUid', '') == request.auth.uid &&
+            incoming().status in ['Ready for Pickup', 'Patient Picked Up', 'In Transit', 'Arrived', 'Handover Pending'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'statusHistory', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /medicalTransfers/{transferId} {
+      allow get: if isValidId(transferId) && (
+        isAdmin() ||
+        (
+          (hasRole('Doctor') || hasRole('Receptionist')) &&
+          staffCanAccessRecordBranch(existing().sendingBranchId)
+        )
+      );
+
+      allow list: if isAdmin() || (
+        (hasRole('Doctor') || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(resource.data.sendingBranchId)
+      );
+
+      allow create: if isValidId(transferId) &&
+        (isAdmin() || hasRole('Doctor')) &&
+        staffCanAccessRecordBranch(incoming().sendingBranchId) &&
+        isValidMedicalTransfer(incoming()) &&
+        incoming().id == transferId &&
+        incoming().doctorAuthorizationUid == request.auth.uid &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().get('completedLocked', false) == false;
+
+      allow update: if isValidId(transferId) &&
+        (isAdmin() || hasRole('Doctor')) &&
+        staffCanAccessRecordBranch(existing().sendingBranchId) &&
+        isValidMedicalTransfer(incoming()) &&
+        existing().status != 'Completed' &&
+        existing().get('completedLocked', false) != true &&
+        incoming().id == existing().id &&
+        incoming().transferCode == existing().transferCode &&
+        incoming().patientId == existing().patientId &&
+        incoming().sendingBranchId == existing().sendingBranchId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if false;
+    }
+
+    match /transportAudits/{auditId} {
+      allow get: if isValidId(auditId) && (
+        isAdmin() ||
+        ((hasRole('Doctor') || hasRole('Accountant')) && staffCanAccessRecordBranch(existing().branchId))
+      );
+
+      allow list: if isAdmin() || (
+        (hasRole('Doctor') || hasRole('Accountant')) &&
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+
+      allow create: if isValidId(auditId) &&
+        isValidTransportAudit(incoming()) &&
+        incoming().id == auditId &&
+        (isAuthorizedTransportCoordinator() || hasRole('Accountant') || isTransportStaffOnly());
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // PHASE 93: PATIENT SATISFACTION, LOYALTY GOVERNANCE & COMMUNITY OUTREACH
+    // =========================================================================
+
+    function isCrmAuthorizedStaff() {
+      return isStaffUser() &&
+        !hasRole('Accountant') &&
+        userDocExists() &&
+        userData().get('crmAuthorized', false) == true;
+    }
+
+    function isAuthorizedEngagementStaff() {
+      return isAdmin() || hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff();
+    }
+
+    function isValidSurveyCategory(cat) {
+      return cat in [
+        'consultation_experience', 'appointment_reception',
+        'pharmacy_service', 'laboratory_diagnostic', 'overall_clinic'
+      ];
+    }
+
+    function isValidSurveyTemplate(data) {
+      return data.id is string &&
+        data.templateCode is string &&
+        data.version is int && data.version >= 1 &&
+        isValidSurveyCategory(data.category) &&
+        data.branchScope is string &&
+        data.titleEn is string && data.titleEn.size() >= 3 && data.titleEn.size() <= 200 &&
+        data.titleHi is string && data.titleHi.size() >= 3 && data.titleHi.size() <= 200 &&
+        data.allowAnonymous is bool &&
+        data.requireExplicitConsent is bool &&
+        data.status in ['Draft', 'Published', 'Archived'] &&
+        data.createdByUid is string &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidSurveyResponse(data) {
+      return data.id is string &&
+        data.responseCode is string &&
+        data.templateId is string &&
+        data.templateVersion is int && data.templateVersion >= 1 &&
+        isValidSurveyCategory(data.category) &&
+        data.branchId is string &&
+        data.patientUid is string &&
+        data.patientId is string &&
+        data.anonymous is bool &&
+        data.consentConfirmed == true &&
+        data.idempotencyKey is string &&
+        data.overallRating is int && data.overallRating >= 1 && data.overallRating <= 5 &&
+        data.submittedAt is string &&
+        data.immutableLocked == true;
+    }
+
+    function isValidFeedbackFollowUp(data) {
+      return data.id is string &&
+        data.followUpCode is string &&
+        data.sourceType in ['patient_feedback', 'survey_response'] &&
+        data.sourceRecordId is string &&
+        (isValidSurveyCategory(data.category) || data.category == 'general_feedback') &&
+        data.branchId is string &&
+        data.anonymous is bool &&
+        data.status in ['New', 'Under Review', 'Follow-up Assigned', 'In Recovery', 'Escalated to Complaint', 'Patient Acknowledged', 'Resolved'] &&
+        data.createdByUid is string &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidLoyaltyPolicy(data) {
+      return data.enabled is bool &&
+        data.programName is string && data.programName.size() >= 3 && data.programName.size() <= 160 &&
+        data.nonCashOnly == true &&
+        data.nonTransferable == true &&
+        (!('lifecycleStatus' in data) || data.lifecycleStatus in ['Active', 'Paused', 'Closed']) &&
+        data.updatedAt is string &&
+        data.updatedByUid is string;
+    }
+
+    function isValidLoyaltyLedgerEntry(data) {
+      return data.id is string &&
+        data.patientId is string &&
+        data.type in ['Earned', 'Redeemed', 'Adjusted', 'Expired'] &&
+        data.pointsDelta is int &&
+        data.balanceAfter is int && data.balanceAfter >= 0 &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 400 &&
+        data.authorizedByUid is string &&
+        data.createdAt is string;
+    }
+
+    function isValidOutreachProgramme(data) {
+      return data.id is string &&
+        data.programmeCode is string &&
+        data.programmeType in [
+          'Community Awareness Programme', 'Health Education Workshop',
+          'Preventive Screening Camp (Non-Promotional)', 'Outreach Campaign'
+        ] &&
+        data.titleEn is string && data.titleEn.size() >= 3 && data.titleEn.size() <= 200 &&
+        data.titleHi is string && data.titleHi.size() >= 3 && data.titleHi.size() <= 200 &&
+        data.branchId is string &&
+        data.eventDate is string &&
+        data.venue is string &&
+        data.status in ['Draft', 'Planned', 'Published', 'Completed', 'Cancelled', 'Archived'] &&
+        data.requiresOutreachConsent == true &&
+        data.createdByUid is string &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidOutreachRegistration(data) {
+      return data.id is string &&
+        data.registrationCode is string &&
+        data.programmeId is string &&
+        data.branchId is string &&
+        data.patientUid is string &&
+        data.patientId is string &&
+        data.consentConfirmedByPatient == true &&
+        data.consentTimestamp is string &&
+        data.status in ['Registered', 'Attended', 'Cancelled', 'No-Show'] &&
+        data.registeredAt is string &&
+        data.updatedAt is string;
+    }
+
+    function isValidEngagementAudit(data) {
+      return data.id is string &&
+        data.timestamp is string &&
+        data.entityType in [
+          'survey_template', 'survey_response', 'feedback_followup',
+          'loyalty_policy', 'loyalty_ledger', 'outreach_programme',
+          'outreach_registration', 'outreach_consent', 'engagement_export'
+        ] &&
+        data.entityId is string &&
+        data.referenceCode is string &&
+        data.branchId is string &&
+        data.action is string &&
+        data.actorUid is string &&
+        data.actorRole is string &&
+        data.summary is string;
+    }
+
+    // 93.1 Versioned Bilingual Survey Templates
+    match /surveyTemplates/{templateId} {
+      allow get: if isValidId(templateId) && (
+        isAdmin() ||
+        (isAuthorizedEngagementStaff() && (existing().branchScope == 'all' || staffCanAccessRecordBranch(existing().branchScope))) ||
+        (hasRole('Pharmacist') && existing().category == 'pharmacy_service' && (existing().branchScope == 'all' || staffCanAccessRecordBranch(existing().branchScope))) ||
+        (isVerifiedActivePatient() && existing().status == 'Published')
+      );
+
+      allow list: if isAdmin() ||
+        isAuthorizedEngagementStaff() ||
+        (hasRole('Pharmacist') && resource.data.category == 'pharmacy_service') ||
+        (isVerifiedActivePatient() && resource.data.status == 'Published');
+
+      allow create: if isValidId(templateId) &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) &&
+        (incoming().branchScope == 'all' ? isAdmin() : staffCanAccessRecordBranch(incoming().branchScope)) &&
+        isValidSurveyTemplate(incoming()) &&
+        incoming().id == templateId &&
+        incoming().createdByUid == request.auth.uid;
+
+      allow update: if isValidId(templateId) &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) &&
+        (existing().branchScope == 'all' ? isAdmin() : staffCanAccessRecordBranch(existing().branchScope)) &&
+        isValidSurveyTemplate(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().templateCode == existing().templateCode &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if false;
+    }
+
+    // 93.2 Immutable Patient Satisfaction Survey Responses (Accountant DENIED; Pharmacist pharmacy_service only)
+    match /surveyResponses/{responseId} {
+      allow get: if isValidId(responseId) && !hasRole('Accountant') && (
+        isAdmin() ||
+        (isAuthorizedEngagementStaff() && staffCanAccessRecordBranch(existing().branchId)) ||
+        (hasRole('Pharmacist') && existing().category == 'pharmacy_service' && staffCanAccessRecordBranch(existing().branchId)) ||
+        (isVerifiedActivePatient() && existing().patientUid == request.auth.uid)
+      );
+
+      allow list: if !hasRole('Accountant') && (
+        isAdmin() ||
+        (isAuthorizedEngagementStaff() && staffCanAccessRecordBranch(resource.data.branchId)) ||
+        (hasRole('Pharmacist') && resource.data.category == 'pharmacy_service' && staffCanAccessRecordBranch(resource.data.branchId)) ||
+        (isVerifiedActivePatient() && resource.data.patientUid == request.auth.uid)
+      );
+
+      allow create: if isValidId(responseId) &&
+        isVerifiedActivePatient() &&
+        isValidSurveyResponse(incoming()) &&
+        incoming().id == responseId &&
+        incoming().patientUid == request.auth.uid &&
+        incoming().patientId == ownPatientDocId();
+
+      allow update, delete: if false;
+    }
+
+    // 93.3 Service Recovery Follow-Ups (Accountant DENIED; Pharmacist pharmacy_service only; original feedback untouched)
+    match /feedbackFollowUps/{followUpId} {
+      allow get: if isValidId(followUpId) && !hasRole('Accountant') && (
+        isAdmin() ||
+        (isAuthorizedEngagementStaff() && staffCanAccessRecordBranch(existing().branchId)) ||
+        (hasRole('Pharmacist') && existing().category == 'pharmacy_service' && staffCanAccessRecordBranch(existing().branchId)) ||
+        (isVerifiedActivePatient() && existing().anonymous == false && existing().patientUid == request.auth.uid)
+      );
+
+      allow list: if !hasRole('Accountant') && (
+        isAdmin() ||
+        (isAuthorizedEngagementStaff() && staffCanAccessRecordBranch(resource.data.branchId)) ||
+        (hasRole('Pharmacist') && resource.data.category == 'pharmacy_service' && staffCanAccessRecordBranch(resource.data.branchId)) ||
+        (isVerifiedActivePatient() && resource.data.anonymous == false && resource.data.patientUid == request.auth.uid)
+      );
+
+      allow create: if isValidId(followUpId) &&
+        !hasRole('Accountant') &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff() || (hasRole('Pharmacist') && incoming().category == 'pharmacy_service')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidFeedbackFollowUp(incoming()) &&
+        incoming().id == followUpId &&
+        incoming().createdByUid == request.auth.uid;
+
+      allow update: if isValidId(followUpId) && !hasRole('Accountant') && isValidFeedbackFollowUp(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().followUpCode == existing().followUpCode &&
+        incoming().sourceRecordId == existing().sourceRecordId &&
+        incoming().branchId == existing().branchId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          ((hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) && staffCanAccessRecordBranch(existing().branchId)) ||
+          (hasRole('Pharmacist') && existing().category == 'pharmacy_service' && staffCanAccessRecordBranch(existing().branchId)) ||
+          (
+            isVerifiedActivePatient() &&
+            existing().anonymous == false &&
+            existing().patientUid == request.auth.uid &&
+            incoming().status == 'Patient Acknowledged' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'patientAcknowledgedAt', 'patientAcknowledgementNote', 'history', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 93.4 Governed Non-Cash Loyalty Programme Policy (Admin-configured; transparent read)
+    match /loyaltyProgramPolicies/{policyId} {
+      allow get, list: if isStaffUser() || isVerifiedActivePatient();
+      allow create, update: if isValidId(policyId) &&
+        isAdmin() &&
+        isValidLoyaltyPolicy(incoming()) &&
+        incoming().updatedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // 93.5 Append-Only Non-Cash Loyalty Ledger (Patient own-only; Admin/CRM/Receptionist non-clinical earn; Admin-only manual adjustment)
+    match /loyaltyLedger/{entryId} {
+      allow get: if isValidId(entryId) && (
+        isAdmin() ||
+        ((hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) && (!('branchId' in existing()) || staffCanAccessRecordBranch(existing().branchId))) ||
+        (isVerifiedActivePatient() && (existing().patientId == ownPatientDocId() || existing().get('patientUid', '') == request.auth.uid))
+      );
+
+      allow list: if isAdmin() ||
+        (hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) ||
+        (isVerifiedActivePatient() && resource.data.patientId == ownPatientDocId());
+
+      allow create: if isValidId(entryId) &&
+        !hasRole('Accountant') &&
+        isValidLoyaltyLedgerEntry(incoming()) &&
+        incoming().id == entryId &&
+        incoming().authorizedByUid == request.auth.uid && (
+          isAdmin() ||
+          ((hasRole('Receptionist') || isCrmAuthorizedStaff()) && incoming().type in ['Earned', 'Redeemed'])
+        );
+
+      allow update, delete: if false;
+    }
+
+    // 93.6 Consent-Based Community Outreach Programmes (Accountant DENIED; Pharmacist DENIED unless CRM-authorized)
+    match /outreachProgrammes/{programmeId} {
+      allow get: if isValidId(programmeId) && !hasRole('Accountant') && (
+        isAdmin() ||
+        (isAuthorizedEngagementStaff() && (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId))) ||
+        (isVerifiedActivePatient() && existing().status == 'Published')
+      );
+
+      allow list: if !hasRole('Accountant') && (
+        isAdmin() ||
+        isAuthorizedEngagementStaff() ||
+        (isVerifiedActivePatient() && resource.data.status == 'Published')
+      );
+
+      allow create: if isValidId(programmeId) &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) &&
+        (incoming().branchId == 'all' ? isAdmin() : staffCanAccessRecordBranch(incoming().branchId)) &&
+        isValidOutreachProgramme(incoming()) &&
+        incoming().id == programmeId &&
+        incoming().createdByUid == request.auth.uid;
+
+      allow update: if isValidId(programmeId) &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) &&
+        (existing().branchId == 'all' ? isAdmin() : staffCanAccessRecordBranch(existing().branchId)) &&
+        isValidOutreachProgramme(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().programmeCode == existing().programmeCode &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if false;
+    }
+
+    // 93.7 Consent-Gated Outreach Registrations (Explicit Patient Consent Required; Accountant DENIED)
+    match /outreachRegistrations/{registrationId} {
+      allow get: if isValidId(registrationId) && !hasRole('Accountant') && (
+        isAdmin() ||
+        (isAuthorizedEngagementStaff() && staffCanAccessRecordBranch(existing().branchId)) ||
+        (isVerifiedActivePatient() && existing().patientUid == request.auth.uid)
+      );
+
+      allow list: if !hasRole('Accountant') && (
+        isAdmin() ||
+        (isAuthorizedEngagementStaff() && staffCanAccessRecordBranch(resource.data.branchId)) ||
+        (isVerifiedActivePatient() && resource.data.patientUid == request.auth.uid)
+      );
+
+      allow create: if isValidId(registrationId) &&
+        !hasRole('Accountant') &&
+        isValidOutreachRegistration(incoming()) &&
+        incoming().id == registrationId &&
+        incoming().consentConfirmedByPatient == true && (
+          (isVerifiedActivePatient() && incoming().patientUid == request.auth.uid && incoming().patientId == ownPatientDocId()) ||
+          ((isAdmin() || hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) && staffCanAccessRecordBranch(incoming().branchId))
+        );
+
+      allow update: if isValidId(registrationId) && !hasRole('Accountant') && isValidOutreachRegistration(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().registrationCode == existing().registrationCode &&
+        incoming().programmeId == existing().programmeId &&
+        incoming().patientUid == existing().patientUid &&
+        incoming().patientId == existing().patientId &&
+        incoming().branchId == existing().branchId &&
+        incoming().consentConfirmedByPatient == existing().consentConfirmedByPatient &&
+        incoming().registeredAt == existing().registeredAt && (
+          isAdmin() ||
+          ((hasRole('Doctor') || hasRole('Receptionist') || isCrmAuthorizedStaff()) && staffCanAccessRecordBranch(existing().branchId)) ||
+          (
+            isVerifiedActivePatient() &&
+            existing().patientUid == request.auth.uid &&
+            incoming().status in [existing().status, 'Cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'cancellationReason', 'postEventFeedback', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 93.8 Append-Only Engagement Audit Trail (Accountant DENIED)
+    match /engagementAudits/{auditId} {
+      allow get: if isValidId(auditId) && !hasRole('Accountant') && (
+        isAdmin() ||
+        ((hasRole('Doctor') || isCrmAuthorizedStaff()) && (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)))
+      );
+
+      allow list: if !hasRole('Accountant') && (
+        isAdmin() ||
+        ((hasRole('Doctor') || isCrmAuthorizedStaff()) && (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId)))
+      );
+
+      allow create: if isValidId(auditId) &&
+        !hasRole('Accountant') &&
+        isValidEngagementAudit(incoming()) &&
+        incoming().id == auditId &&
+        (isAuthorizedEngagementStaff() || hasRole('Pharmacist') || isVerifiedActivePatient());
+
+      allow update, delete: if false;
+    }
+
+    // --- Phase 94: Clinic Medical Equipment Calibration, Biomedical Maintenance & Safety Compliance (LOCAL RULES ONLY) ---
+
+    function isValidPrivateEquipmentStorageKey(key) {
+      return key is string &&
+        key.size() >= 8 &&
+        key.size() <= 256 &&
+        key.matches('^(private/|clinic-docs/|biomedical-docs/|doc_)[A-Za-z0-9._/-]+$') &&
+        !key.matches('.*\\.\\..*') &&
+        !key.matches('^(https?:|data:|blob:|javascript:|file:).*');
+    }
+
+    function isValidEquipmentCalibration(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.calibrationCode is string && data.calibrationCode.size() >= 4 && data.calibrationCode.size() <= 64 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 6 && data.idempotencyKey.size() <= 200 &&
+        data.assetId is string && data.assetId.size() > 0 && data.assetId.size() <= 128 &&
+        data.assetCode is string && data.assetCode.size() > 0 && data.assetCode.size() <= 64 &&
+        data.assetName is string && data.assetName.size() > 0 && data.assetName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
+        data.calibrationDate is string && data.calibrationDate.size() >= 10 && data.calibrationDate.size() <= 32 &&
+        data.nextDueDate is string && data.nextDueDate.size() >= 10 && data.nextDueDate.size() <= 32 &&
+        data.intervalDays is int && data.intervalDays >= 1 && data.intervalDays <= 3650 &&
+        data.policySource is string && data.policySource.size() >= 4 && data.policySource.size() <= 200 &&
+        data.providerName is string && data.providerName.size() >= 2 && data.providerName.size() <= 128 &&
+        data.technicianName is string && data.technicianName.size() >= 2 && data.technicianName.size() <= 128 &&
+        data.certificateNumber is string && data.certificateNumber.size() >= 3 && data.certificateNumber.size() <= 128 &&
+        (!('certificateStorageKey' in data) || isValidPrivateEquipmentStorageKey(data.certificateStorageKey)) &&
+        data.measurements is list && data.measurements.size() <= 50 &&
+        data.result in ['Pass', 'Fail', 'Conditional Pass'] &&
+        data.status in ['Draft', 'Pending Verification', 'Verified', 'Superseded'] &&
+        data.flaggedForHumanReview is bool &&
+        data.immutableLocked is bool &&
+        data.revisionNumber is int && data.revisionNumber >= 1 &&
+        data.recordedByUid is string && data.recordedByUid.size() > 0 && data.recordedByUid.size() <= 128 &&
+        data.recordedByName is string && data.recordedByName.size() > 0 && data.recordedByName.size() <= 128 &&
+        data.recordedByRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'] &&
+        data.revisionHistory is list && data.revisionHistory.size() >= 1 && data.revisionHistory.size() <= 100 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEquipmentPreventivePlan(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.planCode is string && data.planCode.size() >= 4 && data.planCode.size() <= 64 &&
+        data.assetId is string && data.assetId.size() > 0 && data.assetId.size() <= 128 &&
+        data.assetCode is string && data.assetCode.size() > 0 && data.assetCode.size() <= 64 &&
+        data.assetName is string && data.assetName.size() > 0 && data.assetName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
+        data.planTitle is string && data.planTitle.size() >= 3 && data.planTitle.size() <= 160 &&
+        data.intervalDays is int && data.intervalDays >= 1 && data.intervalDays <= 3650 &&
+        data.intervalBasis in ['Manufacturer Manual', 'Clinic Approved Policy'] &&
+        data.policyReference is string && data.policyReference.size() >= 4 && data.policyReference.size() <= 200 &&
+        data.nextDueDate is string && data.nextDueDate.size() >= 10 && data.nextDueDate.size() <= 32 &&
+        data.checklistItems is list && data.checklistItems.size() >= 1 && data.checklistItems.size() <= 50 &&
+        data.linkedWorkOrderIds is list && data.linkedWorkOrderIds.size() <= 200 &&
+        data.status in ['Active', 'Paused', 'Retired'] &&
+        data.completionHistory is list && data.completionHistory.size() <= 200 &&
+        data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEquipmentVendorService(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.serviceCode is string && data.serviceCode.size() >= 4 && data.serviceCode.size() <= 64 &&
+        data.vendorId is string && data.vendorId.size() > 0 && data.vendorId.size() <= 128 &&
+        data.vendorCode is string && data.vendorCode.size() > 0 && data.vendorCode.size() <= 64 &&
+        data.vendorName is string && data.vendorName.size() > 0 && data.vendorName.size() <= 128 &&
+        data.assetId is string && data.assetId.size() > 0 && data.assetId.size() <= 128 &&
+        data.assetCode is string && data.assetCode.size() > 0 && data.assetCode.size() <= 64 &&
+        data.assetName is string && data.assetName.size() > 0 && data.assetName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
+        data.serviceType in ['Calibration Service', 'Preventive Maintenance', 'Corrective Repair', 'Warranty Claim', 'Safety Inspection'] &&
+        data.visitDate is string && data.visitDate.size() >= 10 && data.visitDate.size() <= 32 &&
+        data.technicianName is string && data.technicianName.size() >= 2 && data.technicianName.size() <= 128 &&
+        data.outcomeSummary is string && data.outcomeSummary.size() >= 5 && data.outcomeSummary.size() <= 1000 &&
+        data.repairCostPaise is int && data.repairCostPaise >= 0 &&
+        data.documentVerificationStatus in ['Unverified', 'Verified', 'Expired'] &&
+        data.recordedByUid is string && data.recordedByUid.size() > 0 && data.recordedByUid.size() <= 128 &&
+        data.recordedByName is string && data.recordedByName.size() > 0 && data.recordedByName.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEquipmentPrivateDocument(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.documentCode is string && data.documentCode.size() >= 4 && data.documentCode.size() <= 64 &&
+        data.assetId is string && data.assetId.size() > 0 && data.assetId.size() <= 128 &&
+        data.assetCode is string && data.assetCode.size() > 0 && data.assetCode.size() <= 64 &&
+        data.assetName is string && data.assetName.size() > 0 && data.assetName.size() <= 128 &&
+        isValidBranchId(data.branchId) &&
+        data.department is string && data.department.size() > 0 && data.department.size() <= 64 &&
+        data.documentType in ['Calibration Certificate', 'Inspection Report', 'Maintenance Work Report', 'Service Invoice', 'Warranty Document', 'Manufacturer Manual'] &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        isValidPrivateEquipmentStorageKey(data.storageKey) &&
+        data.fileName is string && data.fileName.size() >= 3 && data.fileName.size() <= 160 &&
+        data.mimeType in ['application/pdf', 'image/png', 'image/jpeg'] &&
+        data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 10485760 &&
+        data.verificationStatus in ['Unverified', 'Verified', 'Expired'] &&
+        data.versionNumber is int && data.versionNumber >= 1 &&
+        data.versionHistory is list && data.versionHistory.size() >= 1 && data.versionHistory.size() <= 50 &&
+        data.restrictedToRoles is list && data.restrictedToRoles.size() >= 1 && data.restrictedToRoles.size() <= 5 &&
+        data.uploadedByUid is string && data.uploadedByUid.size() > 0 && data.uploadedByUid.size() <= 128 &&
+        data.uploadedByName is string && data.uploadedByName.size() > 0 && data.uploadedByName.size() <= 128 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidEquipmentComplianceAudit(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
+        data.timestamp is string && data.timestamp.size() > 0 && data.timestamp.size() <= 64 &&
+        data.entityType in ['equipment_registry', 'equipment_calibration', 'preventive_plan', 'equipment_safety_status', 'vendor_service', 'equipment_document', 'biomedical_export'] &&
+        data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
+        data.referenceCode is string && data.referenceCode.size() > 0 && data.referenceCode.size() <= 64 &&
+        (data.branchId == 'all' || isValidBranchId(data.branchId)) &&
+        data.action is string && data.action.size() > 0 && data.action.size() <= 100 &&
+        data.actorUid is string && data.actorUid.size() > 0 && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() > 0 && data.actorName.size() <= 128 &&
+        data.actorRole in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'] &&
+        data.summary is string && data.summary.size() > 0 && data.summary.size() <= 500;
+    }
+
+    // 94.1 Controlled Equipment Calibration Records (Accountant DENIED; Verified Certificates IMMUTABLE)
+    match /equipmentCalibrations/{calibrationId} {
+      allow get: if isValidId(calibrationId) && isNonAccountantStaff() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer() || isBiomedicalTechnician() || hasRole('Doctor') || isLabAuthorized()) &&
+          staffCanAccessRecordBranch(existing().branchId))
+      );
+
+      allow list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer() || isBiomedicalTechnician() || hasRole('Doctor') || isLabAuthorized()) &&
+          staffCanAccessRecordBranch(resource.data.branchId))
+      );
+
+      allow create: if isValidId(calibrationId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || isEquipmentManager() || isSafetyOfficer() || isBiomedicalTechnician()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentCalibration(incoming()) &&
+        incoming().id == calibrationId &&
+        incoming().recordedByUid == request.auth.uid &&
+        incoming().status != 'Verified' &&
+        incoming().immutableLocked == false;
+
+      allow update: if isValidId(calibrationId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentCalibration(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().calibrationCode == existing().calibrationCode &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().assetId == existing().assetId &&
+        incoming().recordedByUid == existing().recordedByUid &&
+        incoming().revisionHistory.size() >= existing().revisionHistory.size() &&
+        !(existing().status == 'Verified' || existing().immutableLocked == true) && (
+          isAdmin() ||
+          ((isEquipmentManager() || isSafetyOfficer()) &&
+            (incoming().status != 'Verified' || existing().recordedByUid != request.auth.uid)) ||
+          (isBiomedicalTechnician() &&
+            existing().recordedByUid == request.auth.uid &&
+            incoming().status in ['Draft', 'Pending Verification'] &&
+            incoming().immutableLocked == false)
+        );
+
+      allow delete: if false;
+    }
+
+    // 94.2 Preventive Maintenance Plans (Accountant DENIED; Technician Assigned-Only Updates)
+    match /equipmentPreventivePlans/{planId} {
+      allow get: if isValidId(planId) && isNonAccountantStaff() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer() || hasRole('Doctor') || isLabAuthorized()) &&
+          staffCanAccessRecordBranch(existing().branchId)) ||
+        (isBiomedicalTechnician() &&
+          staffCanAccessRecordBranch(existing().branchId) &&
+          existing().assignedTechnicianUid == request.auth.uid)
+      );
+
+      allow list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer() || hasRole('Doctor') || isLabAuthorized()) &&
+          staffCanAccessRecordBranch(resource.data.branchId)) ||
+        (isBiomedicalTechnician() &&
+          staffCanAccessRecordBranch(resource.data.branchId) &&
+          resource.data.assignedTechnicianUid == request.auth.uid)
+      );
+
+      allow create: if isValidId(planId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || isEquipmentManager() || isSafetyOfficer()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentPreventivePlan(incoming()) &&
+        incoming().id == planId &&
+        incoming().createdByUid == request.auth.uid;
+
+      allow update: if isValidId(planId) &&
+        isNonAccountantStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentPreventivePlan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().planCode == existing().planCode &&
+        incoming().assetId == existing().assetId &&
+        incoming().completionHistory.size() >= existing().completionHistory.size() && (
+          isAdmin() ||
+          isEquipmentManager() ||
+          isSafetyOfficer() ||
+          (isBiomedicalTechnician() && existing().assignedTechnicianUid == request.auth.uid)
+        );
+
+      allow delete: if false;
+    }
+
+    // 94.3 Biomedical Vendor Service & Cost Records (Accountant Read-Only for Cost Summaries)
+    match /equipmentVendorServices/{serviceId} {
+      allow get: if isValidId(serviceId) && isStaffUser() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer() || hasRole('Accountant') || hasRole('Doctor') || isBiomedicalTechnician()) &&
+          staffCanAccessRecordBranch(existing().branchId))
+      );
+
+      allow list: if isStaffUser() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer() || hasRole('Accountant') || hasRole('Doctor') || isBiomedicalTechnician()) &&
+          staffCanAccessRecordBranch(resource.data.branchId))
+      );
+
+      allow create: if isValidId(serviceId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || isEquipmentManager() || isSafetyOfficer()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentVendorService(incoming()) &&
+        incoming().id == serviceId &&
+        incoming().recordedByUid == request.auth.uid;
+
+      allow update: if isValidId(serviceId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || isEquipmentManager() || isSafetyOfficer()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentVendorService(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().serviceCode == existing().serviceCode &&
+        incoming().assetId == existing().assetId;
+
+      allow delete: if false;
+    }
+
+    // 94.4 Private Calibration & Maintenance Documents (Private Storage Keys Only; Accountant Invoice/Warranty Read-Only)
+    match /equipmentDocuments/{docId} {
+      allow get: if isValidId(docId) && isStaffUser() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer() || isBiomedicalTechnician() || hasRole('Doctor') || isLabAuthorized()) &&
+          staffCanAccessRecordBranch(existing().branchId)) ||
+        (hasRole('Accountant') &&
+          staffCanAccessRecordBranch(existing().branchId) &&
+          existing().documentType in ['Service Invoice', 'Warranty Document'])
+      );
+
+      allow list: if isStaffUser() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer() || isBiomedicalTechnician() || hasRole('Doctor') || isLabAuthorized()) &&
+          staffCanAccessRecordBranch(resource.data.branchId)) ||
+        (hasRole('Accountant') &&
+          staffCanAccessRecordBranch(resource.data.branchId) &&
+          resource.data.documentType in ['Service Invoice', 'Warranty Document'])
+      );
+
+      allow create: if isValidId(docId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || isEquipmentManager() || isSafetyOfficer() || isBiomedicalTechnician()) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentPrivateDocument(incoming()) &&
+        incoming().id == docId &&
+        incoming().uploadedByUid == request.auth.uid;
+
+      allow update: if isValidId(docId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || isEquipmentManager() || isSafetyOfficer()) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        isValidEquipmentPrivateDocument(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().documentCode == existing().documentCode &&
+        incoming().assetId == existing().assetId &&
+        incoming().versionHistory.size() >= existing().versionHistory.size();
+
+      allow delete: if false;
+    }
+
+    // 94.5 Append-Only Biomedical Compliance Audit Trail (Accountant DENIED; Immutable)
+    match /equipmentComplianceAudits/{auditId} {
+      allow get: if isValidId(auditId) && isNonAccountantStaff() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer()) &&
+          (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)))
+      );
+
+      allow list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        ((isEquipmentManager() || isSafetyOfficer()) &&
+          (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId)))
+      );
+
+      allow create: if isValidId(auditId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || isEquipmentManager() || isSafetyOfficer() || isBiomedicalTechnician() || hasRole('Doctor') || isLabAuthorized()) &&
+        isValidEquipmentComplianceAudit(incoming()) &&
+        incoming().id == auditId &&
+        incoming().actorUid == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // --- Phase 95: Emergency Crash Cart, Emergency Supplies & Readiness Management ---
+    match /emergencyCarts/{cartId} {
+      allow get, list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        hasRole('Doctor') ||
+        hasRole('Pharmacist') ||
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+      allow create: if isValidId(cartId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Pharmacist') || hasRole('Doctor')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == cartId;
+      allow update: if isValidId(cartId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Pharmacist') || hasRole('Doctor')) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == existing().id;
+      allow delete: if false;
+    }
+
+    match /emergencyCartInspections/{inspId} {
+      allow get, list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        hasRole('Doctor') ||
+        hasRole('Pharmacist') ||
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+      allow create: if isValidId(inspId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == inspId &&
+        incoming().inspectorUid == request.auth.uid;
+      allow update: if isValidId(inspId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        incoming().id == existing().id;
+      allow delete: if false;
+    }
+
+    match /emergencyReplenishments/{repId} {
+      allow get, list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        hasRole('Doctor') ||
+        hasRole('Pharmacist') ||
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+      allow create: if isValidId(repId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Pharmacist') || hasRole('Doctor')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == repId &&
+        incoming().requestedByUid == request.auth.uid;
+      allow update: if isValidId(repId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Pharmacist') || hasRole('Doctor')) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        incoming().id == existing().id;
+      allow delete: if false;
+    }
+
+    match /emergencySealEvents/{sealId} {
+      allow get, list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        hasRole('Doctor') ||
+        hasRole('Pharmacist') ||
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+      allow create: if isValidId(sealId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == sealId &&
+        incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /emergencyAudits/{auditId} {
+      allow get, list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        hasRole('Doctor') ||
+        hasRole('Pharmacist') ||
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+      allow create: if isValidId(auditId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Pharmacist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == auditId &&
+        incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
   }
 }
+
 
 
 

@@ -44,6 +44,27 @@ export const CONSENT_PURPOSE_CATALOG: Array<{
     defaultChannel: 'In-App Portal',
   },
   {
+    purpose: 'community_outreach_events',
+    title: 'Community Outreach & Health Education Events',
+    description:
+      'Receive optional invitations and registration updates for clinic community health awareness events and patient education workshops. Strictly separate from clinical care reminders.',
+    defaultChannel: 'In-App Portal',
+  },
+  {
+    purpose: 'promotional_outreach',
+    title: 'Optional Promotional & Clinic Programme Updates',
+    description:
+      'Receive optional non-clinical clinic outreach updates and patient appreciation programme notices. Withdrawing this consent never affects appointments, prescriptions, or clinical care.',
+    defaultChannel: 'In-App Portal',
+  },
+  {
+    purpose: 'satisfaction_survey_invitations',
+    title: 'Patient Satisfaction Survey Invitations',
+    description:
+      'Receive optional post-visit satisfaction survey invitations to help improve clinic services. Participation is always voluntary.',
+    defaultChannel: 'In-App Portal',
+  },
+  {
     purpose: 'recall_outreach_calls',
     title: 'Clinic Front-Desk Recall Outreach',
     description:
@@ -133,8 +154,12 @@ export function createDefaultPatientCommunicationPreferences(params: {
     followUpReminders: true,
     prescriptionReady: true,
     billingAndPayment: true,
-    // Optional announcements must NEVER be preselected by default
+    // Optional announcements & outreach must NEVER be preselected by default
     generalAnnouncements: false,
+    communityOutreachUpdates: false,
+    promotionalOutreach: false,
+    surveyInvitations: false,
+    outreachPreferredChannel: 'In-App Portal',
     // Essential account-security alerts cannot be disabled
     accountSecurity: true,
     updatedAt: nowIso,
@@ -184,6 +209,16 @@ export function normalizePatientCommunicationPreferences(
         : defaults.billingAndPayment,
     generalAnnouncements:
       typeof raw.generalAnnouncements === 'boolean' ? raw.generalAnnouncements : false,
+    communityOutreachUpdates:
+      typeof raw.communityOutreachUpdates === 'boolean' ? raw.communityOutreachUpdates : false,
+    promotionalOutreach:
+      typeof raw.promotionalOutreach === 'boolean' ? raw.promotionalOutreach : false,
+    surveyInvitations:
+      typeof raw.surveyInvitations === 'boolean' ? raw.surveyInvitations : false,
+    outreachPreferredChannel:
+      raw.outreachPreferredChannel && VALID_CONSENT_CHANNELS.includes(raw.outreachPreferredChannel)
+        ? raw.outreachPreferredChannel
+        : 'In-App Portal',
     // Always enforce essential security notifications enabled
     accountSecurity: true,
   };
@@ -370,6 +405,9 @@ export function mapNotificationTypeToCategory(
     | 'prescriptionReady'
     | 'billingAndPayment'
     | 'generalAnnouncements'
+    | 'communityOutreachUpdates'
+    | 'promotionalOutreach'
+    | 'surveyInvitations'
   >;
   consentPurpose?: ConsentPurpose;
   essentialSecurity: boolean;
@@ -449,6 +487,22 @@ export function mapNotificationTypeToCategory(
       essentialSecurity: false,
     };
   }
+  if (type === 'outreach_event_published') {
+    return {
+      commCategory: 'general_announcement',
+      prefKey: 'communityOutreachUpdates',
+      consentPurpose: 'community_outreach_events',
+      essentialSecurity: false,
+    };
+  }
+  if (type === 'survey_published') {
+    return {
+      commCategory: 'general_announcement',
+      prefKey: 'surveyInvitations',
+      consentPurpose: 'satisfaction_survey_invitations',
+      essentialSecurity: false,
+    };
+  }
   if (type === 'patient_announcement') {
     return {
       commCategory: 'general_announcement',
@@ -496,7 +550,7 @@ export function evaluatePatientCommunicationEligibility(params: {
     ? getPatientConsentStatus(consents, params.patientUid, mapped.consentPurpose)
     : 'Not Recorded';
 
-  // Announcements strictly require BOTH explicit Granted consent AND enabled preference.
+  // Announcements, outreach events, and survey invitations strictly require BOTH explicit Granted consent AND enabled preference.
   if (mapped.commCategory === 'general_announcement') {
     if (consentStatus !== 'Granted') {
       return {
@@ -507,7 +561,8 @@ export function evaluatePatientCommunicationEligibility(params: {
         consentPurpose: mapped.consentPurpose,
       };
     }
-    if (!prefs.generalAnnouncements) {
+    const prefEnabled = mapped.prefKey ? Boolean(prefs[mapped.prefKey]) : Boolean(prefs.generalAnnouncements);
+    if (!prefEnabled) {
       return {
         allowed: false,
         deliveryStatus: 'Suppressed (Preference Disabled)',

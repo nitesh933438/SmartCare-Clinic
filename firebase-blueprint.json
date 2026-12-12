@@ -5742,6 +5742,440 @@
         "actorRole": { "type": "string" }
       },
       "required": ["id", "timestamp", "entityType", "entityId", "action", "actorUid", "actorRole"]
+    },
+    "TransportProviderRecord": {
+      "title": "TransportProviderRecord",
+      "description": "Clinic-owned ambulance and external transport provider directory record with manual availability status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "providerCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Clinic Owned Ambulance", "BLS Ambulance", "ALS Ambulance", "Patient Transport Van", "Wheelchair Accessible Vehicle", "External Partner"] },
+        "isClinicOwned": { "type": "boolean" },
+        "vehicleNumberOrRef": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Available", "Dispatched", "In Maintenance", "Out of Service"] },
+        "isServiceable": { "type": "boolean" },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "driverUid": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 120 },
+        "capacityDetails": { "type": "string", "maxLength": 200 },
+        "hasOxygenSupport": { "type": "boolean" },
+        "hasWheelchairLift": { "type": "boolean" },
+        "hasStretcher": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "providerCode", "name", "category", "vehicleNumberOrRef", "status", "branchId", "createdAt", "updatedAt"]
+    },
+    "TransportRequestRecord": {
+      "title": "TransportRequestRecord",
+      "description": "Branch-isolated patient transport request with 12-state lifecycle, manual vehicle assignment, emergency confirmation, and integer-paise billing linkage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "transportCode": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientCode": { "type": "string", "maxLength": 64 },
+        "patientName": { "type": "string", "maxLength": 160 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "pickupLocation": { "type": "string", "maxLength": 300 },
+        "destinationLocation": { "type": "string", "maxLength": 300 },
+        "scheduledDateTime": { "type": "string", "maxLength": 64 },
+        "purpose": { "type": "string", "maxLength": 64 },
+        "priority": { "type": "string", "enum": ["Routine", "Urgent", "Emergency"] },
+        "status": { "type": "string", "enum": ["Requested", "Under Review", "Approved", "Assigned", "Ready for Pickup", "Patient Picked Up", "In Transit", "Arrived", "Handover Pending", "Completed", "Cancelled", "Failed"] },
+        "chargeable": { "type": "boolean" },
+        "billingStatus": { "type": "string", "enum": ["Not Chargeable", "Estimated", "Finalized", "Invoiced"] },
+        "estimatedCostPaise": { "type": "integer" },
+        "finalCostPaise": { "type": "integer" },
+        "billingLocked": { "type": "boolean" },
+        "completedLocked": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "transportCode", "patientId", "branchId", "pickupLocation", "destinationLocation", "scheduledDateTime", "priority", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "MedicalTransferRecord": {
+      "title": "MedicalTransferRecord",
+      "description": "Doctor-authorized inter-facility patient transfer with consent-aware document checklist and immutable completion lock",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "transferCode": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "sendingBranchId": { "type": "string", "maxLength": 64 },
+        "receivingFacilityName": { "type": "string", "maxLength": 240 },
+        "transferReason": { "type": "string", "maxLength": 1000 },
+        "doctorAuthorizationUid": { "type": "string", "maxLength": 128 },
+        "patientConsentVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Initiated", "Checklist Pending", "Authorized by Doctor", "In Transit", "Arrived at Receiving Facility", "Acknowledged by Receiver", "Completed", "Cancelled", "Failed"] },
+        "completedLocked": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "transferCode", "patientId", "sendingBranchId", "receivingFacilityName", "transferReason", "doctorAuthorizationUid", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "TransportAuditRecord": {
+      "title": "TransportAuditRecord",
+      "description": "Append-only immutable audit trail for patient transport requests, providers, transfers, and billing links",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "enum": ["transport_request", "transport_provider", "medical_transfer", "transport_billing"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "referenceCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "timestamp", "entityType", "entityId", "referenceCode", "branchId", "action", "actorUid", "actorRole", "summary"]
+    },
+    "SurveyTemplateRecord": {
+      "title": "SurveyTemplateRecord",
+      "description": "Versioned, bilingual (EN/HI) patient satisfaction survey template with publish/expiry lifecycle and consent notice",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "templateCode": { "type": "string", "maxLength": 64 },
+        "version": { "type": "integer", "minimum": 1 },
+        "category": { "type": "string", "enum": ["consultation_experience", "appointment_reception", "pharmacy_service", "laboratory_diagnostic", "overall_clinic"] },
+        "branchScope": { "type": "string", "maxLength": 64 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleHi": { "type": "string", "maxLength": 200 },
+        "allowAnonymous": { "type": "boolean" },
+        "requireExplicitConsent": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Draft", "Published", "Archived"] },
+        "publishDate": { "type": "string", "maxLength": 32 },
+        "expiryDate": { "type": "string", "maxLength": 32 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "templateCode", "version", "category", "branchScope", "titleEn", "titleHi", "allowAnonymous", "requireExplicitConsent", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "SurveyResponseRecord": {
+      "title": "SurveyResponseRecord",
+      "description": "Immutable, duplicate-protected patient satisfaction survey response with optional anonymous identity redaction",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "responseCode": { "type": "string", "maxLength": 64 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "templateVersion": { "type": "integer", "minimum": 1 },
+        "category": { "type": "string", "enum": ["consultation_experience", "appointment_reception", "pharmacy_service", "laboratory_diagnostic", "overall_clinic"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "anonymous": { "type": "boolean" },
+        "consentConfirmed": { "type": "boolean" },
+        "idempotencyKey": { "type": "string", "maxLength": 200 },
+        "overallRating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "submittedAt": { "type": "string", "maxLength": 64 },
+        "immutableLocked": { "type": "boolean" }
+      },
+      "required": ["id", "responseCode", "templateId", "templateVersion", "category", "branchId", "patientUid", "patientId", "anonymous", "consentConfirmed", "idempotencyKey", "overallRating", "submittedAt", "immutableLocked"]
+    },
+    "FeedbackFollowUpRecord": {
+      "title": "FeedbackFollowUpRecord",
+      "description": "Authorized service recovery follow-up linked to patient feedback or survey response without modifying original feedback",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "followUpCode": { "type": "string", "maxLength": 64 },
+        "sourceType": { "type": "string", "enum": ["patient_feedback", "survey_response"] },
+        "sourceRecordId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["consultation_experience", "appointment_reception", "pharmacy_service", "laboratory_diagnostic", "overall_clinic", "general_feedback"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "anonymous": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["New", "Under Review", "Follow-up Assigned", "In Recovery", "Escalated to Complaint", "Patient Acknowledged", "Resolved"] },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "escalatedComplaintId": { "type": "string", "maxLength": 128 },
+        "patientAcknowledgedAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "followUpCode", "sourceType", "sourceRecordId", "category", "branchId", "anonymous", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "LoyaltyProgramPolicyRecord": {
+      "title": "LoyaltyProgramPolicyRecord",
+      "description": "Admin-governed strictly non-cash, non-transferable, non-clinical clinic loyalty programme policy",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "programName": { "type": "string", "maxLength": 160 },
+        "lifecycleStatus": { "type": "string", "enum": ["Active", "Paused", "Closed"] },
+        "nonCashOnly": { "type": "boolean" },
+        "nonTransferable": { "type": "boolean" },
+        "expiryDays": { "type": "integer", "minimum": 30 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["enabled", "programName", "nonCashOnly", "nonTransferable", "updatedAt", "updatedByUid"]
+    },
+    "LoyaltyLedgerEntryRecord": {
+      "title": "LoyaltyLedgerEntryRecord",
+      "description": "Append-only immutable non-cash loyalty ledger entry with duplicate transaction prevention",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "entryCode": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "type": { "type": "string", "enum": ["Earned", "Redeemed", "Adjusted", "Expired"] },
+        "pointsDelta": { "type": "integer" },
+        "balanceAfter": { "type": "integer", "minimum": 0 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "idempotencyKey": { "type": "string", "maxLength": 200 },
+        "authorizedByUid": { "type": "string", "maxLength": 128 },
+        "authorizedByRole": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "patientId", "type", "pointsDelta", "balanceAfter", "reason", "authorizedByUid", "createdAt"]
+    },
+    "OutreachProgrammeRecord": {
+      "title": "OutreachProgrammeRecord",
+      "description": "Consent-based community health awareness programme, education workshop, or clinic outreach event",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "programmeCode": { "type": "string", "maxLength": 64 },
+        "programmeType": { "type": "string", "enum": ["Community Awareness Programme", "Health Education Workshop", "Preventive Screening Camp (Non-Promotional)", "Outreach Campaign"] },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleHi": { "type": "string", "maxLength": 200 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "eventDate": { "type": "string", "maxLength": 32 },
+        "venue": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["Draft", "Planned", "Published", "Completed", "Cancelled", "Archived"] },
+        "requiresOutreachConsent": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "programmeCode", "programmeType", "titleEn", "titleHi", "branchId", "eventDate", "venue", "status", "requiresOutreachConsent", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "OutreachRegistrationRecord": {
+      "title": "OutreachRegistrationRecord",
+      "description": "Consent-gated patient registration for a published community outreach programme (never auto-registered)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "registrationCode": { "type": "string", "maxLength": 64 },
+        "programmeId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "consentConfirmedByPatient": { "type": "boolean" },
+        "consentTimestamp": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Registered", "Attended", "Cancelled", "No-Show"] },
+        "registeredAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "registrationCode", "programmeId", "branchId", "patientUid", "patientId", "consentConfirmedByPatient", "consentTimestamp", "status", "registeredAt", "updatedAt"]
+    },
+    "EngagementAuditRecord": {
+      "title": "EngagementAuditRecord",
+      "description": "Append-only immutable privacy-safe audit log for satisfaction surveys, feedback recovery, loyalty governance, and community outreach",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "enum": ["survey_template", "survey_response", "feedback_followup", "loyalty_policy", "loyalty_ledger", "outreach_programme", "outreach_registration", "outreach_consent", "engagement_export"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "referenceCode": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "timestamp", "entityType", "entityId", "referenceCode", "branchId", "action", "actorUid", "actorRole", "summary"]
+    },
+    "EquipmentCalibrationRecord": {
+      "title": "EquipmentCalibrationRecord",
+      "description": "Controlled medical equipment calibration record with clinic-configured policy source, measurements, verification segregation of duties, and immutable verified certificate state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "calibrationCode": { "type": "string", "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "maxLength": 200 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "assetName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 64 },
+        "policySource": { "type": "string", "maxLength": 200 },
+        "intervalDays": { "type": "integer", "minimum": 1, "maximum": 3650 },
+        "calibrationDate": { "type": "string", "maxLength": 32 },
+        "nextDueDate": { "type": "string", "maxLength": 32 },
+        "vendorId": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 128 },
+        "technicianName": { "type": "string", "maxLength": 128 },
+        "certificateNumber": { "type": "string", "maxLength": 128 },
+        "certificateDocumentId": { "type": "string", "maxLength": 128 },
+        "certificateStorageKey": { "type": "string", "maxLength": 256 },
+        "measurements": { "type": "array" },
+        "result": { "type": "string", "enum": ["Pass", "Fail", "Conditional Pass"] },
+        "status": { "type": "string", "enum": ["Draft", "Pending Verification", "Verified", "Superseded"] },
+        "conditionalNotes": { "type": "string", "maxLength": 500 },
+        "failureSummary": { "type": "string", "maxLength": 500 },
+        "escalatedWorkOrderId": { "type": "string", "maxLength": 128 },
+        "escalatedMaintenanceRequestId": { "type": "string", "maxLength": 128 },
+        "flaggedForHumanReview": { "type": "boolean" },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 128 },
+        "recordedByRole": { "type": "string", "maxLength": 40 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 128 },
+        "verifiedByRole": { "type": "string", "maxLength": 40 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "verificationNotes": { "type": "string", "maxLength": 500 },
+        "immutableLocked": { "type": "boolean" },
+        "revisionNumber": { "type": "integer", "minimum": 1 },
+        "revisionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "calibrationCode", "idempotencyKey", "assetId", "assetCode", "assetName", "branchId", "department", "policySource", "intervalDays", "calibrationDate", "nextDueDate", "providerName", "technicianName", "certificateNumber", "measurements", "result", "status", "flaggedForHumanReview", "recordedByUid", "recordedByName", "recordedByRole", "immutableLocked", "revisionNumber", "revisionHistory", "createdAt", "updatedAt"]
+    },
+    "EquipmentPreventivePlanRecord": {
+      "title": "EquipmentPreventivePlanRecord",
+      "description": "Equipment-specific preventive maintenance schedule with manual review disclosure, checklist items, work-order linking, and completion history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "planCode": { "type": "string", "maxLength": 64 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "assetName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 64 },
+        "planTitle": { "type": "string", "maxLength": 160 },
+        "intervalDays": { "type": "integer", "minimum": 1, "maximum": 3650 },
+        "intervalBasis": { "type": "string", "enum": ["Manufacturer Manual", "Clinic Approved Policy"] },
+        "policyReference": { "type": "string", "maxLength": 200 },
+        "lastCompletedDate": { "type": "string", "maxLength": 32 },
+        "nextDueDate": { "type": "string", "maxLength": 32 },
+        "assignedTechnicianUid": { "type": "string", "maxLength": 128 },
+        "assignedTechnicianName": { "type": "string", "maxLength": 128 },
+        "assignedVendorId": { "type": "string", "maxLength": 128 },
+        "assignedVendorName": { "type": "string", "maxLength": 128 },
+        "checklistItems": { "type": "array" },
+        "partsAndServiceNotes": { "type": "string", "maxLength": 500 },
+        "linkedWorkOrderIds": { "type": "array" },
+        "completionHistory": { "type": "array" },
+        "status": { "type": "string", "enum": ["Active", "Paused", "Retired"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "planCode", "assetId", "assetCode", "assetName", "branchId", "department", "planTitle", "intervalDays", "intervalBasis", "policyReference", "nextDueDate", "checklistItems", "linkedWorkOrderIds", "completionHistory", "status", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "EquipmentVendorServiceRecord": {
+      "title": "EquipmentVendorServiceRecord",
+      "description": "Authorized biomedical vendor service visit, warranty claim, repair cost reference, and evidence-backed document verification status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "serviceCode": { "type": "string", "maxLength": 64 },
+        "vendorId": { "type": "string", "maxLength": 128 },
+        "vendorCode": { "type": "string", "maxLength": 64 },
+        "vendorName": { "type": "string", "maxLength": 128 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "assetName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 64 },
+        "serviceType": { "type": "string", "enum": ["Calibration Service", "Preventive Maintenance", "Corrective Repair", "Warranty Claim", "Safety Inspection"] },
+        "linkedWorkOrderId": { "type": "string", "maxLength": 128 },
+        "linkedCalibrationId": { "type": "string", "maxLength": 128 },
+        "visitDate": { "type": "string", "maxLength": 32 },
+        "completedDate": { "type": "string", "maxLength": 32 },
+        "technicianName": { "type": "string", "maxLength": 128 },
+        "authorizationEvidenceRef": { "type": "string", "maxLength": 160 },
+        "documentVerificationStatus": { "type": "string", "enum": ["Unverified", "Verified", "Expired"] },
+        "warrantyClaimReference": { "type": "string", "maxLength": 128 },
+        "repairCostPaise": { "type": "integer", "minimum": 0 },
+        "invoiceReference": { "type": "string", "maxLength": 128 },
+        "serviceReportDocId": { "type": "string", "maxLength": 128 },
+        "outcomeSummary": { "type": "string", "maxLength": 1000 },
+        "onTimeCompleted": { "type": "boolean" },
+        "recordedByUid": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 128 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "serviceCode", "vendorId", "vendorCode", "vendorName", "assetId", "assetCode", "assetName", "branchId", "department", "serviceType", "visitDate", "technicianName", "documentVerificationStatus", "repairCostPaise", "outcomeSummary", "recordedByUid", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "EquipmentPrivateDocumentRecord": {
+      "title": "EquipmentPrivateDocumentRecord",
+      "description": "Role-restricted private biomedical equipment documentation using private storage keys only (no public URLs) with file type, size, and version history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "documentCode": { "type": "string", "maxLength": 64 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 64 },
+        "assetName": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 64 },
+        "documentType": { "type": "string", "enum": ["Calibration Certificate", "Inspection Report", "Maintenance Work Report", "Service Invoice", "Warranty Document", "Manufacturer Manual"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "storageKey": { "type": "string", "maxLength": 256 },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "mimeType": { "type": "string", "enum": ["application/pdf", "image/png", "image/jpeg"] },
+        "fileSizeBytes": { "type": "integer", "minimum": 1, "maximum": 10485760 },
+        "linkedCalibrationId": { "type": "string", "maxLength": 128 },
+        "linkedWorkOrderId": { "type": "string", "maxLength": 128 },
+        "linkedVendorServiceId": { "type": "string", "maxLength": 128 },
+        "verificationStatus": { "type": "string", "enum": ["Unverified", "Verified", "Expired"] },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "versionNumber": { "type": "integer", "minimum": 1 },
+        "versionHistory": { "type": "array" },
+        "restrictedToRoles": { "type": "array" },
+        "uploadedByUid": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "documentCode", "assetId", "assetCode", "assetName", "branchId", "department", "documentType", "title", "storageKey", "fileName", "mimeType", "fileSizeBytes", "verificationStatus", "versionNumber", "versionHistory", "restrictedToRoles", "uploadedByUid", "uploadedByName", "createdAt", "updatedAt"]
+    },
+    "EquipmentComplianceAuditRecord": {
+      "title": "EquipmentComplianceAuditRecord",
+      "description": "Append-only immutable privacy-safe audit trail for Phase 94 biomedical equipment calibration, maintenance, safety transitions, return-to-service, and document access",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "enum": ["equipment_registry", "equipment_calibration", "preventive_plan", "equipment_safety_status", "vendor_service", "equipment_document", "biomedical_export"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "referenceCode": { "type": "string", "maxLength": 64 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "timestamp", "entityType", "entityId", "referenceCode", "branchId", "action", "actorUid", "actorName", "actorRole", "summary"]
     }
   },
   "firestore": {
@@ -6625,6 +7059,98 @@
     "/insuranceAudits/{auditId}": {
       "schema": { "$ref": "#/entities/InsuranceAuditRecord" },
       "description": "Append-only immutable privacy-safe audit logs for insurance and claims workflows"
+    },
+    "/transportProviders/{providerId}": {
+      "schema": { "$ref": "#/entities/TransportProviderRecord" },
+      "description": "Clinic-owned ambulances and external transport provider directory (Admin-configured, manual availability only)"
+    },
+    "/transportRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/TransportRequestRecord" },
+      "description": "Restricted branch-isolated patient transport requests with 12-state lifecycle, manual assignment, and billing integration"
+    },
+    "/medicalTransfers/{transferId}": {
+      "schema": { "$ref": "#/entities/MedicalTransferRecord" },
+      "description": "Doctor-authorized inter-facility medical transfers with consent-aware transfer checklists and immutable completed history"
+    },
+    "/transportAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/TransportAuditRecord" },
+      "description": "Append-only immutable audit log for transport coordination and medical transfer actions"
+    },
+    "/surveyTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/SurveyTemplateRecord" },
+      "description": "Versioned, bilingual (EN/HI) patient satisfaction survey templates with publish/expiry dates"
+    },
+    "/surveyResponses/{responseId}": {
+      "schema": { "$ref": "#/entities/SurveyResponseRecord" },
+      "description": "Immutable, duplicate-protected patient satisfaction survey responses with optional anonymity"
+    },
+    "/feedbackFollowUps/{followUpId}": {
+      "schema": { "$ref": "#/entities/FeedbackFollowUpRecord" },
+      "description": "Authorized service recovery follow-ups linked to patient feedback or survey responses"
+    },
+    "/loyaltyProgramPolicies/{policyId}": {
+      "schema": { "$ref": "#/entities/LoyaltyProgramPolicyRecord" },
+      "description": "Admin-governed non-cash, non-transferable, non-clinical loyalty programme policy configuration"
+    },
+    "/loyaltyLedger/{entryId}": {
+      "schema": { "$ref": "#/entities/LoyaltyLedgerEntryRecord" },
+      "description": "Append-only immutable non-cash loyalty points ledger with duplicate transaction prevention"
+    },
+    "/outreachProgrammes/{programmeId}": {
+      "schema": { "$ref": "#/entities/OutreachProgrammeRecord" },
+      "description": "Consent-based community health education workshops and clinic outreach programmes"
+    },
+    "/outreachRegistrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/OutreachRegistrationRecord" },
+      "description": "Consent-gated patient outreach registrations preventing automatic enrollment without patient consent"
+    },
+    "/engagementAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/EngagementAuditRecord" },
+      "description": "Append-only immutable privacy-safe audit trail for Phase 93 satisfaction, loyalty, and outreach actions"
+    },
+    "/equipmentCalibrations/{calibrationId}": {
+      "schema": { "$ref": "#/entities/EquipmentCalibrationRecord" },
+      "description": "Controlled medical equipment calibration records with segregation-of-duties verification and immutable verified certificates"
+    },
+    "/equipmentPreventivePlans/{planId}": {
+      "schema": { "$ref": "#/entities/EquipmentPreventivePlanRecord" },
+      "description": "Equipment-specific preventive maintenance plans linked to clinic Maintenance Requests and Work Orders"
+    },
+    "/equipmentVendorServices/{serviceId}": {
+      "schema": { "$ref": "#/entities/EquipmentVendorServiceRecord" },
+      "description": "Authorized biomedical vendor service visits, warranty claims, and maintenance cost records"
+    },
+    "/equipmentDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/EquipmentPrivateDocumentRecord" },
+      "description": "Private storage-key-only calibration certificates, user manuals, service reports, and invoices"
+    },
+    "/equipmentComplianceAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/EquipmentComplianceAuditRecord" },
+      "description": "Append-only immutable audit trail for Phase 94 biomedical equipment compliance workflows"
+    },
+    "/emergencyCarts/{cartId}": {
+      "schema": { "$ref": "#/entities/EmergencyCartRecord" },
+      "description": "Emergency crash carts with unique cart IDs, branches, and statuses"
+    },
+    "/emergencyCartTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/EmergencyCartTemplateItem" },
+      "description": "Configurable emergency supply checklist templates linked to pharmacy and equipment records"
+    },
+    "/emergencyCartInspections/{inspectionId}": {
+      "schema": { "$ref": "#/entities/EmergencyCartInspectionRecord" },
+      "description": "Human-led inspection and verification records for emergency crash carts"
+    },
+    "/emergencyReplenishments/{replenishmentId}": {
+      "schema": { "$ref": "#/entities/EmergencyReplenishmentRequestRecord" },
+      "description": "Emergency supply replenishment requests linked to pharmacy inventory and maintenance workflows"
+    },
+    "/emergencySealEvents/{sealEventId}": {
+      "schema": { "$ref": "#/entities/EmergencyCartSealEventRecord" },
+      "description": "Append-only immutable audit trail for crash cart sealing and seal-break events"
+    },
+    "/emergencyAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/EmergencyComplianceAuditRecord" },
+      "description": "Append-only immutable audit trail for Phase 95 emergency crash cart and readiness management"
     }
   }
 }

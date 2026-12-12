@@ -22,6 +22,7 @@ import {
   ArrowLeftRight,
   Siren,
   Gauge,
+  Truck,
 } from 'lucide-react';
 
 interface SearchModalProps {
@@ -36,7 +37,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   onNavigate,
 }) => {
   const { currentUser } = useAuth();
-  const { patients, medicines, invoices, appointments, diagnosticOrders, clinicalSafetyObservations, clinicalQaCases, workflowTasks, clinicalKnowledgeDocs, patientSafetyIncidents, clinicalHandovers, patientSafetyAlerts, clinicalQualityIndicatorDefs, clinicalQualityAudits, clinicalQualityImprovementPlans, departments, staff, canPerform } = useData();
+  const { patients, medicines, invoices, appointments, diagnosticOrders, clinicalSafetyObservations, clinicalQaCases, workflowTasks, clinicalKnowledgeDocs, patientSafetyIncidents, clinicalHandovers, patientSafetyAlerts, clinicalQualityIndicatorDefs, clinicalQualityAudits, clinicalQualityImprovementPlans, transportRequests, departments, staff, canPerform } = useData();
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
 
@@ -295,6 +296,24 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           .slice(0, 3)
       : [];
 
+  const filteredTransportRequests =
+    query &&
+    canPerform('patientTransport', 'view') &&
+    (currentUser?.role !== 'Pharmacist' || currentUser?.transportStaffAuthorized)
+      ? transportRequests
+          .filter(
+            (tr) =>
+              tr.transportCode.toLowerCase().includes(trimmed) ||
+              (tr.patientCode || '').toLowerCase().includes(trimmed) ||
+              tr.purpose.toLowerCase().includes(trimmed) ||
+              tr.status.toLowerCase().includes(trimmed) ||
+              (tr.assignedVehicleRef || '').toLowerCase().includes(trimmed) ||
+              (currentUser?.role !== 'Accountant' &&
+                tr.patientName.toLowerCase().includes(trimmed))
+          )
+          .slice(0, 3)
+      : [];
+
   const hasResults =
     filteredPatients.length > 0 ||
     filteredMedicines.length > 0 ||
@@ -310,7 +329,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     filteredSafetyAlerts.length > 0 ||
     filteredCqiIndicators.length > 0 ||
     filteredCqiAudits.length > 0 ||
-    filteredCqiPlans.length > 0;
+    filteredCqiPlans.length > 0 ||
+    filteredTransportRequests.length > 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in">
@@ -818,6 +838,39 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       </div>
                       <div className="text-[11px] text-slate-500">
                         PDSA: {plan.pdsaStage} · Due {plan.dueDate} · {plan.status}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Patient Transport & Medical Transfers Section (Role-Restricted, Privacy-Safe) */}
+          {filteredTransportRequests.length > 0 && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <Truck className="w-3.5 h-3.5 text-teal-600" />
+                {t.nav.patientTransport} ({filteredTransportRequests.length})
+              </div>
+              <div className="space-y-1">
+                {filteredTransportRequests.map((tr) => (
+                  <button
+                    key={tr.id}
+                    onClick={() => {
+                      onNavigate('patientTransport');
+                      onClose();
+                    }}
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between group transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white font-mono truncate">
+                        {tr.transportCode} · {tr.patientCode || tr.patientId} · {tr.status}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {tr.purpose} · {tr.priority}
+                        {tr.assignedVehicleRef ? ` · ${tr.assignedVehicleRef}` : ''}
                       </div>
                     </div>
                     <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-teal-600 opacity-0 group-hover:opacity-100 transition-all shrink-0" />

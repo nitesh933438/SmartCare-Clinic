@@ -440,6 +440,7 @@ import {
   CrmEngagementTask,
   LoyaltyProgramConfig,
   LoyaltyLedgerEntry,
+  PatientLoyaltySummary,
   CrmDashboardSummary,
   CrmTemplateCategory,
   CrmCampaignChannel,
@@ -628,6 +629,52 @@ import {
   InsuranceSettlementRecord,
   InsuranceAuditRecord,
   InsuranceAnalyticsSummary,
+  TransportProviderRecord,
+  TransportProviderCategory,
+  TransportRequestRecord,
+  TransportLifecycleStatus,
+  TransportPriority,
+  TransportPurpose,
+  MobilityRequirement,
+  EmergencyUrgencyLevel,
+  MedicalTransferRecord,
+  TransferStatus,
+  TransportAuditRecord,
+  TransportAnalyticsSummary,
+  VehicleStatus,
+  SurveyCategory,
+  SurveyTemplateStatus,
+  SurveyQuestionDefinition,
+  SurveyTemplateRecord,
+  SurveyQuestionAnswer,
+  SurveyResponseRecord,
+  FeedbackFollowUpStatus,
+  FeedbackFollowUpRecord,
+  LoyaltyProgrammeLifecycleStatus,
+  LoyaltyEligibleActivityCategory,
+  LoyaltyEarningRule,
+  OutreachProgrammeType,
+  OutreachProgrammeStatus,
+  OutreachVolunteerAssignment,
+  OutreachProgrammeRecord,
+  OutreachRegistrationStatus,
+  OutreachRegistrationRecord,
+  EngagementAuditRecord,
+  SatisfactionOutreachAnalyticsSummary,
+  EquipmentSafetyStatus,
+  EquipmentRiskClassification,
+  CalibrationOutcome,
+  CalibrationMeasurementEntry,
+  EquipmentCalibrationRecord,
+  PreventivePlanStatus,
+  EquipmentPreventivePlanRecord,
+  VendorServiceRecordType,
+  VendorDocumentVerificationStatus,
+  EquipmentVendorServiceRecord,
+  EquipmentDocumentType,
+  EquipmentPrivateDocumentRecord,
+  EquipmentComplianceAuditRecord,
+  BiomedicalComplianceDashboardSummary,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -1019,6 +1066,33 @@ import {
   maskPolicyNumber,
   buildInsuranceAuditRecord,
 } from '../lib/insuranceClaims';
+import {
+  INITIAL_TRANSPORT_PROVIDERS,
+  INITIAL_TRANSPORT_REQUESTS,
+  INITIAL_MEDICAL_TRANSFERS,
+  INITIAL_TRANSPORT_AUDITS,
+  TransportActorContext,
+  canActorAccessTransportModule,
+  filterTransportProvidersForActor,
+  filterTransportRequestsForActor,
+  filterTransportRequestsForPatientPortal,
+  filterMedicalTransfersForActor,
+  createTransportProviderRecord,
+  createTransportRequestRecord,
+  transitionTransportRequestStatus as transitionTransportRequestEngine,
+  assignTransportProviderToRequest as assignTransportProviderEngine,
+  rescheduleTransportRequest as rescheduleTransportRequestEngine,
+  confirmEmergencyTransportEscalation as confirmEmergencyEscalationEngine,
+  recordTransportHandoverAcknowledgement as recordTransportHandoverEngine,
+  createMedicalTransferRecord,
+  attachConsentAwareTransferDocument as attachTransferDocEngine,
+  transitionMedicalTransferStatus as transitionMedicalTransferEngine,
+  finalizeTransportCharge as finalizeTransportChargeEngine,
+  buildTransportBillingLink as buildTransportBillingLinkEngine,
+  canNotifyPatientAboutTransport,
+  calculateTransportAnalytics,
+  exportTransportZeroPiiCsv as exportTransportZeroPiiCsvEngine,
+} from '../lib/transportCoordination';
 import {
   cloneDefaultRolePermissions,
   normalizeRolePermissions,
@@ -1499,8 +1573,41 @@ import {
   saveTransportProvider,
   listTransportRequests,
   saveTransportRequest,
+  assignTransportProviderTransactionInFirestore,
+  linkTransportChargeToInvoiceTransactionInFirestore,
   listMedicalTransfers,
   saveMedicalTransfer,
+  listTransportAudits,
+  saveTransportAudit,
+  listSurveyTemplates,
+  saveSurveyTemplate,
+  listSurveyResponses,
+  submitSurveyResponseTransactionInFirestore,
+  listFeedbackFollowUps,
+  saveFeedbackFollowUp,
+  fetchLoyaltyProgramPolicy,
+  saveLoyaltyProgramPolicy,
+  listLoyaltyLedgerEntries,
+  appendLoyaltyLedgerTransactionInFirestore,
+  listOutreachProgrammes,
+  saveOutreachProgramme,
+  listOutreachRegistrations,
+  registerOutreachTransactionInFirestore,
+  saveOutreachRegistration,
+  listEngagementAudits,
+  saveEngagementAudit,
+  listEquipmentCalibrations,
+  recordEquipmentCalibrationTransactionInFirestore,
+  verifyEquipmentCalibrationTransactionInFirestore,
+  listEquipmentPreventivePlans,
+  saveEquipmentPreventivePlan,
+  listEquipmentVendorServices,
+  saveEquipmentVendorService,
+  listEquipmentPrivateDocuments,
+  saveEquipmentPrivateDocument,
+  listEquipmentComplianceAudits,
+  saveEquipmentComplianceAudit,
+  updateClinicAssetSafetyTransactionInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -1722,7 +1829,75 @@ import {
   buildBusinessContinuityNotification,
   createFinancialAssistanceNotification,
   createInsuranceNotification,
+  createTransportNotification,
+  createEngagementNotification,
+  createBiomedicalNotification,
 } from '../lib/notifications';
+import {
+  BiomedicalActorContext,
+  INITIAL_EQUIPMENT_CALIBRATIONS,
+  INITIAL_EQUIPMENT_PREVENTIVE_PLANS,
+  INITIAL_EQUIPMENT_VENDOR_SERVICES,
+  INITIAL_EQUIPMENT_PRIVATE_DOCUMENTS,
+  INITIAL_EQUIPMENT_COMPLIANCE_AUDITS,
+  canActorAccessEquipmentBranch,
+  canActorViewPrivateEquipmentDocument,
+  canActorViewBiomedicalAudits,
+  canActorViewEquipmentCosts,
+  updateMedicalEquipmentProfile,
+  recordEquipmentCalibration,
+  verifyEquipmentCalibration,
+  createOrUpdatePreventivePlan,
+  completePreventiveMaintenanceCycle,
+  transitionEquipmentSafetyStatus,
+  authorizeReturnToService,
+  evaluateEquipmentForClinicalProcedure,
+  getDepartmentEquipmentWarnings,
+  recordVendorServiceActivity,
+  registerPrivateEquipmentDocument,
+  buildDocumentAccessAudit,
+  filterEquipmentAssetsForActor,
+  filterCalibrationsForActor,
+  filterPreventivePlansForActor,
+  computeBiomedicalComplianceDashboard,
+  exportBiomedicalComplianceZeroPiiCsv,
+} from '../lib/biomedicalEquipment';
+import {
+  EngagementActorContext,
+  DEFAULT_SURVEY_TEMPLATES,
+  DEFAULT_OUTREACH_PROGRAMMES,
+  INITIAL_SURVEY_RESPONSES,
+  INITIAL_FEEDBACK_FOLLOWUPS,
+  INITIAL_OUTREACH_REGISTRATIONS,
+  canActorViewSurveysAndFeedback,
+  canActorViewOutreachProgrammes,
+  canActorViewEngagementAudits,
+  canActorAccessBranch as canEngagementActorAccessBranch,
+  createOrUpdateSurveyTemplate,
+  transitionSurveyTemplateStatus,
+  getAvailableSurveysForPatient,
+  submitPatientSurveyResponse,
+  filterSurveyResponsesForActor,
+  filterSurveyResponsesForPatientPortal,
+  createFeedbackFollowUp,
+  updateFeedbackFollowUpWorkflow,
+  acknowledgeFeedbackFollowUpByPatient,
+  filterFeedbackFollowUpsForActor,
+  normalizeGovernedLoyaltyConfig,
+  updateGovernedLoyaltyPolicy,
+  awardGovernedLoyaltyPoints,
+  adjustGovernedLoyaltyPoints,
+  filterLoyaltyLedgerForPatientPortal,
+  createOrUpdateOutreachProgramme,
+  transitionOutreachProgrammeStatus,
+  registerPatientForOutreachProgramme,
+  updateOutreachRegistrationStatus,
+  submitOutreachPostEventFeedback,
+  filterOutreachProgrammesForActor,
+  filterOutreachRegistrationsForPatientPortal,
+  computeSatisfactionOutreachAnalytics,
+  exportSatisfactionOutreachZeroPiiCsv,
+} from '../lib/patientSatisfactionOutreach';
 import {
   buildSafeLegalDocumentStorageKey,
   validateLegalDocumentUploadFile,
@@ -3167,6 +3342,10 @@ interface DataContextType {
         | 'prescriptionReady'
         | 'billingAndPayment'
         | 'generalAnnouncements'
+        | 'communityOutreachUpdates'
+        | 'promotionalOutreach'
+        | 'surveyInvitations'
+        | 'outreachPreferredChannel'
       >
     >
   ) => Promise<PatientCommunicationPreferences>;
@@ -3555,6 +3734,7 @@ interface DataContextType {
     department: string;
     consultationId?: string;
     branchId?: string;
+    linkedEquipmentAssetId?: string;
   }) => Promise<ClinicalProcedureRecord>;
   approveClinicalProcedure: (procedureId: string) => Promise<ClinicalProcedureRecord>;
   updateProcedureChecklist: (params: {
@@ -7567,15 +7747,412 @@ interface DataContextType {
   ) => Promise<{ settlement: InsuranceSettlementRecord; claim: InsuranceClaimRecord }>;
   getInsuranceAnalyticsSummary: (branchFilter?: string) => InsuranceAnalyticsSummary;
   exportInsuranceClaimsZeroPiiCsv: (branchFilter?: string) => Promise<string>;
-  // Phase 92: Patient Transport & Medical Transfers
+  // Phase 92: Patient Transport, Ambulance & Medical Transfer Coordination
   transportProviders: TransportProviderRecord[];
   transportRequests: TransportRequestRecord[];
   medicalTransfers: MedicalTransferRecord[];
-  createTransportRequest: (req: TransportRequestRecord) => Promise<boolean>;
-  updateTransportRequestStatus: (reqId: string, status: TransportLifecycleStatus, actorName: string, notes: string) => Promise<boolean>;
-  createTransportProvider: (prov: TransportProviderRecord) => Promise<boolean>;
-  initiateMedicalTransfer: (xfer: MedicalTransferRecord) => Promise<boolean>;
-  updateMedicalTransferStatus: (xferId: string, status: any, actorName: string, notes: string) => Promise<boolean>;
+  transportAudits: TransportAuditRecord[];
+  transportAnalytics: TransportAnalyticsSummary;
+  createTransportProvider: (params: {
+    name: string;
+    category: TransportProviderCategory;
+    isClinicOwned: boolean;
+    vehicleNumberOrRef: string;
+    branchId: string;
+    branchIds?: string[];
+    driverUid?: string;
+    driverName?: string;
+    driverPhone?: string;
+    capacityDetails: string;
+    hasOxygenSupport: boolean;
+    hasWheelchairLift: boolean;
+    hasStretcher: boolean;
+    maintenanceStatus?: TransportProviderRecord['maintenanceStatus'];
+    maintenanceNotes?: string;
+    contactPerson?: string;
+    contactPhone?: string;
+    notes?: string;
+  }) => Promise<TransportProviderRecord>;
+  updateTransportProviderStatus: (params: {
+    providerId: string;
+    status: VehicleStatus;
+    maintenanceStatus?: TransportProviderRecord['maintenanceStatus'];
+    maintenanceNotes?: string;
+  }) => Promise<TransportProviderRecord>;
+  createTransportRequest: (params: {
+    patientId: string;
+    branchId?: string;
+    department?: string;
+    pickupLocation: string;
+    destinationLocation: string;
+    scheduledDateTime: string;
+    purpose: TransportPurpose;
+    priority: TransportPriority;
+    mobilityRequirement: MobilityRequirement;
+    requiresWheelchair?: boolean;
+    requiresStretcher?: boolean;
+    requiresOxygen?: boolean;
+    attendantInfo?: string;
+    specialHandlingNotes?: string;
+    chargeable: boolean;
+    estimatedCostPaise: number;
+    emergencyLinked?: boolean;
+    emergencyUrgencyLevel?: EmergencyUrgencyLevel;
+    emergencyIncidentId?: string;
+    appointmentId?: string;
+    referralId?: string;
+    patientPortalVisible?: boolean;
+  }) => Promise<TransportRequestRecord>;
+  transitionTransportRequest: (params: {
+    requestId: string;
+    nextStatus: TransportLifecycleStatus;
+    reason?: string;
+    notes?: string;
+  }) => Promise<TransportRequestRecord>;
+  assignTransportProvider: (params: {
+    requestId: string;
+    providerId: string;
+    reason?: string;
+  }) => Promise<{ request: TransportRequestRecord; warnings: string[] }>;
+  rescheduleTransportRequestAction: (params: {
+    requestId: string;
+    newScheduledDateTime: string;
+    reason: string;
+  }) => Promise<TransportRequestRecord>;
+  confirmEmergencyTransportEscalationAction: (params: {
+    requestId: string;
+    urgencyLevel: EmergencyUrgencyLevel;
+    emergencyIncidentId?: string;
+    confirmationNotes: string;
+  }) => Promise<TransportRequestRecord>;
+  acknowledgeTransportHandover: (params: {
+    requestId: string;
+    handoverNotes: string;
+  }) => Promise<TransportRequestRecord>;
+  finalizeTransportChargeAction: (params: {
+    requestId: string;
+    finalCostPaise: number;
+    notes?: string;
+  }) => Promise<TransportRequestRecord>;
+  linkTransportChargeToInvoice: (params: {
+    requestId: string;
+    notes?: string;
+  }) => Promise<{ request: TransportRequestRecord; invoice: Invoice }>;
+  initiateMedicalTransfer: (params: {
+    patientId: string;
+    sendingBranchId?: string;
+    receivingFacilityName: string;
+    receivingFacilityContact?: string;
+    transferReason: string;
+    doctorAuthorizationReference?: string;
+    referralId?: string;
+    emergencyIncidentId?: string;
+    transportRequestId?: string;
+    patientConsentVerified?: boolean;
+    consentRecordId?: string;
+  }) => Promise<MedicalTransferRecord>;
+  verifyTransferConsentAction: (params: {
+    transferId: string;
+    consentRecordId?: string;
+  }) => Promise<MedicalTransferRecord>;
+  attachTransferDocumentAction: (params: {
+    transferId: string;
+    documentId: string;
+    consentVerified: boolean;
+  }) => Promise<MedicalTransferRecord>;
+  transitionMedicalTransferAction: (params: {
+    transferId: string;
+    nextStatus: TransferStatus;
+    receiverAcknowledgementName?: string;
+    notes?: string;
+    reason?: string;
+  }) => Promise<MedicalTransferRecord>;
+  exportTransportZeroPiiCsvReport: (branchFilter?: string) => Promise<string>;
+
+  // Phase 93: Patient Satisfaction, Loyalty Governance & Community Outreach
+  surveyTemplates: SurveyTemplateRecord[];
+  availablePatientSurveys: SurveyTemplateRecord[];
+  surveyResponses: SurveyResponseRecord[];
+  feedbackFollowUps: FeedbackFollowUpRecord[];
+  governedLoyaltyConfig: LoyaltyProgramConfig;
+  patientPortalLoyaltySummary: PatientLoyaltySummary;
+  patientPortalLoyaltyLedger: LoyaltyLedgerEntry[];
+  outreachProgrammes: OutreachProgrammeRecord[];
+  outreachRegistrations: OutreachRegistrationRecord[];
+  engagementAudits: EngagementAuditRecord[];
+  satisfactionOutreachAnalytics: SatisfactionOutreachAnalyticsSummary | null;
+  saveSurveyTemplateAction: (params: {
+    existingId?: string;
+    category: SurveyCategory;
+    titleEn: string;
+    titleHi: string;
+    descriptionEn: string;
+    descriptionHi: string;
+    consentExplanationEn: string;
+    consentExplanationHi: string;
+    branchScope: string;
+    department?: string;
+    allowAnonymous: boolean;
+    requireExplicitConsent: boolean;
+    publishDate: string;
+    expiryDate: string;
+    status?: SurveyTemplateStatus;
+    questions: SurveyQuestionDefinition[];
+    changeNotes: string;
+  }) => Promise<SurveyTemplateRecord>;
+  transitionSurveyTemplateStatusAction: (params: {
+    templateId: string;
+    nextStatus: SurveyTemplateStatus;
+  }) => Promise<SurveyTemplateRecord>;
+  submitPatientSurveyResponseAction: (params: {
+    templateId: string;
+    anonymous: boolean;
+    consentConfirmed: boolean;
+    languageUsed: 'en' | 'hi';
+    overallRating: number;
+    answers: SurveyQuestionAnswer[];
+    optionalComment?: string;
+    linkedAppointmentId?: string;
+  }) => Promise<SurveyResponseRecord>;
+  createFeedbackFollowUpAction: (params: {
+    sourceType: 'patient_feedback' | 'survey_response';
+    sourceRecordId: string;
+    sourceReferenceCode: string;
+    branchId: string;
+    department?: string;
+    category: SurveyCategory | 'general_feedback';
+    patientId?: string;
+    patientUid?: string;
+    patientCode?: string;
+    anonymous: boolean;
+    overallRating: number;
+    initialNotes: string;
+  }) => Promise<FeedbackFollowUpRecord>;
+  updateFeedbackFollowUpAction: (params: {
+    followUpId: string;
+    nextStatus: FeedbackFollowUpStatus;
+    notes: string;
+    assignedToUid?: string;
+    assignedToName?: string;
+    assignedToRole?: StaffRole;
+    serviceRecoveryTaskId?: string;
+    serviceRecoveryTaskCode?: string;
+    resolutionSummary?: string;
+  }) => Promise<FeedbackFollowUpRecord>;
+  escalateFeedbackFollowUpToComplaintAction: (params: {
+    followUpId: string;
+    categoryId: string;
+    priority: ComplaintPriority;
+    description: string;
+    notes: string;
+    confidential?: boolean;
+  }) => Promise<{ followUp: FeedbackFollowUpRecord; complaint: PatientComplaintRecord }>;
+  acknowledgeFeedbackFollowUpAction: (params: {
+    followUpId: string;
+    acknowledgementNote: string;
+  }) => Promise<FeedbackFollowUpRecord>;
+  updateGovernedLoyaltyPolicyAction: (params: {
+    programName: string;
+    lifecycleStatus: LoyaltyProgrammeLifecycleStatus;
+    expiryDays: number;
+    eligibleActivities: LoyaltyEarningRule[];
+    termsAndConditions: string;
+    nonCashOnly: boolean;
+    nonTransferable: boolean;
+    pausedOrClosedReason?: string;
+  }) => Promise<LoyaltyProgramConfig>;
+  awardGovernedLoyaltyPointsAction: (params: {
+    patientId: string;
+    activityCategory: Exclude<LoyaltyEligibleActivityCategory, 'admin_manual_correction'>;
+    referenceId: string;
+    explanation: string;
+  }) => Promise<LoyaltyLedgerEntry>;
+  adjustGovernedLoyaltyPointsAction: (params: {
+    patientId: string;
+    pointsDelta: number;
+    reason: string;
+    idempotencyKey?: string;
+  }) => Promise<LoyaltyLedgerEntry>;
+  saveOutreachProgrammeAction: (params: {
+    existingId?: string;
+    titleEn: string;
+    titleHi: string;
+    descriptionEn: string;
+    descriptionHi: string;
+    programmeType: OutreachProgrammeType;
+    branchId: string;
+    department: string;
+    eventDate: string;
+    startTime: string;
+    endTime: string;
+    venue: string;
+    capacity: number;
+    assignedStaff: OutreachVolunteerAssignment[];
+    linkedEducationResourceIds?: string[];
+    status?: OutreachProgrammeStatus;
+  }) => Promise<OutreachProgrammeRecord>;
+  transitionOutreachProgrammeStatusAction: (params: {
+    programmeId: string;
+    nextStatus: OutreachProgrammeStatus;
+    completionReviewNotes?: string;
+  }) => Promise<OutreachProgrammeRecord>;
+  registerPatientForOutreachAction: (params: {
+    programmeId: string;
+    patientId?: string;
+    consentConfirmedByPatient: boolean;
+    consentSource?: PrivacyPreferenceUpdateSource;
+  }) => Promise<OutreachRegistrationRecord>;
+  updateOutreachRegistrationStatusAction: (params: {
+    registrationId: string;
+    nextStatus: OutreachRegistrationStatus;
+    cancellationReason?: string;
+  }) => Promise<OutreachRegistrationRecord>;
+  submitOutreachPostEventFeedbackAction: (params: {
+    registrationId: string;
+    rating: number;
+    comment?: string;
+  }) => Promise<OutreachRegistrationRecord>;
+  exportSatisfactionOutreachZeroPiiCsvReport: (branchFilter?: string) => Promise<string>;
+  // --- Phase 94: Medical Equipment Calibration, Biomedical Maintenance & Safety Compliance ---
+  biomedicalAssets: ClinicAssetRecord[];
+  equipmentCalibrations: EquipmentCalibrationRecord[];
+  equipmentPreventivePlans: EquipmentPreventivePlanRecord[];
+  equipmentVendorServices: EquipmentVendorServiceRecord[];
+  equipmentDocuments: EquipmentPrivateDocumentRecord[];
+  equipmentComplianceAudits: EquipmentComplianceAuditRecord[];
+  biomedicalDashboardSummary: BiomedicalComplianceDashboardSummary | null;
+  getDepartmentEquipmentWarningsForBranch: (
+    departmentKeywords: string[],
+    branchId?: string
+  ) => Array<{
+    asset: ClinicAssetRecord;
+    effectiveStatus: EquipmentSafetyStatus;
+    severity: 'critical' | 'warning';
+    message: string;
+  }>;
+  updateMedicalEquipmentProfileAction: (params: {
+    assetId: string;
+    riskClassification: EquipmentRiskClassification;
+    installationDate?: string;
+    commissioningDate?: string;
+    custodianUid?: string;
+    custodianName?: string;
+    serviceContractNumber?: string;
+    serviceContractProvider?: string;
+    serviceContractExpiryDate?: string;
+    requiresCalibration: boolean;
+    calibrationPolicySource?: string;
+    calibrationIntervalDays?: number;
+    blockProceduresWhenOverdue?: boolean;
+    authorizedVendorIds?: string[];
+    manualDocumentId?: string;
+    changeNotes: string;
+  }) => Promise<ClinicAssetRecord>;
+  recordEquipmentCalibrationAction: (params: {
+    assetId: string;
+    policySource: string;
+    intervalDays: number;
+    calibrationDate: string;
+    vendorId?: string;
+    providerName: string;
+    technicianName: string;
+    certificateNumber: string;
+    certificateDocumentId?: string;
+    certificateStorageKey?: string;
+    measurements: CalibrationMeasurementEntry[];
+    result: CalibrationOutcome;
+    conditionalNotes?: string;
+    failureSummary?: string;
+  }) => Promise<{
+    record: EquipmentCalibrationRecord;
+    updatedAsset: ClinicAssetRecord;
+    escalatedMaintenanceRequestId?: string;
+  }>;
+  verifyEquipmentCalibrationAction: (params: {
+    calibrationId: string;
+    verificationNotes: string;
+  }) => Promise<{
+    verifiedCalibration: EquipmentCalibrationRecord;
+    updatedAsset: ClinicAssetRecord;
+  }>;
+  savePreventivePlanAction: (params: {
+    existingId?: string;
+    assetId: string;
+    planTitle: string;
+    intervalDays: number;
+    intervalBasis: 'Manufacturer Manual' | 'Clinic Approved Policy';
+    policyReference: string;
+    nextDueDate: string;
+    assignedTechnicianUid?: string;
+    assignedTechnicianName?: string;
+    assignedVendorId?: string;
+    assignedVendorName?: string;
+    checklistItems: string[];
+    partsAndServiceNotes?: string;
+    status?: PreventivePlanStatus;
+  }) => Promise<EquipmentPreventivePlanRecord>;
+  generateWorkOrderFromPreventivePlanAction: (planId: string) => Promise<{
+    updatedPlan: EquipmentPreventivePlanRecord;
+    maintenanceRequestId: string;
+  }>;
+  completePreventivePlanCycleAction: (params: {
+    planId: string;
+    completedDate: string;
+    workOrderId?: string;
+    workOrderCode?: string;
+    performedByName: string;
+    checklistSummary: string;
+    partsAndServiceNotes: string;
+  }) => Promise<EquipmentPreventivePlanRecord>;
+  transitionEquipmentSafetyStatusAction: (params: {
+    assetId: string;
+    nextStatus: EquipmentSafetyStatus;
+    reason: string;
+    quarantineReference?: string;
+  }) => Promise<ClinicAssetRecord>;
+  authorizeReturnToServiceAction: (params: {
+    assetId: string;
+    decision: 'Approve' | 'Reject';
+    verificationSummary: string;
+  }) => Promise<ClinicAssetRecord>;
+  recordVendorServiceAction: (params: {
+    vendorId: string;
+    assetId: string;
+    serviceType: VendorServiceRecordType;
+    visitDate: string;
+    completedDate?: string;
+    technicianName: string;
+    authorizationEvidenceRef?: string;
+    documentVerificationStatus: VendorDocumentVerificationStatus;
+    warrantyClaimReference?: string;
+    repairCostPaise: number;
+    invoiceReference?: string;
+    linkedWorkOrderId?: string;
+    linkedCalibrationId?: string;
+    serviceReportDocId?: string;
+    outcomeSummary: string;
+    onTimeCompleted?: boolean;
+  }) => Promise<EquipmentVendorServiceRecord>;
+  registerPrivateEquipmentDocumentAction: (params: {
+    existingId?: string;
+    assetId: string;
+    documentType: EquipmentDocumentType;
+    title: string;
+    storageKey: string;
+    fileName: string;
+    mimeType: string;
+    fileSizeBytes: number;
+    linkedCalibrationId?: string;
+    linkedWorkOrderId?: string;
+    linkedVendorServiceId?: string;
+    restrictedToRoles?: StaffRole[];
+    changeNotes: string;
+  }) => Promise<EquipmentPrivateDocumentRecord>;
+  logPrivateEquipmentDocumentAccessAction: (params: {
+    documentId: string;
+    accessType: 'Viewed' | 'Downloaded';
+  }) => Promise<EquipmentComplianceAuditRecord>;
+  exportBiomedicalZeroPiiCsvReport: (branchFilter?: string) => Promise<string>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -10499,6 +11076,499 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return insuranceAuditsRaw;
   }, [isPatientSession, currentUser, insuranceAuditsRaw]);
 
+  // Phase 92: Patient Transport, Ambulance & Medical Transfer State & Selectors
+  const [transportProvidersRaw, setTransportProvidersRaw] = useState<TransportProviderRecord[]>(
+    INITIAL_TRANSPORT_PROVIDERS
+  );
+  const [transportRequestsRaw, setTransportRequestsRaw] = useState<TransportRequestRecord[]>(
+    INITIAL_TRANSPORT_REQUESTS
+  );
+  const [medicalTransfersRaw, setMedicalTransfersRaw] = useState<MedicalTransferRecord[]>(
+    INITIAL_MEDICAL_TRANSFERS
+  );
+  const [transportAuditsRaw, setTransportAuditsRaw] = useState<TransportAuditRecord[]>(
+    INITIAL_TRANSPORT_AUDITS
+  );
+  const [patientScopedTransportRequestsRaw, setPatientScopedTransportRequestsRaw] = useState<
+    TransportRequestRecord[]
+  >([]);
+
+  const buildTransportActor = useCallback((): TransportActorContext | null => {
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      if (!pUid && !patId) return null;
+      return {
+        uid: pUid || patId,
+        name: myPatientRecord?.name || patientAccount?.name || 'Patient',
+        role: 'Patient',
+        isPatientSession: true,
+        patientRecordId: patId || myPatientRecord?.patientId,
+      };
+    }
+    if (!currentUser) return null;
+    const matchedStaff = staff.find(
+      (s) => s.uid === (currentUser.uid || currentUser.id) || s.id === currentUser.id
+    );
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId || matchedStaff?.branchId,
+      branchIds: currentUser.branchIds || matchedStaff?.branchIds,
+      transportStaffAuthorized: Boolean(
+        currentUser.transportStaffAuthorized || matchedStaff?.transportStaffAuthorized
+      ),
+      isPatientSession: false,
+    };
+  }, [isPatientSession, firebaseUser, patientAccount, myPatientRecord, currentUser, staff]);
+
+  const transportProviders = useMemo(() => {
+    const actor = buildTransportActor();
+    return filterTransportProvidersForActor(transportProvidersRaw, actor);
+  }, [transportProvidersRaw, buildTransportActor]);
+
+  const transportRequests = useMemo(() => {
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedTransportRequestsRaw
+          : transportRequestsRaw;
+      return filterTransportRequestsForPatientPortal(source, pUid, patId);
+    }
+    const actor = buildTransportActor();
+    return filterTransportRequestsForActor(transportRequestsRaw, actor);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount,
+    myPatientRecord,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedTransportRequestsRaw,
+    transportRequestsRaw,
+    buildTransportActor,
+  ]);
+
+  const medicalTransfers = useMemo(() => {
+    const actor = buildTransportActor();
+    return filterMedicalTransfersForActor(medicalTransfersRaw, actor);
+  }, [medicalTransfersRaw, buildTransportActor]);
+
+  const transportAudits = useMemo(() => {
+    const actor = buildTransportActor();
+    if (!actor || actor.isPatientSession) return [];
+    if (actor.role !== 'Admin' && actor.role !== 'Doctor' && actor.role !== 'Accountant') {
+      return [];
+    }
+    if (actor.role === 'Admin') return transportAuditsRaw;
+    return transportAuditsRaw.filter((a) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(a.branchId))
+    );
+  }, [transportAuditsRaw, buildTransportActor, currentUser]);
+
+  const transportAnalytics = useMemo(() => {
+    return calculateTransportAnalytics(transportRequests, transportProviders);
+  }, [transportRequests, transportProviders]);
+
+  // ---------------------------------------------------------------------------
+  // Phase 93: Patient Satisfaction, Loyalty Governance & Community Outreach
+  // ---------------------------------------------------------------------------
+  const [surveyTemplatesRaw, setSurveyTemplatesRaw] = useState<SurveyTemplateRecord[]>(
+    DEFAULT_SURVEY_TEMPLATES
+  );
+  const [surveyResponsesRaw, setSurveyResponsesRaw] = useState<SurveyResponseRecord[]>(
+    INITIAL_SURVEY_RESPONSES
+  );
+  const [feedbackFollowUpsRaw, setFeedbackFollowUpsRaw] = useState<FeedbackFollowUpRecord[]>(
+    INITIAL_FEEDBACK_FOLLOWUPS
+  );
+  const [outreachProgrammesRaw, setOutreachProgrammesRaw] = useState<OutreachProgrammeRecord[]>(
+    DEFAULT_OUTREACH_PROGRAMMES
+  );
+  const [outreachRegistrationsRaw, setOutreachRegistrationsRaw] = useState<
+    OutreachRegistrationRecord[]
+  >(INITIAL_OUTREACH_REGISTRATIONS);
+  const [engagementAuditsRaw, setEngagementAuditsRaw] = useState<EngagementAuditRecord[]>([]);
+
+  const [patientScopedSurveyTemplatesRaw, setPatientScopedSurveyTemplatesRaw] = useState<
+    SurveyTemplateRecord[]
+  >([]);
+  const [patientScopedSurveyResponsesRaw, setPatientScopedSurveyResponsesRaw] = useState<
+    SurveyResponseRecord[]
+  >([]);
+  const [patientScopedFeedbackFollowUpsRaw, setPatientScopedFeedbackFollowUpsRaw] = useState<
+    FeedbackFollowUpRecord[]
+  >([]);
+  const [patientScopedLoyaltyPolicyRaw, setPatientScopedLoyaltyPolicyRaw] =
+    useState<LoyaltyProgramConfig | null>(null);
+  const [patientScopedLoyaltyLedgerRaw, setPatientScopedLoyaltyLedgerRaw] = useState<
+    LoyaltyLedgerEntry[]
+  >([]);
+  const [patientScopedOutreachProgrammesRaw, setPatientScopedOutreachProgrammesRaw] = useState<
+    OutreachProgrammeRecord[]
+  >([]);
+  const [patientScopedOutreachRegsRaw, setPatientScopedOutreachRegsRaw] = useState<
+    OutreachRegistrationRecord[]
+  >([]);
+
+  const buildEngagementActor = useCallback((): EngagementActorContext | null => {
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      if (!pUid && !patId) return null;
+      return {
+        uid: pUid || patId,
+        name: myPatientRecord?.name || patientAccount?.name || 'Patient',
+        role: 'Patient',
+        status: 'active',
+        isPatientSession: true,
+      };
+    }
+    if (!currentUser) return null;
+    const matchedStaff = staff.find(
+      (s) => s.uid === (currentUser.uid || currentUser.id) || s.id === currentUser.id
+    );
+    return {
+      uid: currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId || matchedStaff?.branchId,
+      branchIds: currentUser.branchIds || matchedStaff?.branchIds,
+      crmAuthorized: Boolean(currentUser.crmAuthorized || matchedStaff?.crmAuthorized),
+      isPatientSession: false,
+    };
+  }, [isPatientSession, firebaseUser, patientAccount, myPatientRecord, currentUser, staff]);
+
+  const governedLoyaltyConfig = useMemo(() => {
+    const base =
+      isPatientSession && firebaseUser && !isDemoMode && !isDemoPatient && patientScopedLoyaltyPolicyRaw
+        ? patientScopedLoyaltyPolicyRaw
+        : loyaltyConfigState;
+    return normalizeGovernedLoyaltyConfig(base);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedLoyaltyPolicyRaw,
+    loyaltyConfigState,
+  ]);
+
+  const surveyTemplates = useMemo(() => {
+    if (isPatientSession) {
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient && patientScopedSurveyTemplatesRaw.length > 0
+          ? patientScopedSurveyTemplatesRaw
+          : surveyTemplatesRaw;
+      return source.filter((t) => t.status === 'Published');
+    }
+    const actor = buildEngagementActor();
+    if (!canActorViewSurveysAndFeedback(actor)) return [];
+    return surveyTemplatesRaw.filter((t) => {
+      if (actor?.role === 'Pharmacist' && !actor.crmAuthorized && t.category !== 'pharmacy_service') {
+        return false;
+      }
+      return t.branchScope === 'all' || canEngagementActorAccessBranch(actor, t.branchScope);
+    });
+  }, [
+    isPatientSession,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedSurveyTemplatesRaw,
+    surveyTemplatesRaw,
+    buildEngagementActor,
+  ]);
+
+  const availablePatientSurveys = useMemo(() => {
+    if (!isPatientSession) return [];
+    return getAvailableSurveysForPatient(surveyTemplates, myPatientRecord?.branchId);
+  }, [isPatientSession, surveyTemplates, myPatientRecord?.branchId]);
+
+  const surveyResponses = useMemo(() => {
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedSurveyResponsesRaw
+          : surveyResponsesRaw;
+      return filterSurveyResponsesForPatientPortal(source, pUid, patId);
+    }
+    const actor = buildEngagementActor();
+    return filterSurveyResponsesForActor(surveyResponsesRaw, actor);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount,
+    myPatientRecord,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedSurveyResponsesRaw,
+    surveyResponsesRaw,
+    buildEngagementActor,
+  ]);
+
+  const feedbackFollowUps = useMemo(() => {
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedFeedbackFollowUpsRaw
+          : feedbackFollowUpsRaw;
+      return source.filter((f) => !f.anonymous && Boolean(pUid) && f.patientUid === pUid);
+    }
+    const actor = buildEngagementActor();
+    return filterFeedbackFollowUpsForActor(feedbackFollowUpsRaw, actor);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedFeedbackFollowUpsRaw,
+    feedbackFollowUpsRaw,
+    buildEngagementActor,
+  ]);
+
+  const patientPortalLoyaltyData = useMemo(() => {
+    const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+    const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+    const source =
+      isPatientSession && firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedLoyaltyLedgerRaw
+        : loyaltyLedgerRaw;
+    return filterLoyaltyLedgerForPatientPortal(source, patId, pUid);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount,
+    myPatientRecord,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedLoyaltyLedgerRaw,
+    loyaltyLedgerRaw,
+  ]);
+
+  const patientPortalLoyaltySummary = patientPortalLoyaltyData.summary;
+  const patientPortalLoyaltyLedger = patientPortalLoyaltyData.entries;
+
+  const outreachProgrammes = useMemo(() => {
+    if (isPatientSession) {
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient && patientScopedOutreachProgrammesRaw.length > 0
+          ? patientScopedOutreachProgrammesRaw
+          : outreachProgrammesRaw;
+      return source.filter((p) => p.status === 'Published');
+    }
+    const actor = buildEngagementActor();
+    return filterOutreachProgrammesForActor(outreachProgrammesRaw, actor);
+  }, [
+    isPatientSession,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedOutreachProgrammesRaw,
+    outreachProgrammesRaw,
+    buildEngagementActor,
+  ]);
+
+  const outreachRegistrations = useMemo(() => {
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedOutreachRegsRaw
+          : outreachRegistrationsRaw;
+      return filterOutreachRegistrationsForPatientPortal(source, pUid, patId);
+    }
+    const actor = buildEngagementActor();
+    if (!canActorViewOutreachProgrammes(actor)) return [];
+    return outreachRegistrationsRaw.filter((r) => canEngagementActorAccessBranch(actor, r.branchId));
+  }, [
+    isPatientSession,
+    firebaseUser,
+    patientAccount,
+    myPatientRecord,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedOutreachRegsRaw,
+    outreachRegistrationsRaw,
+    buildEngagementActor,
+  ]);
+
+  const engagementAudits = useMemo(() => {
+    const actor = buildEngagementActor();
+    if (!canActorViewEngagementAudits(actor)) return [];
+    if (actor?.role === 'Admin') return engagementAuditsRaw;
+    return engagementAuditsRaw.filter((a) => canEngagementActorAccessBranch(actor, a.branchId));
+  }, [engagementAuditsRaw, buildEngagementActor]);
+
+  const satisfactionOutreachAnalytics = useMemo(() => {
+    const actor = buildEngagementActor();
+    if (!actor || actor.isPatientSession) return null;
+    return computeSatisfactionOutreachAnalytics({
+      templates: surveyTemplatesRaw,
+      responses: surveyResponsesRaw,
+      patientFeedback,
+      followUps: feedbackFollowUpsRaw,
+      loyaltyConfig: governedLoyaltyConfig,
+      loyaltyLedger: loyaltyLedgerRaw,
+      programmes: outreachProgrammesRaw,
+      registrations: outreachRegistrationsRaw,
+      consents: patientConsents,
+      preferences: patientCommPreferencesList,
+      actor,
+    });
+  }, [
+    buildEngagementActor,
+    surveyTemplatesRaw,
+    surveyResponsesRaw,
+    patientFeedback,
+    feedbackFollowUpsRaw,
+    governedLoyaltyConfig,
+    loyaltyLedgerRaw,
+    outreachProgrammesRaw,
+    outreachRegistrationsRaw,
+    patientConsents,
+    patientCommPreferencesList,
+  ]);
+
+  // --- Phase 94: Medical Equipment Calibration, Biomedical Maintenance & Safety Compliance State ---
+  const [equipmentCalibrationsRaw, setEquipmentCalibrationsRaw] = useState<
+    EquipmentCalibrationRecord[]
+  >(INITIAL_EQUIPMENT_CALIBRATIONS);
+  const [equipmentPreventivePlansRaw, setEquipmentPreventivePlansRaw] = useState<
+    EquipmentPreventivePlanRecord[]
+  >(INITIAL_EQUIPMENT_PREVENTIVE_PLANS);
+  const [equipmentVendorServicesRaw, setEquipmentVendorServicesRaw] = useState<
+    EquipmentVendorServiceRecord[]
+  >(INITIAL_EQUIPMENT_VENDOR_SERVICES);
+  const [equipmentDocumentsRaw, setEquipmentDocumentsRaw] = useState<
+    EquipmentPrivateDocumentRecord[]
+  >(INITIAL_EQUIPMENT_PRIVATE_DOCUMENTS);
+  const [equipmentComplianceAuditsRaw, setEquipmentComplianceAuditsRaw] = useState<
+    EquipmentComplianceAuditRecord[]
+  >(INITIAL_EQUIPMENT_COMPLIANCE_AUDITS);
+
+  const buildBiomedicalActor = useCallback((): BiomedicalActorContext | null => {
+    if (!currentUser || isPatientSession) return null;
+    const matchedStaff = staff.find(
+      (s) => s.email && currentUser.email && s.email.toLowerCase() === currentUser.email.toLowerCase()
+    );
+    return {
+      uid: currentUser.uid || '',
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: matchedStaff?.department,
+      labAuthorized: Boolean(currentUser.labAuthorized || matchedStaff?.labAuthorized),
+      safetyOfficerAuthorized: Boolean(
+        currentUser.safetyOfficerAuthorized || matchedStaff?.safetyOfficerAuthorized
+      ),
+      equipmentManagerAuthorized: Boolean(
+        currentUser.equipmentManagerAuthorized || matchedStaff?.equipmentManagerAuthorized
+      ),
+      biomedicalTechnicianAuthorized: Boolean(
+        currentUser.biomedicalTechnicianAuthorized || matchedStaff?.biomedicalTechnicianAuthorized
+      ),
+    };
+  }, [currentUser, isPatientSession, staff]);
+
+  const biomedicalAssets = useMemo(() => {
+    const actor = buildBiomedicalActor();
+    return filterEquipmentAssetsForActor(clinicAssets, actor, activeBranchId);
+  }, [clinicAssets, buildBiomedicalActor, activeBranchId]);
+
+  const equipmentCalibrations = useMemo(() => {
+    const actor = buildBiomedicalActor();
+    return filterCalibrationsForActor(equipmentCalibrationsRaw, actor, activeBranchId);
+  }, [equipmentCalibrationsRaw, buildBiomedicalActor, activeBranchId]);
+
+  const equipmentPreventivePlans = useMemo(() => {
+    const actor = buildBiomedicalActor();
+    return filterPreventivePlansForActor(equipmentPreventivePlansRaw, actor, activeBranchId);
+  }, [equipmentPreventivePlansRaw, buildBiomedicalActor, activeBranchId]);
+
+  const equipmentVendorServices = useMemo(() => {
+    const actor = buildBiomedicalActor();
+    if (!actor) return [];
+    const allowed = canActorViewEquipmentCosts(actor) || actor.role === 'Doctor' || Boolean(actor.safetyOfficerAuthorized) || Boolean(actor.biomedicalTechnicianAuthorized);
+    if (!allowed) return [];
+    return equipmentVendorServicesRaw.filter((s) => {
+      if (!canActorAccessEquipmentBranch(actor, s.branchId)) return false;
+      if (activeBranchId && activeBranchId !== 'ALL' && activeBranchId !== 'all' && resolveRecordBranchId(s.branchId) !== activeBranchId) {
+        return false;
+      }
+      return true;
+    });
+  }, [equipmentVendorServicesRaw, buildBiomedicalActor, activeBranchId]);
+
+  const equipmentDocuments = useMemo(() => {
+    const actor = buildBiomedicalActor();
+    if (!actor) return [];
+    return equipmentDocumentsRaw.filter((d) => {
+      if (!canActorViewPrivateEquipmentDocument(actor, d)) return false;
+      if (activeBranchId && activeBranchId !== 'ALL' && activeBranchId !== 'all' && resolveRecordBranchId(d.branchId) !== activeBranchId) {
+        return false;
+      }
+      return true;
+    });
+  }, [equipmentDocumentsRaw, buildBiomedicalActor, activeBranchId]);
+
+  const equipmentComplianceAudits = useMemo(() => {
+    const actor = buildBiomedicalActor();
+    if (!canActorViewBiomedicalAudits(actor)) return [];
+    if (actor?.role === 'Admin') return equipmentComplianceAuditsRaw;
+    return equipmentComplianceAuditsRaw.filter(
+      (a) => a.branchId === 'all' || canActorAccessEquipmentBranch(actor, a.branchId)
+    );
+  }, [equipmentComplianceAuditsRaw, buildBiomedicalActor]);
+
+  const biomedicalDashboardSummary = useMemo(() => {
+    const actor = buildBiomedicalActor();
+    if (!actor) return null;
+    return computeBiomedicalComplianceDashboard({
+      assets: clinicAssets,
+      calibrations: equipmentCalibrationsRaw,
+      preventivePlans: equipmentPreventivePlansRaw,
+      workOrders,
+      vendorServices: equipmentVendorServicesRaw,
+      actor,
+      branchScope: activeBranchId || 'ALL',
+    });
+  }, [
+    buildBiomedicalActor,
+    clinicAssets,
+    equipmentCalibrationsRaw,
+    equipmentPreventivePlansRaw,
+    workOrders,
+    equipmentVendorServicesRaw,
+    activeBranchId,
+  ]);
+
+  const getDepartmentEquipmentWarningsForBranch = useCallback(
+    (departmentKeywords: string[], branchId?: string) => {
+      const targetBranch =
+        branchId || (activeBranchId && activeBranchId !== 'ALL' ? activeBranchId : undefined);
+      return getDepartmentEquipmentWarnings({
+        assets: clinicAssets,
+        plans: equipmentPreventivePlansRaw,
+        departmentKeywords,
+        branchId: targetBranch,
+      });
+    },
+    [clinicAssets, equipmentPreventivePlansRaw, activeBranchId]
+  );
+
   const clinicalDocTemplates = useMemo(() => {
     if (!currentUser || isPatientSession) return [];
     if (currentUser.role === 'Admin') return clinicalDocTemplatesRaw;
@@ -13003,6 +14073,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteTransportProviders,
         remoteTransportRequests,
         remoteMedicalTransfers,
+        remoteTransportAudits,
+        remoteSurveyTemplates,
+        remoteSurveyResponses,
+        remoteFeedbackFollowUps,
+        remoteLoyaltyPolicy,
+        remoteLoyaltyLedger,
+        remoteOutreachProgrammes,
+        remoteOutreachRegistrations,
+        remoteEngagementAudits,
+        remoteEquipmentCalibrations,
+        remoteEquipmentPreventivePlans,
+        remoteEquipmentVendorServices,
+        remoteEquipmentDocuments,
+        remoteEquipmentComplianceAudits,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -13215,6 +14299,51 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role === 'Admin' || role === 'Accountant'
           ? fetchInsuranceAuditsFromFirestore(400).catch(() => [])
           : Promise.resolve([]),
+        role !== 'Pharmacist' || Boolean(currentUser?.transportStaffAuthorized)
+          ? listTransportProviders(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist' || Boolean(currentUser?.transportStaffAuthorized)
+          ? listTransportRequests(300).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor' || role === 'Receptionist'
+          ? listMedicalTransfers(200).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor' || role === 'Accountant'
+          ? listTransportAudits(400).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listSurveyTemplates(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listSurveyResponses(400).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listFeedbackFollowUps(300).catch(() => [])
+          : Promise.resolve([]),
+        fetchLoyaltyProgramPolicy('default').catch(() => null),
+        role !== 'Accountant'
+          ? listLoyaltyLedgerEntries(500).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant' && (role !== 'Pharmacist' || Boolean(currentUser?.crmAuthorized))
+          ? listOutreachProgrammes(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant' && (role !== 'Pharmacist' || Boolean(currentUser?.crmAuthorized))
+          ? listOutreachRegistrations(500).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor' || Boolean(currentUser?.crmAuthorized)
+          ? listEngagementAudits(500).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listEquipmentCalibrations(500).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listEquipmentPreventivePlans(500).catch(() => [])
+          : Promise.resolve([]),
+        listEquipmentVendorServices(500).catch(() => []),
+        listEquipmentPrivateDocuments(500).catch(() => []),
+        role === 'Admin' || Boolean(currentUser?.equipmentManagerAuthorized) || Boolean(currentUser?.safetyOfficerAuthorized)
+          ? listEquipmentComplianceAudits(500).catch(() => [])
+          : Promise.resolve([]),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -13417,6 +14546,65 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (remoteInsAudits.length > 0) {
         setInsuranceAuditsRaw(
           [...remoteInsAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
+      if (remoteTransportProviders.length > 0) {
+        setTransportProvidersRaw(remoteTransportProviders);
+      }
+      if (remoteTransportRequests.length > 0) {
+        setTransportRequestsRaw(remoteTransportRequests);
+      }
+      if (remoteMedicalTransfers.length > 0) {
+        setMedicalTransfersRaw(remoteMedicalTransfers);
+      }
+      if (remoteTransportAudits.length > 0) {
+        setTransportAuditsRaw(
+          [...remoteTransportAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
+      if (remoteSurveyTemplates.length > 0) {
+        setSurveyTemplatesRaw(remoteSurveyTemplates);
+      }
+      if (remoteSurveyResponses.length > 0) {
+        setSurveyResponsesRaw(remoteSurveyResponses);
+      }
+      if (remoteFeedbackFollowUps.length > 0) {
+        setFeedbackFollowUpsRaw(remoteFeedbackFollowUps);
+      }
+      if (remoteLoyaltyPolicy) {
+        setLoyaltyConfigState(normalizeGovernedLoyaltyConfig(remoteLoyaltyPolicy));
+      }
+      if (remoteLoyaltyLedger.length > 0) {
+        setLoyaltyLedgerRaw(remoteLoyaltyLedger);
+      }
+      if (remoteOutreachProgrammes.length > 0) {
+        setOutreachProgrammesRaw(remoteOutreachProgrammes);
+      }
+      if (remoteOutreachRegistrations.length > 0) {
+        setOutreachRegistrationsRaw(remoteOutreachRegistrations);
+      }
+      if (remoteEngagementAudits.length > 0) {
+        setEngagementAuditsRaw(
+          [...remoteEngagementAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
+      if (remoteEquipmentCalibrations.length > 0) {
+        setEquipmentCalibrationsRaw(remoteEquipmentCalibrations);
+      }
+      if (remoteEquipmentPreventivePlans.length > 0) {
+        setEquipmentPreventivePlansRaw(remoteEquipmentPreventivePlans);
+      }
+      if (remoteEquipmentVendorServices.length > 0) {
+        setEquipmentVendorServicesRaw(remoteEquipmentVendorServices);
+      }
+      if (remoteEquipmentDocuments.length > 0) {
+        setEquipmentDocumentsRaw(remoteEquipmentDocuments);
+      }
+      if (remoteEquipmentComplianceAudits.length > 0) {
+        setEquipmentComplianceAuditsRaw(
+          [...remoteEquipmentComplianceAudits].sort((a, b) =>
+            b.timestamp.localeCompare(a.timestamp)
+          )
         );
       }
 
@@ -44993,6 +46181,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPatientScopedInsPreAuthsRaw(scoped.insurancePreAuths || []);
           setPatientScopedInsClaimsRaw(scoped.insuranceClaims || []);
           setPatientScopedInsSettlementsRaw(scoped.insuranceSettlements || []);
+          setPatientScopedTransportRequestsRaw(scoped.transportRequests || []);
+          setPatientScopedSurveyTemplatesRaw(scoped.surveyTemplates || []);
+          setPatientScopedSurveyResponsesRaw(scoped.surveyResponses || []);
+          setPatientScopedFeedbackFollowUpsRaw(scoped.feedbackFollowUps || []);
+          if (scoped.loyaltyProgramPolicy) {
+            setPatientScopedLoyaltyPolicyRaw(
+              normalizeGovernedLoyaltyConfig(scoped.loyaltyProgramPolicy)
+            );
+          }
+          setPatientScopedLoyaltyLedgerRaw(scoped.loyaltyLedger || []);
+          setPatientScopedOutreachProgrammesRaw(scoped.outreachProgrammes || []);
+          setPatientScopedOutreachRegsRaw(scoped.outreachRegistrations || []);
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -50225,6 +51425,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     department: string;
     consultationId?: string;
     branchId?: string;
+    linkedEquipmentAssetId?: string;
   }): Promise<ClinicalProcedureRecord> => {
     const actor = buildProcedureActor();
     const patient = patients.find((p) => p.id === params.patientId);
@@ -50232,7 +51433,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const catalogueItem = procedureCatalogue.find((c) => c.id === params.catalogueItemId);
     if (!catalogueItem) throw new Error(`Catalogue item not found: ${params.catalogueItemId}`);
 
-    const { procedure: record } = buildClinicalProcedureRecord({
+    let linkedEquipmentAsset: ClinicAssetRecord | undefined;
+    if (params.linkedEquipmentAssetId) {
+      linkedEquipmentAsset = clinicAssets.find((a) => a.id === params.linkedEquipmentAssetId);
+      if (!linkedEquipmentAsset) {
+        throw new Error(`Selected medical equipment not found: ${params.linkedEquipmentAssetId}`);
+      }
+      const safetyCheck = evaluateEquipmentForClinicalProcedure(
+        linkedEquipmentAsset,
+        equipmentPreventivePlansRaw
+      );
+      if (!safetyCheck.allowed) {
+        throw new Error(
+          safetyCheck.reason ||
+            `Equipment ${linkedEquipmentAsset.assetCode} is blocked from assignment to new clinical procedures.`
+        );
+      }
+    }
+
+    const { procedure: builtRecord } = buildClinicalProcedureRecord({
       actor,
       procedureNumber: params.procedureNumber,
       patient,
@@ -50243,6 +51462,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       branchId: params.branchId,
       existingProcedures: procedures,
     });
+
+    const record: ClinicalProcedureRecord = linkedEquipmentAsset
+      ? {
+          ...builtRecord,
+          linkedEquipmentAssetId: linkedEquipmentAsset.id,
+          linkedEquipmentAssetName: `${linkedEquipmentAsset.name} (${linkedEquipmentAsset.assetCode})`,
+        }
+      : builtRecord;
 
     if (firebaseUser && !isDemoMode) {
       const ok = await createClinicalProcedureInFirestore(record);
@@ -58442,6 +59669,2301 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return csv;
   };
 
+  // ===========================================================================
+  // Phase 92: Patient Transport, Ambulance & Medical Transfer Actions
+  // ===========================================================================
+
+  const isLiveFirestore = Boolean(firebaseUser && !isDemoMode);
+
+  const persistTransportAuditSafe = async (audit?: TransportAuditRecord) => {
+    if (!audit) return;
+    setTransportAuditsRaw((prev) => [audit, ...prev]);
+    if (isLiveFirestore) {
+      await saveTransportAudit(audit);
+    }
+  };
+
+  const notifyPatientTransportIfConsented = async (params: {
+    req: TransportRequestRecord;
+    type: Parameters<typeof createTransportNotification>[0]['type'];
+  }) => {
+    const prefs = patientCommPreferencesList.find(
+      (p) => p.patientDocId === params.req.patientId || p.patientUid === params.req.patientUid
+    );
+    const consent = canNotifyPatientAboutTransport(prefs);
+    if (!consent.allowed || !params.req.patientId) return;
+    await createNotification(
+      createTransportNotification({
+        type: params.type,
+        recordId: params.req.id,
+        referenceCode: params.req.transportCode,
+        branchId: params.req.branchId,
+        scheduledSlot: params.req.scheduledDateTime,
+        recipientPatientId: params.req.patientId,
+        createdByUid: currentUser?.uid || currentUser?.id,
+      })
+    );
+  };
+
+  const createTransportProvider: DataContextType['createTransportProvider'] = async (params) => {
+    assertOnlineForLiveWrite('register transport provider');
+    const actor = buildTransportActor();
+    if (!actor || actor.role !== 'Admin' || !canPerform('patientTransport', 'manage')) {
+      await logAccessDenied('patientTransport', 'manage', 'transport-provider-create');
+      throw new Error('Only Clinic Administrators may configure ambulance and transport providers.');
+    }
+    const res = createTransportProviderRecord({
+      actor,
+      ...params,
+      existingCount: transportProvidersRaw.length,
+    });
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Could not register transport provider.');
+    }
+    setTransportProvidersRaw((prev) => [res.record!, ...prev]);
+    if (isLiveFirestore) {
+      await saveTransportProvider(res.record);
+    }
+    await persistTransportAuditSafe(res.audit);
+    await logAction(
+      'TRANSPORT_PROVIDER_CREATED',
+      'Patient Transport',
+      `Registered transport resource ${res.record.providerCode} (${res.record.category})`,
+      actor.name,
+      { targetId: res.record.id }
+    );
+    return res.record;
+  };
+
+  const updateTransportProviderStatus: DataContextType['updateTransportProviderStatus'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update transport provider status');
+    const actor = buildTransportActor();
+    if (!actor || actor.role !== 'Admin' || !canPerform('patientTransport', 'manage')) {
+      await logAccessDenied('patientTransport', 'manage', params.providerId);
+      throw new Error('Only Clinic Administrators may update transport resource availability.');
+    }
+    const existing = transportProvidersRaw.find((p) => p.id === params.providerId);
+    if (!existing) throw new Error('Transport provider not found.');
+    const nowIso = new Date().toISOString();
+    const nextMaint = params.maintenanceStatus || existing.maintenanceStatus;
+    const isServiceable =
+      params.status !== 'In Maintenance' &&
+      params.status !== 'Out of Service' &&
+      nextMaint !== 'Under Repair' &&
+      nextMaint !== 'Out of Service';
+    const updated: TransportProviderRecord = {
+      ...existing,
+      status: params.status,
+      maintenanceStatus: nextMaint,
+      isServiceable,
+      maintenanceNotes: params.maintenanceNotes?.trim() || existing.maintenanceNotes,
+      updatedAt: nowIso,
+    };
+    setTransportProvidersRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    if (isLiveFirestore) {
+      await saveTransportProvider(updated);
+    }
+    const audit: TransportAuditRecord = {
+      id: `traud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowIso,
+      entityType: 'transport_provider',
+      entityId: updated.id,
+      referenceCode: updated.providerCode,
+      branchId: updated.branchId,
+      action: 'PROVIDER_STATUS_UPDATED',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      actorRole: actor.role,
+      summary: `Updated ${updated.providerCode} manual availability to ${updated.status} (${updated.maintenanceStatus}).`,
+    };
+    await persistTransportAuditSafe(audit);
+    return updated;
+  };
+
+  const createTransportRequest: DataContextType['createTransportRequest'] = async (params) => {
+    assertOnlineForLiveWrite('create transport request');
+    const actor = buildTransportActor();
+    if (!actor || !canPerform('patientTransport', 'create')) {
+      await logAccessDenied('patientTransport', 'create', 'transport-request-create');
+      throw new Error('Permission denied to create patient transport requests.');
+    }
+    const patient = patients.find((p) => p.id === params.patientId);
+    if (!patient) {
+      throw new Error('Selected patient record was not found.');
+    }
+    const resolvedBranch = resolveRecordBranchId(
+      params.branchId || patient.branchId || actor.branchId || activeBranchId
+    );
+    const linkedPortalAccount = patientAccounts.find(
+      (a) => a.linkedPatientDocId === patient.id && a.status === 'active'
+    );
+    const res = createTransportRequestRecord({
+      actor,
+      patientId: patient.id,
+      patientUid: linkedPortalAccount?.uid,
+      patientCode: patient.patientId,
+      patientName: patient.name,
+      branchId: resolvedBranch,
+      department: params.department,
+      pickupLocation: params.pickupLocation,
+      destinationLocation: params.destinationLocation,
+      scheduledDateTime: params.scheduledDateTime,
+      purpose: params.purpose,
+      priority: params.priority,
+      mobilityRequirement: params.mobilityRequirement,
+      requiresWheelchair: params.requiresWheelchair,
+      requiresStretcher: params.requiresStretcher,
+      requiresOxygen: params.requiresOxygen,
+      attendantInfo: params.attendantInfo,
+      specialHandlingNotes: params.specialHandlingNotes,
+      chargeable: params.chargeable,
+      estimatedCostPaise: params.estimatedCostPaise,
+      emergencyLinked: params.emergencyLinked,
+      emergencyUrgencyLevel: params.emergencyUrgencyLevel,
+      emergencyIncidentId: params.emergencyIncidentId,
+      appointmentId: params.appointmentId,
+      referralId: params.referralId,
+      patientPortalVisible: params.patientPortalVisible,
+      existingCount: transportRequestsRaw.length,
+    });
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Could not create transport request.');
+    }
+    setTransportRequestsRaw((prev) => [res.record!, ...prev]);
+    if (isLiveFirestore) {
+      await saveTransportRequest(res.record);
+    }
+    await persistTransportAuditSafe(res.audit);
+    await createNotification(
+      createTransportNotification({
+        type: 'transport_requested',
+        recordId: res.record.id,
+        referenceCode: res.record.transportCode,
+        branchId: res.record.branchId,
+        scheduledSlot: res.record.scheduledDateTime,
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+        createdByUid: actor.uid,
+      })
+    );
+    await logAction(
+      'TRANSPORT_REQUEST_CREATED',
+      'Patient Transport',
+      `Created ${res.record.priority} transport request ${res.record.transportCode}`,
+      actor.name,
+      { targetId: res.record.id }
+    );
+    return res.record;
+  };
+
+  const transitionTransportRequest: DataContextType['transitionTransportRequest'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update transport request lifecycle');
+    const actor = buildTransportActor();
+    if (!actor || !canActorAccessTransportModule(actor)) {
+      await logAccessDenied('patientTransport', 'approve', params.requestId);
+      throw new Error('Permission denied to transition transport request.');
+    }
+    const existing = transportRequestsRaw.find((r) => r.id === params.requestId);
+    if (!existing) throw new Error('Transport request not found.');
+
+    const res = transitionTransportRequestEngine({
+      request: existing,
+      nextStatus: params.nextStatus,
+      actor,
+      reason: params.reason,
+      notes: params.notes,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Invalid transport lifecycle transition.');
+    }
+    setTransportRequestsRaw((prev) =>
+      prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+    );
+    if (isLiveFirestore) {
+      await saveTransportRequest(res.updated);
+    }
+    await persistTransportAuditSafe(res.audit);
+
+    const notifMap: Partial<
+      Record<
+        TransportLifecycleStatus,
+        Parameters<typeof createTransportNotification>[0]['type']
+      >
+    > = {
+      Approved: 'transport_approved',
+      Cancelled: 'transport_cancelled',
+      Arrived: 'transport_arrived',
+      Completed: 'transport_handover_completed',
+    };
+    const notifType = notifMap[params.nextStatus];
+    if (notifType) {
+      await createNotification(
+        createTransportNotification({
+          type: notifType,
+          recordId: res.updated.id,
+          referenceCode: res.updated.transportCode,
+          branchId: res.updated.branchId,
+          scheduledSlot: res.updated.scheduledDateTime,
+          recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+          createdByUid: actor.uid,
+        })
+      );
+      await notifyPatientTransportIfConsented({ req: res.updated, type: notifType });
+    }
+
+    await logAction(
+      'TRANSPORT_STATUS_UPDATED',
+      'Patient Transport',
+      `Updated ${res.updated.transportCode} to ${res.updated.status}`,
+      actor.name,
+      { targetId: res.updated.id }
+    );
+    return res.updated;
+  };
+
+  const assignTransportProvider: DataContextType['assignTransportProvider'] = async (params) => {
+    assertOnlineForLiveWrite('assign transport vehicle');
+    const actor = buildTransportActor();
+    if (!actor || !canPerform('patientTransport', 'approve')) {
+      await logAccessDenied('patientTransport', 'approve', params.requestId);
+      throw new Error('Permission denied to assign transport provider.');
+    }
+    const existing = transportRequestsRaw.find((r) => r.id === params.requestId);
+    if (!existing) throw new Error('Transport request not found.');
+    const provider = transportProvidersRaw.find((p) => p.id === params.providerId);
+    if (!provider) throw new Error('Selected transport provider not found.');
+
+    const res = assignTransportProviderEngine({
+      request: existing,
+      provider,
+      existingRequests: transportRequestsRaw,
+      actor,
+      reason: params.reason,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Could not assign transport provider.');
+    }
+
+    if (isLiveFirestore) {
+      const ok = await assignTransportProviderTransactionInFirestore({
+        updatedRequest: res.updated,
+        providerId: provider.id,
+        audit: res.audit,
+      });
+      if (!ok) {
+        throw new Error('Firestore transaction rejected concurrent transport assignment.');
+      }
+    }
+    setTransportRequestsRaw((prev) =>
+      prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+    );
+    if (res.audit) {
+      setTransportAuditsRaw((prev) => [res.audit!, ...prev]);
+    }
+    await createNotification(
+      createTransportNotification({
+        type: 'transport_assigned',
+        recordId: res.updated.id,
+        referenceCode: res.updated.transportCode,
+        branchId: res.updated.branchId,
+        scheduledSlot: res.updated.scheduledDateTime,
+        recipientUid: provider.driverUid,
+        recipientRoles: provider.driverUid ? [] : ['Admin', 'Receptionist'],
+        createdByUid: actor.uid,
+      })
+    );
+    await notifyPatientTransportIfConsented({ req: res.updated, type: 'transport_assigned' });
+    await logAction(
+      'TRANSPORT_PROVIDER_ASSIGNED',
+      'Patient Transport',
+      `Manually assigned ${provider.providerCode} to ${res.updated.transportCode}`,
+      actor.name,
+      { targetId: res.updated.id }
+    );
+    return { request: res.updated, warnings: res.warnings || [] };
+  };
+
+  const rescheduleTransportRequestAction: DataContextType['rescheduleTransportRequestAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('reschedule transport request');
+      const actor = buildTransportActor();
+      if (!actor || !canPerform('patientTransport', 'edit')) {
+        await logAccessDenied('patientTransport', 'edit', params.requestId);
+        throw new Error('Permission denied to reschedule transport request.');
+      }
+      const existing = transportRequestsRaw.find((r) => r.id === params.requestId);
+      if (!existing) throw new Error('Transport request not found.');
+
+      const res = rescheduleTransportRequestEngine({
+        request: existing,
+        newScheduledDateTime: params.newScheduledDateTime,
+        reason: params.reason,
+        providers: transportProvidersRaw,
+        existingRequests: transportRequestsRaw,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Could not reschedule transport request.');
+      }
+      setTransportRequestsRaw((prev) =>
+        prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+      );
+      if (isLiveFirestore) {
+        await saveTransportRequest(res.updated);
+      }
+      await persistTransportAuditSafe(res.audit);
+      await notifyPatientTransportIfConsented({
+        req: res.updated,
+        type: 'transport_rescheduled',
+      });
+      await logAction(
+        'TRANSPORT_RESCHEDULED',
+        'Patient Transport',
+        `Rescheduled ${res.updated.transportCode} to ${params.newScheduledDateTime}`,
+        actor.name,
+        { targetId: res.updated.id }
+      );
+      return res.updated;
+    };
+
+  const confirmEmergencyTransportEscalationAction: DataContextType['confirmEmergencyTransportEscalationAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('confirm emergency transport escalation');
+      const actor = buildTransportActor();
+      if (!actor || (actor.role !== 'Doctor' && actor.role !== 'Admin')) {
+        await logAccessDenied('patientTransport', 'approve', params.requestId);
+        throw new Error('Only Doctors or Clinic Administrators can confirm emergency escalation.');
+      }
+      const existing = transportRequestsRaw.find((r) => r.id === params.requestId);
+      if (!existing) throw new Error('Transport request not found.');
+
+      const res = confirmEmergencyEscalationEngine({
+        request: existing,
+        urgencyLevel: params.urgencyLevel,
+        emergencyIncidentId: params.emergencyIncidentId,
+        actor,
+        confirmationNotes: params.confirmationNotes,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Could not confirm emergency transport escalation.');
+      }
+      setTransportRequestsRaw((prev) =>
+        prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+      );
+      if (isLiveFirestore) {
+        await saveTransportRequest(res.updated);
+      }
+      await persistTransportAuditSafe(res.audit);
+      await createNotification(
+        createTransportNotification({
+          type: 'transport_emergency_escalated',
+          recordId: res.updated.id,
+          referenceCode: res.updated.transportCode,
+          branchId: res.updated.branchId,
+          recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+          createdByUid: actor.uid,
+        })
+      );
+      await logAction(
+        'TRANSPORT_EMERGENCY_ESCALATED',
+        'Patient Transport',
+        `Human-confirmed emergency escalation for ${res.updated.transportCode} (${params.urgencyLevel})`,
+        actor.name,
+        { targetId: res.updated.id }
+      );
+      return res.updated;
+    };
+
+  const acknowledgeTransportHandover: DataContextType['acknowledgeTransportHandover'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('acknowledge transport handover');
+    const actor = buildTransportActor();
+    if (!actor || !canPerform('patientTransport', 'approve')) {
+      await logAccessDenied('patientTransport', 'approve', params.requestId);
+      throw new Error('Permission denied to acknowledge transport handover.');
+    }
+    const existing = transportRequestsRaw.find((r) => r.id === params.requestId);
+    if (!existing) throw new Error('Transport request not found.');
+
+    const res = recordTransportHandoverEngine({
+      request: existing,
+      actor,
+      handoverNotes: params.handoverNotes,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Could not record transport handover acknowledgement.');
+    }
+    setTransportRequestsRaw((prev) =>
+      prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+    );
+    if (isLiveFirestore) {
+      await saveTransportRequest(res.updated);
+    }
+    await persistTransportAuditSafe(res.audit);
+    await notifyPatientTransportIfConsented({
+      req: res.updated,
+      type: 'transport_handover_completed',
+    });
+    await logAction(
+      'TRANSPORT_HANDOVER_ACKNOWLEDGED',
+      'Patient Transport',
+      `Handover acknowledged and ${res.updated.transportCode} locked Completed`,
+      actor.name,
+      { targetId: res.updated.id }
+    );
+    return res.updated;
+  };
+
+  const finalizeTransportChargeAction: DataContextType['finalizeTransportChargeAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('finalize transport charge');
+    const actor = buildTransportActor();
+    if (!actor || (actor.role !== 'Admin' && actor.role !== 'Accountant')) {
+      await logAccessDenied('patientTransport', 'edit', params.requestId);
+      throw new Error('Only Admin or Accountant can finalize transport charges.');
+    }
+    const existing = transportRequestsRaw.find((r) => r.id === params.requestId);
+    if (!existing) throw new Error('Transport request not found.');
+
+    const res = finalizeTransportChargeEngine({
+      request: existing,
+      finalCostPaise: params.finalCostPaise,
+      actor,
+      notes: params.notes,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Could not finalize transport fee.');
+    }
+    setTransportRequestsRaw((prev) =>
+      prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+    );
+    if (isLiveFirestore) {
+      await saveTransportRequest(res.updated);
+    }
+    await persistTransportAuditSafe(res.audit);
+    await logAction(
+      'TRANSPORT_CHARGE_FINALIZED',
+      'Patient Transport Billing',
+      `Finalized transport charge for ${res.updated.transportCode} (${params.finalCostPaise} paise)`,
+      actor.name,
+      { targetId: res.updated.id }
+    );
+    return res.updated;
+  };
+
+  const linkTransportChargeToInvoice: DataContextType['linkTransportChargeToInvoice'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('link transport charge to clinic invoice');
+    const actor = buildTransportActor();
+    if (!actor || (actor.role !== 'Admin' && actor.role !== 'Accountant')) {
+      await logAccessDenied('patientTransport', 'edit', params.requestId);
+      throw new Error('Only Admin or Accountant can link transport charges to clinic invoices.');
+    }
+    const existing = transportRequestsRaw.find((r) => r.id === params.requestId);
+    if (!existing) throw new Error('Transport request not found.');
+    if (!existing.chargeable) {
+      throw new Error('This transport request is marked non-chargeable.');
+    }
+    if (existing.billingLocked || existing.invoiceId || existing.billingStatus === 'Invoiced') {
+      throw new Error(
+        `Duplicate billing blocked: ${existing.transportCode} is already linked to invoice ${existing.invoiceNumber || existing.invoiceId}.`
+      );
+    }
+    const billablePaise =
+      existing.finalCostPaise > 0 ? existing.finalCostPaise : existing.estimatedCostPaise;
+    if (billablePaise <= 0) {
+      throw new Error('Transport charge must be greater than zero before generating an invoice.');
+    }
+
+    const patient = patients.find((p) => p.id === existing.patientId);
+    const amountRupees = billablePaise / 100;
+
+    // Reuse existing billing workflow — Pending invoice, zero automatic payment collection
+    const createdInvoice = await addInvoice({
+      type: 'other_income',
+      patientId: existing.patientId,
+      patientName: patient?.name || existing.patientName,
+      patientPhone: patient?.phone || '',
+      consultationFee: 0,
+      serviceCategory: 'Other Clinic Income',
+      serviceDescription: `Patient Transport Charge (${existing.transportCode} — ${existing.purpose})`,
+      serviceFee: amountRupees,
+      items: [],
+      subtotal: amountRupees,
+      grandTotal: amountRupees,
+      paidAmount: 0,
+      paymentMode: 'Pending',
+      paymentStatus: 'Pending',
+      status: 'Active',
+      notes:
+        params.notes?.trim() ||
+        `Linked from Patient Transport ${existing.transportCode}. Collect payment via standard clinic billing counter.`,
+      billedBy: actor.name,
+      branchId: existing.branchId,
+      idempotencyKey: `transport-bill-${existing.id}`,
+    });
+
+    const linkRes = buildTransportBillingLinkEngine({
+      request: existing,
+      invoiceId: createdInvoice.id,
+      invoiceNumber: createdInvoice.invoiceNumber,
+      actor,
+    });
+    if (linkRes.error || !linkRes.updated) {
+      throw new Error(linkRes.error || 'Could not link invoice to transport request.');
+    }
+
+    if (isLiveFirestore) {
+      const ok = await linkTransportChargeToInvoiceTransactionInFirestore({
+        updatedRequest: linkRes.updated,
+        audit: linkRes.audit,
+      });
+      if (!ok) {
+        throw new Error('Firestore transaction blocked duplicate transport billing linkage.');
+      }
+    }
+
+    setTransportRequestsRaw((prev) =>
+      prev.map((r) => (r.id === linkRes.updated!.id ? linkRes.updated! : r))
+    );
+    if (linkRes.audit) {
+      setTransportAuditsRaw((prev) => [linkRes.audit!, ...prev]);
+    }
+    await logAction(
+      'TRANSPORT_INVOICE_LINKED',
+      'Patient Transport Billing',
+      `Linked ${existing.transportCode} (${billablePaise} paise) to invoice ${createdInvoice.invoiceNumber}`,
+      actor.name,
+      { targetId: existing.id }
+    );
+    return { request: linkRes.updated, invoice: createdInvoice };
+  };
+
+  const initiateMedicalTransfer: DataContextType['initiateMedicalTransfer'] = async (params) => {
+    assertOnlineForLiveWrite('initiate inter-facility medical transfer');
+    const actor = buildTransportActor();
+    if (!actor || (actor.role !== 'Doctor' && actor.role !== 'Admin')) {
+      await logAccessDenied('patientTransport', 'approve', 'medical-transfer-create');
+      throw new Error('Only Doctors or Clinic Administrators can authorize inter-facility medical transfers.');
+    }
+    const patient = patients.find((p) => p.id === params.patientId);
+    if (!patient) throw new Error('Selected patient was not found.');
+
+    const resolvedBranchId = resolveRecordBranchId(
+      params.sendingBranchId || patient.branchId || actor.branchId || activeBranchId
+    );
+    const branchObj = branches.find((b) => b.id === resolvedBranchId);
+    const linkedPortalAccount = patientAccounts.find(
+      (a) => a.linkedPatientDocId === patient.id && a.status === 'active'
+    );
+
+    const res = createMedicalTransferRecord({
+      actor,
+      patientId: patient.id,
+      patientUid: linkedPortalAccount?.uid,
+      patientCode: patient.patientId,
+      patientName: patient.name,
+      sendingBranchId: resolvedBranchId,
+      sendingClinicName: branchObj?.name || 'SmartCare Clinic',
+      receivingFacilityName: params.receivingFacilityName,
+      receivingFacilityContact: params.receivingFacilityContact,
+      transferReason: params.transferReason,
+      doctorAuthorizationReference: params.doctorAuthorizationReference,
+      referralId: params.referralId,
+      emergencyIncidentId: params.emergencyIncidentId,
+      transportRequestId: params.transportRequestId,
+      patientConsentVerified: params.patientConsentVerified,
+      consentRecordId: params.consentRecordId,
+      existingCount: medicalTransfersRaw.length,
+    });
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Could not initiate medical transfer.');
+    }
+
+    setMedicalTransfersRaw((prev) => [res.record!, ...prev]);
+    if (isLiveFirestore) {
+      await saveMedicalTransfer(res.record);
+    }
+    await persistTransportAuditSafe(res.audit);
+    await createNotification(
+      createTransportNotification({
+        type: 'transfer_authorized',
+        recordId: res.record.id,
+        referenceCode: res.record.transferCode,
+        branchId: res.record.sendingBranchId,
+        recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+        createdByUid: actor.uid,
+      })
+    );
+    await logAction(
+      'MEDICAL_TRANSFER_INITIATED',
+      'Inter-Facility Transfer',
+      `Authorized inter-facility transfer ${res.record.transferCode} to ${res.record.receivingFacilityName}`,
+      actor.name,
+      { targetId: res.record.id }
+    );
+    return res.record;
+  };
+
+  const verifyTransferConsentAction: DataContextType['verifyTransferConsentAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('verify transfer consent');
+    const actor = buildTransportActor();
+    if (!actor || (actor.role !== 'Doctor' && actor.role !== 'Admin')) {
+      await logAccessDenied('patientTransport', 'approve', params.transferId);
+      throw new Error('Only Doctors or Clinic Administrators can verify transfer consent.');
+    }
+    const existing = medicalTransfersRaw.find((t) => t.id === params.transferId);
+    if (!existing) throw new Error('Medical transfer record not found.');
+    if (existing.completedLocked || existing.status === 'Completed') {
+      throw new Error('Completed medical transfers are immutable.');
+    }
+    const nowIso = new Date().toISOString();
+    const audit: TransportAuditRecord = {
+      id: `traud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowIso,
+      entityType: 'medical_transfer',
+      entityId: existing.id,
+      referenceCode: existing.transferCode,
+      branchId: existing.sendingBranchId,
+      action: 'TRANSFER_CONSENT_VERIFIED',
+      actorUid: actor.uid,
+      actorName: actor.name,
+      actorRole: actor.role,
+      summary: `Verified patient transfer consent for ${existing.transferCode}.`,
+    };
+    const updated: MedicalTransferRecord = {
+      ...existing,
+      patientConsentVerified: true,
+      consentRecordId: params.consentRecordId || existing.consentRecordId || `CONSENT-${existing.transferCode}`,
+      consentVerifiedByName: actor.name,
+      consentVerifiedAt: nowIso,
+      status: existing.status === 'Checklist Pending' ? 'Authorized by Doctor' : existing.status,
+      transferChecklist: existing.transferChecklist.map((item) =>
+        item.id === 'chk_consent'
+          ? { ...item, completed: true, verifiedByUid: actor.uid, verifiedByName: actor.name, verifiedAt: nowIso }
+          : item
+      ),
+      history: [...existing.history, audit],
+      updatedAt: nowIso,
+    };
+    setMedicalTransfersRaw((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    if (isLiveFirestore) {
+      await saveMedicalTransfer(updated);
+    }
+    await persistTransportAuditSafe(audit);
+    return updated;
+  };
+
+  const attachTransferDocumentAction: DataContextType['attachTransferDocumentAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('attach consent-aware transfer document');
+    const actor = buildTransportActor();
+    if (!actor || (actor.role !== 'Doctor' && actor.role !== 'Admin')) {
+      await logAccessDenied('patientTransport', 'edit', params.transferId);
+      throw new Error('Only Doctors or Clinic Administrators can attach transfer documents.');
+    }
+    const existing = medicalTransfersRaw.find((t) => t.id === params.transferId);
+    if (!existing) throw new Error('Medical transfer record not found.');
+    const docRecord = patientDocuments.find(
+      (d) => d.id === params.documentId && d.patientId === existing.patientId
+    );
+    if (!docRecord) {
+      throw new Error('Document not found or does not belong to this patient.');
+    }
+
+    const res = attachTransferDocEngine({
+      transfer: existing,
+      documentId: docRecord.id,
+      documentName: docRecord.originalFilename,
+      category: docRecord.category,
+      consentVerified: params.consentVerified,
+      actor,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Could not attach transfer document.');
+    }
+    setMedicalTransfersRaw((prev) =>
+      prev.map((t) => (t.id === res.updated!.id ? res.updated! : t))
+    );
+    if (isLiveFirestore) {
+      await saveMedicalTransfer(res.updated);
+    }
+    await persistTransportAuditSafe(res.audit);
+    return res.updated;
+  };
+
+  const transitionMedicalTransferAction: DataContextType['transitionMedicalTransferAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update medical transfer status');
+    const actor = buildTransportActor();
+    if (!actor || (actor.role !== 'Doctor' && actor.role !== 'Admin')) {
+      await logAccessDenied('patientTransport', 'approve', params.transferId);
+      throw new Error('Only Doctors or Clinic Administrators can update medical transfer status.');
+    }
+    const existing = medicalTransfersRaw.find((t) => t.id === params.transferId);
+    if (!existing) throw new Error('Medical transfer record not found.');
+
+    const res = transitionMedicalTransferEngine({
+      transfer: existing,
+      nextStatus: params.nextStatus,
+      actor,
+      receiverAcknowledgementName: params.receiverAcknowledgementName,
+      notes: params.notes,
+      reason: params.reason,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Could not transition medical transfer.');
+    }
+    setMedicalTransfersRaw((prev) =>
+      prev.map((t) => (t.id === res.updated!.id ? res.updated! : t))
+    );
+    if (isLiveFirestore) {
+      await saveMedicalTransfer(res.updated);
+    }
+    await persistTransportAuditSafe(res.audit);
+    if (params.nextStatus === 'Acknowledged by Receiver' || params.nextStatus === 'Completed') {
+      await createNotification(
+        createTransportNotification({
+          type: 'transfer_acknowledged',
+          recordId: res.updated.id,
+          referenceCode: res.updated.transferCode,
+          branchId: res.updated.sendingBranchId,
+          recipientRoles: ['Admin', 'Doctor', 'Receptionist'],
+          createdByUid: actor.uid,
+        })
+      );
+    }
+    await logAction(
+      'MEDICAL_TRANSFER_UPDATED',
+      'Inter-Facility Transfer',
+      `Transitioned ${res.updated.transferCode} to ${res.updated.status}`,
+      actor.name,
+      { targetId: res.updated.id }
+    );
+    return res.updated;
+  };
+
+  const exportTransportZeroPiiCsvReport: DataContextType['exportTransportZeroPiiCsvReport'] = async (
+    branchFilter
+  ) => {
+    const actor = buildTransportActor();
+    if (!actor || actor.isPatientSession || !canPerform('patientTransport', 'export')) {
+      await logAccessDenied('patientTransport', 'export', 'transport-csv-export');
+      throw new Error('Permission denied to export transport CSV report.');
+    }
+    const scoped =
+      branchFilter && branchFilter !== 'all'
+        ? transportRequests.filter((r) => resolveRecordBranchId(r.branchId) === branchFilter)
+        : transportRequests;
+    const csv = exportTransportZeroPiiCsvEngine(scoped);
+    await logAction(
+      'EXPORT_TRANSPORT_ZERO_PII_CSV',
+      'Patient Transport',
+      `Exported zero-PII patient transport CSV (${scoped.length} rows).`,
+      actor.name,
+      { targetId: 'transport-csv-export' }
+    );
+    return csv;
+  };
+
+  // ===========================================================================
+  // PHASE 93: PATIENT SATISFACTION, LOYALTY GOVERNANCE & COMMUNITY OUTREACH ACTIONS
+  // ===========================================================================
+
+  const persistEngagementAuditSafe = async (audit?: EngagementAuditRecord) => {
+    if (!audit) return;
+    setEngagementAuditsRaw((prev) => [audit, ...prev]);
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveEngagementAudit(audit).catch(() => false);
+    }
+  };
+
+  const emitEngagementNotificationSafe = (params: {
+    type: Parameters<typeof createEngagementNotification>[0]['type'];
+    recordId: string;
+    referenceCode: string;
+    branchId?: string;
+    recipientUid?: string;
+    recipientPatientId?: string;
+    recipientRoles?: StaffRole[];
+    detail?: string;
+  }) => {
+    createNotification(
+      createEngagementNotification({
+        ...params,
+        createdByUid: currentUser?.uid || currentUser?.id || firebaseUser?.uid || patientAccount?.uid,
+      })
+    ).catch(() => {});
+  };
+
+  const saveSurveyTemplateAction: DataContextType['saveSurveyTemplateAction'] = async (params) => {
+    assertOnlineForLiveWrite('save survey template');
+    const actor = buildEngagementActor();
+    if (!actor || actor.isPatientSession) {
+      throw new Error('Unauthorized: Staff access required to manage survey templates.');
+    }
+    const existing = params.existingId
+      ? surveyTemplatesRaw.find((t) => t.id === params.existingId) || null
+      : null;
+    const res = createOrUpdateSurveyTemplate({
+      existing,
+      category: params.category,
+      titleEn: params.titleEn,
+      titleHi: params.titleHi,
+      descriptionEn: params.descriptionEn,
+      descriptionHi: params.descriptionHi,
+      consentExplanationEn: params.consentExplanationEn,
+      consentExplanationHi: params.consentExplanationHi,
+      branchScope: params.branchScope,
+      department: params.department,
+      allowAnonymous: params.allowAnonymous,
+      requireExplicitConsent: params.requireExplicitConsent,
+      publishDate: params.publishDate,
+      expiryDate: params.expiryDate,
+      status: params.status,
+      questions: params.questions,
+      changeNotes: params.changeNotes,
+      existingCount: surveyTemplatesRaw.length,
+      actor,
+    });
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Failed to save survey template.');
+    }
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveSurveyTemplate(res.record);
+      if (!ok) throw new Error('Failed to persist survey template to Firestore.');
+    }
+    setSurveyTemplatesRaw((prev) => {
+      const idx = prev.findIndex((t) => t.id === res.record!.id);
+      return idx >= 0
+        ? prev.map((t) => (t.id === res.record!.id ? res.record! : t))
+        : [res.record!, ...prev];
+    });
+    await persistEngagementAuditSafe(res.audit);
+    await logAction(
+      existing ? 'SURVEY_TEMPLATE_UPDATED' : 'SURVEY_TEMPLATE_CREATED',
+      'Patient Satisfaction',
+      `Saved survey template ${res.record.templateCode} (v${res.record.version}, ${res.record.status}).`,
+      actor.name,
+      { targetId: res.record.id }
+    );
+    return res.record;
+  };
+
+  const transitionSurveyTemplateStatusAction: DataContextType['transitionSurveyTemplateStatusAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update survey template status');
+      const actor = buildEngagementActor();
+      if (!actor || actor.isPatientSession) {
+        throw new Error('Unauthorized: Staff access required.');
+      }
+      const existing = surveyTemplatesRaw.find((t) => t.id === params.templateId);
+      if (!existing) throw new Error('Survey template not found.');
+
+      const res = transitionSurveyTemplateStatus({
+        template: existing,
+        nextStatus: params.nextStatus,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Failed to transition survey template status.');
+      }
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveSurveyTemplate(res.updated);
+        if (!ok) throw new Error('Failed to update survey template in Firestore.');
+      }
+      setSurveyTemplatesRaw((prev) =>
+        prev.map((t) => (t.id === res.updated!.id ? res.updated! : t))
+      );
+      await persistEngagementAuditSafe(res.audit);
+      if (res.updated.status === 'Published') {
+        emitEngagementNotificationSafe({
+          type: 'survey_published',
+          recordId: res.updated.id,
+          referenceCode: res.updated.templateCode,
+          branchId: res.updated.branchScope,
+          detail: res.updated.titleEn,
+        });
+      }
+      await logAction(
+        'SURVEY_TEMPLATE_STATUS_UPDATED',
+        'Patient Satisfaction',
+        `Set survey template ${res.updated.templateCode} status to ${res.updated.status}.`,
+        actor.name,
+        { targetId: res.updated.id }
+      );
+      return res.updated;
+    };
+
+  const submitPatientSurveyResponseAction: DataContextType['submitPatientSurveyResponseAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('submit satisfaction survey');
+      const actor = buildEngagementActor();
+      if (!actor || actor.role !== 'Patient' || !myPatientRecord) {
+        throw new Error('Verified patient session is required to submit a satisfaction survey.');
+      }
+      const template = surveyTemplates.find((t) => t.id === params.templateId);
+      if (!template) throw new Error('Selected survey template is not available.');
+
+      const existingPool =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedSurveyResponsesRaw
+          : surveyResponsesRaw;
+
+      const res = submitPatientSurveyResponse({
+        template,
+        patientId: myPatientRecord.id,
+        patientUid: actor.uid,
+        patientCode: myPatientRecord.patientId,
+        branchId: myPatientRecord.branchId || DEFAULT_BRANCH_ID,
+        anonymous: params.anonymous,
+        consentConfirmed: params.consentConfirmed,
+        languageUsed: params.languageUsed,
+        overallRating: params.overallRating,
+        answers: params.answers,
+        optionalComment: params.optionalComment,
+        linkedAppointmentId: params.linkedAppointmentId,
+        existingResponses: existingPool,
+        actor,
+      });
+      if (res.error || !res.record) {
+        throw new Error(res.error || 'Failed to submit survey response.');
+      }
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await submitSurveyResponseTransactionInFirestore({
+          response: res.record,
+          audit: res.audit,
+        });
+        if (!ok) {
+          throw new Error(
+            'Could not submit survey response (duplicate or Firestore transaction error).'
+          );
+        }
+      }
+      setSurveyResponsesRaw((prev) => [res.record!, ...prev]);
+      setPatientScopedSurveyResponsesRaw((prev) => [res.record!, ...prev]);
+      if (!firebaseUser || isDemoMode || isDemoPatient) {
+        await persistEngagementAuditSafe(res.audit);
+      } else if (res.audit) {
+        setEngagementAuditsRaw((prev) => [res.audit!, ...prev]);
+      }
+      emitEngagementNotificationSafe({
+        type: 'survey_response_received',
+        recordId: res.record.id,
+        referenceCode: res.record.responseCode,
+        branchId: res.record.branchId,
+        recipientRoles:
+          res.record.category === 'pharmacy_service'
+            ? ['Admin', 'Pharmacist']
+            : ['Admin', 'Doctor', 'Receptionist'],
+      });
+      return res.record;
+    };
+
+  const createFeedbackFollowUpAction: DataContextType['createFeedbackFollowUpAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('create feedback follow-up');
+    const actor = buildEngagementActor();
+    if (!actor || actor.isPatientSession) {
+      throw new Error('Unauthorized: Staff access required.');
+    }
+    const targetPrefs = params.patientUid
+      ? patientCommPreferencesList.find((p) => p.patientUid === params.patientUid) || null
+      : null;
+
+    const res = createFeedbackFollowUp({
+      ...params,
+      patientConsents,
+      patientPreferences: targetPrefs,
+      existingFollowUps: feedbackFollowUpsRaw,
+      actor,
+    });
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Failed to create feedback follow-up.');
+    }
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFeedbackFollowUp(res.record);
+      if (!ok) throw new Error('Failed to save feedback follow-up to Firestore.');
+    }
+    setFeedbackFollowUpsRaw((prev) => [res.record!, ...prev]);
+    await persistEngagementAuditSafe(res.audit);
+    await logAction(
+      'FEEDBACK_FOLLOWUP_CREATED',
+      'Service Quality',
+      `Created service recovery follow-up ${res.record.followUpCode} for ${res.record.sourceReferenceCode}.`,
+      actor.name,
+      { targetId: res.record.id }
+    );
+    return res.record;
+  };
+
+  const updateFeedbackFollowUpAction: DataContextType['updateFeedbackFollowUpAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update feedback follow-up');
+    const actor = buildEngagementActor();
+    if (!actor || actor.isPatientSession) {
+      throw new Error('Unauthorized: Staff access required.');
+    }
+    const existing = feedbackFollowUpsRaw.find((f) => f.id === params.followUpId);
+    if (!existing) throw new Error('Feedback follow-up record not found.');
+
+    const res = updateFeedbackFollowUpWorkflow({
+      followUp: existing,
+      nextStatus: params.nextStatus,
+      notes: params.notes,
+      assignedToUid: params.assignedToUid,
+      assignedToName: params.assignedToName,
+      assignedToRole: params.assignedToRole,
+      serviceRecoveryTaskId: params.serviceRecoveryTaskId,
+      serviceRecoveryTaskCode: params.serviceRecoveryTaskCode,
+      resolutionSummary: params.resolutionSummary,
+      actor,
+    });
+    if (res.error || !res.updated) {
+      throw new Error(res.error || 'Failed to update feedback follow-up.');
+    }
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFeedbackFollowUp(res.updated);
+      if (!ok) throw new Error('Failed to update feedback follow-up in Firestore.');
+    }
+    setFeedbackFollowUpsRaw((prev) =>
+      prev.map((f) => (f.id === res.updated!.id ? res.updated! : f))
+    );
+    await persistEngagementAuditSafe(res.audit);
+    if (res.updated.assignedToUid && params.assignedToUid) {
+      emitEngagementNotificationSafe({
+        type: 'feedback_followup_assigned',
+        recordId: res.updated.id,
+        referenceCode: res.updated.followUpCode,
+        branchId: res.updated.branchId,
+        recipientUid: res.updated.assignedToUid,
+      });
+    }
+    await logAction(
+      'FEEDBACK_FOLLOWUP_UPDATED',
+      'Service Quality',
+      `Updated follow-up ${res.updated.followUpCode} to ${res.updated.status}.`,
+      actor.name,
+      { targetId: res.updated.id }
+    );
+    return res.updated;
+  };
+
+  const escalateFeedbackFollowUpToComplaintAction: DataContextType['escalateFeedbackFollowUpToComplaintAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('escalate feedback to complaint');
+      const actor = buildEngagementActor();
+      if (!actor || actor.isPatientSession) {
+        throw new Error('Unauthorized: Staff access required.');
+      }
+      const existing = feedbackFollowUpsRaw.find((f) => f.id === params.followUpId);
+      if (!existing) throw new Error('Feedback follow-up record not found.');
+      if (existing.anonymous || !existing.patientId) {
+        throw new Error(
+          'Anonymous feedback cannot be linked to a patient complaint identity; log a general clinic quality review instead.'
+        );
+      }
+      const complaint = await createStaffLoggedGrievance({
+        patientId: existing.patientId,
+        branchId: existing.branchId,
+        department: existing.department,
+        categoryId: params.categoryId,
+        description: params.description,
+        priority: params.priority,
+        relatedServiceType:
+          existing.category === 'pharmacy_service'
+            ? 'Pharmacy'
+            : existing.category === 'laboratory_diagnostic'
+            ? 'Laboratory'
+            : existing.category === 'consultation_experience'
+            ? 'Consultation'
+            : 'General',
+        relatedReferenceId: existing.sourceReferenceCode,
+        submissionChannel: 'Staff Assisted',
+        confidential: params.confidential,
+        idempotencyKey: `esc_fup_${existing.id}`,
+      });
+
+      const res = updateFeedbackFollowUpWorkflow({
+        followUp: existing,
+        nextStatus: 'Escalated to Complaint',
+        notes: params.notes,
+        escalatedComplaintId: complaint.id,
+        escalatedComplaintNumber: complaint.complaintNumber,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Failed to link escalated complaint to follow-up.');
+      }
+      if (firebaseUser && !isDemoMode) {
+        await saveFeedbackFollowUp(res.updated);
+      }
+      setFeedbackFollowUpsRaw((prev) =>
+        prev.map((f) => (f.id === res.updated!.id ? res.updated! : f))
+      );
+      await persistEngagementAuditSafe(res.audit);
+      emitEngagementNotificationSafe({
+        type: 'feedback_escalated_to_complaint',
+        recordId: res.updated.id,
+        referenceCode: complaint.complaintNumber,
+        branchId: res.updated.branchId,
+        detail: `Escalated from ${res.updated.followUpCode}`,
+      });
+      return { followUp: res.updated, complaint };
+    };
+
+  const acknowledgeFeedbackFollowUpAction: DataContextType['acknowledgeFeedbackFollowUpAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('acknowledge clinic follow-up');
+      const actor = buildEngagementActor();
+      if (!actor || actor.role !== 'Patient') {
+        throw new Error('Patient session required to acknowledge follow-up.');
+      }
+      const existing = feedbackFollowUps.find((f) => f.id === params.followUpId);
+      if (!existing) throw new Error('Follow-up record not found.');
+
+      const res = acknowledgeFeedbackFollowUpByPatient({
+        followUp: existing,
+        acknowledgementNote: params.acknowledgementNote,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Failed to acknowledge follow-up.');
+      }
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveFeedbackFollowUp(res.updated);
+        if (!ok) throw new Error('Failed to record acknowledgement in Firestore.');
+      }
+      setFeedbackFollowUpsRaw((prev) =>
+        prev.map((f) => (f.id === res.updated!.id ? res.updated! : f))
+      );
+      setPatientScopedFeedbackFollowUpsRaw((prev) =>
+        prev.map((f) => (f.id === res.updated!.id ? res.updated! : f))
+      );
+      await persistEngagementAuditSafe(res.audit);
+      return res.updated;
+    };
+
+  const updateGovernedLoyaltyPolicyAction: DataContextType['updateGovernedLoyaltyPolicyAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update loyalty governance policy');
+      const actor = buildEngagementActor();
+      if (!actor || actor.isPatientSession) {
+        throw new Error('Unauthorized: Admin access required.');
+      }
+      const res = updateGovernedLoyaltyPolicy({
+        currentConfig: governedLoyaltyConfig,
+        ...params,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Failed to update loyalty policy.');
+      }
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveLoyaltyProgramPolicy(res.updated, 'default');
+        if (!ok) throw new Error('Failed to save loyalty policy to Firestore.');
+      }
+      setLoyaltyConfigState(res.updated);
+      setPatientScopedLoyaltyPolicyRaw(res.updated);
+      await persistEngagementAuditSafe(res.audit);
+      emitEngagementNotificationSafe({
+        type: 'loyalty_policy_updated',
+        recordId: 'default',
+        referenceCode: 'LOY-POLICY',
+        detail: `Status: ${res.updated.lifecycleStatus || 'Active'}`,
+      });
+      await logAction(
+        'LOYALTY_POLICY_UPDATED',
+        'Loyalty Governance',
+        `Updated non-cash loyalty policy (${res.updated.lifecycleStatus}, expiry=${res.updated.expiryDays}d).`,
+        actor.name,
+        { targetId: 'default' }
+      );
+      return res.updated;
+    };
+
+  const awardGovernedLoyaltyPointsAction: DataContextType['awardGovernedLoyaltyPointsAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('award non-cash loyalty points');
+      const actor = buildEngagementActor();
+      if (!actor || actor.isPatientSession) {
+        throw new Error('Unauthorized: Staff access required.');
+      }
+      const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+      if (!pat) throw new Error('Patient record not found.');
+      const linkedAcct = patientAccounts.find((a) => a.linkedPatientDocId === pat.id);
+
+      const res = awardGovernedLoyaltyPoints({
+        patientId: pat.id,
+        patientUid: linkedAcct?.uid,
+        patientName: pat.name,
+        branchId: pat.branchId || activeBranchId || DEFAULT_BRANCH_ID,
+        activityCategory: params.activityCategory,
+        referenceId: params.referenceId,
+        explanation: params.explanation,
+        config: governedLoyaltyConfig,
+        existingEntries: loyaltyLedgerRaw,
+        actor,
+      });
+      if (res.error || !res.entry) {
+        throw new Error(res.error || 'Failed to award governed loyalty points.');
+      }
+      if (firebaseUser && !isDemoMode) {
+        const ok = await appendLoyaltyLedgerTransactionInFirestore({
+          entry: res.entry,
+          audit: res.audit,
+        });
+        if (!ok) throw new Error('Duplicate or failed loyalty ledger transaction in Firestore.');
+      }
+      setLoyaltyLedgerRaw((prev) => [res.entry!, ...prev]);
+      if (!firebaseUser || isDemoMode) {
+        await persistEngagementAuditSafe(res.audit);
+      } else if (res.audit) {
+        setEngagementAuditsRaw((prev) => [res.audit!, ...prev]);
+      }
+      if (linkedAcct?.uid) {
+        emitEngagementNotificationSafe({
+          type: 'loyalty_points_awarded',
+          recordId: res.entry.id,
+          referenceCode: res.entry.entryCode,
+          branchId: res.entry.branchId,
+          recipientUid: linkedAcct.uid,
+          recipientPatientId: pat.id,
+          detail: `+${res.entry.pointsDelta} non-cash points`,
+        });
+      }
+      await logAction(
+        'LOYALTY_POINTS_AWARDED',
+        'Loyalty Governance',
+        `Issued +${res.entry.pointsDelta} non-cash loyalty points (${res.entry.entryCode}).`,
+        actor.name,
+        { targetId: res.entry.id }
+      );
+      return res.entry;
+    };
+
+  const adjustGovernedLoyaltyPointsAction: DataContextType['adjustGovernedLoyaltyPointsAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('adjust non-cash loyalty points');
+      const actor = buildEngagementActor();
+      if (!actor || actor.isPatientSession) {
+        throw new Error('Unauthorized: Admin access required.');
+      }
+      const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
+      if (!pat) throw new Error('Patient record not found.');
+      const linkedAcct = patientAccounts.find((a) => a.linkedPatientDocId === pat.id);
+
+      const res = adjustGovernedLoyaltyPoints({
+        patientId: pat.id,
+        patientUid: linkedAcct?.uid,
+        patientName: pat.name,
+        branchId: pat.branchId || activeBranchId || DEFAULT_BRANCH_ID,
+        pointsDelta: params.pointsDelta,
+        reason: params.reason,
+        idempotencyKey: params.idempotencyKey,
+        config: governedLoyaltyConfig,
+        existingEntries: loyaltyLedgerRaw,
+        actor,
+      });
+      if (res.error || !res.entry) {
+        throw new Error(res.error || 'Failed to record manual loyalty adjustment.');
+      }
+      if (firebaseUser && !isDemoMode) {
+        const ok = await appendLoyaltyLedgerTransactionInFirestore({
+          entry: res.entry,
+          audit: res.audit,
+        });
+        if (!ok) throw new Error('Duplicate or failed loyalty adjustment transaction in Firestore.');
+      }
+      setLoyaltyLedgerRaw((prev) => [res.entry!, ...prev]);
+      if (!firebaseUser || isDemoMode) {
+        await persistEngagementAuditSafe(res.audit);
+      } else if (res.audit) {
+        setEngagementAuditsRaw((prev) => [res.audit!, ...prev]);
+      }
+      await logAction(
+        'LOYALTY_POINTS_ADJUSTED',
+        'Loyalty Governance',
+        `Admin adjusted loyalty balance by ${res.entry.pointsDelta} (${res.entry.entryCode}).`,
+        actor.name,
+        { targetId: res.entry.id }
+      );
+      return res.entry;
+    };
+
+  const saveOutreachProgrammeAction: DataContextType['saveOutreachProgrammeAction'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('save outreach programme');
+    const actor = buildEngagementActor();
+    if (!actor || actor.isPatientSession) {
+      throw new Error('Unauthorized: Staff access required.');
+    }
+    const existing = params.existingId
+      ? outreachProgrammesRaw.find((p) => p.id === params.existingId) || null
+      : null;
+
+    const res = createOrUpdateOutreachProgramme({
+      existing,
+      titleEn: params.titleEn,
+      titleHi: params.titleHi,
+      descriptionEn: params.descriptionEn,
+      descriptionHi: params.descriptionHi,
+      programmeType: params.programmeType,
+      branchId: params.branchId,
+      department: params.department,
+      eventDate: params.eventDate,
+      startTime: params.startTime,
+      endTime: params.endTime,
+      venue: params.venue,
+      capacity: params.capacity,
+      assignedStaff: params.assignedStaff,
+      linkedEducationResourceIds: params.linkedEducationResourceIds,
+      status: params.status,
+      existingCount: outreachProgrammesRaw.length,
+      actor,
+    });
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Failed to save community outreach programme.');
+    }
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveOutreachProgramme(res.record);
+      if (!ok) throw new Error('Failed to save outreach programme to Firestore.');
+    }
+    setOutreachProgrammesRaw((prev) => {
+      const idx = prev.findIndex((p) => p.id === res.record!.id);
+      return idx >= 0
+        ? prev.map((p) => (p.id === res.record!.id ? res.record! : p))
+        : [res.record!, ...prev];
+    });
+    await persistEngagementAuditSafe(res.audit);
+    await logAction(
+      existing ? 'OUTREACH_PROGRAMME_UPDATED' : 'OUTREACH_PROGRAMME_CREATED',
+      'Community Outreach',
+      `Saved community outreach programme ${res.record.programmeCode} (${res.record.status}).`,
+      actor.name,
+      { targetId: res.record.id }
+    );
+    return res.record;
+  };
+
+  const transitionOutreachProgrammeStatusAction: DataContextType['transitionOutreachProgrammeStatusAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update outreach programme status');
+      const actor = buildEngagementActor();
+      if (!actor || actor.isPatientSession) {
+        throw new Error('Unauthorized: Staff access required.');
+      }
+      const existing = outreachProgrammesRaw.find((p) => p.id === params.programmeId);
+      if (!existing) throw new Error('Outreach programme not found.');
+
+      const res = transitionOutreachProgrammeStatus({
+        programme: existing,
+        nextStatus: params.nextStatus,
+        registrations: outreachRegistrationsRaw,
+        completionReviewNotes: params.completionReviewNotes,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Failed to update outreach programme status.');
+      }
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveOutreachProgramme(res.updated);
+        if (!ok) throw new Error('Failed to update outreach programme in Firestore.');
+      }
+      setOutreachProgrammesRaw((prev) =>
+        prev.map((p) => (p.id === res.updated!.id ? res.updated! : p))
+      );
+      await persistEngagementAuditSafe(res.audit);
+      if (res.updated.status === 'Published') {
+        emitEngagementNotificationSafe({
+          type: 'outreach_event_published',
+          recordId: res.updated.id,
+          referenceCode: res.updated.programmeCode,
+          branchId: res.updated.branchId,
+          detail: `${res.updated.titleEn} (${res.updated.eventDate})`,
+        });
+      }
+      await logAction(
+        'OUTREACH_PROGRAMME_STATUS_UPDATED',
+        'Community Outreach',
+        `Updated outreach programme ${res.updated.programmeCode} status to ${res.updated.status}.`,
+        actor.name,
+        { targetId: res.updated.id }
+      );
+      return res.updated;
+    };
+
+  const registerPatientForOutreachAction: DataContextType['registerPatientForOutreachAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('register for community outreach event');
+      const actor = buildEngagementActor();
+      if (!actor) throw new Error('Authentication required.');
+
+      const programme = (isPatientSession ? outreachProgrammes : outreachProgrammesRaw).find(
+        (p) => p.id === params.programmeId
+      );
+      if (!programme) throw new Error('Community outreach programme not found.');
+
+      let patientId = '';
+      let patientUid = '';
+      let patientCode: string | undefined;
+      let patientName = '';
+
+      if (actor.role === 'Patient') {
+        if (!myPatientRecord) throw new Error('Linked patient record not found.');
+        patientId = myPatientRecord.id;
+        patientUid = actor.uid;
+        patientCode = myPatientRecord.patientId;
+        patientName = myPatientRecord.name;
+      } else {
+        const pat = patients.find(
+          (p) => p.id === params.patientId || p.patientId === params.patientId
+        );
+        if (!pat) throw new Error('Selected patient record not found.');
+        const acct = patientAccounts.find((a) => a.linkedPatientDocId === pat.id);
+        patientId = pat.id;
+        patientUid = acct?.uid || pat.id;
+        patientCode = pat.patientId;
+        patientName = pat.name;
+      }
+
+      const existingPool =
+        isPatientSession && firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedOutreachRegsRaw
+          : outreachRegistrationsRaw;
+
+      const res = registerPatientForOutreachProgramme({
+        programme,
+        patientId,
+        patientUid,
+        patientCode,
+        patientName,
+        consentConfirmedByPatient: params.consentConfirmedByPatient,
+        consentSource:
+          params.consentSource || (actor.role === 'Patient' ? 'Patient Portal' : 'Reception Desk'),
+        patientConsents,
+        existingRegistrations: existingPool,
+        actor,
+      });
+      if (res.error || !res.registration) {
+        throw new Error(res.error || 'Failed to register for community outreach programme.');
+      }
+
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await registerOutreachTransactionInFirestore({
+          registration: res.registration,
+          audit: res.audit,
+        });
+        if (!ok) {
+          throw new Error(
+            'Could not complete outreach registration (duplicate or Firestore transaction error).'
+          );
+        }
+      }
+      setOutreachRegistrationsRaw((prev) => [res.registration!, ...prev]);
+      if (isPatientSession) {
+        setPatientScopedOutreachRegsRaw((prev) => [res.registration!, ...prev]);
+      }
+      if (!firebaseUser || isDemoMode || isDemoPatient) {
+        await persistEngagementAuditSafe(res.audit);
+      } else if (res.audit) {
+        setEngagementAuditsRaw((prev) => [res.audit!, ...prev]);
+      }
+      emitEngagementNotificationSafe({
+        type: 'outreach_registration_confirmed',
+        recordId: res.registration.id,
+        referenceCode: res.registration.registrationCode,
+        branchId: res.registration.branchId,
+        recipientUid: actor.role === 'Patient' ? actor.uid : undefined,
+        recipientPatientId: actor.role === 'Patient' ? patientId : undefined,
+        detail: programme.titleEn,
+      });
+      return res.registration;
+    };
+
+  const updateOutreachRegistrationStatusAction: DataContextType['updateOutreachRegistrationStatusAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('update outreach registration status');
+      const actor = buildEngagementActor();
+      if (!actor) throw new Error('Authentication required.');
+      const pool = isPatientSession ? outreachRegistrations : outreachRegistrationsRaw;
+      const existing = pool.find((r) => r.id === params.registrationId);
+      if (!existing) throw new Error('Outreach registration not found.');
+
+      const res = updateOutreachRegistrationStatus({
+        registration: existing,
+        nextStatus: params.nextStatus,
+        cancellationReason: params.cancellationReason,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Failed to update outreach registration.');
+      }
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveOutreachRegistration(res.updated);
+        if (!ok) throw new Error('Failed to save registration update to Firestore.');
+      }
+      setOutreachRegistrationsRaw((prev) =>
+        prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+      );
+      if (isPatientSession) {
+        setPatientScopedOutreachRegsRaw((prev) =>
+          prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+        );
+      }
+      await persistEngagementAuditSafe(res.audit);
+      return res.updated;
+    };
+
+  const submitOutreachPostEventFeedbackAction: DataContextType['submitOutreachPostEventFeedbackAction'] =
+    async (params) => {
+      assertOnlineForLiveWrite('submit post-event outreach feedback');
+      const actor = buildEngagementActor();
+      if (!actor || actor.role !== 'Patient') {
+        throw new Error('Patient session required to submit post-event feedback.');
+      }
+      const existing = outreachRegistrations.find((r) => r.id === params.registrationId);
+      if (!existing) throw new Error('Outreach registration not found.');
+
+      const res = submitOutreachPostEventFeedback({
+        registration: existing,
+        rating: params.rating,
+        comment: params.comment,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Failed to submit post-event feedback.');
+      }
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        const ok = await saveOutreachRegistration(res.updated);
+        if (!ok) throw new Error('Failed to save post-event feedback in Firestore.');
+      }
+      setOutreachRegistrationsRaw((prev) =>
+        prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+      );
+      setPatientScopedOutreachRegsRaw((prev) =>
+        prev.map((r) => (r.id === res.updated!.id ? res.updated! : r))
+      );
+      await persistEngagementAuditSafe(res.audit);
+      return res.updated;
+    };
+
+  const exportSatisfactionOutreachZeroPiiCsvReport: DataContextType['exportSatisfactionOutreachZeroPiiCsvReport'] =
+    async (branchFilter) => {
+      const actor = buildEngagementActor();
+      if (!actor || actor.isPatientSession) {
+        throw new Error('Unauthorized: Staff access required to export aggregate analytics.');
+      }
+      const summary = computeSatisfactionOutreachAnalytics({
+        templates: surveyTemplatesRaw,
+        responses: surveyResponsesRaw,
+        patientFeedback,
+        followUps: feedbackFollowUpsRaw,
+        loyaltyConfig: governedLoyaltyConfig,
+        loyaltyLedger: loyaltyLedgerRaw,
+        programmes: outreachProgrammesRaw,
+        registrations: outreachRegistrationsRaw,
+        consents: patientConsents,
+        preferences: patientCommPreferencesList,
+        actor,
+        branchScope: branchFilter || 'all',
+      });
+      if (!summary) {
+        throw new Error(
+          'Access denied: Accounting and unauthorized roles cannot export confidential patient satisfaction or outreach analytics.'
+        );
+      }
+      const csv = exportSatisfactionOutreachZeroPiiCsv(summary);
+      await persistEngagementAuditSafe({
+        id: `eng_aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+        entityType: 'engagement_export',
+        entityId: 'satisfaction_outreach_csv',
+        referenceCode: 'ENG-EXPORT',
+        branchId: branchFilter && branchFilter !== 'all' ? branchFilter : DEFAULT_BRANCH_ID,
+        action: 'Exported Zero-PII Aggregate Analytics CSV',
+        actorUid: actor.uid,
+        actorName: actor.name,
+        actorRole: actor.role,
+        summary: `Exported privacy-guarded Zero-PII satisfaction & outreach CSV (branchScope=${summary.branchScope}, minGroupSize=${summary.minGroupSizeThreshold}).`,
+      });
+      await logAction(
+        'EXPORT_SATISFACTION_OUTREACH_ZERO_PII_CSV',
+        'Patient Satisfaction',
+        `Exported privacy-safe Zero-PII satisfaction & outreach CSV (branchScope=${summary.branchScope}).`,
+        actor.name,
+        { targetId: 'satisfaction-outreach-csv' }
+      );
+      return csv;
+    };
+
+  // --- Phase 94: Medical Equipment Calibration, Biomedical Maintenance & Safety Compliance Actions ---
+
+  const persistBiomedicalAuditSafe = async (audit?: EquipmentComplianceAuditRecord) => {
+    if (!audit) return;
+    setEquipmentComplianceAuditsRaw((prev) => [audit, ...prev]);
+    if (firebaseUser && !isDemoMode) {
+      await saveEquipmentComplianceAudit(audit).catch(() => false);
+    }
+  };
+
+  const notifyBiomedicalEvent = (params: {
+    type: Parameters<typeof createBiomedicalNotification>[0]['type'];
+    recordId: string;
+    assetCode: string;
+    assetName: string;
+    branchId?: string;
+    department?: string;
+    recipientRoles?: StaffRole[];
+    detail?: string;
+  }) => {
+    const notif = createBiomedicalNotification({
+      ...params,
+      createdByUid: currentUser?.uid,
+    });
+    setNotifications((prev) => [notif, ...prev]);
+  };
+
+  const updateMedicalEquipmentProfileAction: DataContextType['updateMedicalEquipmentProfileAction'] =
+    async (params) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const existing = clinicAssets.find((a) => a.id === params.assetId);
+      if (!existing) throw new Error('Equipment asset not found.');
+      const res = updateMedicalEquipmentProfile({
+        ...params,
+        asset: existing,
+        actor,
+      });
+      if (res.error || !res.updated) {
+        throw new Error(res.error || 'Failed to update equipment profile.');
+      }
+      if (firebaseUser && !isDemoMode && res.audit) {
+        await updateClinicAssetSafetyTransactionInFirestore({
+          updatedAsset: res.updated,
+          audit: res.audit,
+        });
+      }
+      setClinicAssets((prev) =>
+        prev.map((a) => (a.id === res.updated!.id ? res.updated! : a))
+      );
+      if (res.audit) {
+        setEquipmentComplianceAuditsRaw((prev) => [res.audit!, ...prev]);
+      }
+      await logAction(
+        'UPDATE_BIOMEDICAL_EQUIPMENT_PROFILE',
+        'Biomedical Equipment',
+        `Updated policy/profile for ${res.updated.assetCode} (risk=${res.updated.riskClassification || 'N/A'}).`,
+        actor.name,
+        { targetId: res.updated.id }
+      );
+      return res.updated;
+    };
+
+  const recordEquipmentCalibrationAction: DataContextType['recordEquipmentCalibrationAction'] =
+    async (params) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const asset = clinicAssets.find((a) => a.id === params.assetId);
+      if (!asset) throw new Error('Equipment asset not found.');
+
+      const res = recordEquipmentCalibration({
+        asset,
+        policySource: params.policySource,
+        intervalDays: params.intervalDays,
+        calibrationDate: params.calibrationDate,
+        vendorId: params.vendorId,
+        providerName: params.providerName,
+        technicianName: params.technicianName,
+        certificateNumber: params.certificateNumber,
+        certificateDocumentId: params.certificateDocumentId,
+        certificateStorageKey: params.certificateStorageKey,
+        measurements: params.measurements,
+        result: params.result,
+        conditionalNotes: params.conditionalNotes,
+        failureSummary: params.failureSummary,
+        existingCalibrations: equipmentCalibrationsRaw,
+        actor,
+      });
+
+      if (res.error || !res.record || !res.updatedAsset) {
+        throw new Error(res.error || 'Failed to record equipment calibration.');
+      }
+
+      let finalRecord = res.record;
+      let escalatedMaintenanceRequestId: string | undefined;
+
+      // Failed calibration automatically prepares a Maintenance Request through existing workflow
+      if (res.escalationMaintenancePayload) {
+        try {
+          const createdReq = await submitMaintenanceRequest(res.escalationMaintenancePayload);
+          if (createdReq?.id) {
+            escalatedMaintenanceRequestId = createdReq.id;
+            finalRecord = {
+              ...finalRecord,
+              escalatedMaintenanceRequestId: createdReq.id,
+            };
+          }
+        } catch {
+          // Keep calibration failure and Out-of-Service safety status intact even if requester role cannot submit maintenance request directly
+        }
+      }
+
+      if (firebaseUser && !isDemoMode) {
+        await recordEquipmentCalibrationTransactionInFirestore({
+          calibration: finalRecord,
+          updatedAsset: res.updatedAsset,
+          audit: res.audit,
+        });
+      }
+
+      setEquipmentCalibrationsRaw((prev) => [finalRecord, ...prev]);
+      setClinicAssets((prev) =>
+        prev.map((a) => (a.id === res.updatedAsset!.id ? res.updatedAsset! : a))
+      );
+      if (res.audit) {
+        setEquipmentComplianceAuditsRaw((prev) => [res.audit!, ...prev]);
+      }
+
+      if (finalRecord.result === 'Fail') {
+        notifyBiomedicalEvent({
+          type: 'equipment_calibration_failed',
+          recordId: finalRecord.id,
+          assetCode: asset.assetCode,
+          assetName: asset.name,
+          branchId: asset.branchId,
+          department: asset.department,
+          detail: finalRecord.failureSummary,
+        });
+      } else {
+        notifyBiomedicalEvent({
+          type: 'equipment_return_to_service_pending',
+          recordId: finalRecord.id,
+          assetCode: asset.assetCode,
+          assetName: asset.name,
+          branchId: asset.branchId,
+          department: asset.department,
+          detail: `Calibration ${finalRecord.calibrationCode} awaiting reviewer verification`,
+        });
+      }
+
+      await logAction(
+        'RECORD_EQUIPMENT_CALIBRATION',
+        'Biomedical Equipment',
+        `Recorded calibration ${finalRecord.calibrationCode} for ${asset.assetCode} (result=${finalRecord.result}).`,
+        actor.name,
+        { targetId: finalRecord.id }
+      );
+
+      return {
+        record: finalRecord,
+        updatedAsset: res.updatedAsset,
+        escalatedMaintenanceRequestId,
+      };
+    };
+
+  const verifyEquipmentCalibrationAction: DataContextType['verifyEquipmentCalibrationAction'] =
+    async (params) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const cal = equipmentCalibrationsRaw.find((c) => c.id === params.calibrationId);
+      if (!cal) throw new Error('Calibration record not found.');
+      const asset = clinicAssets.find((a) => a.id === cal.assetId);
+      if (!asset) throw new Error('Linked equipment asset not found.');
+
+      const res = verifyEquipmentCalibration({
+        calibration: cal,
+        asset,
+        verificationNotes: params.verificationNotes,
+        actor,
+      });
+
+      if (res.error || !res.verifiedCalibration || !res.updatedAsset) {
+        throw new Error(res.error || 'Calibration verification failed.');
+      }
+
+      if (firebaseUser && !isDemoMode) {
+        await verifyEquipmentCalibrationTransactionInFirestore({
+          calibration: res.verifiedCalibration,
+          updatedAsset: res.updatedAsset,
+          audit: res.audit,
+        });
+      }
+
+      setEquipmentCalibrationsRaw((prev) =>
+        prev.map((c) => (c.id === res.verifiedCalibration!.id ? res.verifiedCalibration! : c))
+      );
+      setClinicAssets((prev) =>
+        prev.map((a) => (a.id === res.updatedAsset!.id ? res.updatedAsset! : a))
+      );
+      if (res.audit) {
+        setEquipmentComplianceAuditsRaw((prev) => [res.audit!, ...prev]);
+      }
+
+      await logAction(
+        'VERIFY_EQUIPMENT_CALIBRATION',
+        'Biomedical Equipment',
+        `Verified & locked calibration ${res.verifiedCalibration.calibrationCode} for ${asset.assetCode}.`,
+        actor.name,
+        { targetId: res.verifiedCalibration.id }
+      );
+
+      return {
+        verifiedCalibration: res.verifiedCalibration,
+        updatedAsset: res.updatedAsset,
+      };
+    };
+
+  const savePreventivePlanAction: DataContextType['savePreventivePlanAction'] = async (params) => {
+    const actor = buildBiomedicalActor();
+    if (!actor) throw new Error('Authentication required.');
+    const asset = clinicAssets.find((a) => a.id === params.assetId);
+    if (!asset) throw new Error('Equipment asset not found.');
+    const existing = params.existingId
+      ? equipmentPreventivePlansRaw.find((p) => p.id === params.existingId) || null
+      : null;
+
+    const res = createOrUpdatePreventivePlan({
+      existing,
+      asset,
+      planTitle: params.planTitle,
+      intervalDays: params.intervalDays,
+      intervalBasis: params.intervalBasis,
+      policyReference: params.policyReference,
+      nextDueDate: params.nextDueDate,
+      assignedTechnicianUid: params.assignedTechnicianUid,
+      assignedTechnicianName: params.assignedTechnicianName,
+      assignedVendorId: params.assignedVendorId,
+      assignedVendorName: params.assignedVendorName,
+      checklistItems: params.checklistItems,
+      partsAndServiceNotes: params.partsAndServiceNotes,
+      status: params.status,
+      existingCount: equipmentPreventivePlansRaw.length,
+      actor,
+    });
+
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Failed to save preventive maintenance plan.');
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      await saveEquipmentPreventivePlan(res.record);
+    }
+    setEquipmentPreventivePlansRaw((prev) =>
+      existing
+        ? prev.map((p) => (p.id === res.record!.id ? res.record! : p))
+        : [res.record!, ...prev]
+    );
+    await persistBiomedicalAuditSafe(res.audit);
+
+    await logAction(
+      existing ? 'UPDATE_PREVENTIVE_MAINTENANCE_PLAN' : 'CREATE_PREVENTIVE_MAINTENANCE_PLAN',
+      'Biomedical Equipment',
+      `${existing ? 'Updated' : 'Created'} preventive plan ${res.record.planCode} for ${asset.assetCode}.`,
+      actor.name,
+      { targetId: res.record.id }
+    );
+
+    return res.record;
+  };
+
+  const generateWorkOrderFromPreventivePlanAction: DataContextType['generateWorkOrderFromPreventivePlanAction'] =
+    async (planId) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const plan = equipmentPreventivePlansRaw.find((p) => p.id === planId);
+      if (!plan) throw new Error('Preventive maintenance plan not found.');
+      const asset = clinicAssets.find((a) => a.id === plan.assetId);
+      if (!asset) throw new Error('Linked equipment asset not found.');
+
+      const req = await submitMaintenanceRequest({
+        category: 'Medical Equipment',
+        description: `PREVENTIVE MAINTENANCE (${plan.planCode}): ${plan.planTitle} for ${asset.name} (${asset.assetCode}). Policy: ${plan.policyReference}. Due: ${plan.nextDueDate}.`,
+        priority: 'Medium',
+        branchId: resolveRecordBranchId(plan.branchId),
+        department: plan.department,
+        location: asset.installationLocation || plan.department,
+        assetId: asset.id,
+      });
+
+      const nowIso = new Date().toISOString();
+      const updatedPlan: EquipmentPreventivePlanRecord = {
+        ...plan,
+        linkedWorkOrderIds: Array.from(new Set([...(plan.linkedWorkOrderIds || []), req.id])),
+        updatedAt: nowIso,
+      };
+
+      if (firebaseUser && !isDemoMode) {
+        await saveEquipmentPreventivePlan(updatedPlan);
+      }
+      setEquipmentPreventivePlansRaw((prev) =>
+        prev.map((p) => (p.id === updatedPlan.id ? updatedPlan : p))
+      );
+
+      await persistBiomedicalAuditSafe({
+        id: `baud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowIso,
+        entityType: 'preventive_plan',
+        entityId: plan.id,
+        referenceCode: plan.planCode,
+        assetId: asset.id,
+        branchId: resolveRecordBranchId(plan.branchId),
+        department: plan.department,
+        action: 'Preventive Maintenance Request Raised',
+        actorUid: actor.uid,
+        actorName: actor.name,
+        actorRole: actor.role,
+        summary: `Raised maintenance request ${req.requestCode} from preventive plan ${plan.planCode} for ${asset.assetCode}.`,
+      });
+
+      return { updatedPlan, maintenanceRequestId: req.id };
+    };
+
+  const completePreventivePlanCycleAction: DataContextType['completePreventivePlanCycleAction'] =
+    async (params) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const plan = equipmentPreventivePlansRaw.find((p) => p.id === params.planId);
+      if (!plan) throw new Error('Preventive maintenance plan not found.');
+
+      const res = completePreventiveMaintenanceCycle({
+        plan,
+        completedDate: params.completedDate,
+        workOrderId: params.workOrderId,
+        workOrderCode: params.workOrderCode,
+        performedByName: params.performedByName,
+        checklistSummary: params.checklistSummary,
+        partsAndServiceNotes: params.partsAndServiceNotes,
+        actor,
+      });
+
+      if (res.error || !res.updatedPlan) {
+        throw new Error(res.error || 'Failed to complete preventive maintenance cycle.');
+      }
+
+      if (firebaseUser && !isDemoMode) {
+        await saveEquipmentPreventivePlan(res.updatedPlan);
+      }
+      setEquipmentPreventivePlansRaw((prev) =>
+        prev.map((p) => (p.id === res.updatedPlan!.id ? res.updatedPlan! : p))
+      );
+      await persistBiomedicalAuditSafe(res.audit);
+
+      await logAction(
+        'COMPLETE_PREVENTIVE_MAINTENANCE_CYCLE',
+        'Biomedical Equipment',
+        `Completed preventive cycle for ${res.updatedPlan.planCode} (${res.updatedPlan.assetCode}); next due ${res.updatedPlan.nextDueDate}.`,
+        actor.name,
+        { targetId: res.updatedPlan.id }
+      );
+
+      return res.updatedPlan;
+    };
+
+  const transitionEquipmentSafetyStatusAction: DataContextType['transitionEquipmentSafetyStatusAction'] =
+    async (params) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const asset = clinicAssets.find((a) => a.id === params.assetId);
+      if (!asset) throw new Error('Equipment asset not found.');
+
+      const res = transitionEquipmentSafetyStatus({
+        asset,
+        nextStatus: params.nextStatus,
+        reason: params.reason,
+        quarantineReference: params.quarantineReference,
+        actor,
+      });
+
+      if (res.error || !res.updatedAsset || !res.audit) {
+        throw new Error(res.error || 'Failed to transition equipment safety status.');
+      }
+
+      if (firebaseUser && !isDemoMode) {
+        await updateClinicAssetSafetyTransactionInFirestore({
+          updatedAsset: res.updatedAsset,
+          audit: res.audit,
+        });
+      }
+      setClinicAssets((prev) =>
+        prev.map((a) => (a.id === res.updatedAsset!.id ? res.updatedAsset! : a))
+      );
+      setEquipmentComplianceAuditsRaw((prev) => [res.audit!, ...prev]);
+
+      if (params.nextStatus === 'Out of Service') {
+        notifyBiomedicalEvent({
+          type: 'equipment_out_of_service',
+          recordId: asset.id,
+          assetCode: asset.assetCode,
+          assetName: asset.name,
+          branchId: asset.branchId,
+          department: asset.department,
+          detail: params.reason,
+        });
+      } else if (params.nextStatus === 'Restricted Use') {
+        notifyBiomedicalEvent({
+          type: 'equipment_safety_warning',
+          recordId: asset.id,
+          assetCode: asset.assetCode,
+          assetName: asset.name,
+          branchId: asset.branchId,
+          department: asset.department,
+          detail: `Restricted Use: ${params.reason}`,
+        });
+      }
+
+      await logAction(
+        'TRANSITION_EQUIPMENT_SAFETY_STATUS',
+        'Biomedical Equipment',
+        `Changed ${asset.assetCode} safety status to ${params.nextStatus}.`,
+        actor.name,
+        { targetId: asset.id }
+      );
+
+      return res.updatedAsset;
+    };
+
+  const authorizeReturnToServiceAction: DataContextType['authorizeReturnToServiceAction'] =
+    async (params) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const asset = clinicAssets.find((a) => a.id === params.assetId);
+      if (!asset) throw new Error('Equipment asset not found.');
+
+      const latestCalibration =
+        equipmentCalibrationsRaw
+          .filter((c) => c.assetId === asset.id)
+          .sort((a, b) => b.calibrationDate.localeCompare(a.calibrationDate))[0] || null;
+
+      const res = authorizeReturnToService({
+        asset,
+        decision: params.decision,
+        verificationSummary: params.verificationSummary,
+        latestCalibration,
+        actor,
+      });
+
+      if (res.error || !res.updatedAsset || !res.audit) {
+        throw new Error(res.error || 'Return-to-Service authorization failed.');
+      }
+
+      if (firebaseUser && !isDemoMode) {
+        await updateClinicAssetSafetyTransactionInFirestore({
+          updatedAsset: res.updatedAsset,
+          audit: res.audit,
+        });
+      }
+      setClinicAssets((prev) =>
+        prev.map((a) => (a.id === res.updatedAsset!.id ? res.updatedAsset! : a))
+      );
+      setEquipmentComplianceAuditsRaw((prev) => [res.audit!, ...prev]);
+
+      notifyBiomedicalEvent({
+        type:
+          params.decision === 'Approve'
+            ? 'equipment_return_to_service_approved'
+            : 'equipment_out_of_service',
+        recordId: asset.id,
+        assetCode: asset.assetCode,
+        assetName: asset.name,
+        branchId: asset.branchId,
+        department: asset.department,
+        detail: `Return-to-Service ${params.decision}d: ${params.verificationSummary}`,
+      });
+
+      await logAction(
+        'AUTHORIZE_EQUIPMENT_RETURN_TO_SERVICE',
+        'Biomedical Equipment',
+        `Return-to-Service ${params.decision}d for ${asset.assetCode}.`,
+        actor.name,
+        { targetId: asset.id }
+      );
+
+      return res.updatedAsset;
+    };
+
+  const recordVendorServiceAction: DataContextType['recordVendorServiceAction'] = async (
+    params
+  ) => {
+    const actor = buildBiomedicalActor();
+    if (!actor) throw new Error('Authentication required.');
+    const vendor = serviceVendors.find((v) => v.id === params.vendorId);
+    if (!vendor) throw new Error('Authorized service vendor not found.');
+    const asset = clinicAssets.find((a) => a.id === params.assetId);
+    if (!asset) throw new Error('Equipment asset not found.');
+
+    const res = recordVendorServiceActivity({
+      vendor,
+      asset,
+      serviceType: params.serviceType,
+      visitDate: params.visitDate,
+      completedDate: params.completedDate,
+      technicianName: params.technicianName,
+      authorizationEvidenceRef: params.authorizationEvidenceRef,
+      documentVerificationStatus: params.documentVerificationStatus,
+      warrantyClaimReference: params.warrantyClaimReference,
+      repairCostPaise: params.repairCostPaise,
+      invoiceReference: params.invoiceReference,
+      linkedWorkOrderId: params.linkedWorkOrderId,
+      linkedCalibrationId: params.linkedCalibrationId,
+      serviceReportDocId: params.serviceReportDocId,
+      outcomeSummary: params.outcomeSummary,
+      onTimeCompleted: params.onTimeCompleted,
+      existingCount: equipmentVendorServicesRaw.length,
+      actor,
+    });
+
+    if (res.error || !res.record) {
+      throw new Error(res.error || 'Failed to log vendor service record.');
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      await saveEquipmentVendorService(res.record);
+    }
+    setEquipmentVendorServicesRaw((prev) => [res.record!, ...prev]);
+    await persistBiomedicalAuditSafe(res.audit);
+
+    await logAction(
+      'RECORD_EQUIPMENT_VENDOR_SERVICE',
+      'Biomedical Equipment',
+      `Recorded vendor service ${res.record.serviceCode} (${vendor.name}) for ${asset.assetCode}.`,
+      actor.name,
+      { targetId: res.record.id }
+    );
+
+    return res.record;
+  };
+
+  const registerPrivateEquipmentDocumentAction: DataContextType['registerPrivateEquipmentDocumentAction'] =
+    async (params) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const asset = clinicAssets.find((a) => a.id === params.assetId);
+      if (!asset) throw new Error('Equipment asset not found.');
+      const existing = params.existingId
+        ? equipmentDocumentsRaw.find((d) => d.id === params.existingId) || null
+        : null;
+
+      const res = registerPrivateEquipmentDocument({
+        existing,
+        asset,
+        documentType: params.documentType,
+        title: params.title,
+        storageKey: params.storageKey,
+        fileName: params.fileName,
+        mimeType: params.mimeType,
+        fileSizeBytes: params.fileSizeBytes,
+        linkedCalibrationId: params.linkedCalibrationId,
+        linkedWorkOrderId: params.linkedWorkOrderId,
+        linkedVendorServiceId: params.linkedVendorServiceId,
+        restrictedToRoles: params.restrictedToRoles,
+        changeNotes: params.changeNotes,
+        existingCount: equipmentDocumentsRaw.length,
+        actor,
+      });
+
+      if (res.error || !res.record) {
+        throw new Error(res.error || 'Failed to register private equipment document.');
+      }
+
+      if (firebaseUser && !isDemoMode) {
+        await saveEquipmentPrivateDocument(res.record);
+      }
+      setEquipmentDocumentsRaw((prev) =>
+        existing
+          ? prev.map((d) => (d.id === res.record!.id ? res.record! : d))
+          : [res.record!, ...prev]
+      );
+      await persistBiomedicalAuditSafe(res.audit);
+
+      await logAction(
+        'REGISTER_PRIVATE_EQUIPMENT_DOCUMENT',
+        'Biomedical Equipment',
+        `Registered private document ${res.record.documentCode} (${res.record.documentType}) for ${asset.assetCode}.`,
+        actor.name,
+        { targetId: res.record.id }
+      );
+
+      return res.record;
+    };
+
+  const logPrivateEquipmentDocumentAccessAction: DataContextType['logPrivateEquipmentDocumentAccessAction'] =
+    async (params) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const docRecord = equipmentDocumentsRaw.find((d) => d.id === params.documentId);
+      if (!docRecord) throw new Error('Private equipment document not found.');
+
+      const res = buildDocumentAccessAudit({
+        docRecord,
+        accessType: params.accessType,
+        actor,
+      });
+
+      if (res.error || !res.audit) {
+        await logAccessDenied('Biomedical Equipment', res.error || 'Document access denied');
+        throw new Error(res.error || 'Document access denied.');
+      }
+
+      await persistBiomedicalAuditSafe(res.audit);
+      return res.audit;
+    };
+
+  const exportBiomedicalZeroPiiCsvReport: DataContextType['exportBiomedicalZeroPiiCsvReport'] =
+    async (branchFilter) => {
+      const actor = buildBiomedicalActor();
+      if (!actor) throw new Error('Authentication required.');
+      const summary = computeBiomedicalComplianceDashboard({
+        assets: clinicAssets,
+        calibrations: equipmentCalibrationsRaw,
+        preventivePlans: equipmentPreventivePlansRaw,
+        workOrders,
+        vendorServices: equipmentVendorServicesRaw,
+        actor,
+        branchScope: branchFilter || activeBranchId || 'ALL',
+      });
+      if (!summary) {
+        throw new Error('Unauthorized: You do not have permission to export biomedical compliance summaries.');
+      }
+      const csv = exportBiomedicalComplianceZeroPiiCsv(summary);
+      if (actor.role !== 'Accountant') {
+        await persistBiomedicalAuditSafe({
+          id: `baud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: new Date().toISOString(),
+          entityType: 'biomedical_export',
+          entityId: 'biomedical_compliance_csv',
+          referenceCode: 'BIO-EXPORT',
+          branchId: branchFilter && branchFilter !== 'ALL' && branchFilter !== 'all' ? branchFilter : DEFAULT_BRANCH_ID,
+          action: 'Exported Zero-PII Biomedical Compliance CSV',
+          actorUid: actor.uid,
+          actorName: actor.name,
+          actorRole: actor.role,
+          summary: `Exported privacy-filtered Zero-PII biomedical compliance CSV (branchScope=${summary.branchScope}).`,
+        });
+      }
+      await logAction(
+        'EXPORT_BIOMEDICAL_COMPLIANCE_CSV',
+        'Biomedical Equipment',
+        `Exported Zero-PII biomedical compliance CSV (branchScope=${summary.branchScope}, costOnly=${summary.accountantCostOnlyMode}).`,
+        actor.name,
+        { targetId: 'biomedical-compliance-csv' }
+      );
+      return csv;
+    };
+
   return (
     <DataContext.Provider
       value={{
@@ -59458,6 +62980,73 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         reconcileInsuranceSettlement,
         getInsuranceAnalyticsSummary,
         exportInsuranceClaimsZeroPiiCsv,
+        transportProviders,
+        transportRequests,
+        medicalTransfers,
+        transportAudits,
+        transportAnalytics,
+        createTransportProvider,
+        updateTransportProviderStatus,
+        createTransportRequest,
+        transitionTransportRequest,
+        assignTransportProvider,
+        rescheduleTransportRequestAction,
+        confirmEmergencyTransportEscalationAction,
+        acknowledgeTransportHandover,
+        finalizeTransportChargeAction,
+        linkTransportChargeToInvoice,
+        initiateMedicalTransfer,
+        verifyTransferConsentAction,
+        attachTransferDocumentAction,
+        transitionMedicalTransferAction,
+        exportTransportZeroPiiCsvReport,
+        surveyTemplates,
+        availablePatientSurveys,
+        surveyResponses,
+        feedbackFollowUps,
+        governedLoyaltyConfig,
+        patientPortalLoyaltySummary,
+        patientPortalLoyaltyLedger,
+        outreachProgrammes,
+        outreachRegistrations,
+        engagementAudits,
+        satisfactionOutreachAnalytics,
+        saveSurveyTemplateAction,
+        transitionSurveyTemplateStatusAction,
+        submitPatientSurveyResponseAction,
+        createFeedbackFollowUpAction,
+        updateFeedbackFollowUpAction,
+        escalateFeedbackFollowUpToComplaintAction,
+        acknowledgeFeedbackFollowUpAction,
+        updateGovernedLoyaltyPolicyAction,
+        awardGovernedLoyaltyPointsAction,
+        adjustGovernedLoyaltyPointsAction,
+        saveOutreachProgrammeAction,
+        transitionOutreachProgrammeStatusAction,
+        registerPatientForOutreachAction,
+        updateOutreachRegistrationStatusAction,
+        submitOutreachPostEventFeedbackAction,
+        exportSatisfactionOutreachZeroPiiCsvReport,
+        biomedicalAssets,
+        equipmentCalibrations,
+        equipmentPreventivePlans,
+        equipmentVendorServices,
+        equipmentDocuments,
+        equipmentComplianceAudits,
+        biomedicalDashboardSummary,
+        getDepartmentEquipmentWarningsForBranch,
+        updateMedicalEquipmentProfileAction,
+        recordEquipmentCalibrationAction,
+        verifyEquipmentCalibrationAction,
+        savePreventivePlanAction,
+        generateWorkOrderFromPreventivePlanAction,
+        completePreventivePlanCycleAction,
+        transitionEquipmentSafetyStatusAction,
+        authorizeReturnToServiceAction,
+        recordVendorServiceAction,
+        registerPrivateEquipmentDocumentAction,
+        logPrivateEquipmentDocumentAccessAction,
+        exportBiomedicalZeroPiiCsvReport,
       }}
     >
       {children}

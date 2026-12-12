@@ -20,9 +20,20 @@ import {
   UserCheck,
   Lock,
   RefreshCw,
+  Activity,
+  CalendarClock,
+  FileLock2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  BiomedicalDashboardPanel,
+  MedicalEquipmentRegistryPanel,
+  CalibrationManagementPanel,
+  PreventiveMaintenancePanel,
+  VendorServiceDocumentsPanel,
+} from '../components/biomedical/BiomedicalCompliancePanels';
 import {
   ClinicAssetRecord,
   MaintenanceRequestCategory,
@@ -46,7 +57,17 @@ import {
   isWorkOrderOverdue,
 } from '../lib/maintenanceWorkOrders';
 
-type MaintenanceTab = 'dashboard' | 'requests' | 'workOrders' | 'assets' | 'vendors';
+type MaintenanceTab =
+  | 'dashboard'
+  | 'requests'
+  | 'workOrders'
+  | 'assets'
+  | 'vendors'
+  | 'bioDashboard'
+  | 'bioRegistry'
+  | 'bioCalibration'
+  | 'bioPreventive'
+  | 'bioVendorDocs';
 
 const REQUEST_CATEGORIES: MaintenanceRequestCategory[] = [
   'Medical Equipment',
@@ -164,6 +185,7 @@ function isAssetClinicallyAvailable(asset: ClinicAssetRecord): { safe: boolean; 
 
 export const MaintenancePage: React.FC = () => {
   const { currentUser } = useAuth();
+  const { t } = useLanguage();
   const {
     branches,
     activeBranchId,
@@ -174,6 +196,10 @@ export const MaintenancePage: React.FC = () => {
     maintenanceRequests,
     workOrders,
     serviceVendors,
+    biomedicalAssets,
+    equipmentCalibrations,
+    equipmentPreventivePlans,
+    equipmentDocuments,
     submitMaintenanceRequest,
     transitionMaintenanceRequest,
     approveClinicMaintenanceRequest,
@@ -725,6 +751,39 @@ export const MaintenancePage: React.FC = () => {
 
   const tabs: { id: MaintenanceTab; label: string; icon: React.ElementType; count?: number }[] = [
     { id: 'dashboard', label: 'Dashboard & Reports', icon: ClipboardList },
+    {
+      id: 'bioDashboard',
+      label: t.biomedicalEquipment.dashboardTab,
+      icon: ShieldCheck,
+    },
+    ...(role !== 'Accountant'
+      ? [
+          {
+            id: 'bioRegistry' as MaintenanceTab,
+            label: t.biomedicalEquipment.registryTab,
+            icon: ShieldAlert,
+            count: biomedicalAssets.length,
+          },
+          {
+            id: 'bioCalibration' as MaintenanceTab,
+            label: t.biomedicalEquipment.calibrationTab,
+            icon: Activity,
+            count: equipmentCalibrations.length,
+          },
+          {
+            id: 'bioPreventive' as MaintenanceTab,
+            label: t.biomedicalEquipment.preventiveTab,
+            icon: CalendarClock,
+            count: equipmentPreventivePlans.length,
+          },
+        ]
+      : []),
+    {
+      id: 'bioVendorDocs',
+      label: t.biomedicalEquipment.vendorDocsTab,
+      icon: FileLock2,
+      count: equipmentDocuments.length,
+    },
     {
       id: 'requests',
       label: 'Maintenance Requests',
@@ -1801,6 +1860,33 @@ export const MaintenancePage: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {/* PHASE 94: BIOMEDICAL EQUIPMENT COMPLIANCE & CALIBRATION TABS */}
+      {activeTab === 'bioDashboard' && (
+        <BiomedicalDashboardPanel
+          onFeedback={(msg, isErr) => (isErr ? showError(new Error(msg)) : showSuccess(msg))}
+        />
+      )}
+      {activeTab === 'bioRegistry' && (
+        <MedicalEquipmentRegistryPanel
+          onFeedback={(msg, isErr) => (isErr ? showError(new Error(msg)) : showSuccess(msg))}
+        />
+      )}
+      {activeTab === 'bioCalibration' && (
+        <CalibrationManagementPanel
+          onFeedback={(msg, isErr) => (isErr ? showError(new Error(msg)) : showSuccess(msg))}
+        />
+      )}
+      {activeTab === 'bioPreventive' && (
+        <PreventiveMaintenancePanel
+          onFeedback={(msg, isErr) => (isErr ? showError(new Error(msg)) : showSuccess(msg))}
+        />
+      )}
+      {activeTab === 'bioVendorDocs' && (
+        <VendorServiceDocumentsPanel
+          onFeedback={(msg, isErr) => (isErr ? showError(new Error(msg)) : showSuccess(msg))}
+        />
       )}
 
       {/* MODAL: NEW MAINTENANCE REQUEST */}

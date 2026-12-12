@@ -1348,13 +1348,13 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                         Template Structured Sections ({activeConsultation.templateName || 'Template'})
                       </span>
                       {Object.entries(activeConsultation.structuredSections)
-                        .filter(([, val]) => val && val.trim())
+                        .filter(([, val]) => val && typeof val === 'string' && val.trim())
                         .map(([key, val]) => (
                           <div key={key} className="text-slate-700 dark:text-slate-300">
                             <span className="font-semibold capitalize">
                               {key.replace(/_/g, ' ')}:
                             </span>{' '}
-                            {val}
+                            {String(val)}
                           </div>
                         ))}
                     </div>

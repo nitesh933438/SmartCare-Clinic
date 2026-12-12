@@ -405,6 +405,8 @@ export const ClinicalSafetyPage: React.FC = () => {
         return 'text-amber-700 dark:text-amber-400';
       case 'Low':
         return 'text-emerald-700 dark:text-emerald-400';
+      default:
+        return 'text-slate-600 dark:text-slate-300';
     }
   };
 

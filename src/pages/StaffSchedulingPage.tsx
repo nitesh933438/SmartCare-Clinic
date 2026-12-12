@@ -1326,7 +1326,7 @@ export const StaffSchedulingPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
-                    {Object.entries(analyticsSummary.branchBreakdown).map(([br, stats]) => (
+                    {(Object.entries(analyticsSummary.branchBreakdown) as [string, any][]).map(([br, stats]) => (
                       <tr key={br}>
                         <td className="py-2 font-medium text-slate-900 dark:text-white">
                           {branchNameById(br)}

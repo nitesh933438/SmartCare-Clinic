@@ -432,6 +432,9 @@ export function evaluateCareContinuityOnConsentWithdrawal(purpose: ConsentPurpos
     telemedicine_participation: 'Optional telemedicine video visits disabled',
     external_record_sharing: 'Optional external specialist sharing disabled',
     medical_document_sharing: 'Optional digital certificate/document portal sharing disabled',
+    community_outreach_events: 'Optional community health outreach event notices disabled',
+    promotional_outreach: 'Optional non-clinical clinic outreach announcements disabled',
+    satisfaction_survey_invitations: 'Optional patient satisfaction survey invitations disabled',
   };
   return {
     blocksEmergencyCare: false,

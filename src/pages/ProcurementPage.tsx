@@ -82,6 +82,8 @@ const statusBadgeClass = (status: ProcurementRequestStatus): string => {
       return 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300';
     case 'Cancelled':
       return 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400';
+    default:
+      return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
   }
 };
 
@@ -94,6 +96,7 @@ const priorityBadgeClass = (priority: ProcurementPriority): string => {
     case 'Normal':
       return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
     case 'Low':
+    default:
       return 'bg-slate-50 text-slate-500 dark:bg-slate-800/60 dark:text-slate-400';
   }
 };

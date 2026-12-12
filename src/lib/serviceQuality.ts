@@ -503,7 +503,7 @@ export function buildPatientFeedbackRecord(params: {
       : cleanedAspects.overall_experience ??
         (Object.values(cleanedAspects).length > 0
           ? Math.round(
-              Object.values(cleanedAspects).reduce((sum, v) => sum + (v || 0), 0) /
+              (Object.values(cleanedAspects) as (number | undefined)[]).reduce((sum: number, v) => sum + (v || 0), 0) /
                 Object.values(cleanedAspects).length
             )
           : NaN);

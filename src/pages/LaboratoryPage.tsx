@@ -36,6 +36,7 @@ import {
 import { canStaffAccessBranch, DEFAULT_BRANCH_ID } from '../lib/branchIsolation';
 import { DiagnosticReportPrintModal } from '../components/laboratory/DiagnosticReportPrintModal';
 import { PatientSafetyAlertBanner } from '../components/safety/PatientSafetyAlertBanner';
+import { EquipmentSafetyWarningBanner } from '../components/biomedical/BiomedicalCompliancePanels';
 import {
   FlaskConical,
   Search,
@@ -559,6 +560,12 @@ export const LaboratoryPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Phase 94: Laboratory Medical Equipment Calibration & Safety Warnings */}
+      <EquipmentSafetyWarningBanner
+        departmentKeywords={['lab', 'hematol', 'biochem', 'centrifuge', 'diagnostic']}
+        departmentLabel="Laboratory"
+      />
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">

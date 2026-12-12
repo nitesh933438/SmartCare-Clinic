@@ -97,6 +97,8 @@ function getSeverityBadge(severity: EmergencyIncidentSeverity): string {
       return 'bg-sky-600 text-white';
     case 'Low':
       return 'bg-slate-500 text-white';
+    default:
+      return 'bg-slate-500 text-white';
   }
 }
 
@@ -112,6 +114,8 @@ function getIncidentStatusBadge(status: EmergencyIncidentRecord['status']): stri
       return 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300';
     case 'Closed':
       return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
+    default:
+      return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300';
   }
 }
 
@@ -166,6 +170,8 @@ function getActionStatusBadge(status: SafetyCorrectiveActionRecord['status']): s
       return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
     case 'Verified':
       return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
+    default:
+      return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
   }
 }
 

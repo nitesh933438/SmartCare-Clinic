@@ -243,6 +243,9 @@ const TransportCoordinationPage = lazy(() =>
     default: m.TransportCoordinationPage,
   }))
 );
+const EmergencyCartsPage = lazy(() =>
+  import('./pages/EmergencyCartsPage').then((m) => ({ default: m.EmergencyCartsPage }))
+);
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -595,6 +598,8 @@ const ClinicPortal: React.FC = () => {
         return <InsuranceClaimsPage />;
       case 'patientTransport':
         return <TransportCoordinationPage />;
+      case 'emergencyCarts':
+        return <EmergencyCartsPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:

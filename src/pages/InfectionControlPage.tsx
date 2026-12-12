@@ -125,6 +125,7 @@ function getHandHygieneBadge(outcome: HandHygieneOutcome): string {
     case 'Non-Compliant':
       return 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300';
     case 'Not Observed':
+    default:
       return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
   }
 }
@@ -160,8 +161,9 @@ function getCleaningTaskBadge(task: CleaningTaskRecord, todayStr: string): { lab
       };
     case 'Missed':
     case 'Incomplete':
+    default:
       return {
-        label: task.status,
+        label: task.status || 'Due',
         cls: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300',
       };
   }
@@ -176,6 +178,7 @@ function getSeverityBadge(severity: IpcIncidentSeverity): string {
     case 'Medium':
       return 'bg-sky-600 text-white';
     case 'Low':
+    default:
       return 'bg-slate-500 text-white';
   }
 }
@@ -191,6 +194,7 @@ function getIncidentStatusBadge(status: InfectionControlIncidentRecord['status']
     case 'Resolved':
       return 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300';
     case 'Closed':
+    default:
       return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
   }
 }
@@ -206,6 +210,7 @@ function getAuditBadge(status: InfectionControlAuditRecord['status']): string {
     case 'Verified':
       return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
     case 'Cancelled':
+    default:
       return 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
   }
 }
@@ -219,6 +224,7 @@ function getActionBadge(status: IpcCorrectiveActionRecord['status']): string {
     case 'Completed':
       return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
     case 'Verified':
+    default:
       return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
   }
 }

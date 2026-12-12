@@ -348,14 +348,39 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'claim_rejected', label: 'Insurance Claim Rejected', category: 'insurance_claims' },
   { type: 'claim_settled', label: 'Insurance Settlement Reconciled', category: 'insurance_claims' },
   { type: 'claim_appealed', label: 'Insurance Claim Appeal / Resubmission Logged', category: 'insurance_claims' },
+  { type: 'transport_requested', label: 'Patient Transport Requested', category: 'patient_transport' },
+  { type: 'transport_approved', label: 'Patient Transport Approved', category: 'patient_transport' },
+  { type: 'transport_assigned', label: 'Transport Vehicle Assigned', category: 'patient_transport' },
+  { type: 'transport_rescheduled', label: 'Transport Schedule Updated', category: 'patient_transport' },
+  { type: 'transport_cancelled', label: 'Transport Request Cancelled', category: 'patient_transport' },
+  { type: 'transport_arrived', label: 'Transport Arrived', category: 'patient_transport' },
+  { type: 'transport_handover_completed', label: 'Transport Handover Completed', category: 'patient_transport' },
+  { type: 'transport_emergency_escalated', label: 'Emergency Transport Escalation Confirmed', category: 'patient_transport' },
+  { type: 'transfer_authorized', label: 'Inter-Facility Transfer Authorized', category: 'patient_transport' },
+  { type: 'transfer_acknowledged', label: 'Receiving Facility Handover Acknowledged', category: 'patient_transport' },
+  { type: 'survey_published', label: 'Patient Satisfaction Survey Published', category: 'community_outreach' },
+  { type: 'survey_response_received', label: 'Patient Survey Response Received', category: 'service_quality' },
+  { type: 'feedback_followup_assigned', label: 'Experience Follow-Up Assigned', category: 'service_quality' },
+  { type: 'feedback_escalated_to_complaint', label: 'Feedback Escalated to Complaint', category: 'service_quality' },
+  { type: 'loyalty_points_awarded', label: 'Non-Cash Loyalty Points Updated', category: 'community_outreach' },
+  { type: 'loyalty_policy_updated', label: 'Loyalty Programme Policy Updated', category: 'community_outreach' },
+  { type: 'outreach_event_published', label: 'Community Outreach Event Published', category: 'community_outreach' },
+  { type: 'outreach_registration_confirmed', label: 'Community Outreach Registration Confirmed', category: 'community_outreach' },
+  { type: 'equipment_calibration_due', label: 'Medical Equipment Calibration Due / Overdue', category: 'biomedical_equipment' },
+  { type: 'equipment_calibration_failed', label: 'Medical Equipment Calibration Failed', category: 'biomedical_equipment' },
+  { type: 'equipment_maintenance_overdue', label: 'Preventive Maintenance Overdue', category: 'biomedical_equipment' },
+  { type: 'equipment_out_of_service', label: 'Equipment Marked Out of Service', category: 'biomedical_equipment' },
+  { type: 'equipment_return_to_service_pending', label: 'Return-to-Service Approval Requested', category: 'biomedical_equipment' },
+  { type: 'equipment_return_to_service_approved', label: 'Equipment Returned to Service', category: 'biomedical_equipment' },
+  { type: 'equipment_safety_warning', label: 'Clinical Equipment Safety Warning', category: 'biomedical_equipment' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance'],
-  Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance', 'staff_wellness', 'financial_assistance', 'insurance_claims'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'biomedical_equipment'],
+  Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance', 'staff_wellness', 'financial_assistance', 'insurance_claims', 'patient_transport'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [
@@ -434,6 +459,9 @@ export function getAuthorizedRolesForNotification(
     patient_education: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
     financial_assistance: ['Admin', 'Accountant'],
     insurance_claims: ['Admin', 'Accountant', 'Receptionist'],
+    patient_transport: ['Admin', 'Doctor', 'Receptionist'],
+    community_outreach: ['Admin', 'Doctor', 'Receptionist'],
+    biomedical_equipment: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -1865,6 +1893,88 @@ export function createServiceQualityNotification(params: {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Phase 94: Medical Equipment Calibration, Biomedical Maintenance & Safety
+// Privacy-safe & role-scoped: excludes Accountant from clinical/safety alerts.
+// ---------------------------------------------------------------------------
+
+export type BiomedicalNotificationType = Extract<
+  NotificationType,
+  | 'equipment_calibration_due'
+  | 'equipment_calibration_failed'
+  | 'equipment_maintenance_overdue'
+  | 'equipment_out_of_service'
+  | 'equipment_return_to_service_pending'
+  | 'equipment_return_to_service_approved'
+  | 'equipment_safety_warning'
+>;
+
+export function createBiomedicalNotification(params: {
+  type: BiomedicalNotificationType;
+  recordId: string;
+  assetCode: string;
+  assetName: string;
+  branchId?: string;
+  department?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  detail?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const scopeText = [params.branchId, params.department].filter(Boolean).join(' / ');
+  const safeDetail = params.detail ? ` — ${sanitizeNotificationText(params.detail, 110)}` : '';
+  const deviceLabel = `${sanitizeNotificationText(params.assetName, 60)} (${params.assetCode})`;
+
+  const titles: Record<BiomedicalNotificationType, string> = {
+    equipment_calibration_due: `Calibration Due: ${params.assetCode}`,
+    equipment_calibration_failed: `Calibration Failed — Out of Service: ${params.assetCode}`,
+    equipment_maintenance_overdue: `Preventive Maintenance Overdue: ${params.assetCode}`,
+    equipment_out_of_service: `Equipment Out of Service: ${params.assetCode}`,
+    equipment_return_to_service_pending: `Return-to-Service Review Needed: ${params.assetCode}`,
+    equipment_return_to_service_approved: `Equipment Returned to Service: ${params.assetCode}`,
+    equipment_safety_warning: `Equipment Safety Warning: ${params.assetCode}`,
+  };
+
+  const messages: Record<BiomedicalNotificationType, string> = {
+    equipment_calibration_due: `${deviceLabel} [${scopeText}] has calibration due or overdue. Manual human review required${safeDetail}.`,
+    equipment_calibration_failed: `${deviceLabel} [${scopeText}] failed calibration and is flagged Out of Service. Human review & work order escalation required${safeDetail}.`,
+    equipment_maintenance_overdue: `${deviceLabel} [${scopeText}] has an overdue preventive maintenance schedule${safeDetail}.`,
+    equipment_out_of_service: `${deviceLabel} [${scopeText}] is marked Out of Service. Do not assign to new procedures; existing patient orders require human review${safeDetail}.`,
+    equipment_return_to_service_pending: `${deviceLabel} [${scopeText}] awaits Admin or Safety Officer Return-to-Service verification${safeDetail}.`,
+    equipment_return_to_service_approved: `${deviceLabel} [${scopeText}] has been verified and authorized to return to clinical service${safeDetail}.`,
+    equipment_safety_warning: `Safety notice for ${deviceLabel} [${scopeText}]${safeDetail}.`,
+  };
+
+  const resolvedRoles = params.recipientUid
+    ? []
+    : (params.recipientRoles ?? (['Admin', 'Doctor', 'Pharmacist'] as StaffRole[])).filter(
+        (r) => r !== 'Accountant'
+      );
+
+  const highPriority =
+    params.type === 'equipment_calibration_failed' ||
+    params.type === 'equipment_out_of_service' ||
+    params.type === 'equipment_safety_warning';
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'biomedical_equipment',
+    relatedRecordId: params.recordId,
+    actionModule: 'maintenance',
+    createdByUid: params.createdByUid,
+    priority: highPriority ? 'high' : 'normal',
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+
 export function createClinicalGovernanceNotification(params: {
   type:
     | 'policy_review_request'
@@ -2462,6 +2572,187 @@ export function createInsuranceNotification(params: {
       `${params.type}__${params.recordId}__${params.recipientUid || params.recipientPatientId || 'roles'}`,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Phase 92: Patient Transport, Ambulance & Medical Transfer Notifications
+// Privacy-safe: omits clinical diagnoses, handling notes, and phone numbers.
+// Explicitly in-app only (no SMS, WhatsApp, or live GPS claimed).
+// ---------------------------------------------------------------------------
+
+export type TransportNotificationType = Extract<
+  NotificationType,
+  | 'transport_requested'
+  | 'transport_approved'
+  | 'transport_assigned'
+  | 'transport_rescheduled'
+  | 'transport_cancelled'
+  | 'transport_arrived'
+  | 'transport_handover_completed'
+  | 'transport_emergency_escalated'
+  | 'transfer_authorized'
+  | 'transfer_acknowledged'
+>;
+
+export function createTransportNotification(params: {
+  type: TransportNotificationType;
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  scheduledSlot?: string;
+  recipientUid?: string;
+  recipientPatientId?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId ? ` [${params.branchId}]` : '';
+  const safeSlot = params.scheduledSlot
+    ? ` (${sanitizeNotificationText(params.scheduledSlot, 32)})`
+    : '';
+
+  const titles: Record<TransportNotificationType, string> = {
+    transport_requested: `Transport Requested: ${params.referenceCode}`,
+    transport_approved: `Transport Approved: ${params.referenceCode}`,
+    transport_assigned: `Transport Vehicle Assigned: ${params.referenceCode}`,
+    transport_rescheduled: `Transport Schedule Updated: ${params.referenceCode}`,
+    transport_cancelled: `Transport Cancelled: ${params.referenceCode}`,
+    transport_arrived: `Transport Arrived: ${params.referenceCode}`,
+    transport_handover_completed: `Transport Handover Completed: ${params.referenceCode}`,
+    transport_emergency_escalated: `Emergency Transport Escalation: ${params.referenceCode}`,
+    transfer_authorized: `Medical Transfer Authorized: ${params.referenceCode}`,
+    transfer_acknowledged: `Transfer Handover Acknowledged: ${params.referenceCode}`,
+  };
+
+  const messages: Record<TransportNotificationType, string> = {
+    transport_requested: `Transport request ${params.referenceCode}${branchText}${safeSlot} has been created and awaits review.`,
+    transport_approved: `Transport request ${params.referenceCode}${branchText}${safeSlot} has been approved for manual vehicle assignment.`,
+    transport_assigned: `A clinic-coordinated transport vehicle has been manually assigned for ${params.referenceCode}${safeSlot}. Check portal/desk for pickup details (in-app update only).`,
+    transport_rescheduled: `Scheduled pickup time for transport ${params.referenceCode}${safeSlot} has been updated. Please confirm availability in-app.`,
+    transport_cancelled: `Transport request ${params.referenceCode}${branchText} has been cancelled. Contact the clinic desk if rebooking is needed.`,
+    transport_arrived: `Transport ${params.referenceCode}${branchText} has arrived at the destination; handover confirmation is pending.`,
+    transport_handover_completed: `Transport ${params.referenceCode}${branchText} arrival and handover confirmation have been completed.`,
+    transport_emergency_escalated: `Human-confirmed emergency transport escalation logged for ${params.referenceCode}${branchText}. Follow clinic emergency protocol and local emergency services immediately.`,
+    transfer_authorized: `Inter-facility medical transfer ${params.referenceCode}${branchText} has received clinical doctor authorization.`,
+    transfer_acknowledged: `Receiving facility handover acknowledgement recorded for transfer ${params.referenceCode}${branchText}.`,
+  };
+
+  const resolvedRoles =
+    params.recipientUid || params.recipientPatientId
+      ? []
+      : (params.recipientRoles ?? (['Admin', 'Doctor', 'Receptionist'] as StaffRole[])).filter(
+          (r) => r !== 'Pharmacist'
+        );
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientPatientId: params.recipientPatientId,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'patient_transport',
+    relatedRecordId: params.recordId,
+    actionModule: 'patientTransport',
+    createdByUid: params.createdByUid,
+    priority:
+      params.type === 'transport_emergency_escalated' ||
+      params.type === 'transport_cancelled' ||
+      params.type === 'transport_rescheduled'
+        ? 'high'
+        : 'normal',
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || params.recipientPatientId || 'roles'}`,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 93: Patient Satisfaction, Loyalty Governance & Community Outreach
+// Privacy-safe & consent-aware: omits PHI/comments, excludes Accountant.
+// ---------------------------------------------------------------------------
+
+export type EngagementNotificationType = Extract<
+  NotificationType,
+  | 'survey_published'
+  | 'survey_response_received'
+  | 'feedback_followup_assigned'
+  | 'feedback_escalated_to_complaint'
+  | 'loyalty_points_awarded'
+  | 'loyalty_policy_updated'
+  | 'outreach_event_published'
+  | 'outreach_registration_confirmed'
+>;
+
+export function createEngagementNotification(params: {
+  type: EngagementNotificationType;
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  recipientUid?: string;
+  recipientPatientId?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  detail?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'ALL' ? ` [${params.branchId}]` : '';
+  const safeDetail = params.detail ? ` — ${sanitizeNotificationText(params.detail, 90)}` : '';
+
+  const titles: Record<EngagementNotificationType, string> = {
+    survey_published: `New Clinic Survey Available: ${params.referenceCode}`,
+    survey_response_received: `Survey Response Logged: ${params.referenceCode}`,
+    feedback_followup_assigned: `Experience Follow-Up Assigned: ${params.referenceCode}`,
+    feedback_escalated_to_complaint: `Feedback Escalated to Complaint: ${params.referenceCode}`,
+    loyalty_points_awarded: `Loyalty Points Updated: ${params.referenceCode}`,
+    loyalty_policy_updated: `Loyalty Programme Policy Updated`,
+    outreach_event_published: `Community Health Event Open: ${params.referenceCode}`,
+    outreach_registration_confirmed: `Outreach Registration Confirmed: ${params.referenceCode}`,
+  };
+
+  const messages: Record<EngagementNotificationType, string> = {
+    survey_published: `A voluntary clinic experience survey (${params.referenceCode}${branchText}) is open in the Patient Portal${safeDetail}.`,
+    survey_response_received: `A patient satisfaction survey response (${params.referenceCode}${branchText}) has been recorded for service quality review.`,
+    feedback_followup_assigned: `Service recovery follow-up ${params.referenceCode}${branchText} has been assigned for authorized review${safeDetail}.`,
+    feedback_escalated_to_complaint: `Experience follow-up ${params.referenceCode}${branchText} was escalated to the Patient Complaints register${safeDetail}.`,
+    loyalty_points_awarded: `Non-cash, non-transferable loyalty points update recorded (${params.referenceCode})${safeDetail}.`,
+    loyalty_policy_updated: `Clinic non-cash loyalty programme governance policy has been updated${safeDetail}.`,
+    outreach_event_published: `A voluntary community health outreach event (${params.referenceCode}${branchText}) is open for consent-based registration${safeDetail}.`,
+    outreach_registration_confirmed: `Consent-based registration ${params.referenceCode}${branchText} has been confirmed in-app${safeDetail}.`,
+  };
+
+  const category: NotificationCategory =
+    params.type === 'survey_response_received' ||
+    params.type === 'feedback_followup_assigned' ||
+    params.type === 'feedback_escalated_to_complaint'
+      ? 'service_quality'
+      : 'community_outreach';
+
+  const resolvedRoles =
+    params.recipientUid || params.recipientPatientId
+      ? []
+      : (params.recipientRoles ?? (['Admin', 'Doctor', 'Receptionist'] as StaffRole[])).filter(
+          (r) => r !== 'Accountant'
+        );
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientPatientId: params.recipientPatientId,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category,
+    relatedRecordId: params.recordId,
+    actionModule: category === 'service_quality' ? 'serviceQuality' : 'crmEngagement',
+    createdByUid: params.createdByUid,
+    priority: params.type === 'feedback_escalated_to_complaint' ? 'high' : 'normal',
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || params.recipientPatientId || 'roles'}`,
+  });
+}
+
+
 
 
 

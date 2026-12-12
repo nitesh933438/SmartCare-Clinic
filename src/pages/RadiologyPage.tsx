@@ -25,6 +25,7 @@ import { resolveRecordBranchId, DEFAULT_BRANCH_ID } from '../lib/branchIsolation
 import { formatBytesCompact, validateDocumentUploadCandidate } from '../lib/patientDocuments';
 import { ImagingReportPrintModal } from '../components/radiology/ImagingReportPrintModal';
 import { PatientSafetyAlertBanner } from '../components/safety/PatientSafetyAlertBanner';
+import { EquipmentSafetyWarningBanner } from '../components/biomedical/BiomedicalCompliancePanels';
 import {
   Scan,
   Calendar,
@@ -445,6 +446,12 @@ export const RadiologyPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Phase 94: Radiology & Imaging Equipment Calibration & Safety Warnings */}
+      <EquipmentSafetyWarningBanner
+        departmentKeywords={['radiol', 'ultrasound', 'x-ray', 'imaging', 'ct', 'mri']}
+        departmentLabel="Radiology & Imaging"
+      />
 
       {/* Honest Hardware / DICOM Limitations Banner */}
       <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300">
