@@ -37,6 +37,7 @@ import {
 } from '../lib/financialOperations';
 import { formatPaiseINR, fromPaise, toPaise } from '../lib/financeMath';
 import { canStaffAccessBranch } from '../lib/branchIsolation';
+import { INSURANCE_ACCOUNTING_SEPARATION_NOTICE } from '../lib/insuranceClaims';
 
 type FinOpsTab =
   | 'cash'
@@ -63,6 +64,8 @@ export const FinancialOperationsPage: React.FC = () => {
     paymentReconciliations,
     receivableFollowUps,
     financialAdjustments,
+    insuranceClaims,
+    insuranceSettlements,
     canPerform,
     openCashSession,
     depositCashSession,
@@ -284,6 +287,59 @@ export const FinancialOperationsPage: React.FC = () => {
       }),
     [financialAdjustments, effectiveBranch, startDate, endDate]
   );
+
+  const canViewInsuranceOps = isAccountantOrAdmin && canPerform('insuranceClaims', 'view');
+
+  const filteredInsuranceSettlements = useMemo(
+    () =>
+      canViewInsuranceOps
+        ? insuranceSettlements.filter((s) => {
+            if (effectiveBranch !== 'ALL' && s.branchId !== effectiveBranch) return false;
+            if (startDate && s.settlementDate < startDate) return false;
+            if (endDate && s.settlementDate > endDate) return false;
+            return true;
+          })
+        : [],
+    [canViewInsuranceOps, insuranceSettlements, effectiveBranch, startDate, endDate]
+  );
+
+  const insuranceReconciliationTotals = useMemo(() => {
+    if (!canViewInsuranceOps) {
+      return {
+        approvedAdmissiblePaise: 0,
+        reconciledRemittancePaise: 0,
+        pendingReceivablePaise: 0,
+        openReceivableClaimsCount: 0,
+      };
+    }
+    const scopedClaims = insuranceClaims.filter((c) => {
+      if (effectiveBranch !== 'ALL' && c.branchId !== effectiveBranch) return false;
+      const refDate = (c.submittedDate || c.createdAt).slice(0, 10);
+      if (startDate && refDate < startDate) return false;
+      if (endDate && refDate > endDate) return false;
+      return true;
+    });
+    const approvedAdmissiblePaise = scopedClaims.reduce((sum, c) => sum + c.approvedAmountPaise, 0);
+    const reconciledRemittancePaise = filteredInsuranceSettlements.reduce(
+      (sum, s) => sum + s.settlementAmountPaise,
+      0
+    );
+    const pendingClaims = scopedClaims.filter(
+      (c) =>
+        (c.status === 'Approved' || c.status === 'Partially Approved') &&
+        c.approvedAmountPaise > c.settledAmountPaise
+    );
+    const pendingReceivablePaise = pendingClaims.reduce(
+      (sum, c) => sum + Math.max(0, c.approvedAmountPaise - c.settledAmountPaise),
+      0
+    );
+    return {
+      approvedAdmissiblePaise,
+      reconciledRemittancePaise,
+      pendingReceivablePaise,
+      openReceivableClaimsCount: pendingClaims.length,
+    };
+  }, [canViewInsuranceOps, insuranceClaims, filteredInsuranceSettlements, effectiveBranch, startDate, endDate]);
 
   const liveMethodPreview = useMemo(() => {
     const branchToCheck =
@@ -1088,6 +1144,88 @@ export const FinancialOperationsPage: React.FC = () => {
               </div>
             ))}
           </div>
+
+          {canViewInsuranceOps && (
+            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-teal-600" />
+                    <span>Insurer &amp; TPA Settlement Reconciliation (Separated Ledger)</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {INSURANCE_ACCOUNTING_SEPARATION_NOTICE}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <span className="text-slate-500 block">Insurer Approved Admissible</span>
+                  <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white text-sm">
+                    {formatPaiseINR(insuranceReconciliationTotals.approvedAdmissiblePaise)}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <span className="text-slate-500 block">Reconciled Bank Remittances</span>
+                  <span className="font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400 text-sm">
+                    {formatPaiseINR(insuranceReconciliationTotals.reconciledRemittancePaise)}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <span className="text-slate-500 block">
+                    Pending Insurer Receivable ({insuranceReconciliationTotals.openReceivableClaimsCount} claims)
+                  </span>
+                  <span className="font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400 text-sm">
+                    {formatPaiseINR(insuranceReconciliationTotals.pendingReceivablePaise)}
+                  </span>
+                </div>
+              </div>
+
+              {filteredInsuranceSettlements.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No insurer/TPA bank settlements reconciled in this branch/date range. Manage claim settlements in Insurance &amp; TPA Claims.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <tr>
+                        <th className="py-2 pr-3">Settlement ID</th>
+                        <th className="py-2 px-3">Date</th>
+                        <th className="py-2 px-3">Claim / Provider</th>
+                        <th className="py-2 px-3">Mode &amp; UTR Ref</th>
+                        <th className="py-2 px-3 text-right">Settled</th>
+                        <th className="py-2 px-3 text-right">TDS</th>
+                        <th className="py-2 pl-3">Reconciled By</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {filteredInsuranceSettlements.map((s) => (
+                        <tr key={s.id}>
+                          <td className="py-2 pr-3 font-mono font-semibold">{s.settlementCode}</td>
+                          <td className="py-2 px-3 font-mono">{s.settlementDate}</td>
+                          <td className="py-2 px-3">
+                            <span className="font-mono">{s.claimNumber}</span> · {s.providerName}
+                          </td>
+                          <td className="py-2 px-3 font-mono text-slate-600 dark:text-slate-300">
+                            {s.settlementMode} ({s.settlementReference})
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                            {formatPaiseINR(s.settlementAmountPaise)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-500">
+                            {formatPaiseINR(s.tdsOrAdjustmentPaise || 0)}
+                          </td>
+                          <td className="py-2 pl-3 text-slate-500">{s.reconciledByName}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -1324,6 +1462,22 @@ export const FinancialOperationsPage: React.FC = () => {
                     {formatPaiseINR(reportSummary.dailyCashShortagePaise)}
                   </span>
                 </div>
+                {canViewInsuranceOps && (
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Insurer Bank Remittances (Separated)</span>
+                      <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {formatPaiseINR(insuranceReconciliationTotals.reconciledRemittancePaise)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Pending Insurer Receivables</span>
+                      <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                        {formatPaiseINR(insuranceReconciliationTotals.pendingReceivablePaise)}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

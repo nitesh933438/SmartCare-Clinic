@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
-import { Invoice, PaymentMode } from '../types/clinic';
+import { Invoice, PaymentMode, PaymentSupportType } from '../types/clinic';
 import {
   toPaise,
   fromPaise,
@@ -11,6 +11,12 @@ import {
   formatPaiseINR,
   isCancelledInvoice,
 } from '../lib/financeMath';
+import {
+  calculateInvoiceSubsidyAdjustment,
+  formatPaise,
+  getInvoiceFinancialBreakdownPaise,
+  toPaise as faToPaise,
+} from '../lib/financialAssistance';
 import { resolveRecordBranchId } from '../lib/branchIsolation';
 import { NewBillingModal } from '../components/billing/NewBillingModal';
 import { InvoiceModal } from '../components/billing/InvoiceModal';
@@ -25,6 +31,9 @@ import {
   RotateCcw,
   AlertCircle,
   XCircle,
+  BadgeIndianRupee,
+  CalendarClock,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface BillingPageProps {
@@ -39,11 +48,19 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
     refunds,
     branches,
     visitClosures,
+    patients,
+    financialAssistanceApplications,
+    paymentSupportRecords,
+    insuranceClaims,
     recordInvoicePayment,
     createBillingRefund,
     reviewBillingRefund,
     cancelInvoice,
     resolveVisitBillingDiscrepancy,
+    applyAssistanceSubsidyToInvoice,
+    createPaymentSupportPlan,
+    canPerform,
+    getClinicToday,
   } = useData();
   const { currentUser } = useAuth();
 
@@ -74,8 +91,28 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
   const [cancelReason, setCancelReason] = useState('');
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
 
+  // Phase 90 Quick Subsidy & Payment Plan Modal state
+  const [subsidyTarget, setSubsidyTarget] = useState<Invoice | null>(null);
+  const [subsidyAppId, setSubsidyAppId] = useState('');
+  const [subsidyLineIndices, setSubsidyLineIndices] = useState<number[]>([]);
+  const [subsidyAmountRupees, setSubsidyAmountRupees] = useState('');
+  const [subsidyBusy, setSubsidyBusy] = useState(false);
+
+  const [planTarget, setPlanTarget] = useState<Invoice | null>(null);
+  const [planType, setPlanType] = useState<PaymentSupportType>('Partial Payment Plan');
+  const [planDownPayment, setPlanDownPayment] = useState('0');
+  const [planInstallments, setPlanInstallments] = useState(3);
+  const [planFrequency, setPlanFrequency] = useState<'Weekly' | 'Bi-weekly' | 'Monthly'>('Monthly');
+  const [planExtendedDueDate, setPlanExtendedDueDate] = useState('');
+  const [planReason, setPlanReason] = useState('');
+  const [planBusy, setPlanBusy] = useState(false);
+
   const canApproveRefunds =
     currentUser?.role === 'Admin' || currentUser?.role === 'Accountant';
+  const canApplySubsidy = canPerform('financialAssistance', 'approve');
+  const canRequestPaymentPlan = canPerform('financialAssistance', 'create');
+  const canViewInsurance =
+    currentUser?.role !== 'Pharmacist' && canPerform('insuranceClaims', 'view');
 
   // Visit Billing Reconciliation (Accountant / Admin)
   const [resolvingClosureId, setResolvingClosureId] = useState<string | null>(null);
@@ -249,6 +286,100 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
       setModalError(err instanceof Error ? err.message : 'Unable to cancel invoice');
     } finally {
       setCancelSubmitting(false);
+    }
+  };
+
+  const openSubsidyModal = (inv: Invoice) => {
+    const eligibleApps = financialAssistanceApplications.filter(
+      (a) =>
+        a.patientId === inv.patientId &&
+        (a.status === 'Approved' || a.status === 'Partially Approved') &&
+        a.remainingApprovedAmountPaise > 0
+    );
+    setSubsidyTarget(inv);
+    setSubsidyAppId(eligibleApps[0]?.id || '');
+    setSubsidyLineIndices([]);
+    setSubsidyAmountRupees('');
+    setModalError(null);
+  };
+
+  const selectedSubsidyApp = subsidyAppId
+    ? financialAssistanceApplications.find((a) => a.id === subsidyAppId) || null
+    : null;
+
+  const subsidyPreview =
+    subsidyTarget && selectedSubsidyApp
+      ? calculateInvoiceSubsidyAdjustment(
+          subsidyTarget,
+          selectedSubsidyApp,
+          subsidyAmountRupees.trim() ? faToPaise(subsidyAmountRupees) : undefined,
+          subsidyLineIndices.length > 0 ? subsidyLineIndices : undefined,
+          getClinicToday()
+        )
+      : null;
+
+  const handleApplySubsidySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subsidyTarget || !selectedSubsidyApp || subsidyBusy) return;
+    setModalError(null);
+    setSubsidyBusy(true);
+    try {
+      await applyAssistanceSubsidyToInvoice(
+        subsidyTarget.id,
+        selectedSubsidyApp.id,
+        subsidyAmountRupees.trim() ? faToPaise(subsidyAmountRupees) : undefined,
+        subsidyLineIndices.length > 0 ? subsidyLineIndices : undefined
+      );
+      setSubsidyTarget(null);
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Unable to apply financial assistance subsidy.');
+    } finally {
+      setSubsidyBusy(false);
+    }
+  };
+
+  const openPayPlanModal = (inv: Invoice) => {
+    setPlanTarget(inv);
+    setPlanType('Partial Payment Plan');
+    setPlanDownPayment('0');
+    setPlanInstallments(3);
+    setPlanFrequency('Monthly');
+    setPlanExtendedDueDate('');
+    setPlanReason('');
+    setModalError(null);
+  };
+
+  const handlePayPlanSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!planTarget || planBusy) return;
+    setModalError(null);
+    setPlanBusy(true);
+    try {
+      const breakdown = getInvoiceFinancialBreakdownPaise(planTarget);
+      const pat = patients.find((p) => p.id === planTarget.patientId);
+      await createPaymentSupportPlan({
+        patientId: planTarget.patientId,
+        patientUid: pat?.portalUid,
+        patientCode: pat?.patientId || planTarget.patientId,
+        patientName: planTarget.patientName,
+        branchId: resolveRecordBranchId(planTarget.branchId),
+        invoiceId: planTarget.id,
+        invoiceNumber: planTarget.invoiceNumber,
+        supportType: planType,
+        reason: planReason.trim(),
+        originalInvoiceAmountPaise: breakdown.grossTotalPaise,
+        subsidizedPayablePaise: breakdown.balanceDuePaise,
+        downPaymentPaise: faToPaise(planDownPayment),
+        originalDueDate: planTarget.date,
+        extendedDueDate: planExtendedDueDate || undefined,
+        numberOfInstallments: planType === 'Partial Payment Plan' ? planInstallments : undefined,
+        frequency: planType === 'Partial Payment Plan' ? planFrequency : undefined,
+      });
+      setPlanTarget(null);
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Unable to create payment support plan.');
+    } finally {
+      setPlanBusy(false);
     }
   };
 
@@ -600,12 +731,30 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
               {filteredInvoices.map((inv) => {
                 const cancelled = isCancelledInvoice(inv);
                 const paidPaise = getInvoicePaidPaise(inv, payments);
+                const breakdown = getInvoiceFinancialBreakdownPaise(inv);
                 const grandPaise = toPaise(inv.grandTotal);
                 const duePaise = cancelled ? 0 : Math.max(0, grandPaise - paidPaise);
                 const refundedPaise = toPaise(inv.refundedAmount || 0);
                 const canRefund = !cancelled && paidPaise - refundedPaise > 0;
                 const canCancel =
                   canApproveRefunds && !cancelled && paidPaise - refundedPaise === 0;
+                const activeSupport = paymentSupportRecords.find(
+                  (p) =>
+                    p.id === inv.paymentSupportId ||
+                    (p.invoiceId === inv.id && (p.status === 'Active' || p.status === 'Requested'))
+                );
+                const eligiblePatientApps =
+                  canApplySubsidy && !cancelled && duePaise > 0 && !inv.financialAssistanceApplicationId
+                    ? financialAssistanceApplications.filter(
+                        (a) =>
+                          a.patientId === inv.patientId &&
+                          (a.status === 'Approved' || a.status === 'Partially Approved') &&
+                          a.remainingApprovedAmountPaise > 0
+                      )
+                    : [];
+                const linkedInsClaims = canViewInsurance
+                  ? insuranceClaims.filter((c) => c.invoiceId === inv.id)
+                  : [];
 
                 const typeLabel =
                   inv.type === 'both'
@@ -651,21 +800,50 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
                       <div className="text-[11px] text-slate-400">{inv.paymentMode}</div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[11px] font-medium font-mono ${
-                          cancelled
-                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                            : inv.paymentStatus === 'Paid'
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                              : inv.paymentStatus === 'Partial'
-                                ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
-                                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
-                        }`}
-                      >
-                        {cancelled ? 'Cancelled' : inv.paymentStatus}
-                      </span>
+                      <div className="flex flex-col items-start gap-1">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-medium font-mono ${
+                            cancelled
+                              ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                              : inv.paymentStatus === 'Paid'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                                : inv.paymentStatus === 'Partial'
+                                  ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                          }`}
+                        >
+                          {cancelled ? 'Cancelled' : inv.paymentStatus}
+                        </span>
+                        {breakdown.subsidyPaise > 0 && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                            Subsidy -{formatPaise(breakdown.subsidyPaise)}
+                          </span>
+                        )}
+                        {(activeSupport || inv.hasActivePaymentSupport) && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                            {activeSupport ? `${activeSupport.supportCode} (${activeSupport.status})` : 'Pay Plan Active'}
+                          </span>
+                        )}
+                        {linkedInsClaims.map((claim) => (
+                          <span
+                            key={claim.id}
+                            title={`Insurer Approved: ${formatPaise(claim.approvedAmountPaise)} · Settled: ${formatPaise(claim.settledAmountPaise)}`}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                          >
+                            <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
+                            <span>
+                              {claim.claimNumber} · {claim.claimType} ({claim.status})
+                            </span>
+                          </span>
+                        ))}
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                      {breakdown.subsidyPaise > 0 && (
+                        <div className="text-[10px] text-slate-400 line-through">
+                          Gross {formatPaise(breakdown.grossTotalPaise)}
+                        </div>
+                      )}
                       <div className="font-bold text-slate-900 dark:text-white">
                         ₹{inv.grandTotal.toFixed(2)}
                       </div>
@@ -690,6 +868,26 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
                           >
                             <CreditCard className="w-3 h-3" />
                             <span>Collect</span>
+                          </button>
+                        )}
+                        {eligiblePatientApps.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openSubsidyModal(inv)}
+                            className="px-2 py-1 text-[11px] font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 rounded border border-teal-200 dark:border-teal-800 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <BadgeIndianRupee className="w-3 h-3" />
+                            <span>Subsidy</span>
+                          </button>
+                        )}
+                        {canRequestPaymentPlan && !cancelled && duePaise > 0 && !activeSupport && !inv.hasActivePaymentSupport && (
+                          <button
+                            type="button"
+                            onClick={() => openPayPlanModal(inv)}
+                            className="px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 rounded border border-blue-200 dark:border-blue-800 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CalendarClock className="w-3 h-3" />
+                            <span>Pay Plan</span>
                           </button>
                         )}
                         {canRefund && (
@@ -1007,6 +1205,284 @@ export const BillingPage: React.FC<BillingPageProps> = ({ initialOpenNewModal = 
                   className="px-4 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white font-semibold rounded-lg"
                 >
                   {cancelSubmitting ? 'Cancelling...' : 'Confirm Cancellation'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Apply Financial Assistance Subsidy Modal */}
+      {subsidyTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <BadgeIndianRupee className="w-4 h-4 text-teal-600" />
+                  <span>{t.financialAssistance.applySubsidyBtn} · {subsidyTarget.invoiceNumber}</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {subsidyTarget.patientName} · Gross ₹{subsidyTarget.grandTotal.toFixed(2)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubsidyTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleApplySubsidySubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Approved Assistance Application *</label>
+                <select
+                  value={subsidyAppId}
+                  onChange={(e) => setSubsidyAppId(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  {financialAssistanceApplications
+                    .filter(
+                      (a) =>
+                        a.patientId === subsidyTarget.patientId &&
+                        (a.status === 'Approved' || a.status === 'Partially Approved') &&
+                        a.remainingApprovedAmountPaise > 0
+                    )
+                    .map((app) => (
+                      <option key={app.id} value={app.id}>
+                        {app.applicationNumber} · {app.programName} (Avail {formatPaise(app.remainingApprovedAmountPaise)})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              {subsidyTarget.items.length > 0 && (
+                <div>
+                  <label className="block font-semibold mb-1">
+                    Eligible Line Items (optional — leave unchecked for entire invoice)
+                  </label>
+                  <div className="max-h-28 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-lg p-2 space-y-1 bg-slate-50 dark:bg-slate-800/40">
+                    {subsidyTarget.items.map((item, idx) => (
+                      <label key={idx} className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={subsidyLineIndices.includes(idx)}
+                            onChange={(e) =>
+                              setSubsidyLineIndices((prev) =>
+                                e.target.checked ? [...prev, idx] : prev.filter((i) => i !== idx)
+                              )
+                            }
+                          />
+                          <span>{item.medicineName}</span>
+                        </span>
+                        <span className="font-mono">₹{item.total.toFixed(2)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold mb-1">
+                  Override Subsidy Amount (₹, optional)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={subsidyAmountRupees}
+                  onChange={(e) => setSubsidyAmountRupees(e.target.value)}
+                  placeholder="Leave blank to apply maximum eligible subsidy"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                />
+              </div>
+
+              {subsidyPreview && (
+                <div
+                  className={`p-3 rounded-lg border space-y-1 ${
+                    subsidyPreview.valid
+                      ? 'bg-teal-50/70 dark:bg-teal-950/30 border-teal-200 dark:border-teal-800'
+                      : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {subsidyPreview.valid ? (
+                    <>
+                      <div className="flex justify-between">
+                        <span>{t.financialAssistance.originalGrossTotal}:</span>
+                        <span className="font-mono">{formatPaise(subsidyPreview.grossTotalPaise)}</span>
+                      </div>
+                      <div className="flex justify-between font-semibold text-teal-700 dark:text-teal-300">
+                        <span>{t.financialAssistance.approvedSubsidy}:</span>
+                        <span className="font-mono">-{formatPaise(subsidyPreview.subsidyPaise)}</span>
+                      </div>
+                      <div className="flex justify-between font-bold border-t border-teal-200 dark:border-teal-800 pt-1">
+                        <span>{t.financialAssistance.netPatientPayable}:</span>
+                        <span className="font-mono">{formatPaise(subsidyPreview.netPatientPayablePaise)}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <span>{subsidyPreview.message}</span>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setSubsidyTarget(null)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={subsidyBusy || !subsidyPreview?.valid}
+                  className="px-4 py-2 bg-teal-600 hover:bg-teal-500 disabled:opacity-60 text-white font-semibold rounded-lg"
+                >
+                  {subsidyBusy ? 'Applying...' : 'Confirm Subsidy'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Create Payment Support Plan Modal */}
+      {planTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <CalendarClock className="w-4 h-4 text-blue-600" />
+                  <span>{t.financialAssistance.newPaymentSupportBtn} · {planTarget.invoiceNumber}</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {planTarget.patientName} · Outstanding {formatPaise(getInvoiceFinancialBreakdownPaise(planTarget).balanceDuePaise)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlanTarget(null)}
+                className="p-1 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handlePayPlanSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Support Type *</label>
+                <select
+                  value={planType}
+                  onChange={(e) => setPlanType(e.target.value as PaymentSupportType)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  <option value="Partial Payment Plan">Partial Payment Plan</option>
+                  <option value="Payment Deferral">Payment Deferral</option>
+                  <option value="Due Date Extension">Due Date Extension</option>
+                </select>
+              </div>
+
+              {planType === 'Partial Payment Plan' ? (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block font-semibold mb-1">Down Pay (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={planDownPayment}
+                      onChange={(e) => setPlanDownPayment(e.target.value)}
+                      className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Installments</label>
+                    <input
+                      type="number"
+                      min="2"
+                      max="12"
+                      value={planInstallments}
+                      onChange={(e) => setPlanInstallments(Number(e.target.value))}
+                      className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Frequency</label>
+                    <select
+                      value={planFrequency}
+                      onChange={(e) =>
+                        setPlanFrequency(e.target.value as 'Weekly' | 'Bi-weekly' | 'Monthly')
+                      }
+                      className="w-full px-2 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      <option value="Weekly">Weekly</option>
+                      <option value="Bi-weekly">Bi-weekly</option>
+                      <option value="Monthly">Monthly</option>
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="block font-semibold mb-1">Extended Due Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={planExtendedDueDate}
+                    onChange={(e) => setPlanExtendedDueDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold mb-1">Reason *</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={planReason}
+                  onChange={(e) => setPlanReason(e.target.value)}
+                  placeholder="Describe patient hardship or scheduling need (min 5 chars)..."
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                {t.financialAssistance.separationNotice}
+              </p>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setPlanTarget(null)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={planBusy}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold rounded-lg"
+                >
+                  {planBusy ? 'Submitting...' : 'Submit Plan Request'}
                 </button>
               </div>
             </form>

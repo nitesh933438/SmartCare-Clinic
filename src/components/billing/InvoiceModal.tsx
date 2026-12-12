@@ -1,8 +1,10 @@
 import React from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { Invoice } from '../../types/clinic';
-import { toPaise, fromPaise } from '../../lib/financeMath';
+import { fromPaise } from '../../lib/financeMath';
+import { formatPaise, getInvoiceFinancialBreakdownPaise } from '../../lib/financialAssistance';
 import { isSafeLogoUrl } from '../../lib/clinicFormatting';
 import {
   X,
@@ -11,6 +13,9 @@ import {
   CheckCircle2,
   Activity,
   Clock,
+  BadgeIndianRupee,
+  CalendarClock,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface InvoiceModalProps {
@@ -25,10 +30,14 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   onClose,
 }) => {
   const { t } = useLanguage();
+  const { currentUser } = useAuth();
   const {
     clinicSettings,
     diagnosticOrders,
     imagingOrders,
+    paymentSupportRecords,
+    insuranceClaims,
+    canPerform,
     formatDate,
     formatTime,
     formatCurrency,
@@ -40,15 +49,21 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
     window.print();
   };
 
-  const grandTotalPaise = toPaise(invoice.grandTotal);
-  const paidPaise =
-    invoice.paidAmount !== undefined
-      ? toPaise(invoice.paidAmount)
-      : invoice.paymentStatus === 'Paid'
-      ? grandTotalPaise
-      : 0;
-  const balanceDuePaise = Math.max(0, grandTotalPaise - paidPaise);
-  const refundedPaise = toPaise(invoice.refundedAmount || 0);
+  const breakdown = getInvoiceFinancialBreakdownPaise(invoice);
+  const grandTotalPaise = breakdown.netPatientPayablePaise;
+  const paidPaise = breakdown.paidPaise;
+  const balanceDuePaise = breakdown.balanceDuePaise;
+  const refundedPaise = breakdown.refundedPaise;
+  const activeSupportPlan = paymentSupportRecords.find(
+    (p) =>
+      p.id === invoice.paymentSupportId ||
+      (p.invoiceId === invoice.id && (p.status === 'Active' || p.status === 'Requested'))
+  );
+  const canViewInsurance =
+    currentUser?.role !== 'Pharmacist' && canPerform('insuranceClaims', 'view');
+  const linkedInsuranceClaims = canViewInsurance
+    ? insuranceClaims.filter((c) => c.invoiceId === invoice.id)
+    : [];
 
   const linkedDiagnosticOrder = invoice.diagnosticOrderId
     ? diagnosticOrders.find((o) => o.id === invoice.diagnosticOrderId)
@@ -332,10 +347,38 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 <span>GST Tax:</span>
                 <span className="tabular-nums">+{formatCurrency(invoice.taxAmount ?? 0)}</span>
               </div>
+              {breakdown.subsidyPaise > 0 && (
+                <>
+                  <div className="flex justify-between text-slate-600 dark:text-slate-300 pt-1 border-t border-slate-200 dark:border-slate-800">
+                    <span>{t.financialAssistance.originalGrossTotal}:</span>
+                    <span className="tabular-nums">
+                      {formatCurrency(fromPaise(breakdown.grossTotalPaise))}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-teal-700 dark:text-teal-400 font-semibold">
+                    <span className="inline-flex items-center gap-1">
+                      <BadgeIndianRupee className="w-3.5 h-3.5" />
+                      {t.financialAssistance.approvedSubsidy}:
+                    </span>
+                    <span className="tabular-nums">
+                      -{formatCurrency(fromPaise(breakdown.subsidyPaise))}
+                    </span>
+                  </div>
+                  {invoice.subsidyBreakdownNote && (
+                    <div className="text-[10px] text-teal-600 dark:text-teal-400 text-right font-sans">
+                      {invoice.subsidyBreakdownNote}
+                    </div>
+                  )}
+                </>
+              )}
               <div className="border-t border-slate-200 dark:border-slate-800 pt-2 flex justify-between text-sm font-bold text-slate-900 dark:text-white">
-                <span>Grand Total:</span>
+                <span>
+                  {breakdown.subsidyPaise > 0
+                    ? `${t.financialAssistance.netPatientPayable}:`
+                    : 'Grand Total:'}
+                </span>
                 <span className="tabular-nums text-teal-600 dark:text-teal-400">
-                  {formatCurrency(invoice.grandTotal)}
+                  {formatCurrency(fromPaise(grandTotalPaise))}
                 </span>
               </div>
               <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
@@ -356,6 +399,59 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               )}
             </div>
           </div>
+
+          {activeSupportPlan && (
+            <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-blue-800 dark:text-blue-200 font-semibold">
+                <CalendarClock className="w-4 h-4 shrink-0" />
+                <span>
+                  {t.financialAssistance.paymentPlanActive}: {activeSupportPlan.supportCode} ({activeSupportPlan.supportType} · {activeSupportPlan.status})
+                </span>
+              </div>
+              <div className="text-[11px] font-mono text-blue-700 dark:text-blue-300">
+                Remaining Plan Balance: {formatPaise(activeSupportPlan.remainingBalancePaise)}
+                {activeSupportPlan.extendedDueDate ? ` · Due ${formatDate(activeSupportPlan.extendedDueDate)}` : ''}
+              </div>
+            </div>
+          )}
+
+          {linkedInsuranceClaims.length > 0 && (
+            <div className="rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/60 dark:bg-teal-950/25 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold text-teal-800 dark:text-teal-200">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>Linked Insurance / TPA Claims ({linkedInsuranceClaims.length})</span>
+                </div>
+                <span className="text-[10px] text-teal-700 dark:text-teal-300">
+                  Read-only reference · Finalized invoice &amp; counter ledger unchanged
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {linkedInsuranceClaims.map((claim) => (
+                  <div
+                    key={claim.id}
+                    className="rounded-lg bg-white/80 dark:bg-slate-900/80 border border-teal-100 dark:border-teal-800/70 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                        {claim.claimNumber}
+                      </span>{' '}
+                      <span className="text-slate-500">
+                        · {claim.claimType} · {claim.providerName} ·{' '}
+                        <strong className="text-teal-700 dark:text-teal-300">{claim.status}</strong>
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300">
+                      Req {formatPaise(claim.requestedAmountPaise)} · Ins Appr{' '}
+                      {formatPaise(claim.approvedAmountPaise)} · Settled{' '}
+                      {formatPaise(claim.settledAmountPaise)} · Patient Balance{' '}
+                      {formatPaise(claim.patientPayablePaise)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Notes & Clinic Footer */}
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 flex flex-col sm:flex-row items-center justify-between gap-2">

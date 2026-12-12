@@ -29,7 +29,29 @@ import {
   PatientPortalNavTab,
   PatientPrivacyPreferences,
   EducationContentCategory,
+  AssistanceDocumentRef,
+  PaymentSupportType,
+  DocumentCategory,
+  InsurancePolicyType,
+  InsuranceDependentRelationship,
 } from '../../types/clinic';
+import {
+  canPatientApplyForProgram,
+  formatPaise,
+  getInvoiceFinancialBreakdownPaise,
+  isProgramApplicableForPatient,
+  toPaise as faToPaise,
+} from '../../lib/financialAssistance';
+import {
+  INSURANCE_DECISION_DISCLOSURE,
+  INSURANCE_DEPENDENT_RELATIONSHIPS,
+  INSURANCE_POLICY_TYPES,
+  INSURANCE_VERIFICATION_DISCLOSURE,
+  formatInsurancePaise,
+  toPaise as insToPaise,
+} from '../../lib/insuranceClaims';
+import { INSURANCE_PATIENT_UPLOADABLE_CATEGORIES } from '../../lib/patientDocuments';
+import { resolveRecordBranchId } from '../../lib/branchIsolation';
 import { FEEDBACK_ASPECT_LABELS } from '../../lib/serviceQuality';
 import {
   computeDoctorAvailableSlots,
@@ -129,6 +151,8 @@ import {
   BookOpen,
   Bookmark,
   Globe,
+  BadgeIndianRupee,
+  Info,
 } from 'lucide-react';
 
 const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -149,6 +173,8 @@ const NAV_ITEMS: { id: PatientPortalNavTab; label: string; icon: React.Component
   { id: 'documents', label: 'Documents', icon: FolderOpen },
   { id: 'certificates', label: 'Medical Certificates', icon: Award },
   { id: 'billing', label: 'Invoices & Payments', icon: Receipt },
+  { id: 'financial_assistance', label: 'Financial Assistance & Plans', icon: BadgeIndianRupee },
+  { id: 'insurance', label: 'Insurance & Claims', icon: ShieldCheck },
   { id: 'feedback_complaints', label: 'Feedback & Complaints', icon: Star },
   { id: 'privacy_rights', label: 'Privacy & Data Rights', icon: ShieldCheck },
   { id: 'profile', label: 'Profile & Corrections', icon: User },
@@ -248,13 +274,30 @@ export const PatientPortalShell: React.FC = () => {
     submitPatientEducationResourceFeedback,
     setVoluntaryPreventiveParticipation,
     markPreventiveReminderRead,
+    financialAssistancePrograms,
+    financialAssistanceApplications,
+    paymentSupportRecords,
+    submitFinancialAssistanceApplication,
+    submitFinancialAssistanceDraft,
+    withdrawFinancialAssistanceApplication,
+    submitAdditionalApplicationInfo,
+    createPaymentSupportPlan,
+    insuranceProviders,
+    patientInsuranceProfiles,
+    insurancePreAuths,
+    insuranceClaims,
+    insuranceSettlements,
+    createPatientInsuranceProfile,
+    uploadInsurancePrivateDocument,
+    attachDocumentToInsuranceEntity,
+    raiseOrRespondInsuranceQuery,
     formatDate,
     formatDateTime,
     formatCurrency,
     getClinicToday,
   } = useData();
   const { theme, toggleTheme } = useTheme();
-  const { language, setLanguage } = useLanguage();
+  const { t, language, setLanguage } = useLanguage();
   const { isOffline } = useNetwork();
   const isLiveOffline = !(isDemoPatient || !firebaseUser) && isOffline;
 
@@ -453,6 +496,52 @@ export const PatientPortalShell: React.FC = () => {
   const [eduFbAccessible, setEduFbAccessible] = useState(true);
   const [eduFbAcknowledged, setEduFbAcknowledged] = useState(true);
   const [eduFbSuggestions, setEduFbSuggestions] = useState('');
+
+  // Phase 90: Financial Assistance & Payment Support portal state
+  const [faSubTab, setFaSubTab] = useState<'programmes' | 'applications' | 'paymentSupport'>('programmes');
+  const [faNotice, setFaNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [faApplyProgramId, setFaApplyProgramId] = useState<string | null>(null);
+  const [faRequestedRupees, setFaRequestedRupees] = useState('');
+  const [faRequestedReason, setFaRequestedReason] = useState('');
+  const [faDocType, setFaDocType] = useState('Income Declaration / Clinic Form');
+  const [faDocTitle, setFaDocTitle] = useState('');
+  const [faDocsList, setFaDocsList] = useState<AssistanceDocumentRef[]>([]);
+  const [faApplyBusy, setFaApplyBusy] = useState(false);
+
+  const [faInfoTargetId, setFaInfoTargetId] = useState<string | null>(null);
+  const [faInfoDocType, setFaInfoDocType] = useState('Supporting Verification Note');
+  const [faInfoDocTitle, setFaInfoDocTitle] = useState('');
+  const [faInfoNotes, setFaInfoNotes] = useState('');
+  const [faInfoBusy, setFaInfoBusy] = useState(false);
+
+  const [faWithdrawTargetId, setFaWithdrawTargetId] = useState<string | null>(null);
+  const [faWithdrawReason, setFaWithdrawReason] = useState('');
+  const [faWithdrawBusy, setFaWithdrawBusy] = useState(false);
+
+  const [faPlanInvoiceId, setFaPlanInvoiceId] = useState<string | null>(null);
+  const [faPlanType, setFaPlanType] = useState<PaymentSupportType>('Partial Payment Plan');
+  const [faPlanDownRupees, setFaPlanDownRupees] = useState('0');
+  const [faPlanInstallments, setFaPlanInstallments] = useState(3);
+  const [faPlanFrequency, setFaPlanFrequency] = useState<'Weekly' | 'Bi-weekly' | 'Monthly'>('Monthly');
+  const [faPlanExtDate, setFaPlanExtDate] = useState('');
+  const [faPlanReason, setFaPlanReason] = useState('');
+  const [faPlanBusy, setFaPlanBusy] = useState(false);
+
+  // Phase 91: Patient Insurance & Claims portal state
+  const [insNotice, setInsNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [insBusy, setInsBusy] = useState(false);
+  const [insProviderId, setInsProviderId] = useState('');
+  const [insPolicyNumber, setInsPolicyNumber] = useState('');
+  const [insPolicyType, setInsPolicyType] = useState<InsurancePolicyType>('Family Floater');
+  const [insStartDate, setInsStartDate] = useState(() => getClinicToday());
+  const [insExpiryDate, setInsExpiryDate] = useState('2027-03-31');
+  const [insCoverageRupees, setInsCoverageRupees] = useState('300000');
+  const [insHolderName, setInsHolderName] = useState('');
+  const [insRel, setInsRel] = useState<InsuranceDependentRelationship>('Self');
+  const [insUploadCategory, setInsUploadCategory] = useState<DocumentCategory>('Insurance Policy Document');
+  const [insUploadFile, setInsUploadFile] = useState<File | null>(null);
+  const [insUploadProfileId, setInsUploadProfileId] = useState<string>('');
+  const [insQueryDrafts, setInsQueryDrafts] = useState<Record<string, string>>({});
 
   const scaleOptions = useMemo(() => {
     const out: number[] = [];
@@ -3636,17 +3725,43 @@ export const PatientPortalShell: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {patientScopedInvoices.map((inv) => {
-                        const paidAmt =
-                          inv.paidAmount !== undefined
-                            ? inv.paidAmount
-                            : inv.paymentStatus === 'Paid'
-                            ? inv.grandTotal
-                            : 0;
+                        const breakdown = getInvoiceFinancialBreakdownPaise(inv);
+                        const paidAmt = breakdown.paidPaise / 100;
+                        const activePlan = paymentSupportRecords.find(
+                          (p) =>
+                            p.id === inv.paymentSupportId ||
+                            (p.invoiceId === inv.id && (p.status === 'Active' || p.status === 'Requested'))
+                        );
+                        const canReqPlan =
+                          inv.status !== 'Cancelled' &&
+                          inv.paymentStatus !== 'Cancelled' &&
+                          breakdown.balanceDuePaise > 0 &&
+                          !activePlan &&
+                          !inv.hasActivePaymentSupport;
                         return (
                           <tr key={inv.id}>
-                            <td className="py-2.5 px-4 font-mono font-bold">{inv.invoiceNumber}</td>
+                            <td className="py-2.5 px-4 font-mono font-bold">
+                              <div>{inv.invoiceNumber}</div>
+                              {breakdown.subsidyPaise > 0 && (
+                                <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 text-[10px] font-medium">
+                                  Subsidy -{formatPaise(breakdown.subsidyPaise)}
+                                </span>
+                              )}
+                              {(activePlan || inv.hasActivePaymentSupport) && (
+                                <span className="inline-block mt-0.5 ml-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-[10px] font-medium">
+                                  {activePlan ? `${activePlan.supportCode} (${activePlan.status})` : 'Pay Plan'}
+                                </span>
+                              )}
+                            </td>
                             <td className="py-2.5 px-4 font-mono text-slate-500">{formatDate(inv.date)}</td>
-                            <td className="py-2.5 px-4 font-mono font-semibold">{formatCurrency(inv.grandTotal)}</td>
+                            <td className="py-2.5 px-4 font-mono font-semibold">
+                              {breakdown.subsidyPaise > 0 && (
+                                <div className="text-[10px] text-slate-400 line-through">
+                                  {formatCurrency(breakdown.grossTotalPaise / 100)}
+                                </div>
+                              )}
+                              <div>{formatCurrency(inv.grandTotal)}</div>
+                            </td>
                             <td className="py-2.5 px-4 font-mono text-emerald-600 dark:text-emerald-400">
                               {formatCurrency(paidAmt)}
                             </td>
@@ -3655,7 +3770,21 @@ export const PatientPortalShell: React.FC = () => {
                                 {inv.paymentStatus} ({inv.paymentMode})
                               </span>
                             </td>
-                            <td className="py-2.5 px-4 text-right">
+                            <td className="py-2.5 px-4 text-right space-x-1.5">
+                              {canReqPlan && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setFaPlanInvoiceId(inv.id);
+                                    setFaSubTab('paymentSupport');
+                                    setActiveTab('financial_assistance');
+                                  }}
+                                  className="px-2.5 py-1 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <CalendarClock className="w-3 h-3" />
+                                  <span>Pay Plan</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setSelectedInvoice(inv)}
@@ -6002,6 +6131,1431 @@ export const PatientPortalShell: React.FC = () => {
                     </div>
                   );
                 })()}
+              </div>
+            </div>
+          )}
+
+          {/* PHASE 90: FINANCIAL ASSISTANCE & PAYMENT SUPPORT TAB */}
+          {activeTab === 'financial_assistance' && (() => {
+            const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+            const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || patId;
+            const patBranch = resolveRecordBranchId(myPatientRecord?.branchId || 'branch-main');
+            const applicablePrograms = financialAssistancePrograms.filter(
+              (prog) => isProgramApplicableForPatient(prog, patBranch, clinicToday).applicable
+            );
+            const activeApplications = financialAssistanceApplications.filter((a) =>
+              ['Draft', 'Submitted', 'Under Review', 'More Information Required'].includes(a.status)
+            );
+            const totalApprovedCreditPaise = financialAssistanceApplications
+              .filter((a) => a.status === 'Approved' || a.status === 'Partially Approved')
+              .reduce((sum, a) => sum + (a.remainingApprovedAmountPaise || 0), 0);
+            const activePaymentPlans = paymentSupportRecords.filter((p) => p.status === 'Active');
+            const eligiblePlanInvoices = patientScopedInvoices.filter((inv) => {
+              const bd = getInvoiceFinancialBreakdownPaise(inv);
+              const hasExisting = paymentSupportRecords.some(
+                (p) => p.invoiceId === inv.id && (p.status === 'Active' || p.status === 'Requested' || p.status === 'Under Review')
+              );
+              return (
+                inv.status !== 'Cancelled' &&
+                inv.paymentStatus !== 'Cancelled' &&
+                bd.balanceDuePaise > 0 &&
+                !hasExisting
+              );
+            });
+            const selectedApplyProg = faApplyProgramId
+              ? applicablePrograms.find((p) => p.id === faApplyProgramId) || null
+              : null;
+            const selectedPlanInvoice = faPlanInvoiceId
+              ? patientScopedInvoices.find((i) => i.id === faPlanInvoiceId) || null
+              : null;
+
+            const handlePortalApplySubmit = async (asDraft: boolean) => {
+              if (!selectedApplyProg || faApplyBusy) return;
+              setFaNotice(null);
+              const reqPaise = faToPaise(faRequestedRupees);
+              if (reqPaise <= 0) {
+                setFaNotice({ type: 'err', text: 'Please enter a requested amount greater than ₹0.00.' });
+                return;
+              }
+              setFaApplyBusy(true);
+              try {
+                await submitFinancialAssistanceApplication({
+                  patientId: patId,
+                  patientUid: ownPatientUid,
+                  patientCode: patCode,
+                  patientName: myPatientRecord?.name || patientAccount?.name || 'Patient',
+                  patientPhone: myPatientRecord?.phone || '',
+                  branchId: patBranch,
+                  programId: selectedApplyProg.id,
+                  requestedAmountPaise: reqPaise,
+                  requestedReason: faRequestedReason.trim(),
+                  documents: faDocsList,
+                  isDraft: asDraft,
+                });
+                setFaApplyProgramId(null);
+                setFaRequestedRupees('');
+                setFaRequestedReason('');
+                setFaDocsList([]);
+                setFaSubTab('applications');
+                setFaNotice({
+                  type: 'ok',
+                  text: asDraft
+                    ? 'Financial assistance application saved as Draft.'
+                    : 'Financial assistance application submitted for clinic review.',
+                });
+              } catch (err: unknown) {
+                setFaNotice({
+                  type: 'err',
+                  text: err instanceof Error ? err.message : 'Unable to submit assistance application.',
+                });
+              } finally {
+                setFaApplyBusy(false);
+              }
+            };
+
+            const handlePortalSubmitDraft = async (appId: string) => {
+              setFaNotice(null);
+              try {
+                await submitFinancialAssistanceDraft(appId);
+                setFaNotice({ type: 'ok', text: 'Draft application submitted for human review.' });
+              } catch (err: unknown) {
+                setFaNotice({
+                  type: 'err',
+                  text: err instanceof Error ? err.message : 'Unable to submit draft.',
+                });
+              }
+            };
+
+            const handlePortalInfoSubmit = async (e: React.FormEvent) => {
+              e.preventDefault();
+              if (!faInfoTargetId || faInfoBusy) return;
+              setFaNotice(null);
+              setFaInfoBusy(true);
+              try {
+                const docs: AssistanceDocumentRef[] = faInfoDocTitle.trim()
+                  ? [
+                      {
+                        id: `doc-${Date.now()}`,
+                        docType: faInfoDocType,
+                        title: faInfoDocTitle.trim(),
+                        verified: false,
+                        notes: 'Uploaded by patient via portal (reference only)',
+                      },
+                    ]
+                  : [];
+                await submitAdditionalApplicationInfo(faInfoTargetId, docs, faInfoNotes.trim());
+                setFaInfoTargetId(null);
+                setFaInfoDocTitle('');
+                setFaInfoNotes('');
+                setFaNotice({
+                  type: 'ok',
+                  text: 'Additional information submitted. Your application is back under review.',
+                });
+              } catch (err: unknown) {
+                setFaNotice({
+                  type: 'err',
+                  text: err instanceof Error ? err.message : 'Unable to submit additional info.',
+                });
+              } finally {
+                setFaInfoBusy(false);
+              }
+            };
+
+            const handlePortalWithdrawSubmit = async (e: React.FormEvent) => {
+              e.preventDefault();
+              if (!faWithdrawTargetId || faWithdrawBusy) return;
+              setFaNotice(null);
+              setFaWithdrawBusy(true);
+              try {
+                await withdrawFinancialAssistanceApplication(
+                  faWithdrawTargetId,
+                  faWithdrawReason.trim() || 'Withdrawn by patient via portal'
+                );
+                setFaWithdrawTargetId(null);
+                setFaWithdrawReason('');
+                setFaNotice({ type: 'ok', text: 'Application withdrawn.' });
+              } catch (err: unknown) {
+                setFaNotice({
+                  type: 'err',
+                  text: err instanceof Error ? err.message : 'Unable to withdraw application.',
+                });
+              } finally {
+                setFaWithdrawBusy(false);
+              }
+            };
+
+            const handlePortalPaymentSupportSubmit = async (e: React.FormEvent) => {
+              e.preventDefault();
+              if (!selectedPlanInvoice || faPlanBusy) return;
+              setFaNotice(null);
+              setFaPlanBusy(true);
+              try {
+                const bd = getInvoiceFinancialBreakdownPaise(selectedPlanInvoice);
+                await createPaymentSupportPlan({
+                  patientId: patId,
+                  patientUid: ownPatientUid,
+                  patientCode: patCode,
+                  patientName: myPatientRecord?.name || patientAccount?.name || 'Patient',
+                  branchId: resolveRecordBranchId(selectedPlanInvoice.branchId || patBranch),
+                  invoiceId: selectedPlanInvoice.id,
+                  invoiceNumber: selectedPlanInvoice.invoiceNumber,
+                  supportType: faPlanType,
+                  reason: faPlanReason.trim(),
+                  originalInvoiceAmountPaise: bd.grossTotalPaise,
+                  subsidizedPayablePaise: bd.balanceDuePaise,
+                  downPaymentPaise: faToPaise(faPlanDownRupees),
+                  originalDueDate: selectedPlanInvoice.date,
+                  extendedDueDate: faPlanExtDate || undefined,
+                  numberOfInstallments: faPlanType === 'Partial Payment Plan' ? faPlanInstallments : undefined,
+                  frequency: faPlanType === 'Partial Payment Plan' ? faPlanFrequency : undefined,
+                });
+                setFaPlanInvoiceId(null);
+                setFaPlanReason('');
+                setFaPlanDownRupees('0');
+                setFaPlanExtDate('');
+                setFaSubTab('paymentSupport');
+                setFaNotice({
+                  type: 'ok',
+                  text: 'Payment support request submitted for clinic finance review.',
+                });
+              } catch (err: unknown) {
+                setFaNotice({
+                  type: 'err',
+                  text: err instanceof Error ? err.message : 'Unable to submit payment support request.',
+                });
+              } finally {
+                setFaPlanBusy(false);
+              }
+            };
+
+            return (
+              <div className="space-y-5">
+                {/* Governance Disclaimer */}
+                <div className="rounded-xl border border-teal-200 dark:border-teal-800/80 bg-teal-50/70 dark:bg-teal-950/30 p-3.5 flex items-start gap-2.5 text-xs text-teal-900 dark:text-teal-200">
+                  <Info className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">{t.financialAssistance.title}</p>
+                    <p className="text-[11px] text-teal-800/90 dark:text-teal-300 mt-0.5">
+                      {t.financialAssistance.disclaimerBanner}
+                    </p>
+                  </div>
+                </div>
+
+                {/* KPI Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                      {t.financialAssistance.activeProgrammes}
+                    </div>
+                    <div className="text-xl font-bold font-mono mt-1">{applicablePrograms.length}</div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                      My Open Applications
+                    </div>
+                    <div className="text-xl font-bold font-mono mt-1 text-blue-600 dark:text-blue-400">
+                      {activeApplications.length}
+                    </div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                      Available Subsidy Credit
+                    </div>
+                    <div className="text-xl font-bold font-mono mt-1 text-teal-600 dark:text-teal-400">
+                      {formatPaise(totalApprovedCreditPaise)}
+                    </div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <div className="text-[11px] text-slate-500 uppercase font-semibold">
+                      {t.financialAssistance.activePaymentPlans}
+                    </div>
+                    <div className="text-xl font-bold font-mono mt-1 text-emerald-600 dark:text-emerald-400">
+                      {activePaymentPlans.length}
+                    </div>
+                  </div>
+                </div>
+
+                {faNotice && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                      faNotice.type === 'ok'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                    }`}
+                  >
+                    {faNotice.type === 'ok' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{faNotice.text}</span>
+                  </div>
+                )}
+
+                {/* Sub-tabs */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setFaSubTab('programmes')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      faSubTab === 'programmes'
+                        ? 'bg-slate-900 text-white dark:bg-teal-600'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {t.financialAssistance.programmesTab} ({applicablePrograms.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFaSubTab('applications')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      faSubTab === 'applications'
+                        ? 'bg-slate-900 text-white dark:bg-teal-600'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    My Applications ({financialAssistanceApplications.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFaSubTab('paymentSupport')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      faSubTab === 'paymentSupport'
+                        ? 'bg-slate-900 text-white dark:bg-teal-600'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {t.financialAssistance.paymentSupportTab} ({paymentSupportRecords.length})
+                  </button>
+                </div>
+
+                {/* SUB-TAB 1: ACTIVE PROGRAMMES */}
+                {faSubTab === 'programmes' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {applicablePrograms.map((prog) => {
+                        const applyCheck = canPatientApplyForProgram(
+                          patId,
+                          prog.id,
+                          financialAssistanceApplications
+                        );
+                        return (
+                          <div
+                            key={prog.id}
+                            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5 text-xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <span className="font-mono text-[10px] text-teal-700 dark:text-teal-400 font-semibold">
+                                  {prog.code} · {prog.category}
+                                </span>
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                  {prog.name}
+                                </h3>
+                              </div>
+                              <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                                {prog.assistanceType} · Cap {formatPaise(prog.maxAssistanceLimitPaise)}
+                              </span>
+                            </div>
+                            <p className="text-slate-600 dark:text-slate-300">{prog.description}</p>
+                            {prog.eligibilityCriteria.length > 0 && (
+                              <div>
+                                <div className="text-[10px] font-semibold uppercase text-slate-400 mb-1">
+                                  Clinic Eligibility Criteria
+                                </div>
+                                <ul className="list-disc list-inside text-[11px] text-slate-500 space-y-0.5">
+                                  {prog.eligibilityCriteria.map((c, idx) => (
+                                    <li key={idx}>{c}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                            {prog.requiredDocumentTypes.length > 0 && (
+                              <div className="text-[11px] text-slate-500">
+                                <span className="font-semibold">Supporting Docs: </span>
+                                {prog.requiredDocumentTypes.join(', ')}
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                              <span className="text-[11px] text-slate-400 font-mono">
+                                Effective: {formatDate(prog.effectiveStartDate)}
+                                {prog.effectiveEndDate ? ` – ${formatDate(prog.effectiveEndDate)}` : ''}
+                              </span>
+                              {applyCheck.allowed ? (
+                                <button
+                                  type="button"
+                                  disabled={isLiveOffline}
+                                  onClick={() => {
+                                    setFaApplyProgramId(prog.id);
+                                    setFaRequestedRupees(String(prog.maxAssistanceLimitPaise / 100));
+                                    setFaRequestedReason('');
+                                    setFaDocsList([]);
+                                    setFaNotice(null);
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-semibold text-[11px] cursor-pointer disabled:opacity-45"
+                                >
+                                  Apply for Assistance
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                                  Active Application Exists
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {applicablePrograms.length === 0 && (
+                        <div className="col-span-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-xs text-slate-500">
+                          No active financial assistance programmes are currently configured for your branch.
+                        </div>
+                      )}
+                    </div>
+
+                    {selectedApplyProg && (
+                      <div className="bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800 rounded-xl p-5 space-y-3 text-xs">
+                        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                          <h4 className="font-bold text-sm">
+                            Apply: {selectedApplyProg.name} ({selectedApplyProg.code})
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() => setFaApplyProgramId(null)}
+                            className="p-1 text-slate-400 hover:text-slate-600"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block font-semibold mb-1">
+                              Requested Assistance Amount (₹) *
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="0.01"
+                              value={faRequestedRupees}
+                              onChange={(e) => setFaRequestedRupees(e.target.value)}
+                              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                            />
+                            <span className="text-[10px] text-slate-400">
+                              Programme max cap: {formatPaise(selectedApplyProg.maxAssistanceLimitPaise)}
+                            </span>
+                          </div>
+                          <div>
+                            <label className="block font-semibold mb-1">
+                              Attach Document Reference (do not enter raw Aadhaar/PAN numbers)
+                            </label>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <select
+                                value={faDocType}
+                                onChange={(e) => setFaDocType(e.target.value)}
+                                className="px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs"
+                              >
+                                <option value="Income Declaration / Clinic Form">Income Declaration</option>
+                                <option value="Medical Estimate / Prescription">Medical Estimate</option>
+                                <option value="Clinical Hardship Note">Hardship Note</option>
+                                <option value="Other Clinic Reference">Other Reference</option>
+                              </select>
+                              <input
+                                type="text"
+                                value={faDocTitle}
+                                onChange={(e) => setFaDocTitle(e.target.value)}
+                                placeholder="e.g. Clinic Income Declaration Form"
+                                className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!faDocTitle.trim()) return;
+                                  setFaDocsList((prev) => [
+                                    ...prev,
+                                    {
+                                      id: `doc-${Date.now()}`,
+                                      docType: faDocType,
+                                      title: faDocTitle.trim(),
+                                      verified: false,
+                                    },
+                                  ]);
+                                  setFaDocTitle('');
+                                }}
+                                className="px-3 py-2 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-semibold cursor-pointer"
+                              >
+                                Add Ref
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        {faDocsList.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {faDocsList.map((d) => (
+                              <span
+                                key={d.id}
+                                className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] inline-flex items-center gap-1"
+                              >
+                                <span>{d.title}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setFaDocsList((prev) => prev.filter((x) => x.id !== d.id))}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <div>
+                          <label className="block font-semibold mb-1">
+                            Reason for Request (minimum 5 characters) *
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={faRequestedReason}
+                            onChange={(e) => setFaRequestedReason(e.target.value)}
+                            placeholder="Briefly explain financial assistance need..."
+                            className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2 pt-2">
+                          <button
+                            type="button"
+                            disabled={faApplyBusy || isLiveOffline}
+                            onClick={() => handlePortalApplySubmit(true)}
+                            className="px-3.5 py-2 border border-slate-300 dark:border-slate-700 rounded-lg font-semibold cursor-pointer"
+                          >
+                            {t.financialAssistance.saveDraftBtn}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={faApplyBusy || isLiveOffline}
+                            onClick={() => handlePortalApplySubmit(false)}
+                            className="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg font-semibold cursor-pointer"
+                          >
+                            {faApplyBusy ? 'Submitting...' : t.financialAssistance.submitApplicationBtn}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* SUB-TAB 2: MY APPLICATIONS */}
+                {faSubTab === 'applications' && (
+                  <div className="space-y-3">
+                    {financialAssistanceApplications.map((app) => {
+                      const canSubmitDraft = app.status === 'Draft';
+                      const needsInfo = app.status === 'More Information Required';
+                      const canWithdraw =
+                        ['Draft', 'Submitted', 'Under Review', 'More Information Required'].includes(
+                          app.status
+                        ) && app.utilizedAmountPaise === 0;
+                      return (
+                        <div
+                          key={app.id}
+                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5 text-xs"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                {app.applicationNumber}
+                              </span>{' '}
+                              · <span className="font-semibold">{app.programName}</span>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                {app.category} · Submitted {formatDate(app.submittedAt.split('T')[0])}
+                              </div>
+                            </div>
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800">
+                              {app.status}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 dark:bg-slate-800/40 p-2.5 rounded-lg font-mono">
+                            <div>
+                              <span className="text-[10px] text-slate-400 block font-sans">Requested</span>
+                              {formatPaise(app.requestedAmountPaise)}
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-slate-400 block font-sans">Approved</span>
+                              <span className="text-teal-600 dark:text-teal-400 font-bold">
+                                {formatPaise(app.approvedAmountPaise)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-slate-400 block font-sans">Utilized</span>
+                              {formatPaise(app.utilizedAmountPaise)}
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-slate-400 block font-sans">Remaining</span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                {formatPaise(app.remainingApprovedAmountPaise)}
+                              </span>
+                            </div>
+                          </div>
+                          {app.moreInfoRequestedNotes && (
+                            <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200">
+                              <span className="font-semibold">Clinic Information Request: </span>
+                              {app.moreInfoRequestedNotes}
+                            </div>
+                          )}
+                          {(app.rejectionReason || app.partialApprovalReason) && (
+                            <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                              <span className="font-semibold">Decision Reason: </span>
+                              {app.rejectionReason || app.partialApprovalReason}
+                            </div>
+                          )}
+                          {app.decision?.specialConditions && (
+                            <div className="text-[11px] text-slate-500">
+                              <span className="font-semibold">Conditions: </span>
+                              {app.decision.specialConditions}
+                              {app.decision.validUntil ? ` (Valid until ${formatDate(app.decision.validUntil)})` : ''}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {canSubmitDraft && (
+                              <button
+                                type="button"
+                                disabled={isLiveOffline}
+                                onClick={() => handlePortalSubmitDraft(app.id)}
+                                className="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-semibold text-[11px] cursor-pointer"
+                              >
+                                {t.financialAssistance.submitDraftBtn}
+                              </button>
+                            )}
+                            {needsInfo && (
+                              <button
+                                type="button"
+                                disabled={isLiveOffline}
+                                onClick={() => {
+                                  setFaInfoTargetId(app.id);
+                                  setFaInfoDocTitle('');
+                                  setFaInfoNotes('');
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold text-[11px] cursor-pointer"
+                              >
+                                {t.financialAssistance.provideInfoBtn}
+                              </button>
+                            )}
+                            {canWithdraw && (
+                              <button
+                                type="button"
+                                disabled={isLiveOffline}
+                                onClick={() => {
+                                  setFaWithdrawTargetId(app.id);
+                                  setFaWithdrawReason('');
+                                }}
+                                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-[11px] cursor-pointer"
+                              >
+                                {t.financialAssistance.withdrawBtn}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {financialAssistanceApplications.length === 0 && (
+                      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-xs text-slate-500">
+                        You have not submitted any financial assistance applications yet.
+                      </div>
+                    )}
+
+                    {faInfoTargetId && (
+                      <form
+                        onSubmit={handlePortalInfoSubmit}
+                        className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 rounded-xl p-4 space-y-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <h4 className="font-bold">Provide Requested Information</h4>
+                          <button type="button" onClick={() => setFaInfoTargetId(null)}>
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block font-semibold mb-1">Document Type</label>
+                            <input
+                              type="text"
+                              value={faInfoDocType}
+                              onChange={(e) => setFaInfoDocType(e.target.value)}
+                              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-semibold mb-1">Document Title / Reference</label>
+                            <input
+                              type="text"
+                              value={faInfoDocTitle}
+                              onChange={(e) => setFaInfoDocTitle(e.target.value)}
+                              placeholder="e.g. Updated Expense Statement"
+                              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block font-semibold mb-1">Response Notes *</label>
+                          <textarea
+                            rows={2}
+                            required
+                            value={faInfoNotes}
+                            onChange={(e) => setFaInfoNotes(e.target.value)}
+                            className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFaInfoTargetId(null)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={faInfoBusy}
+                            className="px-4 py-1.5 rounded-lg bg-amber-600 text-white font-semibold"
+                          >
+                            {faInfoBusy ? 'Submitting...' : 'Submit Info'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {faWithdrawTargetId && (
+                      <form
+                        onSubmit={handlePortalWithdrawSubmit}
+                        className="bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 rounded-xl p-4 space-y-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <h4 className="font-bold">Withdraw Financial Assistance Application</h4>
+                          <button type="button" onClick={() => setFaWithdrawTargetId(null)}>
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={faWithdrawReason}
+                          onChange={(e) => setFaWithdrawReason(e.target.value)}
+                          placeholder="Optional reason for withdrawal"
+                          className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFaWithdrawTargetId(null)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700"
+                          >
+                            Keep Application
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={faWithdrawBusy}
+                            className="px-4 py-1.5 rounded-lg bg-rose-600 text-white font-semibold"
+                          >
+                            {faWithdrawBusy ? 'Withdrawing...' : 'Confirm Withdrawal'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                )}
+
+                {/* SUB-TAB 3: PAYMENT SUPPORT PLANS & INVOICES */}
+                {faSubTab === 'paymentSupport' && (
+                  <div className="space-y-4">
+                    {eligiblePlanInvoices.length > 0 && (
+                      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5 text-xs">
+                        <h3 className="font-bold text-sm">
+                          Unpaid Invoices Eligible for Payment Support ({eligiblePlanInvoices.length})
+                        </h3>
+                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {eligiblePlanInvoices.map((inv) => {
+                            const bd = getInvoiceFinancialBreakdownPaise(inv);
+                            return (
+                              <div
+                                key={inv.id}
+                                className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                              >
+                                <div>
+                                  <span className="font-mono font-bold">{inv.invoiceNumber}</span> ·{' '}
+                                  <span className="text-slate-500">{formatDate(inv.date)}</span>
+                                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                                    Gross {formatPaise(bd.grossTotalPaise)}
+                                    {bd.subsidyPaise > 0 ? ` · Subsidy -${formatPaise(bd.subsidyPaise)}` : ''} · Net{' '}
+                                    {formatPaise(bd.netPatientPayablePaise)} · Balance{' '}
+                                    <span className="font-bold text-amber-600 dark:text-amber-400">
+                                      {formatPaise(bd.balanceDuePaise)}
+                                    </span>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={isLiveOffline}
+                                  onClick={() => {
+                                    setFaPlanInvoiceId(inv.id);
+                                    setFaPlanReason('');
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold text-[11px] cursor-pointer self-start sm:self-auto"
+                                >
+                                  {t.financialAssistance.newPaymentSupportBtn}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedPlanInvoice && (
+                      <form
+                        onSubmit={handlePortalPaymentSupportSubmit}
+                        className="bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-800 rounded-xl p-4 space-y-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                          <h4 className="font-bold text-sm">
+                            Request Payment Support · {selectedPlanInvoice.invoiceNumber}
+                          </h4>
+                          <button type="button" onClick={() => setFaPlanInvoiceId(null)}>
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block font-semibold mb-1">Support Type *</label>
+                            <select
+                              value={faPlanType}
+                              onChange={(e) => setFaPlanType(e.target.value as PaymentSupportType)}
+                              className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                            >
+                              <option value="Partial Payment Plan">Partial Payment Plan</option>
+                              <option value="Payment Deferral">Payment Deferral</option>
+                              <option value="Due Date Extension">Due Date Extension</option>
+                            </select>
+                          </div>
+                          {faPlanType === 'Partial Payment Plan' ? (
+                            <div className="grid grid-cols-3 gap-2">
+                              <div>
+                                <label className="block font-semibold mb-1">Down (₹)</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={faPlanDownRupees}
+                                  onChange={(e) => setFaPlanDownRupees(e.target.value)}
+                                  className="w-full px-2 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-semibold mb-1">Count</label>
+                                <input
+                                  type="number"
+                                  min="2"
+                                  max="12"
+                                  value={faPlanInstallments}
+                                  onChange={(e) => setFaPlanInstallments(Number(e.target.value))}
+                                  className="w-full px-2 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-semibold mb-1">Freq</label>
+                                <select
+                                  value={faPlanFrequency}
+                                  onChange={(e) =>
+                                    setFaPlanFrequency(e.target.value as 'Weekly' | 'Bi-weekly' | 'Monthly')
+                                  }
+                                  className="w-full px-2 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                                >
+                                  <option value="Weekly">Weekly</option>
+                                  <option value="Bi-weekly">Bi-weekly</option>
+                                  <option value="Monthly">Monthly</option>
+                                </select>
+                              </div>
+                            </div>
+                          ) : (
+                            <div>
+                              <label className="block font-semibold mb-1">Requested Extended Due Date *</label>
+                              <input
+                                type="date"
+                                required
+                                value={faPlanExtDate}
+                                onChange={(e) => setFaPlanExtDate(e.target.value)}
+                                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                              />
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <label className="block font-semibold mb-1">Reason (min 5 characters) *</label>
+                          <textarea
+                            rows={2}
+                            required
+                            value={faPlanReason}
+                            onChange={(e) => setFaPlanReason(e.target.value)}
+                            className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFaPlanInvoiceId(null)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={faPlanBusy}
+                            className="px-4 py-1.5 rounded-lg bg-blue-600 text-white font-semibold"
+                          >
+                            {faPlanBusy ? 'Submitting...' : 'Submit Plan Request'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Payment Support Records */}
+                    <div className="space-y-3">
+                      {paymentSupportRecords.map((plan) => (
+                        <div
+                          key={plan.id}
+                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5 text-xs"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                              <span className="font-mono font-bold">{plan.supportCode}</span> ·{' '}
+                              <span className="font-semibold">{plan.supportType}</span> (Invoice #
+                              {plan.invoiceNumber})
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                Payable {formatPaise(plan.subsidizedPayablePaise)} · Down{' '}
+                                {formatPaise(plan.downPaymentPaise)} · Remaining{' '}
+                                <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
+                                  {formatPaise(plan.remainingBalancePaise)}
+                                </span>
+                                {plan.extendedDueDate ? ` · Due ${formatDate(plan.extendedDueDate)}` : ''}
+                              </div>
+                            </div>
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800">
+                              {plan.status}
+                            </span>
+                          </div>
+                          {plan.rejectionReason && (
+                            <div className="p-2 rounded bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-[11px]">
+                              Reason: {plan.rejectionReason}
+                            </div>
+                          )}
+                          {plan.installments.length > 0 && (
+                            <div className="overflow-x-auto border border-slate-100 dark:border-slate-800 rounded-lg">
+                              <table className="w-full text-left text-[11px]">
+                                <thead>
+                                  <tr className="bg-slate-50 dark:bg-slate-800/60 text-slate-500">
+                                    <th className="py-1.5 px-3">#</th>
+                                    <th className="py-1.5 px-3">Due Date</th>
+                                    <th className="py-1.5 px-3">Amount</th>
+                                    <th className="py-1.5 px-3">Status</th>
+                                    <th className="py-1.5 px-3">Receipt</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                  {plan.installments.map((inst) => (
+                                    <tr key={inst.installmentNumber}>
+                                      <td className="py-1.5 px-3 font-mono">{inst.installmentNumber}</td>
+                                      <td className="py-1.5 px-3 font-mono">{formatDate(inst.dueDate)}</td>
+                                      <td className="py-1.5 px-3 font-mono">{formatPaise(inst.amountPaise)}</td>
+                                      <td className="py-1.5 px-3 font-semibold">{inst.status}</td>
+                                      <td className="py-1.5 px-3 font-mono text-slate-500">
+                                        {inst.receiptNumber || '—'}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      {paymentSupportRecords.length === 0 && (
+                        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center text-xs text-slate-500">
+                          No payment support plans recorded yet.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* PHASE 91: PATIENT INSURANCE, PRE-AUTHORIZATIONS & CLAIMS PORTAL TAB */}
+          {activeTab === 'insurance' && (
+            <div className="space-y-5">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-teal-600" />
+                  <span>My Health Insurance, Pre-Authorizations &amp; Claims</span>
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {INSURANCE_VERIFICATION_DISCLOSURE} {INSURANCE_DECISION_DISCLOSURE}
+                </p>
+              </div>
+
+              {insNotice && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
+                    insNotice.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
+                      : 'bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-200'
+                  }`}
+                >
+                  <span>{insNotice.text}</span>
+                  <button type="button" onClick={() => setInsNotice(null)}>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Existing Patient Insurance Profiles */}
+              <div className="space-y-3">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Registered Insurance Profiles ({patientInsuranceProfiles.length})
+                </h3>
+                {patientInsuranceProfiles.map((prof) => (
+                  <div
+                    key={prof.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-slate-900 dark:text-white">
+                          {prof.profileCode}
+                        </span>{' '}
+                        ·{' '}
+                        <span className="font-semibold text-teal-700 dark:text-teal-400">
+                          {prof.verificationStatus}
+                        </span>
+                        <div className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">
+                          {prof.providerName} {prof.tpaName ? `(${prof.tpaName})` : ''}
+                        </div>
+                        <div className="text-slate-500">
+                          Policy Ref: <span className="font-mono">{prof.policyReferenceMasked}</span> · {prof.policyType} · Valid until {formatDate(prof.policyExpiryDate)}
+                        </div>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <div className="text-slate-500">Recorded Limit</div>
+                        <div className="font-bold text-sm text-slate-900 dark:text-white">
+                          {formatInsurancePaise(prof.recordedCoverageLimitPaise)}
+                        </div>
+                      </div>
+                    </div>
+                    {prof.documentRefs.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {prof.documentRefs.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await downloadPatientDocument(d.documentId);
+                                const blob = new Blob([new Uint8Array(res.bytes)], { type: res.mimeType });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement('a');
+                                a.href = url;
+                                a.download = res.record.sanitizedFilename || res.filename || d.sanitizedFilename;
+                                document.body.appendChild(a);
+                                a.click();
+                                document.body.removeChild(a);
+                                URL.revokeObjectURL(url);
+                              } catch (err: any) {
+                                setInsNotice({
+                                  type: 'err',
+                                  text: err?.message || 'Unable to download document.',
+                                });
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center gap-1 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-teal-600" />
+                            <span>{d.category}: {d.sanitizedFilename}</span>
+                            <Download className="w-3 h-3 text-slate-400" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {patientInsuranceProfiles.length === 0 && (
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center text-xs text-slate-500">
+                    No insurance profiles linked to your account yet. Submit your policy details below for clinic verification.
+                  </div>
+                )}
+              </div>
+
+              {/* Submit Policy Details & Upload Private Policy Document */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (insBusy || isLiveOffline) return;
+                    setInsBusy(true);
+                    setInsNotice(null);
+                    try {
+                      const created = await createPatientInsuranceProfile({
+                        providerId: insProviderId || insuranceProviders[0]?.id || '',
+                        policyNumber: insPolicyNumber,
+                        policyType: insPolicyType,
+                        policyStartDate: insStartDate,
+                        policyExpiryDate: insExpiryDate,
+                        recordedCoverageLimitPaise: insToPaise(Number(insCoverageRupees || 0)),
+                        policyholderName: insHolderName || myPatientRecord?.name || 'Self',
+                        dependentRelationship: insRel,
+                        submitForReview: true,
+                      });
+                      setInsNotice({
+                        type: 'ok',
+                        text: `Submitted insurance profile ${created.profileCode} (${created.policyReferenceMasked}) for clinic review.`,
+                      });
+                      setInsPolicyNumber('');
+                    } catch (err: any) {
+                      setInsNotice({ type: 'err', text: err?.message || 'Failed to submit insurance profile.' });
+                    } finally {
+                      setInsBusy(false);
+                    }
+                  }}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3 text-xs"
+                >
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Submit Insurance Policy for Verification
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block font-semibold mb-1">Insurance Provider *</label>
+                      <select
+                        required
+                        value={insProviderId || insuranceProviders[0]?.id || ''}
+                        onChange={(e) => setInsProviderId(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      >
+                        {insuranceProviders.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Policy / Member Number *</label>
+                      <input
+                        required
+                        value={insPolicyNumber}
+                        onChange={(e) => setInsPolicyNumber(e.target.value)}
+                        placeholder="e.g. POL-904821"
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Policy Type *</label>
+                      <select
+                        value={insPolicyType}
+                        onChange={(e) => setInsPolicyType(e.target.value as InsurancePolicyType)}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      >
+                        {INSURANCE_POLICY_TYPES.map((pt) => (
+                          <option key={pt} value={pt}>
+                            {pt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Relationship *</label>
+                      <select
+                        value={insRel}
+                        onChange={(e) => setInsRel(e.target.value as InsuranceDependentRelationship)}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      >
+                        {INSURANCE_DEPENDENT_RELATIONSHIPS.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Start Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={insStartDate}
+                        onChange={(e) => setInsStartDate(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Expiry Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={insExpiryDate}
+                        onChange={(e) => setInsExpiryDate(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Policyholder Name *</label>
+                      <input
+                        required
+                        value={insHolderName || myPatientRecord?.name || ''}
+                        onChange={(e) => setInsHolderName(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Coverage Limit (₹) *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        required
+                        value={insCoverageRupees}
+                        onChange={(e) => setInsCoverageRupees(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg tabular-nums"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={isLiveOffline || insBusy || insuranceProviders.length === 0}
+                      className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold cursor-pointer disabled:opacity-45"
+                    >
+                      Submit Insurance Profile
+                    </button>
+                  </div>
+                </form>
+
+                {/* Upload Permitted Private Policy / Card / Query Document */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!insUploadFile || insBusy || isLiveOffline) return;
+                    setInsBusy(true);
+                    setInsNotice(null);
+                    try {
+                      const targetProfId = insUploadProfileId || patientInsuranceProfiles[0]?.id;
+                      const uploaded = await uploadInsurancePrivateDocument({
+                        category: insUploadCategory,
+                        file: insUploadFile,
+                      });
+                      if (targetProfId) {
+                        await attachDocumentToInsuranceEntity({
+                          entityType: 'Profile',
+                          entityId: targetProfId,
+                          document: uploaded,
+                        });
+                      }
+                      setInsNotice({
+                        type: 'ok',
+                        text: `Uploaded private document "${uploaded.sanitizedFilename}" securely.`,
+                      });
+                      setInsUploadFile(null);
+                    } catch (err: any) {
+                      setInsNotice({ type: 'err', text: err?.message || 'Upload failed.' });
+                    } finally {
+                      setInsBusy(false);
+                    }
+                  }}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3 text-xs"
+                >
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Upload Private Policy / Member Card / Query Document
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Uploaded files are stored privately with SHA-256 checksums and visible only to you and authorized clinic insurance reviewers.
+                  </p>
+                  <div>
+                    <label className="block font-semibold mb-1">Link to Profile</label>
+                    <select
+                      value={insUploadProfileId || patientInsuranceProfiles[0]?.id || ''}
+                      onChange={(e) => setInsUploadProfileId(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      {patientInsuranceProfiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.profileCode} — {p.providerName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Permitted Document Type *</label>
+                    <select
+                      value={insUploadCategory}
+                      onChange={(e) => setInsUploadCategory(e.target.value as DocumentCategory)}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    >
+                      {INSURANCE_PATIENT_UPLOADABLE_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">File (PDF, PNG, JPEG, WEBP — max 10MB) *</label>
+                    <input
+                      type="file"
+                      required
+                      accept=".pdf,.png,.jpg,.jpeg,.webp"
+                      onChange={(e) => setInsUploadFile(e.target.files?.[0] || null)}
+                      className="w-full text-xs"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={isLiveOffline || insBusy || !insUploadFile}
+                      className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-semibold cursor-pointer disabled:opacity-45"
+                    >
+                      Upload Private Document
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Pre-Authorizations & Claims Status */}
+              <div className="space-y-3">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  My Pre-Authorizations &amp; Claims ({insurancePreAuths.length} Pre-Auths · {insuranceClaims.length} Claims)
+                </h3>
+                {insurancePreAuths.map((pa) => (
+                  <div
+                    key={pa.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-mono font-bold text-slate-900 dark:text-white">
+                        Pre-Auth {pa.preAuthNumber} · {pa.status}
+                      </div>
+                      <div className="font-semibold text-slate-800 dark:text-slate-200">
+                        {pa.requestedServiceSummary} ({pa.providerName})
+                      </div>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div>Estimated: {formatInsurancePaise(pa.estimatedCostPaise)}</div>
+                      <div className="font-bold text-teal-700 dark:text-teal-400">
+                        Authorized: {formatInsurancePaise(pa.authorizedAmountPaise)}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {insuranceClaims.map((clm) => (
+                  <div
+                    key={clm.id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3 text-xs"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-white">
+                          Claim {clm.claimNumber} ({clm.claimType}) · {clm.status}
+                        </div>
+                        <div className="text-slate-600 dark:text-slate-300">
+                          Invoice #{clm.invoiceNumber} · {clm.providerName}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-3 text-right tabular-nums">
+                        <div>
+                          <div className="text-[10px] text-slate-500 uppercase">Approved</div>
+                          <div className="font-bold text-teal-700 dark:text-teal-400">
+                            {formatInsurancePaise(clm.approvedAmountPaise)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-slate-500 uppercase">Settled</div>
+                          <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                            {formatInsurancePaise(clm.settledAmountPaise)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-slate-500 uppercase">Est. Patient Balance</div>
+                          <div className="font-bold text-slate-900 dark:text-white">
+                            {formatInsurancePaise(clm.patientPayablePaise)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {clm.queries
+                      .filter((q) => q.status === 'Open')
+                      .map((q) => (
+                        <div
+                          key={q.id}
+                          className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 space-y-2"
+                        >
+                          <div className="font-bold text-amber-900 dark:text-amber-200">
+                            Insurer Query Requires Clarification: {q.queryMessage}
+                          </div>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              value={insQueryDrafts[q.id] || ''}
+                              onChange={(e) =>
+                                setInsQueryDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))
+                              }
+                              placeholder="Enter clarification response for the clinic & insurer..."
+                              className="flex-1 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
+                            />
+                            <button
+                              type="button"
+                              disabled={insBusy || isLiveOffline || !(insQueryDrafts[q.id] || '').trim()}
+                              onClick={async () => {
+                                setInsBusy(true);
+                                try {
+                                  await raiseOrRespondInsuranceQuery({
+                                    entityType: 'Claim',
+                                    entityId: clm.id,
+                                    mode: 'respond',
+                                    queryId: q.id,
+                                    message: insQueryDrafts[q.id],
+                                  });
+                                  setInsQueryDrafts((prev) => ({ ...prev, [q.id]: '' }));
+                                  setInsNotice({
+                                    type: 'ok',
+                                    text: `Clarification submitted on claim ${clm.claimNumber}.`,
+                                  });
+                                } catch (err: any) {
+                                  setInsNotice({
+                                    type: 'err',
+                                    text: err?.message || 'Unable to submit query response.',
+                                  });
+                                } finally {
+                                  setInsBusy(false);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer disabled:opacity-45"
+                            >
+                              Submit Response
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                ))}
+
+                {insuranceSettlements.length > 0 && (
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2 text-xs">
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      Confirmed Insurer Settlement Remittances
+                    </div>
+                    {insuranceSettlements.map((s) => (
+                      <div key={s.id} className="flex justify-between tabular-nums py-1 border-t border-slate-100 dark:border-slate-800">
+                        <span>
+                          {s.settlementCode} · Claim {s.claimNumber} ({formatDate(s.settlementDate)})
+                        </span>
+                        <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                          {formatInsurancePaise(s.settlementAmountPaise)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -253,6 +253,16 @@ import {
   FinancialAssistanceProgramRecord,
   FinancialAssistanceApplicationRecord,
   PaymentSupportRecord,
+  AssistanceAuditHistoryEntry,
+  InsuranceProviderDirectoryRecord,
+  PatientInsuranceProfileRecord,
+  InsurancePreAuthRecord,
+  InsuranceClaimRecord,
+  InsuranceSettlementRecord,
+  InsuranceAuditRecord,
+  TransportProviderRecord,
+  TransportRequestRecord,
+  MedicalTransferRecord,
 } from '../types/clinic';
 
 export const PRIMARY_ADMIN_EMAIL = PRIMARY_ADMIN_LOCKED_EMAIL;
@@ -1603,6 +1613,14 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
   preventiveProgrammes: PreventiveCareProgrammeRecord[];
   preventiveParticipations: PreventiveCareParticipationRecord[];
   preventiveReminders: PreventiveCareReminderRecord[];
+  financialAssistancePrograms: FinancialAssistanceProgramRecord[];
+  financialAssistanceApplications: FinancialAssistanceApplicationRecord[];
+  paymentSupportRecords: PaymentSupportRecord[];
+  insuranceProviders: InsuranceProviderDirectoryRecord[];
+  patientInsuranceProfiles: PatientInsuranceProfileRecord[];
+  insurancePreAuths: InsurancePreAuthRecord[];
+  insuranceClaims: InsuranceClaimRecord[];
+  insuranceSettlements: InsuranceSettlementRecord[];
 }> {
   const { uid, linkedPatientDocId, linkedPatientCode } = params;
   const emptyPrefs = createDefaultPatientCommunicationPreferences({
@@ -1655,6 +1673,14 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       preventiveProgrammes: [],
       preventiveParticipations: [],
       preventiveReminders: [],
+      financialAssistancePrograms: [],
+      financialAssistanceApplications: [],
+      paymentSupportRecords: [],
+      insuranceProviders: [],
+      patientInsuranceProfiles: [],
+      insurancePreAuths: [],
+      insuranceClaims: [],
+      insuranceSettlements: [],
     };
   }
 
@@ -1710,6 +1736,14 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     preventiveProgrammes,
     preventiveParticipations,
     preventiveReminders,
+    financialAssistancePrograms,
+    financialAssistanceApplications,
+    paymentSupportRecords,
+    insuranceProviders,
+    patientInsuranceProfiles,
+    insurancePreAuths,
+    insuranceClaims,
+    insuranceSettlements,
   ] = await Promise.all([
     getDoc(doc(db, 'patients', linkedPatientDocId)).catch(() => null),
     safeQuery<Appointment>('appointments', [where('patientId', '==', linkedPatientDocId), limit(100)]),
@@ -1866,6 +1900,38 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
       where('deliveryStatus', 'in', ['In-App Created', 'Read by Recipient']),
       limit(100),
     ]),
+    safeQuery<FinancialAssistanceProgramRecord>('financialAssistancePrograms', [
+      where('status', '==', 'Active'),
+      limit(100),
+    ]),
+    safeQuery<FinancialAssistanceApplicationRecord>('financialAssistanceApplications', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<PaymentSupportRecord>('paymentSupportRecords', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<InsuranceProviderDirectoryRecord>('insuranceProviders', [
+      where('status', '==', 'Active'),
+      limit(100),
+    ]),
+    safeQuery<PatientInsuranceProfileRecord>('patientInsuranceProfiles', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<InsurancePreAuthRecord>('insurancePreAuths', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<InsuranceClaimRecord>('insuranceClaims', [
+      where('patientUid', '==', uid),
+      limit(100),
+    ]),
+    safeQuery<InsuranceSettlementRecord>('insuranceSettlements', [
+      where('patientId', '==', linkedPatientDocId),
+      limit(100),
+    ]),
   ]);
 
   const rawPrefs = prefsSnap && prefsSnap.exists() ? (prefsSnap.data() as PatientCommunicationPreferences) : undefined;
@@ -1928,6 +1994,14 @@ export async function loadPatientScopedWorkspaceFromFirestore(params: {
     preventiveProgrammes: preventiveProgrammes.filter((p) => p.status === 'Active'),
     preventiveParticipations,
     preventiveReminders,
+    financialAssistancePrograms: financialAssistancePrograms.filter((p) => p.status === 'Active'),
+    financialAssistanceApplications,
+    paymentSupportRecords,
+    insuranceProviders: insuranceProviders.filter((p) => p.status === 'Active'),
+    patientInsuranceProfiles,
+    insurancePreAuths,
+    insuranceClaims,
+    insuranceSettlements,
   };
 }
 
@@ -10049,6 +10123,390 @@ export async function savePaymentSupportRecordInFirestore(
     return false;
   }
 }
+
+export async function saveFinancialAssistanceAuditEntryInFirestore(
+  entry: AssistanceAuditHistoryEntry & { relatedRecordId?: string; branchId?: string }
+): Promise<boolean> {
+  if (!db || !entry.id) return false;
+  try {
+    await setDoc(
+      doc(db, 'financialAssistanceAudits', entry.id),
+      stripUndefinedFields(entry)
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `financialAssistanceAudits/${entry.id}`);
+    return false;
+  }
+}
+
+export async function fetchFinancialAssistanceAuditsFromFirestore(
+  maxRecords = 300
+): Promise<AssistanceAuditHistoryEntry[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'financialAssistanceAudits'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as AssistanceAuditHistoryEntry
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'financialAssistanceAudits');
+    return [];
+  }
+}
+
+export async function applyAssistanceSubsidyTransactionInFirestore(params: {
+  updatedInvoice: Invoice;
+  updatedApplication: FinancialAssistanceApplicationRecord;
+  appliedSubsidyPaise: number;
+  auditEntry?: AssistanceAuditHistoryEntry & { relatedRecordId?: string; branchId?: string };
+}): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await runTransaction(db, async (tx) => {
+      const invRef = doc(db, 'invoices', params.updatedInvoice.id);
+      const appRef = doc(db, 'financialAssistanceApplications', params.updatedApplication.id);
+      const progRef = doc(db, 'financialAssistancePrograms', params.updatedApplication.programId);
+
+      const [invSnap, appSnap, progSnap] = await Promise.all([
+        tx.get(invRef),
+        tx.get(appRef),
+        tx.get(progRef),
+      ]);
+
+      if (invSnap.exists()) {
+        const liveInv = invSnap.data() as Invoice;
+        if (liveInv.status === 'Cancelled' || liveInv.paymentStatus === 'Paid') {
+          throw new Error('Invoice is cancelled or already fully paid.');
+        }
+        if (liveInv.financialAssistanceApplicationId) {
+          throw new Error('Financial assistance subsidy has already been applied to this invoice.');
+        }
+      }
+
+      if (appSnap.exists()) {
+        const liveApp = appSnap.data() as FinancialAssistanceApplicationRecord;
+        if (liveApp.remainingApprovedAmountPaise < params.appliedSubsidyPaise) {
+          throw new Error('Insufficient remaining approved assistance balance.');
+        }
+      }
+
+      tx.set(invRef, stripUndefinedFields(params.updatedInvoice), { merge: true });
+      tx.set(appRef, stripUndefinedFields(params.updatedApplication), { merge: true });
+
+      if (progSnap.exists()) {
+        const liveProg = progSnap.data() as FinancialAssistanceProgramRecord;
+        tx.update(progRef, {
+          totalUtilizedPaise: (liveProg.totalUtilizedPaise || 0) + params.appliedSubsidyPaise,
+          updatedAt: params.updatedApplication.updatedAt,
+        });
+      }
+
+      if (params.auditEntry) {
+        const audRef = doc(db, 'financialAssistanceAudits', params.auditEntry.id);
+        tx.set(audRef, stripUndefinedFields(params.auditEntry));
+      }
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `invoices/${params.updatedInvoice.id}`
+    );
+    return false;
+  }
+}
+
+// ============================================================================
+// PHASE 91: PATIENT INSURANCE, TPA & CASHLESS CLAIMS FIRESTORE API
+// ============================================================================
+
+export async function fetchInsuranceProvidersFromFirestore(
+  maxRecords = 200
+): Promise<InsuranceProviderDirectoryRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'insuranceProviders'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as InsuranceProviderDirectoryRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'insuranceProviders');
+    return [];
+  }
+}
+
+export async function saveInsuranceProviderInFirestore(
+  provider: InsuranceProviderDirectoryRecord
+): Promise<boolean> {
+  if (!db || !provider.id) return false;
+  try {
+    await setDoc(doc(db, 'insuranceProviders', provider.id), stripUndefinedFields(provider));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `insuranceProviders/${provider.id}`);
+    return false;
+  }
+}
+
+export async function fetchPatientInsuranceProfilesFromFirestore(
+  maxRecords = 300
+): Promise<PatientInsuranceProfileRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'patientInsuranceProfiles'), limit(maxRecords))
+    );
+    return snap.docs.map(
+      (d) =>
+        ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as PatientInsuranceProfileRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'patientInsuranceProfiles');
+    return [];
+  }
+}
+
+export async function savePatientInsuranceProfileInFirestore(
+  profile: PatientInsuranceProfileRecord
+): Promise<boolean> {
+  if (!db || !profile.id) return false;
+  try {
+    await setDoc(doc(db, 'patientInsuranceProfiles', profile.id), stripUndefinedFields(profile));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `patientInsuranceProfiles/${profile.id}`);
+    return false;
+  }
+}
+
+export async function fetchInsurancePreAuthsFromFirestore(
+  maxRecords = 300
+): Promise<InsurancePreAuthRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'insurancePreAuths'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as InsurancePreAuthRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'insurancePreAuths');
+    return [];
+  }
+}
+
+export async function saveInsurancePreAuthInFirestore(
+  preAuth: InsurancePreAuthRecord
+): Promise<boolean> {
+  if (!db || !preAuth.id) return false;
+  try {
+    await setDoc(doc(db, 'insurancePreAuths', preAuth.id), stripUndefinedFields(preAuth));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `insurancePreAuths/${preAuth.id}`);
+    return false;
+  }
+}
+
+export async function fetchInsuranceClaimsFromFirestore(
+  maxRecords = 300
+): Promise<InsuranceClaimRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'insuranceClaims'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as InsuranceClaimRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'insuranceClaims');
+    return [];
+  }
+}
+
+export async function saveInsuranceClaimInFirestore(
+  claim: InsuranceClaimRecord
+): Promise<boolean> {
+  if (!db || !claim.id) return false;
+  try {
+    await setDoc(doc(db, 'insuranceClaims', claim.id), stripUndefinedFields(claim));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `insuranceClaims/${claim.id}`);
+    return false;
+  }
+}
+
+export async function fetchInsuranceSettlementsFromFirestore(
+  maxRecords = 300
+): Promise<InsuranceSettlementRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'insuranceSettlements'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as InsuranceSettlementRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'insuranceSettlements');
+    return [];
+  }
+}
+
+export async function fetchInsuranceAuditsFromFirestore(
+  maxRecords = 400
+): Promise<InsuranceAuditRecord[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(query(collection(db, 'insuranceAudits'), limit(maxRecords)));
+    return snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as InsuranceAuditRecord
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'insuranceAudits');
+    return [];
+  }
+}
+
+export async function saveInsuranceAuditInFirestore(
+  entry: InsuranceAuditRecord
+): Promise<boolean> {
+  if (!db || !entry.id) return false;
+  try {
+    await setDoc(doc(db, 'insuranceAudits', entry.id), stripUndefinedFields(entry));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `insuranceAudits/${entry.id}`);
+    return false;
+  }
+}
+
+/**
+ * Atomically records an insurer settlement remittance against an approved claim:
+ * - Verifies claim exists & is in Approved / Partially Approved / Partially Settled state
+ * - Verifies cumulative settled amount does not exceed approvedAmountPaise
+ * - Prevents duplicate settlementReference within the same claim
+ * - Writes InsuranceSettlementRecord, updates InsuranceClaimRecord, and appends InsuranceAuditRecord
+ * - Never alters finalized Invoice totals or counter PaymentRecord rows.
+ */
+export async function recordInsuranceSettlementTransactionInFirestore(params: {
+  settlement: InsuranceSettlementRecord;
+  updatedClaim: InsuranceClaimRecord;
+  auditEntry: InsuranceAuditRecord;
+}): Promise<boolean> {
+  if (!db) return false;
+  try {
+    // Pre-check duplicate settlementReference across settlements collection
+    const dupSnap = await getDocs(
+      query(
+        collection(db, 'insuranceSettlements'),
+        where('settlementReference', '==', params.settlement.settlementReference),
+        limit(1)
+      )
+    );
+    if (!dupSnap.empty) {
+      throw new Error(
+        `Duplicate insurer settlement reference ${params.settlement.settlementReference} detected.`
+      );
+    }
+
+    await runTransaction(db, async (tx) => {
+      const claimRef = doc(db, 'insuranceClaims', params.updatedClaim.id);
+      const settlementRef = doc(db, 'insuranceSettlements', params.settlement.id);
+      const auditRef = doc(db, 'insuranceAudits', params.auditEntry.id);
+
+      const claimSnap = await tx.get(claimRef);
+      if (claimSnap.exists()) {
+        const liveClaim = claimSnap.data() as InsuranceClaimRecord;
+        if (
+          liveClaim.status !== 'Approved' &&
+          liveClaim.status !== 'Partially Approved' &&
+          liveClaim.status !== 'Partially Settled'
+        ) {
+          throw new Error(`Claim ${liveClaim.claimNumber} is not eligible for settlement in status ${liveClaim.status}.`);
+        }
+        const nextSettled = (liveClaim.settledAmountPaise || 0) + params.settlement.settlementAmountPaise;
+        if (nextSettled > (liveClaim.approvedAmountPaise || 0)) {
+          throw new Error('Settlement amount exceeds remaining approved claim balance.');
+        }
+      }
+
+      tx.set(settlementRef, stripUndefinedFields(params.settlement));
+      tx.set(claimRef, stripUndefinedFields(params.updatedClaim), { merge: true });
+      tx.set(auditRef, stripUndefinedFields(params.auditEntry));
+    });
+    return true;
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `insuranceClaims/${params.updatedClaim.id}`
+    );
+    return false;
+  }
+}
+
+export async function listTransportProviders(maxRecords = 200): Promise<TransportProviderRecord[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'transportProviders'), limit(maxRecords)));
+    return snap.docs.map(d => d.data() as TransportProviderRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'transportProviders');
+    return [];
+  }
+}
+
+export async function saveTransportProvider(provider: TransportProviderRecord): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'transportProviders', provider.id), stripUndefinedFields(provider));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `transportProviders/${provider.id}`);
+    return false;
+  }
+}
+
+export async function listTransportRequests(maxRecords = 300): Promise<TransportRequestRecord[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'transportRequests'), limit(maxRecords)));
+    return snap.docs.map(d => d.data() as TransportRequestRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'transportRequests');
+    return [];
+  }
+}
+
+export async function saveTransportRequest(req: TransportRequestRecord): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'transportRequests', req.id), stripUndefinedFields(req));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `transportRequests/${req.id}`);
+    return false;
+  }
+}
+
+export async function listMedicalTransfers(maxRecords = 200): Promise<MedicalTransferRecord[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'medicalTransfers'), limit(maxRecords)));
+    return snap.docs.map(d => d.data() as MedicalTransferRecord);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'medicalTransfers');
+    return [];
+  }
+}
+
+export async function saveMedicalTransfer(transfer: MedicalTransferRecord): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'medicalTransfers', transfer.id), stripUndefinedFields(transfer));
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `medicalTransfers/${transfer.id}`);
+    return false;
+  }
+}
+
 
 
 

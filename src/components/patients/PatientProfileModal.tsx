@@ -25,6 +25,10 @@ import {
   MEASUREMENT_METADATA,
 } from '../../lib/chronicDisease';
 import {
+  formatInsurancePaise,
+  INSURANCE_VERIFICATION_DISCLOSURE,
+} from '../../lib/insuranceClaims';
+import {
   X,
   Phone,
   MapPin,
@@ -81,6 +85,10 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
     patientAllergies,
     adverseDrugReactions,
     clinicalSafetyObservations,
+    patientInsuranceProfiles,
+    insurancePreAuths,
+    insuranceClaims,
+    canPerform,
     createPatientAllergy,
     reportAdverseDrugReaction,
     getClinicToday,
@@ -192,6 +200,23 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   const canRecordAllergyOrAdr = !!currentUser && currentUser.role !== 'Accountant';
   const canViewChronicTab = !!currentUser && currentUser.role !== 'Accountant';
   const isDoctorUser = currentUser?.role === 'Doctor';
+  const canViewInsuranceSummary =
+    !!currentUser && currentUser.role !== 'Pharmacist' && canPerform('insuranceClaims', 'view');
+  const patientInsProfilesList = canViewInsuranceSummary
+    ? patientInsuranceProfiles.filter(
+        (p) => p.patientId === livePatient.id || p.patientId === livePatient.patientId
+      )
+    : [];
+  const patientPreAuthsList = canViewInsuranceSummary
+    ? insurancePreAuths.filter(
+        (pa) => pa.patientId === livePatient.id || pa.patientId === livePatient.patientId
+      )
+    : [];
+  const patientClaimsList = canViewInsuranceSummary
+    ? insuranceClaims.filter(
+        (c) => c.patientId === livePatient.id || c.patientId === livePatient.patientId
+      )
+    : [];
 
   const patientChronicList = chronicConditions.filter(
     (c) => c.patientId === livePatient.id || c.patientCode === livePatient.patientId
@@ -1530,6 +1555,85 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
                 context="PatientProfile"
                 compact
               />
+            </div>
+          )}
+
+          {/* Insurance, TPA & Cashless Claims Summary (Role-Restricted, Non-Pharmacist) */}
+          {canViewInsuranceSummary && (
+            <div className="space-y-3 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
+                  Insurance, TPA &amp; Claims Summary ({patientInsProfilesList.length} Profiles · {patientPreAuthsList.length} Pre-Auths · {patientClaimsList.length} Claims)
+                </h4>
+              </div>
+              <p className="text-[11px] text-slate-500">{INSURANCE_VERIFICATION_DISCLOSURE}</p>
+
+              {patientInsProfilesList.length === 0 && patientClaimsList.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">
+                  No restricted insurance profiles or claims recorded for this patient.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {patientInsProfilesList.map((prof) => (
+                    <div
+                      key={prof.id}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                          <span>{prof.providerName}</span>
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {prof.policyReferenceMasked}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {prof.policyType} · Relation: {prof.dependentRelationship} · Expires {prof.policyExpiryDate} · Recorded Limit{' '}
+                          {formatInsurancePaise(prof.recordedCoverageLimitPaise)}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-semibold self-start sm:self-center ${
+                          prof.verificationStatus === 'Verified'
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : prof.verificationStatus === 'Rejected' || prof.verificationStatus === 'Expired'
+                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                        }`}
+                      >
+                        {prof.verificationStatus}
+                      </span>
+                    </div>
+                  ))}
+                  {patientPreAuthsList.slice(0, 3).map((pa) => (
+                    <div
+                      key={pa.id}
+                      className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between text-[11px]"
+                    >
+                      <span className="font-mono text-slate-700 dark:text-slate-300">
+                        Pre-Auth {pa.preAuthNumber} · {pa.requestedServiceSummary}
+                      </span>
+                      <span className="font-semibold text-teal-700 dark:text-teal-300">
+                        {pa.status} · Appr {formatInsurancePaise(pa.authorizedAmountPaise)}
+                      </span>
+                    </div>
+                  ))}
+                  {patientClaimsList.slice(0, 3).map((cl) => (
+                    <div
+                      key={cl.id}
+                      className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between text-[11px]"
+                    >
+                      <span className="font-mono text-slate-700 dark:text-slate-300">
+                        Claim {cl.claimNumber} ({cl.claimType}) · Inv {cl.invoiceNumber}
+                      </span>
+                      <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                        {cl.status} · Ins {formatInsurancePaise(cl.approvedAmountPaise)} · Settled{' '}
+                        {formatInsurancePaise(cl.settledAmountPaise)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

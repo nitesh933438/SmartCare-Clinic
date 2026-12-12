@@ -1022,7 +1022,14 @@ service cloud.firestore {
           'Previous Prescription',
           'Medical History Document',
           'Consent Form',
-          'Other Authorized Clinical Document'
+          'Other Authorized Clinical Document',
+          'Insurance Policy Document',
+          'Insurance Member Card',
+          'Pre-Authorization Document',
+          'Insurance Claim Form',
+          'Supporting Invoice / Clinical Report',
+          'Insurer Query Document',
+          'Insurance Settlement Confirmation'
         ] &&
         data.originalFilename is string &&
         data.sanitizedFilename is string &&
@@ -1031,7 +1038,7 @@ service cloud.firestore {
         data.uploadedAt is string &&
         data.uploadedByUid is string &&
         data.uploadedByName is string &&
-        data.uploadedByRole in ['Admin', 'Doctor', 'Receptionist'] &&
+        data.uploadedByRole in ['Admin', 'Doctor', 'Receptionist', 'Accountant', 'Patient'] &&
         data.storageProvider in ['cloudflare_r2_presigned', 'demo_memory_only'] &&
         data.storageObjectKey is string &&
         data.storageObjectKey.size() > 10 &&
@@ -2692,12 +2699,42 @@ service cloud.firestore {
       ) || (
         hasRole('Receptionist') &&
         resource.data.status == 'Active' &&
-        resource.data.accessClassification == 'Reception Administrative' &&
+        (
+          (
+            resource.data.accessClassification == 'Reception Administrative' &&
+            resource.data.category in [
+              'Consent Form',
+              'Referral Document',
+              'Previous Prescription',
+              'Other Authorized Clinical Document',
+              'Insurance Policy Document',
+              'Insurance Member Card',
+              'Pre-Authorization Document',
+              'Insurance Claim Form',
+              'Insurer Query Document'
+            ]
+          ) || (
+            resource.data.accessClassification == 'Patient Portal Approved' &&
+            resource.data.category in [
+              'Insurance Policy Document',
+              'Insurance Member Card',
+              'Insurer Query Document'
+            ]
+          )
+        )
+      ) || (
+        hasRole('Accountant') &&
+        !isAdmin() &&
+        resource.data.status == 'Active' &&
+        resource.data.accessClassification in ['Reception Administrative', 'Patient Portal Approved'] &&
         resource.data.category in [
-          'Consent Form',
-          'Referral Document',
-          'Previous Prescription',
-          'Other Authorized Clinical Document'
+          'Insurance Policy Document',
+          'Insurance Member Card',
+          'Pre-Authorization Document',
+          'Insurance Claim Form',
+          'Supporting Invoice / Clinical Report',
+          'Insurer Query Document',
+          'Insurance Settlement Confirmation'
         ]
       ) || (
         isVerifiedActivePatient() &&
@@ -2727,10 +2764,41 @@ service cloud.firestore {
               'Consent Form',
               'Referral Document',
               'Previous Prescription',
-              'Other Authorized Clinical Document'
+              'Other Authorized Clinical Document',
+              'Insurance Policy Document',
+              'Insurance Member Card',
+              'Pre-Authorization Document',
+              'Insurance Claim Form',
+              'Insurer Query Document'
             ] &&
             incoming().accessClassification == 'Reception Administrative' &&
             incoming().patientApproved == false
+          ) || (
+            hasRole('Accountant') &&
+            !isAdmin() &&
+            incoming().uploadedByRole == 'Accountant' &&
+            incoming().category in [
+              'Insurance Policy Document',
+              'Insurance Member Card',
+              'Pre-Authorization Document',
+              'Insurance Claim Form',
+              'Supporting Invoice / Clinical Report',
+              'Insurer Query Document',
+              'Insurance Settlement Confirmation'
+            ] &&
+            incoming().accessClassification == 'Reception Administrative' &&
+            incoming().patientApproved == false
+          ) || (
+            isVerifiedActivePatient() &&
+            matchesOwnPatient(incoming()) &&
+            incoming().uploadedByRole == 'Patient' &&
+            incoming().category in [
+              'Insurance Policy Document',
+              'Insurance Member Card',
+              'Insurer Query Document'
+            ] &&
+            incoming().accessClassification == 'Patient Portal Approved' &&
+            incoming().patientApproved == true
           )
         );
 
@@ -9007,7 +9075,13 @@ service cloud.firestore {
       );
       allow create: if isValidId(programId) && isAdmin() &&
         incoming().createdByUid == request.auth.uid;
-      allow update: if isValidId(programId) && isAccountantOrAdmin();
+      allow update: if isValidId(programId) && (
+        isAdmin() ||
+        (
+          isAccountantOrAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalUtilizedPaise', 'updatedAt'])
+        )
+      );
       allow delete: if false;
     }
 
@@ -9024,11 +9098,16 @@ service cloud.firestore {
           isVerifiedActivePatient() &&
           incoming().patientUid == request.auth.uid &&
           incoming().submittedByUid == request.auth.uid &&
-          incoming().status in ['Draft', 'Submitted']
+          incoming().status in ['Draft', 'Submitted'] &&
+          incoming().approvedAmountPaise == 0 &&
+          incoming().utilizedAmountPaise == 0
         ) || (
           isStaffUser() &&
           incoming().submittedByUid == request.auth.uid &&
-          (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId))
+          (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId)) &&
+          incoming().status in ['Draft', 'Submitted'] &&
+          incoming().approvedAmountPaise == 0 &&
+          incoming().utilizedAmountPaise == 0
         )
       );
       allow update: if isValidId(applicationId) && (
@@ -9037,16 +9116,22 @@ service cloud.firestore {
           existing().patientUid == request.auth.uid &&
           incoming().patientUid == request.auth.uid &&
           existing().status in ['Draft', 'More Information Required'] &&
-          incoming().status in ['Draft', 'Submitted', 'Under Review', 'Withdrawn']
+          incoming().status in ['Draft', 'Submitted', 'Under Review', 'Withdrawn'] &&
+          incoming().approvedAmountPaise == existing().approvedAmountPaise &&
+          incoming().utilizedAmountPaise == existing().utilizedAmountPaise
         ) || (
           isAccountantOrAdmin() &&
           (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) &&
-          // Submitter cannot approve their own application
-          (incoming().status != 'Approved' || existing().submittedByUid != request.auth.uid)
+          // Submitter cannot approve, partially approve, or reject their own application
+          (!(incoming().status in ['Approved', 'Partially Approved', 'Rejected']) ||
+            existing().submittedByUid != request.auth.uid)
         ) || (
           isStaffUser() &&
           (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) &&
-          existing().status == 'Draft'
+          existing().status in ['Draft', 'More Information Required'] &&
+          incoming().status in ['Draft', 'Submitted', 'Under Review', 'Withdrawn'] &&
+          incoming().approvedAmountPaise == existing().approvedAmountPaise &&
+          incoming().utilizedAmountPaise == existing().utilizedAmountPaise
         )
       );
       allow delete: if false;
@@ -9060,13 +9145,42 @@ service cloud.firestore {
         isStaffUser() &&
         (resource.data.branchId == 'all' || staffCanAccessRecordBranch(resource.data.branchId))
       );
-      allow create: if isValidId(supportId) &&
-        isStaffUser() &&
-        incoming().requestedByUid == request.auth.uid &&
-        (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId));
-      allow update: if isValidId(supportId) &&
-        isAccountantOrAdmin() &&
-        (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId));
+      allow create: if isValidId(supportId) && (
+        (
+          isVerifiedActivePatient() &&
+          incoming().patientUid == request.auth.uid &&
+          incoming().requestedByUid == request.auth.uid &&
+          incoming().status == 'Requested'
+        ) || (
+          isStaffUser() &&
+          incoming().requestedByUid == request.auth.uid &&
+          (incoming().branchId == 'all' || staffCanAccessRecordBranch(incoming().branchId)) &&
+          incoming().status == 'Requested'
+        )
+      );
+      allow update: if isValidId(supportId) && (
+        (
+          isAccountantOrAdmin() &&
+          (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) &&
+          (existing().status == 'Active' ||
+            !(incoming().status in ['Active', 'Rejected']) ||
+            existing().requestedByUid != request.auth.uid)
+        ) || (
+          isStaffUser() &&
+          !isDoctorRoleOnly() &&
+          existing().status == 'Active' &&
+          (existing().branchId == 'all' || staffCanAccessRecordBranch(existing().branchId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'installments',
+            'remainingBalancePaise',
+            'status',
+            'history',
+            'reminderSentCount',
+            'lastReminderSentAt',
+            'updatedAt'
+          ])
+        )
+      );
       allow delete: if false;
     }
 
@@ -9074,6 +9188,234 @@ service cloud.firestore {
       allow get, list: if isAccountantOrAdmin();
       allow create: if isValidId(auditId) &&
         (isStaffUser() || isVerifiedActivePatient()) &&
+        incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ============================================================================
+    // PHASE 91: PATIENT INSURANCE, TPA & CASHLESS CLAIMS MANAGEMENT
+    // ============================================================================
+
+    function isInsuranceNonPharmacistStaff() {
+      return isAdmin() || isDoctorRoleOnly() || hasRole('Receptionist') || hasRole('Accountant');
+    }
+
+    function canManageInsuranceVerification() {
+      return isAdmin() || hasRole('Accountant');
+    }
+
+    match /insuranceProviders/{providerId} {
+      allow get, list: if isInsuranceNonPharmacistStaff() || (
+        isVerifiedActivePatient() && resource.data.status == 'Active'
+      );
+      allow create, update: if isValidId(providerId) &&
+        isAdmin() &&
+        incoming().id == providerId &&
+        incoming().providerCode is string &&
+        incoming().name is string &&
+        incoming().status in ['Active', 'Inactive'] &&
+        incoming().version is number &&
+        incoming().version >= 1;
+      allow delete: if false;
+    }
+
+    match /patientInsuranceProfiles/{profileId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        matchesOwnPatient(resource.data)
+      ) || (
+        isInsuranceNonPharmacistStaff() &&
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+
+      allow create: if isValidId(profileId) &&
+        incoming().id == profileId &&
+        incoming().submittedByUid == request.auth.uid &&
+        incoming().recordedCoverageLimitPaise is number &&
+        incoming().recordedCoverageLimitPaise >= 0 &&
+        incoming().verificationStatus in ['Unverified', 'Submitted'] && (
+          (
+            isVerifiedActivePatient() &&
+            matchesOwnPatient(incoming()) &&
+            incoming().submittedByRole == 'Patient'
+          ) || (
+            (isAdmin() || hasRole('Receptionist') || hasRole('Accountant')) &&
+            staffCanAccessRecordBranch(incoming().branchId)
+          )
+        );
+
+      allow update: if isValidId(profileId) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().recordedCoverageLimitPaise is number &&
+        incoming().recordedCoverageLimitPaise >= 0 && (
+          (
+            canManageInsuranceVerification() &&
+            staffCanAccessRecordBranch(existing().branchId)
+          ) || (
+            hasRole('Receptionist') &&
+            staffCanAccessRecordBranch(existing().branchId) &&
+            incoming().verificationStatus == existing().verificationStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['documentRefs', 'history', 'updatedAt'])
+          ) || (
+            isVerifiedActivePatient() &&
+            matchesOwnPatient(existing()) &&
+            existing().verificationStatus in ['Unverified', 'Submitted', 'Rejected'] &&
+            incoming().verificationStatus == 'Submitted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'documentRefs', 'verificationStatus', 'history', 'updatedAt', 'submittedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /insurancePreAuths/{preAuthId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        matchesOwnPatient(resource.data)
+      ) || (
+        isInsuranceNonPharmacistStaff() &&
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+
+      allow create: if isValidId(preAuthId) &&
+        isInsuranceNonPharmacistStaff() &&
+        incoming().id == preAuthId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().estimatedCostPaise is number &&
+        incoming().estimatedCostPaise > 0 &&
+        incoming().authorizedAmountPaise is number &&
+        incoming().authorizedAmountPaise == 0 &&
+        incoming().status in ['Draft', 'Submitted'] &&
+        staffCanAccessRecordBranch(incoming().branchId);
+
+      allow update: if isValidId(preAuthId) &&
+        isInsuranceNonPharmacistStaff() &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().estimatedCostPaise is number &&
+        incoming().authorizedAmountPaise is number &&
+        incoming().authorizedAmountPaise >= 0 && (
+          canManageInsuranceVerification() ||
+          (
+            isDoctorRoleOnly() &&
+            incoming().authorizedAmountPaise == existing().authorizedAmountPaise &&
+            !(incoming().status in ['Approved', 'Partially Approved', 'Rejected', 'Cancelled']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'clinicalJustificationNote',
+              'clinicalSupportingUpdatedByUid',
+              'clinicalSupportingUpdatedByName',
+              'supportingDocRefs',
+              'queries',
+              'history',
+              'updatedAt'
+            ])
+          ) || (
+            hasRole('Receptionist') &&
+            incoming().authorizedAmountPaise == existing().authorizedAmountPaise &&
+            !(incoming().status in ['Approved', 'Partially Approved', 'Rejected'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /insuranceClaims/{claimId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        matchesOwnPatient(resource.data)
+      ) || (
+        isInsuranceNonPharmacistStaff() &&
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+
+      allow create: if isValidId(claimId) &&
+        (isAdmin() || hasRole('Receptionist') || hasRole('Accountant')) &&
+        incoming().id == claimId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().status in ['Draft', 'Ready for Submission', 'Submitted'] &&
+        incoming().approvedAmountPaise == 0 &&
+        incoming().settledAmountPaise == 0 &&
+        incoming().settlementReconciled == false &&
+        incoming().requestedAmountPaise is number &&
+        incoming().requestedAmountPaise > 0 &&
+        staffCanAccessRecordBranch(incoming().branchId);
+
+      allow update: if isValidId(claimId) &&
+        incoming().id == existing().id &&
+        incoming().patientId == existing().patientId &&
+        incoming().invoiceId == existing().invoiceId &&
+        incoming().approvedAmountPaise is number &&
+        incoming().settledAmountPaise is number &&
+        incoming().settledAmountPaise >= existing().settledAmountPaise &&
+        incoming().settledAmountPaise <= incoming().approvedAmountPaise && (
+          (
+            canManageInsuranceVerification() &&
+            staffCanAccessRecordBranch(existing().branchId)
+          ) || (
+            hasRole('Receptionist') &&
+            staffCanAccessRecordBranch(existing().branchId) &&
+            incoming().approvedAmountPaise == existing().approvedAmountPaise &&
+            incoming().settledAmountPaise == existing().settledAmountPaise &&
+            incoming().settlementReconciled == existing().settlementReconciled &&
+            !(incoming().status in ['Approved', 'Partially Approved', 'Settled', 'Partially Settled', 'Rejected', 'Closed'])
+          ) || (
+            isDoctorRoleOnly() &&
+            staffCanAccessRecordBranch(existing().branchId) &&
+            incoming().approvedAmountPaise == existing().approvedAmountPaise &&
+            incoming().settledAmountPaise == existing().settledAmountPaise &&
+            incoming().settlementReconciled == existing().settlementReconciled &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'clinicalSupportNotes', 'supportingDocRefs', 'queries', 'updatedAt'
+            ])
+          ) || (
+            isVerifiedActivePatient() &&
+            matchesOwnPatient(existing()) &&
+            existing().status == 'Query Raised' &&
+            incoming().status in ['Query Raised', 'Under Review'] &&
+            incoming().approvedAmountPaise == existing().approvedAmountPaise &&
+            incoming().settledAmountPaise == existing().settledAmountPaise &&
+            incoming().settlementReconciled == existing().settlementReconciled &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'queries', 'supportingDocRefs', 'status', 'statusHistory', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /insuranceSettlements/{settlementId} {
+      allow get, list: if (
+        isVerifiedActivePatient() &&
+        matchesOwnPatient(resource.data)
+      ) || (
+        (isAdmin() || hasRole('Accountant') || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+
+      allow create: if isValidId(settlementId) &&
+        canManageInsuranceVerification() &&
+        incoming().id == settlementId &&
+        incoming().reconciledByUid == request.auth.uid &&
+        incoming().settlementAmountPaise is number &&
+        incoming().settlementAmountPaise > 0 &&
+        incoming().netReceivedPaise is number &&
+        incoming().netReceivedPaise >= 0 &&
+        staffCanAccessRecordBranch(incoming().branchId);
+
+      allow update, delete: if false;
+    }
+
+    match /insuranceAudits/{auditId} {
+      allow get, list: if isAdmin() || hasRole('Accountant');
+      allow create: if isValidId(auditId) &&
+        (isInsuranceNonPharmacistStaff() || isVerifiedActivePatient()) &&
+        incoming().id == auditId &&
         incoming().actorUid == request.auth.uid;
       allow update, delete: if false;
     }

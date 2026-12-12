@@ -9,6 +9,22 @@ import {
   StaffRole,
 } from '../types/clinic';
 
+export const INSURANCE_DOCUMENT_CATEGORIES: DocumentCategory[] = [
+  'Insurance Policy Document',
+  'Insurance Member Card',
+  'Pre-Authorization Document',
+  'Insurance Claim Form',
+  'Supporting Invoice / Clinical Report',
+  'Insurer Query Document',
+  'Insurance Settlement Confirmation',
+];
+
+export const INSURANCE_PATIENT_UPLOADABLE_CATEGORIES: DocumentCategory[] = [
+  'Insurance Policy Document',
+  'Insurance Member Card',
+  'Insurer Query Document',
+];
+
 export const DOCUMENT_CATEGORIES: DocumentCategory[] = [
   'Laboratory Report',
   'Diagnostic Report',
@@ -18,6 +34,7 @@ export const DOCUMENT_CATEGORIES: DocumentCategory[] = [
   'Consent Form',
   'Medical Certificate',
   'Other Authorized Clinical Document',
+  ...INSURANCE_DOCUMENT_CATEGORIES,
 ];
 
 export const RECEPTIONIST_ALLOWED_DOC_CATEGORIES: DocumentCategory[] = [
@@ -25,6 +42,20 @@ export const RECEPTIONIST_ALLOWED_DOC_CATEGORIES: DocumentCategory[] = [
   'Referral Document',
   'Previous Prescription',
   'Other Authorized Clinical Document',
+  'Insurance Policy Document',
+  'Insurance Member Card',
+  'Pre-Authorization Document',
+  'Insurance Claim Form',
+  'Insurer Query Document',
+];
+
+export const ACCOUNTANT_ALLOWED_DOC_CATEGORIES: DocumentCategory[] = [
+  'Insurance Policy Document',
+  'Pre-Authorization Document',
+  'Insurance Claim Form',
+  'Supporting Invoice / Clinical Report',
+  'Insurer Query Document',
+  'Insurance Settlement Confirmation',
 ];
 
 export const CLINICAL_RESTRICTED_DOC_CATEGORIES: DocumentCategory[] = [
@@ -147,13 +178,20 @@ export function buildSafeStorageObjectKey(params: {
 }
 
 export function normalizeAccessClassificationForUpload(params: {
-  role: StaffRole;
+  role: StaffRole | 'Patient';
   requestedClassification: DocumentAccessClassification;
   requestPatientApproved: boolean;
+  category?: DocumentCategory;
 }): {
   accessClassification: DocumentAccessClassification;
   patientApproved: boolean;
 } {
+  if (params.role === 'Patient') {
+    return {
+      accessClassification: 'Patient Portal Approved',
+      patientApproved: true,
+    };
+  }
   if (params.role === 'Doctor') {
     const approved = Boolean(params.requestPatientApproved);
     return {
@@ -166,18 +204,35 @@ export function normalizeAccessClassificationForUpload(params: {
     };
   }
   if (params.role === 'Receptionist') {
+    const allowPatientPortalInsurance =
+      params.category &&
+      INSURANCE_PATIENT_UPLOADABLE_CATEGORIES.includes(params.category) &&
+      params.requestPatientApproved;
+    return {
+      accessClassification: allowPatientPortalInsurance
+        ? 'Patient Portal Approved'
+        : 'Reception Administrative',
+      patientApproved: Boolean(allowPatientPortalInsurance),
+    };
+  }
+  if (params.role === 'Accountant') {
     return {
       accessClassification: 'Reception Administrative',
       patientApproved: false,
     };
   }
-  // Admin can upload internal/clinical metadata but cannot self-release for patient portal
+  // Admin can upload internal/clinical/insurance metadata but cannot self-release medical records for patient portal
+  const allowAdminInsuranceShare =
+    params.category &&
+    INSURANCE_DOCUMENT_CATEGORIES.includes(params.category) &&
+    params.requestPatientApproved;
   return {
-    accessClassification:
-      params.requestedClassification === 'Patient Portal Approved'
-        ? 'Clinical Staff Only'
-        : params.requestedClassification,
-    patientApproved: false,
+    accessClassification: allowAdminInsuranceShare
+      ? 'Patient Portal Approved'
+      : params.requestedClassification === 'Patient Portal Approved'
+      ? 'Clinical Staff Only'
+      : params.requestedClassification,
+    patientApproved: Boolean(allowAdminInsuranceShare),
   };
 }
 
@@ -187,7 +242,7 @@ export function validateDocumentUploadCandidate(params: {
   sizeBytes: number;
   category: DocumentCategory;
   accessClassification: DocumentAccessClassification;
-  actorRole?: StaffRole | null;
+  actorRole?: (StaffRole | 'Patient') | null;
   patient?: Patient | null;
 }): { valid: boolean; error?: string; sanitizedFilename: string; extension: string } {
   const { filename, mimeType, sizeBytes, category, accessClassification, actorRole, patient } = params;
@@ -228,6 +283,28 @@ export function validateDocumentUploadCandidate(params: {
     };
   }
 
+  if (actorRole === 'Patient') {
+    if (!INSURANCE_PATIENT_UPLOADABLE_CATEGORIES.includes(category)) {
+      return {
+        valid: false,
+        error: `Access denied: Patients may only upload permitted insurance categories (${INSURANCE_PATIENT_UPLOADABLE_CATEGORIES.join(', ')}).`,
+        sanitizedFilename: '',
+        extension: '',
+      };
+    }
+  }
+
+  if (actorRole === 'Accountant') {
+    if (!ACCOUNTANT_ALLOWED_DOC_CATEGORIES.includes(category)) {
+      return {
+        valid: false,
+        error: `Access denied: Accountants may only upload permitted insurance & settlement categories.`,
+        sanitizedFilename: '',
+        extension: '',
+      };
+    }
+  }
+
   if (actorRole === 'Receptionist') {
     if (!RECEPTIONIST_ALLOWED_DOC_CATEGORIES.includes(category)) {
       return {
@@ -237,7 +314,11 @@ export function validateDocumentUploadCandidate(params: {
         extension: '',
       };
     }
-    if (accessClassification !== 'Reception Administrative') {
+    const isInsuranceCategory = INSURANCE_DOCUMENT_CATEGORIES.includes(category);
+    if (
+      accessClassification !== 'Reception Administrative' &&
+      !(isInsuranceCategory && accessClassification === 'Patient Portal Approved')
+    ) {
       return {
         valid: false,
         error: 'Receptionist uploads must use the "Reception Administrative" access classification.',
@@ -407,8 +488,14 @@ export function canRoleOpenPatientDocuments(role?: StaffRole | null): boolean {
   return role === 'Doctor' || role === 'Admin' || role === 'Receptionist';
 }
 
-export function canRoleUploadAnyDocument(role?: StaffRole | null): boolean {
-  return role === 'Doctor' || role === 'Admin' || role === 'Receptionist';
+export function canRoleUploadAnyDocument(role?: (StaffRole | 'Patient') | null): boolean {
+  return (
+    role === 'Doctor' ||
+    role === 'Admin' ||
+    role === 'Receptionist' ||
+    role === 'Accountant' ||
+    role === 'Patient'
+  );
 }
 
 export function canRoleApproveDocumentForPatient(role?: StaffRole | null): boolean {
@@ -435,8 +522,15 @@ export function canRoleAccessDocument(
   doc: PatientDocumentRecord
 ): boolean {
   if (!role) return false;
-  if (role === 'Pharmacist' || role === 'Accountant') {
+  if (role === 'Pharmacist') {
     return false;
+  }
+  if (role === 'Accountant') {
+    return (
+      doc.status === 'Active' &&
+      INSURANCE_DOCUMENT_CATEGORIES.includes(doc.category) &&
+      ACCOUNTANT_ALLOWED_DOC_CATEGORIES.includes(doc.category)
+    );
   }
   if (role === 'Admin') {
     return true;
@@ -447,7 +541,9 @@ export function canRoleAccessDocument(
   if (role === 'Receptionist') {
     return (
       doc.status === 'Active' &&
-      doc.accessClassification === 'Reception Administrative' &&
+      (doc.accessClassification === 'Reception Administrative' ||
+        (INSURANCE_DOCUMENT_CATEGORIES.includes(doc.category) &&
+          doc.accessClassification === 'Patient Portal Approved')) &&
       RECEPTIONIST_ALLOWED_DOC_CATEGORIES.includes(doc.category)
     );
   }

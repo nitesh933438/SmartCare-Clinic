@@ -5628,6 +5628,120 @@
         "actorRole": { "type": "string" }
       },
       "required": ["id", "timestamp", "action", "actorUid", "actorName", "actorRole"]
+    },
+    "InsuranceProviderDirectoryRecord": {
+      "title": "InsuranceProviderDirectoryRecord",
+      "description": "Clinic-maintained insurer and TPA reference directory with versioned configuration history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "providerCode": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 200 },
+        "providerType": { "type": "string", "enum": ["Insurer", "TPA", "Combined Insurer & TPA"] },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "version": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "providerCode", "name", "providerType", "status", "version", "createdByUid", "updatedAt"]
+    },
+    "PatientInsuranceProfileRecord": {
+      "title": "PatientInsuranceProfileRecord",
+      "description": "Restricted patient insurance profile referencing private documents and clinic-only document verification status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "profileCode": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "policyReferenceMasked": { "type": "string", "maxLength": 32 },
+        "policyStartDate": { "type": "string", "maxLength": 32 },
+        "policyExpiryDate": { "type": "string", "maxLength": 32 },
+        "recordedCoverageLimitPaise": { "type": "number" },
+        "verificationStatus": { "type": "string", "enum": ["Unverified", "Submitted", "Under Review", "Verified", "Rejected", "Expired"] },
+        "submittedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "profileCode", "patientId", "branchId", "providerId", "policyReferenceMasked", "policyStartDate", "policyExpiryDate", "recordedCoverageLimitPaise", "verificationStatus", "submittedByUid", "updatedAt"]
+    },
+    "InsurancePreAuthRecord": {
+      "title": "InsurancePreAuthRecord",
+      "description": "Pre-authorization tracking for planned procedures, consultations, diagnostics, and admissions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "preAuthNumber": { "type": "string", "maxLength": 64 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "insuranceProfileId": { "type": "string", "maxLength": 128 },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "estimatedCostPaise": { "type": "number" },
+        "authorizedAmountPaise": { "type": "number" },
+        "status": { "type": "string", "enum": ["Draft", "Submitted", "Under Review", "Query Raised", "Approved", "Partially Approved", "Rejected", "Expired", "Cancelled"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "preAuthNumber", "patientId", "branchId", "insuranceProfileId", "providerId", "estimatedCostPaise", "authorizedAmountPaise", "status", "createdByUid", "updatedAt"]
+    },
+    "InsuranceClaimRecord": {
+      "title": "InsuranceClaimRecord",
+      "description": "Cashless and reimbursement insurance claims linked to finalized clinic invoices with strict separation between insurer approval and bank settlement",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "claimNumber": { "type": "string", "maxLength": 64 },
+        "claimType": { "type": "string", "enum": ["Cashless", "Reimbursement"] },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "insuranceProfileId": { "type": "string", "maxLength": 128 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "requestedAmountPaise": { "type": "number" },
+        "submittedAmountPaise": { "type": "number" },
+        "approvedAmountPaise": { "type": "number" },
+        "deductedAmountPaise": { "type": "number" },
+        "settledAmountPaise": { "type": "number" },
+        "patientPayablePaise": { "type": "number" },
+        "settlementReconciled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Draft", "Ready for Submission", "Submitted", "Under Review", "Query Raised", "Approved", "Partially Approved", "Settled", "Partially Settled", "Rejected", "Appealed", "Closed", "Cancelled"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "claimNumber", "claimType", "patientId", "branchId", "insuranceProfileId", "invoiceId", "requestedAmountPaise", "submittedAmountPaise", "approvedAmountPaise", "deductedAmountPaise", "settledAmountPaise", "patientPayablePaise", "settlementReconciled", "status", "createdByUid", "updatedAt"]
+    },
+    "InsuranceSettlementRecord": {
+      "title": "InsuranceSettlementRecord",
+      "description": "Accountant/Admin reconciled insurer remittance entries separate from counter cash collections",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "settlementCode": { "type": "string", "maxLength": 64 },
+        "claimId": { "type": "string", "maxLength": 128 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "patientId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "settlementReference": { "type": "string", "maxLength": 128 },
+        "settlementAmountPaise": { "type": "number" },
+        "netReceivedPaise": { "type": "number" },
+        "reconciledByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "settlementCode", "claimId", "invoiceId", "patientId", "branchId", "settlementReference", "settlementAmountPaise", "netReceivedPaise", "reconciledByUid", "updatedAt"]
+    },
+    "InsuranceAuditRecord": {
+      "title": "InsuranceAuditRecord",
+      "description": "Append-only immutable privacy-safe audit entries for insurance workflows",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "enum": ["Provider", "Profile", "PreAuth", "Claim", "Settlement", "Document"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string" }
+      },
+      "required": ["id", "timestamp", "entityType", "entityId", "action", "actorUid", "actorRole"]
     }
   },
   "firestore": {
@@ -6487,6 +6601,30 @@
     "/financialAssistanceAudits/{auditId}": {
       "schema": { "$ref": "#/entities/FinancialAssistanceAuditEntry" },
       "description": "Append-only immutable audit entries for financial assistance, subsidy applications, and payment plans"
+    },
+    "/insuranceProviders/{providerId}": {
+      "schema": { "$ref": "#/entities/InsuranceProviderDirectoryRecord" },
+      "description": "Clinic-maintained insurance provider and TPA directory"
+    },
+    "/patientInsuranceProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/PatientInsuranceProfileRecord" },
+      "description": "Restricted patient insurance policy profiles and verification statuses"
+    },
+    "/insurancePreAuths/{preAuthId}": {
+      "schema": { "$ref": "#/entities/InsurancePreAuthRecord" },
+      "description": "Pre-authorization requests, clinical justification notes, queries, and insurer decision tracking"
+    },
+    "/insuranceClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/InsuranceClaimRecord" },
+      "description": "Cashless and reimbursement insurance claims linked to finalized invoices"
+    },
+    "/insuranceSettlements/{settlementId}": {
+      "schema": { "$ref": "#/entities/InsuranceSettlementRecord" },
+      "description": "Insurer remittance settlement records reconciled by Accountant or Admin"
+    },
+    "/insuranceAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/InsuranceAuditRecord" },
+      "description": "Append-only immutable privacy-safe audit logs for insurance and claims workflows"
     }
   }
 }

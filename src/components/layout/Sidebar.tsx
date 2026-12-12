@@ -118,6 +118,8 @@ export type NavModule =
   | 'staffWellness'
   | 'patientEducation'
   | 'financialAssistance'
+  | 'insuranceClaims'
+  | 'patientTransport'
   | 'settings';
 
 interface SidebarProps {
@@ -200,6 +202,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'staffWellness', label: t.nav.staffWellness, icon: HeartPulse },
     { id: 'patientEducation', label: t.nav.patientEducation, icon: BookOpen },
     { id: 'financialAssistance', label: t.nav.financialAssistance, icon: CircleDollarSign },
+    { id: 'insuranceClaims', label: t.nav.insuranceClaims, icon: ShieldCheck },
+    { id: 'patientTransport', label: t.nav.patientTransport, icon: Truck },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];

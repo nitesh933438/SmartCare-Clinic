@@ -228,6 +228,21 @@ const PatientEducationPage = lazy(() =>
     default: m.PatientEducationPage,
   }))
 );
+const FinancialAssistancePage = lazy(() =>
+  import('./pages/FinancialAssistancePage').then((m) => ({
+    default: m.FinancialAssistancePage,
+  }))
+);
+const InsuranceClaimsPage = lazy(() =>
+  import('./pages/InsuranceClaimsPage').then((m) => ({
+    default: m.InsuranceClaimsPage,
+  }))
+);
+const TransportCoordinationPage = lazy(() =>
+  import('./pages/TransportCoordinationPage').then((m) => ({
+    default: m.TransportCoordinationPage,
+  }))
+);
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -574,6 +589,12 @@ const ClinicPortal: React.FC = () => {
         return <StaffWellnessPage />;
       case 'patientEducation':
         return <PatientEducationPage />;
+      case 'financialAssistance':
+        return <FinancialAssistancePage />;
+      case 'insuranceClaims':
+        return <InsuranceClaimsPage />;
+      case 'patientTransport':
+        return <TransportCoordinationPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:

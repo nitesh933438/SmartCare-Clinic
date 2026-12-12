@@ -318,14 +318,44 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'education_review_due', label: 'Patient Education Content Review Due', category: 'patient_education' },
   { type: 'education_resource_shared', label: 'Educational Health Guide Shared', category: 'patient_education' },
   { type: 'preventive_care_reminder', label: 'Preventive Care Awareness Reminder', category: 'patient_education' },
+  { type: 'assistance_application_submitted', label: 'Financial Assistance Application Submitted', category: 'financial_assistance' },
+  { type: 'assistance_application_assigned', label: 'Financial Assistance Reviewer Assigned', category: 'financial_assistance' },
+  { type: 'assistance_info_requested', label: 'Financial Assistance Additional Info Requested', category: 'financial_assistance' },
+  { type: 'assistance_info_submitted', label: 'Financial Assistance Info Submitted', category: 'financial_assistance' },
+  { type: 'assistance_first_approved', label: 'Assistance First-Level Approval Recorded', category: 'financial_assistance' },
+  { type: 'assistance_approved', label: 'Financial Assistance Approved', category: 'financial_assistance' },
+  { type: 'assistance_partially_approved', label: 'Financial Assistance Partially Approved', category: 'financial_assistance' },
+  { type: 'assistance_rejected', label: 'Financial Assistance Rejected', category: 'financial_assistance' },
+  { type: 'assistance_subsidy_applied', label: 'Assistance Subsidy Applied to Invoice', category: 'financial_assistance' },
+  { type: 'payment_support_requested', label: 'Payment Support Plan Requested', category: 'financial_assistance' },
+  { type: 'payment_support_approved', label: 'Payment Support Plan Approved', category: 'financial_assistance' },
+  { type: 'payment_support_rejected', label: 'Payment Support Plan Rejected', category: 'financial_assistance' },
+  { type: 'payment_support_installment_due', label: 'Payment Support Installment Reminder', category: 'financial_assistance' },
+  { type: 'payment_support_completed', label: 'Payment Support Plan Completed', category: 'financial_assistance' },
+  { type: 'insurance_profile_submitted', label: 'Insurance Profile Submitted for Verification', category: 'insurance_claims' },
+  { type: 'insurance_profile_verified', label: 'Insurance Profile Verified', category: 'insurance_claims' },
+  { type: 'insurance_profile_rejected', label: 'Insurance Profile Rejected', category: 'insurance_claims' },
+  { type: 'insurance_profile_expiring', label: 'Insurance Policy Expiring / Expired', category: 'insurance_claims' },
+  { type: 'preauth_submitted', label: 'Pre-Authorization Request Submitted', category: 'insurance_claims' },
+  { type: 'preauth_query_raised', label: 'Pre-Authorization Query Raised', category: 'insurance_claims' },
+  { type: 'preauth_query_responded', label: 'Pre-Authorization Query Responded', category: 'insurance_claims' },
+  { type: 'preauth_approved', label: 'Pre-Authorization Decision Recorded', category: 'insurance_claims' },
+  { type: 'preauth_rejected', label: 'Pre-Authorization Declined', category: 'insurance_claims' },
+  { type: 'claim_submitted', label: 'Insurance Claim Submitted', category: 'insurance_claims' },
+  { type: 'claim_query_raised', label: 'Insurer Claim Query Raised', category: 'insurance_claims' },
+  { type: 'claim_query_responded', label: 'Insurer Claim Query Responded', category: 'insurance_claims' },
+  { type: 'claim_approved', label: 'Insurance Claim Decision Recorded', category: 'insurance_claims' },
+  { type: 'claim_rejected', label: 'Insurance Claim Rejected', category: 'insurance_claims' },
+  { type: 'claim_settled', label: 'Insurance Settlement Reconciled', category: 'insurance_claims' },
+  { type: 'claim_appealed', label: 'Insurance Claim Appeal / Resubmission Logged', category: 'insurance_claims' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education'],
-  Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance', 'staff_wellness'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance'],
+  Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance', 'staff_wellness', 'financial_assistance', 'insurance_claims'],
 };
 
 const SENSITIVE_MEDICAL_PATTERNS: RegExp[] = [
@@ -402,6 +432,8 @@ export function getAuthorizedRolesForNotification(
     staff_performance: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
     staff_wellness: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
     patient_education: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+    financial_assistance: ['Admin', 'Accountant'],
+    insurance_claims: ['Admin', 'Accountant', 'Receptionist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -2236,6 +2268,201 @@ export function createPatientEducationNotification(params: {
       `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
   });
 }
+
+export function createFinancialAssistanceNotification(params: {
+  type:
+    | 'assistance_application_submitted'
+    | 'assistance_application_assigned'
+    | 'assistance_info_requested'
+    | 'assistance_info_submitted'
+    | 'assistance_first_approved'
+    | 'assistance_approved'
+    | 'assistance_partially_approved'
+    | 'assistance_rejected'
+    | 'assistance_subsidy_applied'
+    | 'payment_support_requested'
+    | 'payment_support_approved'
+    | 'payment_support_rejected'
+    | 'payment_support_installment_due'
+    | 'payment_support_completed';
+  recordId: string;
+  referenceCode: string;
+  branchId?: string;
+  recipientUid?: string;
+  recipientPatientId?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  details?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'all' ? ` [${params.branchId}]` : '';
+  const safeDetail = params.details ? ` (${sanitizeNotificationText(params.details, 90)})` : '';
+  const titles: Record<typeof params.type, string> = {
+    assistance_application_submitted: `Assistance Application Submitted: ${params.referenceCode}`,
+    assistance_application_assigned: `Assistance Review Assigned: ${params.referenceCode}`,
+    assistance_info_requested: `Additional Info Required: ${params.referenceCode}`,
+    assistance_info_submitted: `Assistance Info Updated: ${params.referenceCode}`,
+    assistance_first_approved: `Dual Approval Needed: ${params.referenceCode}`,
+    assistance_approved: `Financial Assistance Approved: ${params.referenceCode}`,
+    assistance_partially_approved: `Assistance Partially Approved: ${params.referenceCode}`,
+    assistance_rejected: `Assistance Application Decision: ${params.referenceCode}`,
+    assistance_subsidy_applied: `Subsidy Applied to Invoice: ${params.referenceCode}`,
+    payment_support_requested: `Payment Support Requested: ${params.referenceCode}`,
+    payment_support_approved: `Payment Support Plan Approved: ${params.referenceCode}`,
+    payment_support_rejected: `Payment Support Request Declined: ${params.referenceCode}`,
+    payment_support_installment_due: `Payment Plan Reminder: ${params.referenceCode}`,
+    payment_support_completed: `Payment Plan Completed: ${params.referenceCode}`,
+  };
+  const messages: Record<typeof params.type, string> = {
+    assistance_application_submitted: `Financial assistance application ${params.referenceCode}${branchText} submitted for human review${safeDetail}.`,
+    assistance_application_assigned: `You have been assigned to review application ${params.referenceCode}${branchText}.`,
+    assistance_info_requested: `Reviewer requested supporting clarification for ${params.referenceCode}${safeDetail}.`,
+    assistance_info_submitted: `Additional documentation submitted for ${params.referenceCode}${branchText}.`,
+    assistance_first_approved: `First-level approval recorded for ${params.referenceCode}${branchText}; awaiting second-level authorization.`,
+    assistance_approved: `Financial assistance application ${params.referenceCode}${branchText} has been approved${safeDetail}.`,
+    assistance_partially_approved: `Financial assistance application ${params.referenceCode}${branchText} was partially approved${safeDetail}.`,
+    assistance_rejected: `Financial assistance application ${params.referenceCode}${branchText} was declined${safeDetail}.`,
+    assistance_subsidy_applied: `Approved assistance subsidy applied to invoice ${params.referenceCode}${branchText}${safeDetail}.`,
+    payment_support_requested: `Payment support plan ${params.referenceCode}${branchText} requested for review${safeDetail}.`,
+    payment_support_approved: `Payment support plan ${params.referenceCode}${branchText} is now Active${safeDetail}.`,
+    payment_support_rejected: `Payment support request ${params.referenceCode}${branchText} was declined${safeDetail}.`,
+    payment_support_installment_due: `Reminder for upcoming or due installment on ${params.referenceCode}${safeDetail}.`,
+    payment_support_completed: `All scheduled payments for ${params.referenceCode} have been completed.`,
+  };
+
+  const resolvedRoles =
+    params.recipientUid || params.recipientPatientId
+      ? []
+      : params.recipientRoles ?? (['Admin', 'Accountant'] as StaffRole[]);
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientPatientId: params.recipientPatientId,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'financial_assistance',
+    relatedRecordId: params.recordId,
+    actionModule: 'financialAssistance',
+    createdByUid: params.createdByUid,
+    priority:
+      params.type === 'assistance_first_approved' || params.type === 'payment_support_installment_due'
+        ? 'high'
+        : 'normal',
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || params.recipientPatientId || 'roles'}`,
+  });
+}
+
+// ============================================================================
+// PHASE 91: PRIVACY-SAFE INSURANCE, TPA & CASHLESS CLAIMS NOTIFICATIONS
+// ============================================================================
+
+export type InsuranceNotificationType = Extract<
+  NotificationType,
+  | 'insurance_profile_submitted'
+  | 'insurance_profile_verified'
+  | 'insurance_profile_rejected'
+  | 'insurance_profile_expiring'
+  | 'preauth_submitted'
+  | 'preauth_query_raised'
+  | 'preauth_query_responded'
+  | 'preauth_approved'
+  | 'preauth_rejected'
+  | 'claim_submitted'
+  | 'claim_query_raised'
+  | 'claim_query_responded'
+  | 'claim_approved'
+  | 'claim_rejected'
+  | 'claim_settled'
+  | 'claim_appealed'
+>;
+
+export function createInsuranceNotification(params: {
+  type: InsuranceNotificationType;
+  recordId: string;
+  referenceCode: string; // Short non-PII ref code e.g. CLM-2026-0001 / PIP-2026-0001
+  branchId?: string;
+  recipientUid?: string;
+  recipientPatientId?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  detailText?: string; // Sanitized summary only — NO diagnosis, NO full policy/member number, NO sensitive doc content
+  dedupKey?: string;
+}): AppNotification {
+  const safeDetail = params.detailText
+    ? ` (${sanitizeNotificationText(params.detailText, 90)})`
+    : '';
+  const branchText = params.branchId ? ` [Branch: ${params.branchId}]` : '';
+
+  const titles: Record<InsuranceNotificationType, string> = {
+    insurance_profile_submitted: 'Insurance Profile Submitted',
+    insurance_profile_verified: 'Insurance Profile Verified',
+    insurance_profile_rejected: 'Insurance Profile Rejected',
+    insurance_profile_expiring: 'Insurance Policy Expiry Alert',
+    preauth_submitted: 'Pre-Authorization Submitted',
+    preauth_query_raised: 'Pre-Authorization Query Raised',
+    preauth_query_responded: 'Pre-Authorization Query Responded',
+    preauth_approved: 'Pre-Authorization Approved',
+    preauth_rejected: 'Pre-Authorization Rejected',
+    claim_submitted: 'Insurance Claim Submitted',
+    claim_query_raised: 'Insurance Claim Query Raised',
+    claim_query_responded: 'Insurance Claim Query Responded',
+    claim_approved: 'Insurance Claim Approved',
+    claim_rejected: 'Insurance Claim Rejected',
+    claim_settled: 'Insurer Settlement Reconciled',
+    claim_appealed: 'Claim Appeal / Resubmission Logged',
+  };
+
+  const messages: Record<InsuranceNotificationType, string> = {
+    insurance_profile_submitted: `Insurance profile ${params.referenceCode}${branchText} submitted for document verification.`,
+    insurance_profile_verified: `Insurance profile ${params.referenceCode}${branchText} documents were clinic-verified${safeDetail}.`,
+    insurance_profile_rejected: `Insurance profile ${params.referenceCode}${branchText} could not be verified${safeDetail}.`,
+    insurance_profile_expiring: `Insurance profile ${params.referenceCode}${branchText} is expiring soon or expired${safeDetail}.`,
+    preauth_submitted: `Pre-authorization ${params.referenceCode}${branchText} has been submitted for TPA/insurer review.`,
+    preauth_query_raised: `Insurer/TPA raised a query on pre-authorization ${params.referenceCode}${safeDetail}.`,
+    preauth_query_responded: `Response submitted for pre-authorization query ${params.referenceCode}${branchText}.`,
+    preauth_approved: `Insurer/TPA pre-authorization decision recorded for ${params.referenceCode}${safeDetail}.`,
+    preauth_rejected: `Pre-authorization ${params.referenceCode} was declined by the insurer/TPA${safeDetail}.`,
+    claim_submitted: `Claim ${params.referenceCode}${branchText} was submitted to the insurer/TPA.`,
+    claim_query_raised: `Insurer/TPA raised a query for claim ${params.referenceCode}${safeDetail}.`,
+    claim_query_responded: `Query response logged for claim ${params.referenceCode}${branchText}.`,
+    claim_approved: `Insurer/TPA claim approval recorded for ${params.referenceCode}${safeDetail}. Awaiting settlement reconciliation.`,
+    claim_rejected: `Claim ${params.referenceCode} was rejected by the insurer/TPA${safeDetail}.`,
+    claim_settled: `Insurer settlement payment reconciled for claim ${params.referenceCode}${safeDetail}.`,
+    claim_appealed: `Claim ${params.referenceCode}${branchText} appeal/resubmission has been recorded${safeDetail}.`,
+  };
+
+  const resolvedRoles =
+    params.recipientUid || params.recipientPatientId
+      ? []
+      : params.recipientRoles ?? (['Admin', 'Accountant', 'Receptionist'] as StaffRole[]);
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientPatientId: params.recipientPatientId,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'insurance_claims',
+    relatedRecordId: params.recordId,
+    actionModule: 'insuranceClaims',
+    createdByUid: params.createdByUid,
+    priority:
+      params.type === 'preauth_query_raised' ||
+      params.type === 'claim_query_raised' ||
+      params.type === 'insurance_profile_expiring'
+        ? 'high'
+        : 'normal',
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || params.recipientPatientId || 'roles'}`,
+  });
+}
+
 
 
 

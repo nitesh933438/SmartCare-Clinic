@@ -4665,7 +4665,29 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
     });
 
     it('Phase 90: Financial Assistance, Subsidy & Payment Support security rules', async () => {
-      // 1. Programme creation and policy updates
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const receptionist = staffCtx();
+      const accountant = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      // 1. Programme creation and Admin-only policy updates (Accountant can only update totalUtilizedPaise)
       const progDoc = {
         id: 'fap_90_1',
         code: 'FAP-2026-0001',
@@ -4674,27 +4696,40 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
         status: 'Active',
         maxAssistanceLimitPaise: 500000,
         totalBudgetPaise: 50000000,
+        totalUtilizedPaise: 0,
         secondLevelApprovalThresholdPaise: 1000000,
-        createdByUid: 'usr_admin',
-        branchId: 'main-branch',
+        createdByUid: TEST_USERS.admin.uid,
+        branchId: 'branch-main',
         updatedAt: '2026-12-12T10:00:00Z',
       };
       await assertSucceeds(setDoc(doc(admin, 'financialAssistancePrograms', 'fap_90_1'), progDoc));
       await assertFails(setDoc(doc(doctor, 'financialAssistancePrograms', 'fap_90_doc'), progDoc));
+      await assertFails(setDoc(doc(accountant, 'financialAssistancePrograms', 'fap_90_acc'), progDoc));
       await assertSucceeds(getDoc(doc(pat1, 'financialAssistancePrograms', 'fap_90_1')));
+      await assertFails(
+        updateDoc(doc(accountant, 'financialAssistancePrograms', 'fap_90_1'), {
+          maxAssistanceLimitPaise: 9999999,
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(accountant, 'financialAssistancePrograms', 'fap_90_1'), {
+          totalUtilizedPaise: 150000,
+          updatedAt: '2026-12-12T10:02:00Z',
+        })
+      );
 
-      // 2. Application creation & separation of duties
+      // 2. Application creation, patient ownership isolation, & separation of duties
       const appDoc = {
         id: 'faa_90_1',
         applicationNumber: 'FAA-2026-0001',
-        patientId: 'pat_01',
-        patientUid: 'pat_user_1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
         programId: 'fap_90_1',
-        branchId: 'main-branch',
+        branchId: 'branch-main',
         category: 'Senior Citizen Care',
         requestedAmountPaise: 250000,
         status: 'Submitted',
-        submittedByUid: 'pat_user_1',
+        submittedByUid: TEST_USERS.patient1.uid,
         approvedAmountPaise: 0,
         remainingApprovedAmountPaise: 0,
         utilizedAmountPaise: 0,
@@ -4705,66 +4740,333 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       await assertSucceeds(getDoc(doc(pat1, 'financialAssistanceApplications', 'faa_90_1')));
       await assertFails(getDoc(doc(pat2, 'financialAssistanceApplications', 'faa_90_1')));
 
-      // Submitter cannot approve their own application
-      const selfApproveDoc = {
+      // Cannot create pre-approved application
+      await assertFails(
+        setDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_pre'), {
+          ...appDoc,
+          id: 'faa_90_pre',
+          status: 'Approved',
+          submittedByUid: TEST_USERS.accountant.uid,
+        })
+      );
+
+      // Submitter cannot approve or reject their own application
+      const selfSubmittedDoc = {
         ...appDoc,
-        status: 'Approved',
-        submittedByUid: 'usr_accountant',
+        id: 'faa_90_acc',
+        status: 'Submitted',
+        submittedByUid: TEST_USERS.accountant.uid,
       };
-      await assertSucceeds(setDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_acc'), selfApproveDoc));
-      await assertFails(updateDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_acc'), {
-        status: 'Approved',
-        approvedAmountPaise: 200000,
-      }));
+      await assertSucceeds(
+        setDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_acc'), selfSubmittedDoc)
+      );
+      await assertFails(
+        updateDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_acc'), {
+          status: 'Approved',
+          approvedAmountPaise: 200000,
+        })
+      );
+      await assertFails(
+        updateDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_acc'), {
+          status: 'Rejected',
+        })
+      );
 
       // Authorized accountant can approve an application submitted by another user
-      await assertSucceeds(updateDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_1'), {
-        status: 'Approved',
-        approvedAmountPaise: 250000,
-        remainingApprovedAmountPaise: 250000,
-      }));
+      await assertSucceeds(
+        updateDoc(doc(accountant, 'financialAssistanceApplications', 'faa_90_1'), {
+          status: 'Approved',
+          approvedAmountPaise: 250000,
+          remainingApprovedAmountPaise: 250000,
+        })
+      );
 
-      // 3. Payment support record
+      // 3. Payment support record (patient & staff requests, separation of duties)
       const psDoc = {
         id: 'psr_90_1',
         supportCode: 'PSR-2026-0001',
-        patientId: 'pat_01',
-        patientUid: 'pat_user_1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
         invoiceId: 'inv_01',
-        branchId: 'main-branch',
+        branchId: 'branch-main',
         supportType: 'Partial Payment Plan',
         status: 'Requested',
-        requestedByUid: 'usr_receptionist',
+        requestedByUid: TEST_USERS.receptionist.uid,
         subsidizedPayablePaise: 100000,
         downPaymentPaise: 20000,
         remainingBalancePaise: 80000,
         updatedAt: '2026-12-12T10:10:00Z',
       };
       await assertSucceeds(setDoc(doc(receptionist, 'paymentSupportRecords', 'psr_90_1'), psDoc));
+      await assertSucceeds(
+        setDoc(doc(pat1, 'paymentSupportRecords', 'psr_90_pat1'), {
+          ...psDoc,
+          id: 'psr_90_pat1',
+          requestedByUid: TEST_USERS.patient1.uid,
+        })
+      );
       await assertSucceeds(getDoc(doc(pat1, 'paymentSupportRecords', 'psr_90_1')));
       await assertFails(getDoc(doc(pat2, 'paymentSupportRecords', 'psr_90_1')));
-      await assertSucceeds(updateDoc(doc(accountant, 'paymentSupportRecords', 'psr_90_1'), {
-        status: 'Active',
-      }));
+      await assertSucceeds(
+        updateDoc(doc(accountant, 'paymentSupportRecords', 'psr_90_1'), {
+          status: 'Active',
+        })
+      );
 
-      // 4. Audit entries
+      // 4. Audit entries (append-only)
       const auditDoc = {
         id: 'fa_aud_1',
         timestamp: '2026-12-12T10:15:00Z',
-        action: 'Application Approved',
-        actorUid: 'usr_accountant',
-        actorName: 'Clinic Accountant',
+        action: 'Fully Approved',
+        actorUid: TEST_USERS.accountant.uid,
+        actorName: 'Suresh Accounts',
         actorRole: 'Accountant',
       };
       await assertSucceeds(setDoc(doc(accountant, 'financialAssistanceAudits', 'fa_aud_1'), auditDoc));
       await assertSucceeds(getDoc(doc(accountant, 'financialAssistanceAudits', 'fa_aud_1')));
-      await assertFails(updateDoc(doc(accountant, 'financialAssistanceAudits', 'fa_aud_1'), { action: 'Tampered' }));
+      await assertFails(
+        updateDoc(doc(accountant, 'financialAssistanceAudits', 'fa_aud_1'), { action: 'Tampered' })
+      );
 
       // 5. Deletion denied on all Phase 90 collections
       await assertFails(deleteDoc(doc(admin, 'financialAssistancePrograms', 'fap_90_1')));
       await assertFails(deleteDoc(doc(admin, 'financialAssistanceApplications', 'faa_90_1')));
       await assertFails(deleteDoc(doc(admin, 'paymentSupportRecords', 'psr_90_1')));
       await assertFails(deleteDoc(doc(admin, 'financialAssistanceAudits', 'fa_aud_1')));
+    });
+
+    it('enforces Phase 91 insurance, pre-auth, claim, settlement, and private document RBAC and isolation', async () => {
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const recep = staffCtx();
+      const pharma = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.pharmacist.uid, {
+          email: TEST_USERS.pharmacist.email,
+          email_verified: true,
+        })
+      );
+      const acct = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+      const pat2 = patient2Ctx();
+
+      // 1. Insurance provider directory is Admin-write only; Pharmacist cannot read
+      const provDoc = {
+        id: 'ins_prov_91',
+        providerCode: 'INS-2026-0091',
+        name: 'Fictional Care Insurance Ltd.',
+        providerType: 'Insurer',
+        status: 'Active',
+        version: 1,
+        createdByUid: TEST_USERS.admin.uid,
+        updatedAt: '2026-12-12T10:00:00Z',
+      };
+      await assertSucceeds(setDoc(doc(admin, 'insuranceProviders', 'ins_prov_91'), provDoc));
+      await assertFails(setDoc(doc(recep, 'insuranceProviders', 'ins_prov_recep'), provDoc));
+      await assertFails(setDoc(doc(acct, 'insuranceProviders', 'ins_prov_acct'), provDoc));
+      await assertFails(getDoc(doc(pharma, 'insuranceProviders', 'ins_prov_91')));
+      await assertSucceeds(getDoc(doc(pat1, 'insuranceProviders', 'ins_prov_91')));
+
+      // 2. Patient insurance profile & private document self-upload isolation
+      const patDocUpload = {
+        id: 'doc_ins_91_pat1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientCode: TEST_USERS.patient1.patientCode,
+        patientName: TEST_USERS.patient1.name,
+        category: 'Insurance Policy Document',
+        originalFilename: 'policy-card.pdf',
+        sanitizedFilename: 'policy-card.pdf',
+        mimeType: 'application/pdf',
+        fileSizeBytes: 20480,
+        uploadedAt: '2026-12-12T10:02:00Z',
+        uploadedByUid: TEST_USERS.patient1.uid,
+        uploadedByName: TEST_USERS.patient1.name,
+        uploadedByRole: 'Patient',
+        storageProvider: 'demo_memory_only',
+        storageObjectKey: 'clinics/smartcare/patients/pat_1/insurance/policy-card.pdf',
+        sha256Checksum: 'a'.repeat(64),
+        accessClassification: 'Patient Portal Approved',
+        status: 'Active',
+        patientApproved: true,
+        updatedAt: '2026-12-12T10:02:00Z',
+      };
+      await assertSucceeds(setDoc(doc(pat1, 'patientDocuments', 'doc_ins_91_pat1'), patDocUpload));
+      await assertFails(
+        setDoc(doc(pat1, 'patientDocuments', 'doc_ins_91_pat1_lab'), {
+          ...patDocUpload,
+          id: 'doc_ins_91_pat1_lab',
+          category: 'Laboratory Report',
+        })
+      );
+      await assertSucceeds(getDoc(doc(acct, 'patientDocuments', 'doc_ins_91_pat1')));
+      await assertFails(getDoc(doc(pharma, 'patientDocuments', 'doc_ins_91_pat1')));
+      await assertFails(getDoc(doc(pat2, 'patientDocuments', 'doc_ins_91_pat1')));
+
+      const profileDoc = {
+        id: 'pip_91_1',
+        profileCode: 'PIP-2026-0091',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        branchId: 'branch-main',
+        providerId: 'ins_prov_91',
+        policyReferenceMasked: '****9191',
+        policyStartDate: '2026-01-01',
+        policyExpiryDate: '2027-01-01',
+        recordedCoverageLimitPaise: 50000000,
+        verificationStatus: 'Submitted',
+        submittedByUid: TEST_USERS.patient1.uid,
+        submittedByRole: 'Patient',
+        documentRefs: [],
+        history: [],
+        updatedAt: '2026-12-12T10:03:00Z',
+      };
+      await assertSucceeds(setDoc(doc(pat1, 'patientInsuranceProfiles', 'pip_91_1'), profileDoc));
+      await assertFails(getDoc(doc(pat2, 'patientInsuranceProfiles', 'pip_91_1')));
+      await assertFails(getDoc(doc(pharma, 'patientInsuranceProfiles', 'pip_91_1')));
+      // Receptionist cannot mark Verified; Accountant/Admin can verify
+      await assertFails(
+        updateDoc(doc(recep, 'patientInsuranceProfiles', 'pip_91_1'), {
+          verificationStatus: 'Verified',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(acct, 'patientInsuranceProfiles', 'pip_91_1'), {
+          verificationStatus: 'Verified',
+        })
+      );
+
+      // 3. Pre-auth lifecycle: Doctor updates clinical justification, Accountant records insurer decision
+      const preAuthDoc = {
+        id: 'pau_91_1',
+        preAuthNumber: 'PAU-2026-0091',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        branchId: 'branch-main',
+        insuranceProfileId: 'pip_91_1',
+        providerId: 'ins_prov_91',
+        estimatedCostPaise: 1000000,
+        authorizedAmountPaise: 0,
+        status: 'Submitted',
+        createdByUid: TEST_USERS.receptionist.uid,
+        updatedAt: '2026-12-12T10:05:00Z',
+      };
+      await assertSucceeds(setDoc(doc(recep, 'insurancePreAuths', 'pau_91_1'), preAuthDoc));
+      await assertFails(
+        updateDoc(doc(doctor, 'insurancePreAuths', 'pau_91_1'), {
+          status: 'Approved',
+          authorizedAmountPaise: 1000000,
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'insurancePreAuths', 'pau_91_1'), {
+          clinicalJustificationNote: 'Daycare cardiac monitoring clinically indicated.',
+          clinicalSupportingUpdatedByUid: TEST_USERS.doctor.uid,
+          updatedAt: '2026-12-12T10:06:00Z',
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(acct, 'insurancePreAuths', 'pau_91_1'), {
+          status: 'Approved',
+          authorizedAmountPaise: 900000,
+          updatedAt: '2026-12-12T10:07:00Z',
+        })
+      );
+
+      // 4. Claim & Settlement separation
+      const claimDoc = {
+        id: 'clm_91_1',
+        claimNumber: 'CLM-2026-0091',
+        claimType: 'Cashless',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        branchId: 'branch-main',
+        insuranceProfileId: 'pip_91_1',
+        invoiceId: 'inv_91_1',
+        requestedAmountPaise: 900000,
+        submittedAmountPaise: 900000,
+        approvedAmountPaise: 0,
+        deductedAmountPaise: 0,
+        settledAmountPaise: 0,
+        patientPayablePaise: 0,
+        settlementReconciled: false,
+        status: 'Submitted',
+        createdByUid: TEST_USERS.receptionist.uid,
+        updatedAt: '2026-12-12T10:10:00Z',
+      };
+      await assertSucceeds(setDoc(doc(recep, 'insuranceClaims', 'clm_91_1'), claimDoc));
+      await assertFails(getDoc(doc(pharma, 'insuranceClaims', 'clm_91_1')));
+      await assertFails(getDoc(doc(pat2, 'insuranceClaims', 'clm_91_1')));
+      await assertSucceeds(getDoc(doc(pat1, 'insuranceClaims', 'clm_91_1')));
+
+      // Receptionist cannot approve or settle claims; Accountant records approval, then creates immutable settlement
+      await assertFails(
+        updateDoc(doc(recep, 'insuranceClaims', 'clm_91_1'), {
+          status: 'Approved',
+          approvedAmountPaise: 850000,
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(acct, 'insuranceClaims', 'clm_91_1'), {
+          status: 'Approved',
+          approvedAmountPaise: 850000,
+          deductedAmountPaise: 50000,
+          patientPayablePaise: 150000,
+        })
+      );
+
+      const settlementDoc = {
+        id: 'set_91_1',
+        settlementCode: 'SET-2026-0091',
+        claimId: 'clm_91_1',
+        invoiceId: 'inv_91_1',
+        patientId: TEST_USERS.patient1.patientDocId,
+        branchId: 'branch-main',
+        settlementReference: 'NEFT-INS-99182',
+        settlementAmountPaise: 850000,
+        netReceivedPaise: 850000,
+        reconciledByUid: TEST_USERS.accountant.uid,
+        updatedAt: '2026-12-12T10:15:00Z',
+      };
+      await assertFails(setDoc(doc(recep, 'insuranceSettlements', 'set_91_bad'), settlementDoc));
+      await assertFails(setDoc(doc(doctor, 'insuranceSettlements', 'set_91_doc'), settlementDoc));
+      await assertSucceeds(setDoc(doc(acct, 'insuranceSettlements', 'set_91_1'), settlementDoc));
+      await assertSucceeds(
+        updateDoc(doc(acct, 'insuranceClaims', 'clm_91_1'), {
+          status: 'Settled',
+          settledAmountPaise: 850000,
+          settlementReconciled: true,
+        })
+      );
+
+      // 5. Audits append-only & deletes blocked
+      await assertSucceeds(
+        setDoc(doc(acct, 'insuranceAudits', 'aud_91_1'), {
+          id: 'aud_91_1',
+          timestamp: '2026-12-12T10:16:00Z',
+          entityType: 'Settlement',
+          entityId: 'set_91_1',
+          action: 'Claim Settlement Reconciled',
+          actorUid: TEST_USERS.accountant.uid,
+          actorRole: 'Accountant',
+        })
+      );
+      await assertFails(updateDoc(doc(acct, 'insuranceAudits', 'aud_91_1'), { action: 'Tamper' }));
+      await assertFails(deleteDoc(doc(admin, 'insuranceClaims', 'clm_91_1')));
+      await assertFails(deleteDoc(doc(admin, 'insuranceSettlements', 'set_91_1')));
     });
   });
 });

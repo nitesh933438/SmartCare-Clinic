@@ -610,6 +610,24 @@ import {
   PaymentSupportStatus,
   AssistanceDocumentRef,
   AssistanceChecklistItem,
+  AssistanceAuditHistoryEntry,
+  InsuranceClaimType,
+  InsuranceProviderType,
+  InsuranceDirectoryStatus,
+  InsuranceProviderDirectoryRecord,
+  InsurancePolicyType,
+  InsuranceDependentRelationship,
+  InsuranceProfileVerificationStatus,
+  InsurancePreAuthStatus,
+  InsuranceClaimStatus,
+  InsuranceSettlementMode,
+  InsuranceDocumentLink,
+  PatientInsuranceProfileRecord,
+  InsurancePreAuthRecord,
+  InsuranceClaimRecord,
+  InsuranceSettlementRecord,
+  InsuranceAuditRecord,
+  InsuranceAnalyticsSummary,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -807,6 +825,15 @@ import {
   INITIAL_FINANCIAL_ASSISTANCE_PROGRAMS,
   INITIAL_FINANCIAL_ASSISTANCE_APPLICATIONS,
   INITIAL_PAYMENT_SUPPORT_RECORDS,
+  INITIAL_INSURANCE_PROVIDERS,
+  INITIAL_PATIENT_INSURANCE_PROFILES,
+  INITIAL_INSURANCE_PRE_AUTHS,
+  INITIAL_INSURANCE_CLAIMS,
+  INITIAL_INSURANCE_SETTLEMENTS,
+  INITIAL_INSURANCE_AUDITS,
+  INITIAL_TRANSPORT_PROVIDERS_EXPORT,
+  INITIAL_TRANSPORT_REQUESTS_EXPORT,
+  INITIAL_MEDICAL_TRANSFERS_EXPORT,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -948,23 +975,50 @@ import {
   updateFinancialAssistanceProgram as updateProgramEngine,
   setFinancialAssistanceProgramStatus as setProgramStatusEngine,
   createFinancialAssistanceApplication as createApplicationEngine,
+  submitDraftApplication as submitDraftApplicationEngine,
+  withdrawApplication as withdrawApplicationEngine,
+  closeApplication as closeApplicationEngine,
   assignApplicationReviewer as assignReviewerEngine,
   requestMoreApplicationInfo as requestMoreInfoEngine,
   submitAdditionalApplicationInfo as submitAdditionalInfoEngine,
   recordApplicationDecision as recordDecisionEngine,
+  reviseApplicationDecision as reviseApplicationDecisionEngine,
   calculateInvoiceSubsidyAdjustment as calculateSubsidyEngine,
   applyAssistanceSubsidyToInvoice as applySubsidyEngine,
   createPaymentSupportPlan as createPaymentSupportEngine,
   approvePaymentSupportPlan as approvePaymentSupportEngine,
+  rejectPaymentSupportPlan as rejectPaymentSupportEngine,
   recordInstallmentPayment as recordInstallmentEngine,
+  recordPaymentSupportReminderSent as recordPaymentSupportReminderEngine,
   computeFinancialAssistanceAnalytics as computeAnalyticsEngine,
   exportFinancialAssistanceSanitizedCsv as exportSanitizedCsvEngine,
+  exportPaymentSupportSanitizedCsv as exportPaymentSupportCsvEngine,
   CreateProgramInput,
   CreateApplicationInput,
   ApplicationDecisionInput,
   CreatePaymentSupportInput,
   AssistanceActorContext,
 } from '../lib/financialAssistance';
+import {
+  createInsuranceProviderDirectoryRecord as createInsuranceProviderEngine,
+  updateInsuranceProviderDirectoryRecord as updateInsuranceProviderEngine,
+  createPatientInsuranceProfile as createInsuranceProfileEngine,
+  reviewInsuranceProfileVerification as reviewInsuranceProfileEngine,
+  createPreAuthRequest as createPreAuthEngine,
+  transitionPreAuthStatus as transitionPreAuthEngine,
+  addOrRespondInsurerQuery as addOrRespondInsurerQueryEngine,
+  createInsuranceClaim as createInsuranceClaimEngine,
+  submitExistingInsuranceClaim as submitExistingClaimEngine,
+  recordClaimInsurerDecision as recordClaimDecisionEngine,
+  appealOrResubmitClaim as appealOrResubmitClaimEngine,
+  recordAndReconcileClaimSettlement as recordAndReconcileSettlementEngine,
+  computeInsuranceAnalyticsSummary as computeInsuranceAnalyticsEngine,
+  buildZeroPiiInsuranceClaimsCsv as buildZeroPiiInsuranceCsvEngine,
+  canLinkInsuranceDocumentCategory,
+  makeInsuranceRefCode,
+  maskPolicyNumber,
+  buildInsuranceAuditRecord,
+} from '../lib/insuranceClaims';
 import {
   cloneDefaultRolePermissions,
   normalizeRolePermissions,
@@ -1426,6 +1480,27 @@ import {
   saveFinancialAssistanceApplicationInFirestore,
   fetchPaymentSupportRecordsFromFirestore,
   savePaymentSupportRecordInFirestore,
+  saveFinancialAssistanceAuditEntryInFirestore,
+  fetchFinancialAssistanceAuditsFromFirestore,
+  applyAssistanceSubsidyTransactionInFirestore,
+  fetchInsuranceProvidersFromFirestore,
+  saveInsuranceProviderInFirestore,
+  fetchPatientInsuranceProfilesFromFirestore,
+  savePatientInsuranceProfileInFirestore,
+  fetchInsurancePreAuthsFromFirestore,
+  saveInsurancePreAuthInFirestore,
+  fetchInsuranceClaimsFromFirestore,
+  saveInsuranceClaimInFirestore,
+  fetchInsuranceSettlementsFromFirestore,
+  fetchInsuranceAuditsFromFirestore,
+  saveInsuranceAuditInFirestore,
+  recordInsuranceSettlementTransactionInFirestore,
+  listTransportProviders,
+  saveTransportProvider,
+  listTransportRequests,
+  saveTransportRequest,
+  listMedicalTransfers,
+  saveMedicalTransfer,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -1645,6 +1720,8 @@ import {
   buildHrPayrollNotification,
   buildDataPrivacyNotification,
   buildBusinessContinuityNotification,
+  createFinancialAssistanceNotification,
+  createInsuranceNotification,
 } from '../lib/notifications';
 import {
   buildSafeLegalDocumentStorageKey,
@@ -1904,6 +1981,7 @@ import {
   normalizeAccessClassificationForUpload,
   validateDocumentUploadCandidate,
   verifyDownloadedBytesIntegrity,
+  INSURANCE_PATIENT_UPLOADABLE_CATEGORIES,
 } from '../lib/patientDocuments';
 import {
   buildAppointmentSlotId,
@@ -7309,20 +7387,195 @@ interface DataContextType {
   financialAssistancePrograms: FinancialAssistanceProgramRecord[];
   financialAssistanceApplications: FinancialAssistanceApplicationRecord[];
   paymentSupportRecords: PaymentSupportRecord[];
+  financialAssistanceAudits: AssistanceAuditHistoryEntry[];
   createFinancialAssistanceProgram: (input: CreateProgramInput) => Promise<FinancialAssistanceProgramRecord>;
   updateFinancialAssistanceProgram: (programId: string, updates: Partial<CreateProgramInput>, changeSummary: string) => Promise<FinancialAssistanceProgramRecord>;
   setFinancialAssistanceProgramStatus: (programId: string, newStatus: AssistanceProgramStatus) => Promise<boolean>;
   submitFinancialAssistanceApplication: (input: CreateApplicationInput) => Promise<FinancialAssistanceApplicationRecord>;
+  submitFinancialAssistanceDraft: (applicationId: string) => Promise<FinancialAssistanceApplicationRecord>;
+  withdrawFinancialAssistanceApplication: (applicationId: string, reason: string) => Promise<boolean>;
+  closeFinancialAssistanceApplication: (applicationId: string, reason: string) => Promise<boolean>;
   assignApplicationReviewer: (applicationId: string, reviewerUid: string, reviewerName: string, reviewerRole: StaffRole) => Promise<boolean>;
   requestMoreApplicationInfo: (applicationId: string, notes: string) => Promise<boolean>;
   submitAdditionalApplicationInfo: (applicationId: string, additionalDocs: AssistanceDocumentRef[], notes: string) => Promise<boolean>;
   recordApplicationDecision: (applicationId: string, decisionInput: ApplicationDecisionInput, secondApproverContext?: AssistanceActorContext) => Promise<FinancialAssistanceApplicationRecord>;
-  applyAssistanceSubsidyToInvoice: (invoiceId: string, applicationId: string, subsidyPaise?: number) => Promise<{ success: boolean; netPayablePaise: number }>;
+  reviseApplicationDecision: (applicationId: string, revisionInput: ApplicationDecisionInput & { correctionReason: string }) => Promise<FinancialAssistanceApplicationRecord>;
+  applyAssistanceSubsidyToInvoice: (invoiceId: string, applicationId: string, subsidyPaise?: number, eligibleLineItemIndices?: number[]) => Promise<{ success: boolean; netPayablePaise: number }>;
   createPaymentSupportPlan: (input: CreatePaymentSupportInput) => Promise<PaymentSupportRecord>;
   approvePaymentSupportPlan: (supportId: string) => Promise<boolean>;
-  recordInstallmentPayment: (supportId: string, installmentNumber: number, paidPaise: number, receiptNumber?: string) => Promise<boolean>;
+  rejectPaymentSupportPlan: (supportId: string, reason: string) => Promise<boolean>;
+  recordInstallmentPayment: (supportId: string, installmentNumber: number, paidPaise: number, receiptNumber?: string, paymentMode?: Exclude<PaymentMode, 'Pending'>) => Promise<boolean>;
+  sendPaymentSupportReminder: (supportId: string) => Promise<boolean>;
   getFinancialAssistanceAnalytics: () => FinancialAssistanceAnalyticsSummary;
   exportFinancialAssistanceCsv: () => Promise<string>;
+  exportPaymentSupportCsv: () => Promise<string>;
+  // Phase 91: Patient Insurance, TPA & Cashless Claims
+  insuranceProviders: InsuranceProviderDirectoryRecord[];
+  patientInsuranceProfiles: PatientInsuranceProfileRecord[];
+  insurancePreAuths: InsurancePreAuthRecord[];
+  insuranceClaims: InsuranceClaimRecord[];
+  insuranceSettlements: InsuranceSettlementRecord[];
+  insuranceAudits: InsuranceAuditRecord[];
+  createInsuranceProvider: (input: {
+    name: string;
+    providerType: InsuranceProviderType;
+    tpaName?: string;
+    contactPerson?: string;
+    contactPhone?: string;
+    contactEmail?: string;
+    supportDeskHours?: string;
+    supportedClaimTypes: InsuranceClaimType[];
+    requiredDocumentsPolicy: string[];
+    requiredDocumentsPreAuth: string[];
+    requiredDocumentsClaim: string[];
+    applicableBranchIds: string[];
+    notes?: string;
+  }) => Promise<InsuranceProviderDirectoryRecord>;
+  updateInsuranceProvider: (
+    providerId: string,
+    updates: Partial<{
+      name: string;
+      providerType: InsuranceProviderType;
+      tpaName?: string;
+      contactPerson?: string;
+      contactPhone?: string;
+      contactEmail?: string;
+      supportDeskHours?: string;
+      supportedClaimTypes: InsuranceClaimType[];
+      requiredDocumentsPolicy: string[];
+      requiredDocumentsPreAuth: string[];
+      requiredDocumentsClaim: string[];
+      applicableBranchIds: string[];
+      status: InsuranceDirectoryStatus;
+      notes?: string;
+    }>,
+    summaryOfChanges: string
+  ) => Promise<InsuranceProviderDirectoryRecord>;
+  createPatientInsuranceProfile: (input: {
+    patientId?: string;
+    providerId: string;
+    policyNumber: string;
+    policyType: InsurancePolicyType;
+    policyStartDate: string;
+    policyExpiryDate: string;
+    recordedCoverageLimitPaise: number;
+    policyholderName: string;
+    dependentRelationship: InsuranceDependentRelationship;
+    documentRefs?: InsuranceDocumentLink[];
+    submitForReview?: boolean;
+  }) => Promise<PatientInsuranceProfileRecord>;
+  reviewPatientInsuranceProfile: (
+    profileId: string,
+    decision: 'Under Review' | 'Verified' | 'Rejected' | 'Expired',
+    reason: string
+  ) => Promise<PatientInsuranceProfileRecord>;
+  uploadInsurancePrivateDocument: (params: {
+    patientId?: string;
+    category: DocumentCategory;
+    file?: File;
+    bytes?: Uint8Array;
+    filename?: string;
+    mimeType?: string;
+    accessClassification?: DocumentAccessClassification;
+    notes?: string;
+  }) => Promise<PatientDocumentRecord>;
+  attachDocumentToInsuranceEntity: (params: {
+    entityType: 'Profile' | 'PreAuth' | 'Claim';
+    entityId: string;
+    document: PatientDocumentRecord;
+  }) => Promise<void>;
+  createInsurancePreAuth: (input: {
+    insuranceProfileId: string;
+    encounterType: InsurancePreAuthRecord['encounterType'];
+    linkedConsultationId?: string;
+    linkedProcedureId?: string;
+    linkedAppointmentId?: string;
+    linkedInvoiceId?: string;
+    requestedServiceSummary: string;
+    clinicalJustificationNote?: string;
+    estimatedCostPaise: number;
+    supportingDocRefs?: InsuranceDocumentLink[];
+    submitImmediately?: boolean;
+  }) => Promise<InsurancePreAuthRecord>;
+  updatePreAuthClinicalJustification: (
+    preAuthId: string,
+    clinicalJustificationNote: string
+  ) => Promise<InsurancePreAuthRecord>;
+  transitionInsurancePreAuth: (
+    preAuthId: string,
+    input: {
+      nextStatus: InsurancePreAuthStatus;
+      authorizedAmountPaise?: number;
+      authorizationReferenceNumber?: string;
+      validityStartDate?: string;
+      validityEndDate?: string;
+      reason?: string;
+    }
+  ) => Promise<InsurancePreAuthRecord>;
+  raiseOrRespondInsuranceQuery: (params: {
+    entityType: 'PreAuth' | 'Claim';
+    entityId: string;
+    mode: 'raise' | 'respond';
+    queryId?: string;
+    queryReference?: string;
+    message: string;
+    requestedDocs?: string[];
+    responseDocumentIds?: string[];
+  }) => Promise<void>;
+  createInsuranceClaim: (input: {
+    invoiceId: string;
+    insuranceProfileId: string;
+    preAuthId?: string;
+    claimType: InsuranceClaimType;
+    requestedAmountPaise: number;
+    linkedServiceRefs?: string[];
+    supportingDocRefs?: InsuranceDocumentLink[];
+    clinicalSupportNotes?: string;
+    submitImmediately?: boolean;
+  }) => Promise<InsuranceClaimRecord>;
+  submitInsuranceClaim: (claimId: string, claimReferenceNumber?: string) => Promise<InsuranceClaimRecord>;
+  recordInsuranceClaimDecision: (
+    claimId: string,
+    input: {
+      decision: 'Under Review' | 'Approved' | 'Partially Approved' | 'Rejected' | 'Closed' | 'Cancelled';
+      approvedAmountPaise?: number;
+      deductionReason?: string;
+      rejectionReason?: string;
+      appealAllowedUntil?: string;
+      claimReferenceNumber?: string;
+    }
+  ) => Promise<InsuranceClaimRecord>;
+  appealInsuranceClaim: (
+    claimId: string,
+    input: {
+      reason: string;
+      resubmittedAmountPaise: number;
+      additionalDocumentIds?: string[];
+    }
+  ) => Promise<InsuranceClaimRecord>;
+  reconcileInsuranceSettlement: (
+    claimId: string,
+    input: {
+      settlementReference: string;
+      settlementDate: string;
+      settlementAmountPaise: number;
+      tdsOrAdjustmentPaise?: number;
+      settlementMode: InsuranceSettlementMode;
+      confirmationDocId?: string;
+      notes?: string;
+    }
+  ) => Promise<{ settlement: InsuranceSettlementRecord; claim: InsuranceClaimRecord }>;
+  getInsuranceAnalyticsSummary: (branchFilter?: string) => InsuranceAnalyticsSummary;
+  exportInsuranceClaimsZeroPiiCsv: (branchFilter?: string) => Promise<string>;
+  // Phase 92: Patient Transport & Medical Transfers
+  transportProviders: TransportProviderRecord[];
+  transportRequests: TransportRequestRecord[];
+  medicalTransfers: MedicalTransferRecord[];
+  createTransportRequest: (req: TransportRequestRecord) => Promise<boolean>;
+  updateTransportRequestStatus: (reqId: string, status: TransportLifecycleStatus, actorName: string, notes: string) => Promise<boolean>;
+  createTransportProvider: (prov: TransportProviderRecord) => Promise<boolean>;
+  initiateMedicalTransfer: (xfer: MedicalTransferRecord) => Promise<boolean>;
+  updateMedicalTransferStatus: (xferId: string, status: any, actorName: string, notes: string) => Promise<boolean>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -9915,6 +10168,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [paymentSupportRecordsRaw, setPaymentSupportRecordsRaw] = useState<
     PaymentSupportRecord[]
   >(INITIAL_PAYMENT_SUPPORT_RECORDS);
+  const [financialAssistanceAuditsRaw, setFinancialAssistanceAuditsRaw] = useState<
+    AssistanceAuditHistoryEntry[]
+  >(() =>
+    [
+      ...INITIAL_FINANCIAL_ASSISTANCE_APPLICATIONS.flatMap((a) => a.history),
+      ...INITIAL_PAYMENT_SUPPORT_RECORDS.flatMap((p) => p.history),
+    ].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+  );
+  const [patientScopedFaProgramsRaw, setPatientScopedFaProgramsRaw] = useState<
+    FinancialAssistanceProgramRecord[]
+  >([]);
+  const [patientScopedFaAppsRaw, setPatientScopedFaAppsRaw] = useState<
+    FinancialAssistanceApplicationRecord[]
+  >([]);
+  const [patientScopedPaymentSupportRaw, setPatientScopedPaymentSupportRaw] = useState<
+    PaymentSupportRecord[]
+  >([]);
 
   const currentAssistanceActor: AssistanceActorContext = useMemo(() => {
     if (isPatientSession) {
@@ -9935,42 +10205,299 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const financialAssistancePrograms = useMemo(() => {
     if (isPatientSession) {
-      return financialAssistanceProgramsRaw.filter((p) => p.status === 'Active');
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedFaProgramsRaw
+          : financialAssistanceProgramsRaw;
+      return source.filter((p) => p.status === 'Active');
     }
-    return financialAssistanceProgramsRaw;
-  }, [isPatientSession, financialAssistanceProgramsRaw]);
+    if (!currentUser) return [];
+    if (currentUser.role === 'Admin' || currentUser.role === 'Accountant') {
+      return financialAssistanceProgramsRaw;
+    }
+    return financialAssistanceProgramsRaw.filter(
+      (p) =>
+        p.applicableBranchIds.includes('all') ||
+        p.applicableBranchIds.some((bid) => canStaffAccessBranch(currentUser, resolveRecordBranchId(bid)))
+    );
+  }, [
+    isPatientSession,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedFaProgramsRaw,
+    financialAssistanceProgramsRaw,
+    currentUser,
+  ]);
 
   const financialAssistanceApplications = useMemo(() => {
     if (isPatientSession) {
-      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId;
-      return financialAssistanceApplicationsRaw.filter(
-        (a) => a.patientId === patId || a.submittedByUid === currentAssistanceActor.uid
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedFaAppsRaw
+          : financialAssistanceApplicationsRaw;
+      return source.filter(
+        (a) =>
+          (pUid && a.patientUid === pUid) ||
+          a.submittedByUid === pUid ||
+          isRecordOwnedByPatient(a.patientId, patId, patCode)
       );
     }
-    if (currentUser?.role === 'Admin' || currentUser?.role === 'Accountant') {
+    if (!currentUser) return [];
+    if (currentUser.role === 'Admin' || currentUser.role === 'Accountant') {
       return financialAssistanceApplicationsRaw;
     }
-    const userBranch = currentUser?.branchId;
-    if (!userBranch || userBranch === 'all') return financialAssistanceApplicationsRaw;
     return financialAssistanceApplicationsRaw.filter(
-      (a) => a.branchId === 'all' || a.branchId === userBranch
+      (a) => a.branchId === 'all' || canStaffAccessBranch(currentUser, resolveRecordBranchId(a.branchId))
     );
-  }, [isPatientSession, myPatientRecord, patientAccount, currentAssistanceActor, currentUser, financialAssistanceApplicationsRaw]);
+  }, [
+    isPatientSession,
+    myPatientRecord,
+    patientAccount,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedFaAppsRaw,
+    financialAssistanceApplicationsRaw,
+    currentUser,
+  ]);
 
   const paymentSupportRecords = useMemo(() => {
     if (isPatientSession) {
-      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId;
-      return paymentSupportRecordsRaw.filter((p) => p.patientId === patId);
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedPaymentSupportRaw
+          : paymentSupportRecordsRaw;
+      return source.filter(
+        (p) =>
+          (pUid && p.patientUid === pUid) ||
+          isRecordOwnedByPatient(p.patientId, patId, patCode)
+      );
     }
-    if (currentUser?.role === 'Admin' || currentUser?.role === 'Accountant') {
+    if (!currentUser) return [];
+    if (currentUser.role === 'Admin' || currentUser.role === 'Accountant') {
       return paymentSupportRecordsRaw;
     }
-    const userBranch = currentUser?.branchId;
-    if (!userBranch || userBranch === 'all') return paymentSupportRecordsRaw;
     return paymentSupportRecordsRaw.filter(
-      (p) => p.branchId === 'all' || p.branchId === userBranch
+      (p) => p.branchId === 'all' || canStaffAccessBranch(currentUser, resolveRecordBranchId(p.branchId))
     );
-  }, [isPatientSession, myPatientRecord, patientAccount, currentUser, paymentSupportRecordsRaw]);
+  }, [
+    isPatientSession,
+    myPatientRecord,
+    patientAccount,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedPaymentSupportRaw,
+    paymentSupportRecordsRaw,
+    currentUser,
+  ]);
+
+  const financialAssistanceAudits = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (currentUser.role !== 'Admin' && currentUser.role !== 'Accountant') return [];
+    return financialAssistanceAuditsRaw;
+  }, [isPatientSession, currentUser, financialAssistanceAuditsRaw]);
+
+  // Phase 91: Patient Insurance, TPA & Cashless Claims State & Selectors
+  const [insuranceProvidersRaw, setInsuranceProvidersRaw] = useState<
+    InsuranceProviderDirectoryRecord[]
+  >(INITIAL_INSURANCE_PROVIDERS);
+  const [patientInsuranceProfilesRaw, setPatientInsuranceProfilesRaw] = useState<
+    PatientInsuranceProfileRecord[]
+  >(INITIAL_PATIENT_INSURANCE_PROFILES);
+  const [insurancePreAuthsRaw, setInsurancePreAuthsRaw] = useState<
+    InsurancePreAuthRecord[]
+  >(INITIAL_INSURANCE_PRE_AUTHS);
+  const [insuranceClaimsRaw, setInsuranceClaimsRaw] = useState<
+    InsuranceClaimRecord[]
+  >(INITIAL_INSURANCE_CLAIMS);
+  const [insuranceSettlementsRaw, setInsuranceSettlementsRaw] = useState<
+    InsuranceSettlementRecord[]
+  >(INITIAL_INSURANCE_SETTLEMENTS);
+  const [insuranceAuditsRaw, setInsuranceAuditsRaw] = useState<
+    InsuranceAuditRecord[]
+  >(INITIAL_INSURANCE_AUDITS);
+
+  const [patientScopedInsProvidersRaw, setPatientScopedInsProvidersRaw] = useState<
+    InsuranceProviderDirectoryRecord[]
+  >([]);
+  const [patientScopedInsProfilesRaw, setPatientScopedInsProfilesRaw] = useState<
+    PatientInsuranceProfileRecord[]
+  >([]);
+  const [patientScopedInsPreAuthsRaw, setPatientScopedInsPreAuthsRaw] = useState<
+    InsurancePreAuthRecord[]
+  >([]);
+  const [patientScopedInsClaimsRaw, setPatientScopedInsClaimsRaw] = useState<
+    InsuranceClaimRecord[]
+  >([]);
+  const [patientScopedInsSettlementsRaw, setPatientScopedInsSettlementsRaw] = useState<
+    InsuranceSettlementRecord[]
+  >([]);
+
+  const insuranceProviders = useMemo(() => {
+    if (isPatientSession) {
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedInsProvidersRaw
+          : insuranceProvidersRaw;
+      return source.filter((p) => p.status === 'Active');
+    }
+    if (!currentUser || currentUser.role === 'Pharmacist') return [];
+    if (currentUser.role === 'Admin' || currentUser.role === 'Accountant') {
+      return insuranceProvidersRaw;
+    }
+    return insuranceProvidersRaw.filter(
+      (p) =>
+        p.applicableBranchIds.includes('all') ||
+        p.applicableBranchIds.some((bid) =>
+          canStaffAccessBranch(currentUser, resolveRecordBranchId(bid))
+        )
+    );
+  }, [
+    isPatientSession,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedInsProvidersRaw,
+    insuranceProvidersRaw,
+    currentUser,
+  ]);
+
+  const patientInsuranceProfiles = useMemo(() => {
+    if (isPatientSession) {
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedInsProfilesRaw
+          : patientInsuranceProfilesRaw;
+      return source.filter(
+        (p) =>
+          (pUid && p.patientUid === pUid) ||
+          isRecordOwnedByPatient(p.patientId, patId, patCode)
+      );
+    }
+    if (!currentUser || currentUser.role === 'Pharmacist') return [];
+    if (currentUser.role === 'Admin') return patientInsuranceProfilesRaw;
+    return patientInsuranceProfilesRaw.filter((p) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(p.branchId))
+    );
+  }, [
+    isPatientSession,
+    myPatientRecord,
+    patientAccount,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedInsProfilesRaw,
+    patientInsuranceProfilesRaw,
+    currentUser,
+  ]);
+
+  const insurancePreAuths = useMemo(() => {
+    if (isPatientSession) {
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedInsPreAuthsRaw
+          : insurancePreAuthsRaw;
+      return source.filter(
+        (pa) =>
+          (pUid && pa.patientUid === pUid) ||
+          isRecordOwnedByPatient(pa.patientId, patId, patCode)
+      );
+    }
+    if (!currentUser || currentUser.role === 'Pharmacist') return [];
+    if (currentUser.role === 'Admin') return insurancePreAuthsRaw;
+    return insurancePreAuthsRaw.filter((pa) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(pa.branchId))
+    );
+  }, [
+    isPatientSession,
+    myPatientRecord,
+    patientAccount,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedInsPreAuthsRaw,
+    insurancePreAuthsRaw,
+    currentUser,
+  ]);
+
+  const insuranceClaims = useMemo(() => {
+    if (isPatientSession) {
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedInsClaimsRaw
+          : insuranceClaimsRaw;
+      return source.filter(
+        (c) =>
+          (pUid && c.patientUid === pUid) ||
+          isRecordOwnedByPatient(c.patientId, patId, patCode)
+      );
+    }
+    if (!currentUser || currentUser.role === 'Pharmacist') return [];
+    if (currentUser.role === 'Admin') return insuranceClaimsRaw;
+    return insuranceClaimsRaw.filter((c) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(c.branchId))
+    );
+  }, [
+    isPatientSession,
+    myPatientRecord,
+    patientAccount,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedInsClaimsRaw,
+    insuranceClaimsRaw,
+    currentUser,
+  ]);
+
+  const insuranceSettlements = useMemo(() => {
+    if (isPatientSession) {
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const source =
+        firebaseUser && !isDemoMode && !isDemoPatient
+          ? patientScopedInsSettlementsRaw
+          : insuranceSettlementsRaw;
+      return source.filter((s) => isRecordOwnedByPatient(s.patientId, patId, patCode));
+    }
+    if (!currentUser || currentUser.role === 'Pharmacist') return [];
+    if (currentUser.role === 'Admin') return insuranceSettlementsRaw;
+    return insuranceSettlementsRaw.filter((s) =>
+      canStaffAccessBranch(currentUser, resolveRecordBranchId(s.branchId))
+    );
+  }, [
+    isPatientSession,
+    myPatientRecord,
+    patientAccount,
+    firebaseUser,
+    isDemoMode,
+    isDemoPatient,
+    patientScopedInsSettlementsRaw,
+    insuranceSettlementsRaw,
+    currentUser,
+  ]);
+
+  const insuranceAudits = useMemo(() => {
+    if (isPatientSession || !currentUser) return [];
+    if (currentUser.role !== 'Admin' && currentUser.role !== 'Accountant') return [];
+    return insuranceAuditsRaw;
+  }, [isPatientSession, currentUser, insuranceAuditsRaw]);
 
   const clinicalDocTemplates = useMemo(() => {
     if (!currentUser || isPatientSession) return [];
@@ -12466,6 +12993,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteFaPrograms,
         remoteFaApplications,
         remotePsRecords,
+        remoteFaAudits,
+        remoteInsProviders,
+        remoteInsProfiles,
+        remoteInsPreAuths,
+        remoteInsClaims,
+        remoteInsSettlements,
+        remoteInsAudits,
+        remoteTransportProviders,
+        remoteTransportRequests,
+        remoteMedicalTransfers,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -12657,6 +13194,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fetchFinancialAssistanceProgramsFromFirestore(150).catch(() => []),
         fetchFinancialAssistanceApplicationsFromFirestore(300).catch(() => []),
         fetchPaymentSupportRecordsFromFirestore(300).catch(() => []),
+        role === 'Admin' || role === 'Accountant'
+          ? fetchFinancialAssistanceAuditsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist'
+          ? fetchInsuranceProvidersFromFirestore(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist'
+          ? fetchPatientInsuranceProfilesFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist'
+          ? fetchInsurancePreAuthsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist'
+          ? fetchInsuranceClaimsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist' && role !== 'Doctor'
+          ? fetchInsuranceSettlementsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Accountant'
+          ? fetchInsuranceAuditsFromFirestore(400).catch(() => [])
+          : Promise.resolve([]),
       ]);
       const refreshLabActor: LabActorContext = {
         uid: firebaseUser.uid,
@@ -12846,6 +13404,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (remoteFaPrograms.length > 0) setFinancialAssistanceProgramsRaw(remoteFaPrograms);
       if (remoteFaApplications.length > 0) setFinancialAssistanceApplicationsRaw(remoteFaApplications);
       if (remotePsRecords.length > 0) setPaymentSupportRecordsRaw(remotePsRecords);
+      if (remoteFaAudits.length > 0) {
+        setFinancialAssistanceAuditsRaw(
+          [...remoteFaAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
+      if (remoteInsProviders.length > 0) setInsuranceProvidersRaw(remoteInsProviders);
+      if (remoteInsProfiles.length > 0) setPatientInsuranceProfilesRaw(remoteInsProfiles);
+      if (remoteInsPreAuths.length > 0) setInsurancePreAuthsRaw(remoteInsPreAuths);
+      if (remoteInsClaims.length > 0) setInsuranceClaimsRaw(remoteInsClaims);
+      if (remoteInsSettlements.length > 0) setInsuranceSettlementsRaw(remoteInsSettlements);
+      if (remoteInsAudits.length > 0) {
+        setInsuranceAuditsRaw(
+          [...remoteInsAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -44412,6 +44985,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPatientScopedPreventiveProgrammesRaw(scoped.preventiveProgrammes || []);
           setPatientScopedPreventiveParticipationsRaw(scoped.preventiveParticipations || []);
           setPatientScopedPreventiveRemindersRaw(scoped.preventiveReminders || []);
+          setPatientScopedFaProgramsRaw(scoped.financialAssistancePrograms || []);
+          setPatientScopedFaAppsRaw(scoped.financialAssistanceApplications || []);
+          setPatientScopedPaymentSupportRaw(scoped.paymentSupportRecords || []);
+          setPatientScopedInsProvidersRaw(scoped.insuranceProviders || []);
+          setPatientScopedInsProfilesRaw(scoped.patientInsuranceProfiles || []);
+          setPatientScopedInsPreAuthsRaw(scoped.insurancePreAuths || []);
+          setPatientScopedInsClaimsRaw(scoped.insuranceClaims || []);
+          setPatientScopedInsSettlementsRaw(scoped.insuranceSettlements || []);
         }
         reportConnectivitySuccess();
       } catch (err) {
@@ -55682,6 +56263,2185 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  // ==========================================
+  // Phase 90: Financial Assistance, Subsidy & Payment Support Handlers
+  // ==========================================
+
+  const appendFinancialAssistanceAudit = async (
+    entry: AssistanceAuditHistoryEntry,
+    relatedRecordId?: string,
+    branchId?: string
+  ) => {
+    setFinancialAssistanceAuditsRaw((prev) => [entry, ...prev]);
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveFinancialAssistanceAuditEntryInFirestore({
+        ...entry,
+        relatedRecordId,
+        branchId,
+      }).catch(() => {});
+    }
+  };
+
+  const createFinancialAssistanceProgram: DataContextType['createFinancialAssistanceProgram'] = async (
+    input
+  ) => {
+    assertOnlineForLiveWrite('create financial assistance programme');
+    if (isPatientSession || !canPerform('financialAssistance', 'manage')) {
+      await logAccessDenied('financialAssistance', 'manage', 'program-create');
+      throw new Error('Only Admin staff with manage permission can configure assistance programmes.');
+    }
+    const created = createProgramEngine(
+      input,
+      currentAssistanceActor,
+      financialAssistanceProgramsRaw.length
+    );
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFinancialAssistanceProgramInFirestore(created);
+      if (!ok) throw new Error('Failed to save financial assistance programme in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceProgramsRaw((prev) => [created, ...prev]);
+    await logAction(
+      'CREATE_ASSISTANCE_PROGRAM',
+      'Financial Assistance',
+      `Created financial assistance programme ${created.code} (${created.name}).`,
+      currentAssistanceActor.name,
+      { targetId: created.id }
+    );
+    return created;
+  };
+
+  const updateFinancialAssistanceProgram: DataContextType['updateFinancialAssistanceProgram'] = async (
+    programId,
+    updates,
+    changeSummary
+  ) => {
+    assertOnlineForLiveWrite('update financial assistance programme');
+    if (isPatientSession || !canPerform('financialAssistance', 'manage')) {
+      await logAccessDenied('financialAssistance', 'manage', programId);
+      throw new Error('Only Admin staff can modify financial assistance programme policies.');
+    }
+    const existing = financialAssistanceProgramsRaw.find((p) => p.id === programId);
+    if (!existing) throw new Error('Financial assistance programme not found.');
+    const updated = updateProgramEngine(existing, updates, currentAssistanceActor, changeSummary);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFinancialAssistanceProgramInFirestore(updated);
+      if (!ok) throw new Error('Failed to update assistance programme in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceProgramsRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    await logAction(
+      'UPDATE_ASSISTANCE_PROGRAM',
+      'Financial Assistance',
+      `Updated programme ${updated.code} to v${updated.version}: ${changeSummary}.`,
+      currentAssistanceActor.name,
+      { targetId: updated.id }
+    );
+    return updated;
+  };
+
+  const setFinancialAssistanceProgramStatus: DataContextType['setFinancialAssistanceProgramStatus'] = async (
+    programId,
+    newStatus
+  ) => {
+    assertOnlineForLiveWrite('update financial assistance programme status');
+    if (isPatientSession || !canPerform('financialAssistance', 'manage')) {
+      await logAccessDenied('financialAssistance', 'manage', programId);
+      throw new Error('Only Admin staff can change programme status.');
+    }
+    const existing = financialAssistanceProgramsRaw.find((p) => p.id === programId);
+    if (!existing) throw new Error('Financial assistance programme not found.');
+    const updated = setProgramStatusEngine(existing, newStatus, currentAssistanceActor);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFinancialAssistanceProgramInFirestore(updated);
+      if (!ok) throw new Error('Failed to update programme status in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceProgramsRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    await logAction(
+      'SET_ASSISTANCE_PROGRAM_STATUS',
+      'Financial Assistance',
+      `Changed programme ${updated.code} status to ${newStatus}.`,
+      currentAssistanceActor.name,
+      { targetId: updated.id }
+    );
+    return true;
+  };
+
+  const submitFinancialAssistanceApplication: DataContextType['submitFinancialAssistanceApplication'] = async (
+    input
+  ) => {
+    assertOnlineForLiveWrite('submit financial assistance application');
+    let safeInput: CreateApplicationInput = { ...input };
+    if (isPatientSession) {
+      if (!isPatientActiveLinked && !isDemoPatient) {
+        throw new Error('Only verified linked patients can submit assistance applications.');
+      }
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const patUid = firebaseUser?.uid || patientAccount?.uid || '';
+      if (!patId) throw new Error('Patient profile is not linked.');
+      safeInput = {
+        ...input,
+        patientId: patId,
+        patientUid: patUid,
+        patientCode: patCode || input.patientCode,
+        patientName: myPatientRecord?.name || patientAccount?.name || input.patientName,
+        patientPhone: myPatientRecord?.phone || input.patientPhone || '',
+        branchId: resolveRecordBranchId(myPatientRecord?.branchId || input.branchId),
+      };
+    } else {
+      if (!canPerform('financialAssistance', 'create')) {
+        await logAccessDenied('financialAssistance', 'create', 'application-submit');
+        throw new Error('Permission denied: cannot submit financial assistance applications.');
+      }
+      const targetBranch = resolveRecordBranchId(input.branchId);
+      if (!canStaffAccessBranch(currentUser, targetBranch)) {
+        await logAccessDenied('financialAssistance', 'create', targetBranch);
+        throw new Error('Branch isolation error: you cannot submit applications for this branch.');
+      }
+      const patMatch = patients.find((p) => p.id === input.patientId);
+      safeInput = {
+        ...input,
+        branchId: targetBranch,
+        patientUid: input.patientUid || patMatch?.portalUid,
+      };
+    }
+
+    const programSource =
+      isPatientSession && firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedFaProgramsRaw
+        : financialAssistanceProgramsRaw;
+    const program = programSource.find((p) => p.id === safeInput.programId);
+    if (!program) throw new Error('Selected financial assistance programme not found.');
+
+    const existingForDuplicateCheck =
+      isPatientSession && firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedFaAppsRaw
+        : financialAssistanceApplicationsRaw;
+
+    const created = createApplicationEngine(
+      safeInput,
+      program,
+      currentAssistanceActor,
+      financialAssistanceApplicationsRaw.length + patientScopedFaAppsRaw.length,
+      existingForDuplicateCheck
+    );
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(created);
+      if (!ok) throw new Error('Failed to save assistance application in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setFinancialAssistanceApplicationsRaw((prev) => [created, ...prev]);
+    if (isPatientSession) {
+      setPatientScopedFaAppsRaw((prev) => [created, ...prev]);
+    }
+    const lastAudit = created.history[created.history.length - 1];
+    if (lastAudit) {
+      await appendFinancialAssistanceAudit(lastAudit, created.id, created.branchId);
+    }
+
+    if (created.status === 'Submitted') {
+      await dispatchNotification(
+        createFinancialAssistanceNotification({
+          type: 'assistance_application_submitted',
+          recordId: created.id,
+          referenceCode: created.applicationNumber,
+          branchId: created.branchId,
+          recipientRoles: ['Admin', 'Accountant'],
+          createdByUid: currentAssistanceActor.uid,
+          details: `${created.programName}`,
+        })
+      );
+    }
+
+    await logAction(
+      created.status === 'Draft' ? 'CREATE_ASSISTANCE_DRAFT' : 'SUBMIT_ASSISTANCE_APPLICATION',
+      'Financial Assistance',
+      `${created.status === 'Draft' ? 'Saved draft' : 'Submitted'} application ${created.applicationNumber} for ${created.programName}.`,
+      currentAssistanceActor.name,
+      { targetId: created.id, metadata: { branchId: created.branchId } }
+    );
+    return created;
+  };
+
+  const submitFinancialAssistanceDraft: DataContextType['submitFinancialAssistanceDraft'] = async (
+    applicationId
+  ) => {
+    assertOnlineForLiveWrite('submit draft assistance application');
+    const sourceList =
+      isPatientSession && firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedFaAppsRaw
+        : financialAssistanceApplicationsRaw;
+    const existing = sourceList.find((a) => a.id === applicationId);
+    if (!existing) throw new Error('Draft application not found.');
+
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      if (existing.patientUid !== pUid && existing.submittedByUid !== pUid) {
+        throw new Error('You can only submit your own draft applications.');
+      }
+    } else if (!canPerform('financialAssistance', 'create')) {
+      await logAccessDenied('financialAssistance', 'create', applicationId);
+      throw new Error('Permission denied to submit assistance drafts.');
+    }
+
+    const updated = submitDraftApplicationEngine(existing, currentAssistanceActor);
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(updated);
+      if (!ok) throw new Error('Failed to submit draft in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceApplicationsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    if (isPatientSession) {
+      setPatientScopedFaAppsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    }
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: 'assistance_application_submitted',
+        recordId: updated.id,
+        referenceCode: updated.applicationNumber,
+        branchId: updated.branchId,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentAssistanceActor.uid,
+        details: updated.programName,
+      })
+    );
+    return updated;
+  };
+
+  const withdrawFinancialAssistanceApplication: DataContextType['withdrawFinancialAssistanceApplication'] = async (
+    applicationId,
+    reason
+  ) => {
+    assertOnlineForLiveWrite('withdraw assistance application');
+    const sourceList =
+      isPatientSession && firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedFaAppsRaw
+        : financialAssistanceApplicationsRaw;
+    const existing = sourceList.find((a) => a.id === applicationId);
+    if (!existing) throw new Error('Assistance application not found.');
+
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      if (existing.patientUid !== pUid && existing.submittedByUid !== pUid) {
+        throw new Error('You can only withdraw your own applications.');
+      }
+    } else if (!canPerform('financialAssistance', 'cancel')) {
+      await logAccessDenied('financialAssistance', 'cancel', applicationId);
+      throw new Error('Permission denied to withdraw assistance applications.');
+    }
+
+    const updated = withdrawApplicationEngine(existing, reason, currentAssistanceActor);
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(updated);
+      if (!ok) throw new Error('Failed to withdraw application in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceApplicationsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    if (isPatientSession) {
+      setPatientScopedFaAppsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    }
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+    await logAction(
+      'WITHDRAW_ASSISTANCE_APPLICATION',
+      'Financial Assistance',
+      `Withdrew application ${updated.applicationNumber}.`,
+      currentAssistanceActor.name,
+      { targetId: updated.id, reason }
+    );
+    return true;
+  };
+
+  const closeFinancialAssistanceApplication: DataContextType['closeFinancialAssistanceApplication'] = async (
+    applicationId,
+    reason
+  ) => {
+    assertOnlineForLiveWrite('close assistance application');
+    if (isPatientSession || !canPerform('financialAssistance', 'cancel')) {
+      await logAccessDenied('financialAssistance', 'cancel', applicationId);
+      throw new Error('Only Admin or Accountant staff can close assistance applications.');
+    }
+    const existing = financialAssistanceApplicationsRaw.find((a) => a.id === applicationId);
+    if (!existing) throw new Error('Assistance application not found.');
+
+    const updated = closeApplicationEngine(existing, reason, currentAssistanceActor);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(updated);
+      if (!ok) throw new Error('Failed to close application in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceApplicationsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+    await logAction(
+      'CLOSE_ASSISTANCE_APPLICATION',
+      'Financial Assistance',
+      `Closed application ${updated.applicationNumber}.`,
+      currentAssistanceActor.name,
+      { targetId: updated.id, reason }
+    );
+    return true;
+  };
+
+  const assignApplicationReviewer: DataContextType['assignApplicationReviewer'] = async (
+    applicationId,
+    reviewerUid,
+    reviewerName,
+    reviewerRole
+  ) => {
+    assertOnlineForLiveWrite('assign assistance reviewer');
+    if (isPatientSession || !canPerform('financialAssistance', 'approve')) {
+      await logAccessDenied('financialAssistance', 'approve', applicationId);
+      throw new Error('Only Admin or Accountant staff can assign application reviewers.');
+    }
+    const existing = financialAssistanceApplicationsRaw.find((a) => a.id === applicationId);
+    if (!existing) throw new Error('Assistance application not found.');
+
+    const updated = assignReviewerEngine(
+      existing,
+      reviewerUid,
+      reviewerName,
+      reviewerRole,
+      currentAssistanceActor
+    );
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(updated);
+      if (!ok) throw new Error('Failed to assign reviewer in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceApplicationsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: 'assistance_application_assigned',
+        recordId: updated.id,
+        referenceCode: updated.applicationNumber,
+        branchId: updated.branchId,
+        recipientUid: reviewerUid,
+        createdByUid: currentAssistanceActor.uid,
+      })
+    );
+    return true;
+  };
+
+  const requestMoreApplicationInfo: DataContextType['requestMoreApplicationInfo'] = async (
+    applicationId,
+    notes
+  ) => {
+    assertOnlineForLiveWrite('request additional assistance information');
+    if (isPatientSession || !canPerform('financialAssistance', 'approve')) {
+      await logAccessDenied('financialAssistance', 'approve', applicationId);
+      throw new Error('Only Admin or Accountant reviewers can request additional information.');
+    }
+    const existing = financialAssistanceApplicationsRaw.find((a) => a.id === applicationId);
+    if (!existing) throw new Error('Assistance application not found.');
+
+    const updated = requestMoreInfoEngine(existing, notes, currentAssistanceActor);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(updated);
+      if (!ok) throw new Error('Failed to request information in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceApplicationsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+    if (updated.patientId) {
+      await dispatchNotification(
+        createFinancialAssistanceNotification({
+          type: 'assistance_info_requested',
+          recordId: updated.id,
+          referenceCode: updated.applicationNumber,
+          branchId: updated.branchId,
+          recipientPatientId: updated.patientId,
+          createdByUid: currentAssistanceActor.uid,
+          details: notes,
+        })
+      );
+    }
+    return true;
+  };
+
+  const submitAdditionalApplicationInfo: DataContextType['submitAdditionalApplicationInfo'] = async (
+    applicationId,
+    additionalDocs,
+    notes
+  ) => {
+    assertOnlineForLiveWrite('submit additional assistance documentation');
+    const sourceList =
+      isPatientSession && firebaseUser && !isDemoMode && !isDemoPatient
+        ? patientScopedFaAppsRaw
+        : financialAssistanceApplicationsRaw;
+    const existing = sourceList.find((a) => a.id === applicationId);
+    if (!existing) throw new Error('Assistance application not found.');
+
+    if (isPatientSession) {
+      const pUid = firebaseUser?.uid || patientAccount?.uid || '';
+      if (existing.patientUid !== pUid && existing.submittedByUid !== pUid) {
+        throw new Error('You can only update your own financial assistance applications.');
+      }
+    } else if (!canPerform('financialAssistance', 'edit')) {
+      await logAccessDenied('financialAssistance', 'edit', applicationId);
+      throw new Error('Permission denied to submit additional documentation.');
+    }
+
+    const updated = submitAdditionalInfoEngine(
+      existing,
+      additionalDocs,
+      notes,
+      currentAssistanceActor
+    );
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(updated);
+      if (!ok) throw new Error('Failed to submit additional information in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceApplicationsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    if (isPatientSession) {
+      setPatientScopedFaAppsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    }
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: 'assistance_info_submitted',
+        recordId: updated.id,
+        referenceCode: updated.applicationNumber,
+        branchId: updated.branchId,
+        recipientUid: updated.assignedReviewerUid,
+        recipientRoles: updated.assignedReviewerUid ? undefined : ['Admin', 'Accountant'],
+        createdByUid: currentAssistanceActor.uid,
+      })
+    );
+    return true;
+  };
+
+  const recordApplicationDecision: DataContextType['recordApplicationDecision'] = async (
+    applicationId,
+    decisionInput,
+    secondApproverContext
+  ) => {
+    assertOnlineForLiveWrite('record financial assistance decision');
+    if (isPatientSession || !canPerform('financialAssistance', 'approve')) {
+      await logAccessDenied('financialAssistance', 'approve', applicationId);
+      throw new Error('Only Admin or Accountant staff can decide financial assistance applications.');
+    }
+    const existing = financialAssistanceApplicationsRaw.find((a) => a.id === applicationId);
+    if (!existing) throw new Error('Assistance application not found.');
+    const program = financialAssistanceProgramsRaw.find((p) => p.id === existing.programId);
+    if (!program) throw new Error('Associated financial assistance programme not found.');
+
+    const updated = recordDecisionEngine(
+      existing,
+      program,
+      decisionInput,
+      currentAssistanceActor,
+      secondApproverContext
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(updated);
+      if (!ok) throw new Error('Failed to save application decision in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceApplicationsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+
+    const notifType =
+      updated.status === 'Under Review'
+        ? 'assistance_first_approved'
+        : updated.status === 'Approved'
+        ? 'assistance_approved'
+        : updated.status === 'Partially Approved'
+        ? 'assistance_partially_approved'
+        : 'assistance_rejected';
+
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: notifType,
+        recordId: updated.id,
+        referenceCode: updated.applicationNumber,
+        branchId: updated.branchId,
+        recipientPatientId: updated.status === 'Under Review' ? undefined : updated.patientId,
+        recipientRoles: updated.status === 'Under Review' ? ['Admin', 'Accountant'] : undefined,
+        createdByUid: currentAssistanceActor.uid,
+        details: updated.status === 'Rejected' ? updated.rejectionReason : undefined,
+      })
+    );
+
+    await logAction(
+      'DECIDE_ASSISTANCE_APPLICATION',
+      'Financial Assistance',
+      `Recorded decision (${updated.status}) for ${updated.applicationNumber}.`,
+      currentAssistanceActor.name,
+      { targetId: updated.id, metadata: { branchId: updated.branchId } }
+    );
+    return updated;
+  };
+
+  const reviseApplicationDecision: DataContextType['reviseApplicationDecision'] = async (
+    applicationId,
+    revisionInput
+  ) => {
+    assertOnlineForLiveWrite('revise financial assistance decision');
+    if (isPatientSession || !canPerform('financialAssistance', 'approve')) {
+      await logAccessDenied('financialAssistance', 'approve', applicationId);
+      throw new Error('Only Admin or Accountant staff can revise application decisions.');
+    }
+    const existing = financialAssistanceApplicationsRaw.find((a) => a.id === applicationId);
+    if (!existing) throw new Error('Assistance application not found.');
+    const program = financialAssistanceProgramsRaw.find((p) => p.id === existing.programId);
+    if (!program) throw new Error('Associated programme not found.');
+
+    const updated = reviseApplicationDecisionEngine(
+      existing,
+      program,
+      revisionInput,
+      currentAssistanceActor
+    );
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveFinancialAssistanceApplicationInFirestore(updated);
+      if (!ok) throw new Error('Failed to save revised application decision in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setFinancialAssistanceApplicationsRaw((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+    await logAction(
+      'REVISE_ASSISTANCE_DECISION',
+      'Financial Assistance',
+      `Revised decision on ${updated.applicationNumber} to ${updated.status}: ${revisionInput.correctionReason}.`,
+      currentAssistanceActor.name,
+      { targetId: updated.id, reason: revisionInput.correctionReason }
+    );
+    return updated;
+  };
+
+  const applyAssistanceSubsidyToInvoice: DataContextType['applyAssistanceSubsidyToInvoice'] = async (
+    invoiceId,
+    applicationId,
+    subsidyPaise,
+    eligibleLineItemIndices
+  ) => {
+    assertOnlineForLiveWrite('apply assistance subsidy to invoice');
+    if (isPatientSession || !canPerform('financialAssistance', 'approve')) {
+      await logAccessDenied('financialAssistance', 'approve', invoiceId);
+      throw new Error('Only Admin or Accountant staff can apply financial assistance subsidies to invoices.');
+    }
+
+    const invoice = invoices.find((i) => i.id === invoiceId);
+    if (!invoice) throw new Error('Invoice not found.');
+    const application = financialAssistanceApplicationsRaw.find((a) => a.id === applicationId);
+    if (!application) throw new Error('Financial assistance application not found.');
+
+    const { updatedInvoice, updatedApplication, appliedSubsidyPaise } = applySubsidyEngine(
+      invoice,
+      application,
+      subsidyPaise,
+      currentAssistanceActor,
+      eligibleLineItemIndices,
+      getClinicToday()
+    );
+    const lastAudit = updatedApplication.history[updatedApplication.history.length - 1];
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await applyAssistanceSubsidyTransactionInFirestore({
+        updatedInvoice,
+        updatedApplication,
+        appliedSubsidyPaise,
+        auditEntry: lastAudit
+          ? { ...lastAudit, relatedRecordId: updatedInvoice.id, branchId: updatedInvoice.branchId }
+          : undefined,
+      });
+      if (!ok) throw new Error('Failed to commit invoice subsidy transaction in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setInvoices((prev) => prev.map((inv) => (inv.id === updatedInvoice.id ? updatedInvoice : inv)));
+    setFinancialAssistanceApplicationsRaw((prev) =>
+      prev.map((app) => (app.id === updatedApplication.id ? updatedApplication : app))
+    );
+    setFinancialAssistanceProgramsRaw((prev) =>
+      prev.map((prog) =>
+        prog.id === updatedApplication.programId
+          ? {
+              ...prog,
+              totalUtilizedPaise: (prog.totalUtilizedPaise || 0) + appliedSubsidyPaise,
+              updatedAt: updatedApplication.updatedAt,
+            }
+          : prog
+      )
+    );
+    if (lastAudit) {
+      setFinancialAssistanceAuditsRaw((prev) => [lastAudit, ...prev]);
+    }
+
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: 'assistance_subsidy_applied',
+        recordId: updatedInvoice.id,
+        referenceCode: updatedInvoice.invoiceNumber,
+        branchId: updatedInvoice.branchId,
+        recipientPatientId: updatedInvoice.patientId,
+        createdByUid: currentAssistanceActor.uid,
+        details: `Subsidy ₹${(appliedSubsidyPaise / 100).toFixed(2)}`,
+      })
+    );
+
+    await logAction(
+      'APPLY_ASSISTANCE_SUBSIDY',
+      'Billing',
+      `Applied assistance subsidy ₹${(appliedSubsidyPaise / 100).toFixed(2)} (${updatedApplication.applicationNumber}) to invoice ${updatedInvoice.invoiceNumber}.`,
+      currentAssistanceActor.name,
+      { targetId: updatedInvoice.id, metadata: { applicationId: updatedApplication.id } }
+    );
+
+    return {
+      success: true,
+      netPayablePaise: updatedInvoice.netPatientPayablePaise ?? Math.round(updatedInvoice.grandTotal * 100),
+    };
+  };
+
+  const createPaymentSupportPlan: DataContextType['createPaymentSupportPlan'] = async (input) => {
+    assertOnlineForLiveWrite('create payment support plan');
+    let safeInput: CreatePaymentSupportInput = { ...input };
+    if (isPatientSession) {
+      if (!isPatientActiveLinked && !isDemoPatient) {
+        throw new Error('Only verified linked patients can request payment support plans.');
+      }
+      const patId = myPatientRecord?.id || patientAccount?.linkedPatientDocId || '';
+      const patCode = myPatientRecord?.patientId || patientAccount?.linkedPatientId || '';
+      const patUid = firebaseUser?.uid || patientAccount?.uid || '';
+      const myInv = invoices.find((i) => i.id === input.invoiceId);
+      if (!myInv || !isRecordOwnedByPatient(myInv.patientId, patId, patCode)) {
+        throw new Error('You can only request payment support for your own invoices.');
+      }
+      safeInput = {
+        ...input,
+        patientId: patId,
+        patientUid: patUid,
+        patientCode: patCode || input.patientCode,
+        patientName: myPatientRecord?.name || patientAccount?.name || input.patientName,
+        branchId: resolveRecordBranchId(myInv.branchId || myPatientRecord?.branchId),
+      };
+    } else {
+      if (!canPerform('financialAssistance', 'create')) {
+        await logAccessDenied('financialAssistance', 'create', input.invoiceId);
+        throw new Error('Permission denied to create payment support requests.');
+      }
+      const targetBranch = resolveRecordBranchId(input.branchId);
+      if (!canStaffAccessBranch(currentUser, targetBranch)) {
+        await logAccessDenied('financialAssistance', 'create', targetBranch);
+        throw new Error('Branch isolation error: cannot create payment support for another branch.');
+      }
+      const patMatch = patients.find((p) => p.id === input.patientId);
+      safeInput = {
+        ...input,
+        branchId: targetBranch,
+        patientUid: input.patientUid || patMatch?.portalUid,
+      };
+    }
+
+    const created = createPaymentSupportEngine(
+      safeInput,
+      currentAssistanceActor,
+      paymentSupportRecordsRaw.length + patientScopedPaymentSupportRaw.length
+    );
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await savePaymentSupportRecordInFirestore(created);
+      if (!ok) throw new Error('Failed to save payment support request in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPaymentSupportRecordsRaw((prev) => [created, ...prev]);
+    if (isPatientSession) {
+      setPatientScopedPaymentSupportRaw((prev) => [created, ...prev]);
+    }
+    const lastAudit = created.history[created.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, created.id, created.branchId);
+
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: 'payment_support_requested',
+        recordId: created.id,
+        referenceCode: created.supportCode,
+        branchId: created.branchId,
+        recipientRoles: ['Admin', 'Accountant'],
+        createdByUid: currentAssistanceActor.uid,
+        details: `${created.supportType} for #${created.invoiceNumber}`,
+      })
+    );
+    await logAction(
+      'CREATE_PAYMENT_SUPPORT',
+      'Financial Assistance',
+      `Created ${created.supportType} (${created.supportCode}) for invoice ${created.invoiceNumber}.`,
+      currentAssistanceActor.name,
+      { targetId: created.id }
+    );
+    return created;
+  };
+
+  const approvePaymentSupportPlan: DataContextType['approvePaymentSupportPlan'] = async (
+    supportId
+  ) => {
+    assertOnlineForLiveWrite('approve payment support plan');
+    if (isPatientSession || !canPerform('financialAssistance', 'approve')) {
+      await logAccessDenied('financialAssistance', 'approve', supportId);
+      throw new Error('Only Admin or Accountant staff can approve payment support plans.');
+    }
+    const existing = paymentSupportRecordsRaw.find((p) => p.id === supportId);
+    if (!existing) throw new Error('Payment support plan not found.');
+
+    const updated = approvePaymentSupportEngine(existing, currentAssistanceActor);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePaymentSupportRecordInFirestore(updated);
+      if (!ok) throw new Error('Failed to save approved payment support plan in Firestore.');
+      const targetInv = invoices.find((inv) => inv.id === updated.invoiceId);
+      if (targetInv) {
+        await setDoc(
+          doc(db, 'invoices', targetInv.id),
+          {
+            paymentSupportId: updated.id,
+            hasActivePaymentSupport: true,
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+      reportConnectivitySuccess();
+    }
+
+    setPaymentSupportRecordsRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    setInvoices((prev) =>
+      prev.map((inv) =>
+        inv.id === updated.invoiceId
+          ? { ...inv, paymentSupportId: updated.id, hasActivePaymentSupport: true }
+          : inv
+      )
+    );
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: 'payment_support_approved',
+        recordId: updated.id,
+        referenceCode: updated.supportCode,
+        branchId: updated.branchId,
+        recipientPatientId: updated.patientId,
+        createdByUid: currentAssistanceActor.uid,
+        details: updated.supportType,
+      })
+    );
+    return true;
+  };
+
+  const rejectPaymentSupportPlan: DataContextType['rejectPaymentSupportPlan'] = async (
+    supportId,
+    reason
+  ) => {
+    assertOnlineForLiveWrite('reject payment support plan');
+    if (isPatientSession || !canPerform('financialAssistance', 'approve')) {
+      await logAccessDenied('financialAssistance', 'approve', supportId);
+      throw new Error('Only Admin or Accountant staff can reject payment support plans.');
+    }
+    const existing = paymentSupportRecordsRaw.find((p) => p.id === supportId);
+    if (!existing) throw new Error('Payment support plan not found.');
+
+    const updated = rejectPaymentSupportEngine(existing, reason, currentAssistanceActor);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePaymentSupportRecordInFirestore(updated);
+      if (!ok) throw new Error('Failed to save rejected payment support plan in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPaymentSupportRecordsRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: 'payment_support_rejected',
+        recordId: updated.id,
+        referenceCode: updated.supportCode,
+        branchId: updated.branchId,
+        recipientPatientId: updated.patientId,
+        createdByUid: currentAssistanceActor.uid,
+        details: reason,
+      })
+    );
+    return true;
+  };
+
+  const recordInstallmentPayment: DataContextType['recordInstallmentPayment'] = async (
+    supportId,
+    installmentNumber,
+    paidPaise,
+    receiptNumber,
+    paymentMode = 'Cash'
+  ) => {
+    assertOnlineForLiveWrite('record payment support installment');
+    if (
+      isPatientSession ||
+      (!canPerform('financialAssistance', 'edit') && !canPerform('financialAssistance', 'approve'))
+    ) {
+      await logAccessDenied('financialAssistance', 'edit', supportId);
+      throw new Error('Permission denied to record installment receipts.');
+    }
+    const existing = paymentSupportRecordsRaw.find((p) => p.id === supportId);
+    if (!existing) throw new Error('Payment support plan not found.');
+
+    let linkedPaymentId: string | undefined;
+    let resolvedReceipt = receiptNumber;
+
+    const linkedInv = invoices.find((i) => i.id === existing.invoiceId);
+    if (
+      linkedInv &&
+      !isCancelledInvoice(linkedInv) &&
+      linkedInv.paymentStatus !== 'Paid' &&
+      (currentUser?.role === 'Admin' ||
+        currentUser?.role === 'Accountant' ||
+        currentUser?.role === 'Receptionist' ||
+        currentUser?.role === 'Pharmacist')
+    ) {
+      const invPaidPaise = getInvoicePaidPaise(linkedInv, payments);
+      const invRemainingPaise = Math.max(0, toPaise(linkedInv.grandTotal) - invPaidPaise);
+      if (invRemainingPaise > 0) {
+        const payRupees = fromPaise(Math.min(invRemainingPaise, Math.max(0, Math.round(paidPaise))));
+        if (payRupees > 0) {
+          const paymentRec = await recordInvoicePayment(
+            linkedInv.id,
+            payRupees,
+            paymentMode,
+            receiptNumber,
+            currentAssistanceActor.name,
+            `Installment #${installmentNumber} for ${existing.supportCode}`,
+            `fa-inst-${supportId}-${installmentNumber}`
+          );
+          linkedPaymentId = paymentRec.id;
+          resolvedReceipt = resolvedReceipt || paymentRec.paymentId;
+        }
+      }
+    }
+
+    const updated = recordInstallmentEngine(
+      existing,
+      installmentNumber,
+      paidPaise,
+      currentAssistanceActor,
+      resolvedReceipt,
+      linkedPaymentId
+    );
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePaymentSupportRecordInFirestore(updated);
+      if (!ok) throw new Error('Failed to persist installment receipt in Firestore.');
+      if (updated.status === 'Completed' && linkedInv) {
+        await setDoc(
+          doc(db, 'invoices', linkedInv.id),
+          { hasActivePaymentSupport: false },
+          { merge: true }
+        ).catch(() => {});
+      }
+      reportConnectivitySuccess();
+    }
+
+    setPaymentSupportRecordsRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    if (updated.status === 'Completed') {
+      setInvoices((prev) =>
+        prev.map((inv) =>
+          inv.id === updated.invoiceId ? { ...inv, hasActivePaymentSupport: false } : inv
+        )
+      );
+    }
+
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+
+    if (updated.status === 'Completed') {
+      await dispatchNotification(
+        createFinancialAssistanceNotification({
+          type: 'payment_support_completed',
+          recordId: updated.id,
+          referenceCode: updated.supportCode,
+          branchId: updated.branchId,
+          recipientPatientId: updated.patientId,
+          createdByUid: currentAssistanceActor.uid,
+        })
+      );
+    }
+    return true;
+  };
+
+  const sendPaymentSupportReminder: DataContextType['sendPaymentSupportReminder'] = async (
+    supportId
+  ) => {
+    assertOnlineForLiveWrite('send payment support reminder');
+    if (isPatientSession || !canPerform('financialAssistance', 'edit')) {
+      await logAccessDenied('financialAssistance', 'edit', supportId);
+      throw new Error('Permission denied to dispatch payment reminders.');
+    }
+    const existing = paymentSupportRecordsRaw.find((p) => p.id === supportId);
+    if (!existing) throw new Error('Payment support plan not found.');
+
+    const updated = recordPaymentSupportReminderEngine(existing, currentAssistanceActor);
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePaymentSupportRecordInFirestore(updated);
+      if (!ok) throw new Error('Failed to record payment reminder in Firestore.');
+      reportConnectivitySuccess();
+    }
+
+    setPaymentSupportRecordsRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    const lastAudit = updated.history[updated.history.length - 1];
+    if (lastAudit) await appendFinancialAssistanceAudit(lastAudit, updated.id, updated.branchId);
+
+    await dispatchNotification(
+      createFinancialAssistanceNotification({
+        type: 'payment_support_installment_due',
+        recordId: updated.id,
+        referenceCode: updated.supportCode,
+        branchId: updated.branchId,
+        recipientPatientId: updated.patientId,
+        createdByUid: currentAssistanceActor.uid,
+        details: `Invoice #${updated.invoiceNumber} balance ₹${(updated.remainingBalancePaise / 100).toFixed(2)}`,
+        dedupKey: `payment_support_installment_due__${updated.id}__${getClinicToday()}`,
+      })
+    );
+    return true;
+  };
+
+  const getFinancialAssistanceAnalytics: DataContextType['getFinancialAssistanceAnalytics'] = useCallback(() => {
+    return computeAnalyticsEngine(
+      financialAssistancePrograms,
+      financialAssistanceApplications,
+      paymentSupportRecords,
+      getClinicToday()
+    );
+  }, [
+    financialAssistancePrograms,
+    financialAssistanceApplications,
+    paymentSupportRecords,
+    getClinicToday,
+  ]);
+
+  const exportFinancialAssistanceCsv: DataContextType['exportFinancialAssistanceCsv'] = async () => {
+    if (isPatientSession || !canPerform('financialAssistance', 'export')) {
+      await logAccessDenied('financialAssistance', 'export', 'applications-csv');
+      throw new Error('Permission denied to export financial assistance reports.');
+    }
+    const csv = exportSanitizedCsvEngine(financialAssistanceApplications);
+    await logAction(
+      'EXPORT_FINANCIAL_ASSISTANCE_CSV',
+      'Financial Assistance',
+      `Exported zero-PII financial assistance CSV (${financialAssistanceApplications.length} rows).`,
+      currentAssistanceActor.name,
+      { targetId: 'financial-assistance-csv' }
+    );
+    return csv;
+  };
+
+  const exportPaymentSupportCsv: DataContextType['exportPaymentSupportCsv'] = async () => {
+    if (isPatientSession || !canPerform('financialAssistance', 'export')) {
+      await logAccessDenied('financialAssistance', 'export', 'payment-support-csv');
+      throw new Error('Permission denied to export payment support reports.');
+    }
+    const csv = exportPaymentSupportCsvEngine(paymentSupportRecords);
+    await logAction(
+      'EXPORT_PAYMENT_SUPPORT_CSV',
+      'Financial Assistance',
+      `Exported zero-PII payment support CSV (${paymentSupportRecords.length} rows).`,
+      currentAssistanceActor.name,
+      { targetId: 'payment-support-csv' }
+    );
+    return csv;
+  };
+
+  // ============================================================================
+  // PHASE 91: PATIENT INSURANCE, TPA & CASHLESS CLAIMS ACTIONS
+  // ============================================================================
+
+  const appendInsuranceAuditSafe = async (audit: InsuranceAuditRecord) => {
+    setInsuranceAuditsRaw((prev) => [audit, ...prev]);
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveInsuranceAuditInFirestore(audit).catch(() => false);
+    }
+  };
+
+  const createInsuranceProvider: DataContextType['createInsuranceProvider'] = async (input) => {
+    assertOnlineForLiveWrite('create insurance provider');
+    if (isPatientSession || !currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('insuranceClaims', 'manage', 'provider-create');
+      throw new Error('Only Admin may configure the insurer & TPA directory.');
+    }
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const seq = insuranceProvidersRaw.length + 1;
+    const provider = createInsuranceProviderEngine({
+      ...input,
+      id: `ins-prov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      providerCode: makeInsuranceRefCode('INS', seq),
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+    const audit = buildInsuranceAuditRecord({
+      timestamp: nowIso,
+      entityType: 'Provider',
+      entityId: provider.id,
+      referenceCode: provider.providerCode,
+      branchId: 'branch-main',
+      action: 'Provider Configured',
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      newStatus: provider.status,
+      details: `Added Insurer/TPA directory record ${provider.providerCode} (${provider.name}).`,
+    });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsuranceProviderInFirestore(provider);
+      if (!ok) throw new Error('Failed to save insurance provider in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setInsuranceProvidersRaw((prev) => [provider, ...prev]);
+    await appendInsuranceAuditSafe(audit);
+    await logAction('INSURANCE_PROVIDER_CREATED', 'Insurance & Claims', `Added insurer ${provider.providerCode} (${provider.name}).`, currentUser.name, { targetId: provider.id });
+    return provider;
+  };
+
+  const updateInsuranceProvider: DataContextType['updateInsuranceProvider'] = async (
+    providerId,
+    updates,
+    summaryOfChanges
+  ) => {
+    assertOnlineForLiveWrite('update insurance provider');
+    if (isPatientSession || !currentUser || currentUser.role !== 'Admin') {
+      await logAccessDenied('insuranceClaims', 'manage', providerId);
+      throw new Error('Only Admin may modify the insurer & TPA directory.');
+    }
+    const existing = insuranceProvidersRaw.find((p) => p.id === providerId);
+    if (!existing) throw new Error('Insurance provider record not found.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const updatedProvider = updateInsuranceProviderEngine({
+      existing,
+      updates,
+      summaryOfChanges,
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+    const audit = buildInsuranceAuditRecord({
+      timestamp: nowIso,
+      entityType: 'Provider',
+      entityId: updatedProvider.id,
+      referenceCode: updatedProvider.providerCode,
+      branchId: 'branch-main',
+      action: 'Provider Updated',
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      previousStatus: existing.status,
+      newStatus: updatedProvider.status,
+      details: `Updated Insurer/TPA directory ${updatedProvider.providerCode} to v${updatedProvider.version}.`,
+    });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsuranceProviderInFirestore(updatedProvider);
+      if (!ok) throw new Error('Failed to update insurance provider in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setInsuranceProvidersRaw((prev) =>
+      prev.map((p) => (p.id === updatedProvider.id ? updatedProvider : p))
+    );
+    await appendInsuranceAuditSafe(audit);
+    return updatedProvider;
+  };
+
+  const uploadInsurancePrivateDocument: DataContextType['uploadInsurancePrivateDocument'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('upload insurance document');
+    if (!canLinkInsuranceDocumentCategory(params.category)) {
+      throw new Error(`Category "${params.category}" is not a permitted insurance document category.`);
+    }
+
+    if (isPatientSession) {
+      if (!isPatientActiveLinked || !myPatientRecord) {
+        throw new Error('Verified linked patient session required to upload insurance documents.');
+      }
+      if (!INSURANCE_PATIENT_UPLOADABLE_CATEGORIES.includes(params.category)) {
+        throw new Error(
+          `Patients may only upload ${INSURANCE_PATIENT_UPLOADABLE_CATEGORIES.join(', ')}.`
+        );
+      }
+      const actorUid = firebaseUser && !isDemoPatient ? firebaseUser.uid : patientAccount?.uid || 'patient';
+      const actorName = myPatientRecord.name || patientAccount?.name || 'Patient';
+      const filename = params.file?.name || params.filename || '';
+      const mimeType = params.file?.type || params.mimeType || '';
+      const bytes = params.bytes
+        ? params.bytes
+        : params.file
+        ? new Uint8Array(await params.file.arrayBuffer())
+        : new Uint8Array(0);
+      const sizeBytes = params.file ? params.file.size : bytes.byteLength;
+
+      const validation = validateDocumentUploadCandidate({
+        filename,
+        mimeType,
+        sizeBytes,
+        category: params.category,
+        accessClassification: 'Patient Portal Approved',
+        actorRole: 'Patient',
+        patient: myPatientRecord,
+      });
+      if (!validation.valid) {
+        throw new Error(validation.error || 'Insurance document validation failed.');
+      }
+      const nowIso = new Date().toISOString();
+      const sha256Checksum = await computeBinarySha256Hex(bytes);
+      const docId = `doc_ins_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const storageObjectKey = buildSafeStorageObjectKey({
+        clinicId: CLINIC_ID,
+        patientId: myPatientRecord.id,
+        documentId: docId,
+        sanitizedFilename: validation.sanitizedFilename,
+      });
+      const storageAdapter = getDocumentStorageAdapter();
+      await storageAdapter.uploadObject({
+        storageObjectKey,
+        bytes,
+        mimeType,
+        sha256Checksum,
+        patientId: myPatientRecord.id,
+        documentId: docId,
+      });
+      const record: PatientDocumentRecord = {
+        id: docId,
+        patientId: myPatientRecord.id,
+        patientCode: myPatientRecord.patientId,
+        patientName: myPatientRecord.name,
+        category: params.category,
+        originalFilename: filename.split(/[\\/]/).pop() || validation.sanitizedFilename,
+        sanitizedFilename: validation.sanitizedFilename,
+        mimeType,
+        fileSizeBytes: sizeBytes,
+        uploadedAt: nowIso,
+        uploadedByUid: actorUid,
+        uploadedByName: actorName,
+        uploadedByRole: 'Patient',
+        storageProvider: storageAdapter.providerId,
+        storageObjectKey,
+        sha256Checksum,
+        accessClassification: 'Patient Portal Approved',
+        status: 'Active',
+        patientApproved: true,
+        patientApprovedAt: nowIso,
+        patientApprovedByUid: actorUid,
+        patientApprovedByName: actorName,
+        ...(params.notes?.trim() ? { notes: params.notes.trim().slice(0, 280) } : {}),
+        updatedAt: nowIso,
+        updatedByUid: actorUid,
+        updatedByName: actorName,
+      };
+      const auditEvt = buildDocumentAuditEvent({
+        id: `docevt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        documentId: record.id,
+        patientId: record.patientId,
+        patientCode: record.patientCode,
+        patientName: record.patientName,
+        action: 'upload_success',
+        actorUid,
+        actorName,
+        actorRole: 'Patient',
+        timestamp: nowIso,
+        outcome: 'Success',
+        storageObjectKey,
+        sha256Verified: true,
+        details: `Patient uploaded ${record.category} (${record.sanitizedFilename}).`,
+      });
+      if (firebaseUser && !isDemoPatient) {
+        const ok = await createPatientDocumentWithAuditInFirestore({
+          document: record,
+          auditEvent: auditEvt,
+        });
+        if (!ok) throw new Error('Failed to store private insurance document metadata.');
+      }
+      setPatientScopedDocumentsRaw((prev) => [record, ...prev]);
+      setPatientDocumentsRaw((prev) => [record, ...prev]);
+      return record;
+    }
+
+    if (!currentUser || currentUser.role === 'Pharmacist' || !canPerform('insuranceClaims', 'create')) {
+      await logAccessDenied('insuranceClaims', 'create', 'insurance-doc-upload');
+      throw new Error('Access denied: current role cannot upload insurance documents.');
+    }
+    const targetPatientId = params.patientId;
+    if (!targetPatientId) throw new Error('Patient selection is required for insurance document upload.');
+    const classification: DocumentAccessClassification =
+      currentUser.role === 'Receptionist' || currentUser.role === 'Accountant'
+        ? 'Reception Administrative'
+        : params.accessClassification || 'Reception Administrative';
+    const { document: uploaded } = await uploadPatientDocument({
+      patientId: targetPatientId,
+      category: params.category,
+      file: params.file,
+      bytes: params.bytes,
+      filename: params.filename,
+      mimeType: params.mimeType,
+      accessClassification: classification,
+      patientApproved: false,
+      notes: params.notes,
+    });
+    return uploaded;
+  };
+
+  const createPatientInsuranceProfile: DataContextType['createPatientInsuranceProfile'] = async (
+    input
+  ) => {
+    assertOnlineForLiveWrite('create patient insurance profile');
+    const actorRole: StaffRole | 'Patient' = isPatientSession
+      ? 'Patient'
+      : (currentUser?.role as StaffRole) || 'Receptionist';
+    if (!isPatientSession && (!currentUser || !canPerform('insuranceClaims', 'create') || currentUser.role === 'Pharmacist')) {
+      await logAccessDenied('insuranceClaims', 'create', 'insurance-profile');
+      throw new Error('Permission denied to create patient insurance profiles.');
+    }
+    if (isPatientSession && !isPatientActiveLinked) {
+      throw new Error('Only verified active portal patients can submit an insurance profile.');
+    }
+    const targetPatient = isPatientSession
+      ? myPatientRecord
+      : patients.find((p) => p.id === input.patientId || p.patientId === input.patientId);
+    if (!targetPatient) throw new Error('Linked active patient record not found.');
+    const providerPool = isPatientSession ? insuranceProviders : insuranceProvidersRaw;
+    const provider = providerPool.find((p) => p.id === input.providerId);
+    if (!provider) throw new Error('Selected insurance provider / TPA not found.');
+
+    const nowIso = new Date().toISOString();
+    const actorUid = isPatientSession
+      ? firebaseUser && !isDemoPatient
+        ? firebaseUser.uid
+        : patientAccount?.uid || targetPatient.id
+      : firebaseUser && !isDemoMode
+      ? firebaseUser.uid
+      : currentUser!.id;
+    const actorName = isPatientSession ? targetPatient.name : currentUser!.name;
+    const matchedPatientAcct = patientAccounts.find((pa) => pa.linkedPatientDocId === targetPatient.id);
+    const patientUid = isPatientSession
+      ? firebaseUser?.uid || patientAccount?.uid
+      : matchedPatientAcct?.uid || (targetPatient.id === 'pat-1' ? 'demo-patient-pat-1' : undefined);
+
+    const seq = patientInsuranceProfilesRaw.length + patientScopedInsProfilesRaw.length + 1;
+    const { profile, audit } = createInsuranceProfileEngine({
+      id: `pip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      profileCode: makeInsuranceRefCode('PIP', seq),
+      patient: { ...targetPatient, portalUid: targetPatient.portalUid || patientUid },
+      branchId: resolveRecordBranchId(targetPatient.branchId),
+      provider,
+      policyNumber: input.policyNumber,
+      policyType: input.policyType,
+      policyStartDate: input.policyStartDate,
+      policyExpiryDate: input.policyExpiryDate,
+      recordedCoverageLimitPaise: input.recordedCoverageLimitPaise,
+      policyholderName: input.policyholderName,
+      dependentRelationship: input.dependentRelationship,
+      documentRefs: input.documentRefs,
+      submitForReview: input.submitForReview,
+      existingProfiles: patientInsuranceProfilesRaw,
+      actorUid,
+      actorName,
+      actorRole,
+      nowIso,
+    });
+
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await savePatientInsuranceProfileInFirestore(profile);
+      if (!ok) throw new Error('Failed to save patient insurance profile in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setPatientInsuranceProfilesRaw((prev) => [profile, ...prev]);
+    if (isPatientSession) {
+      setPatientScopedInsProfilesRaw((prev) => [profile, ...prev]);
+    }
+    await appendInsuranceAuditSafe(audit);
+    await dispatchNotification(
+      createInsuranceNotification({
+        type: 'insurance_profile_submitted',
+        recordId: profile.id,
+        referenceCode: profile.profileCode,
+        branchId: profile.branchId,
+        recipientPatientId: profile.patientId,
+        createdByUid: actorUid,
+        detailText: `${profile.providerName} (${profile.policyReferenceMasked})`,
+      })
+    );
+    return profile;
+  };
+
+  const reviewPatientInsuranceProfile: DataContextType['reviewPatientInsuranceProfile'] = async (
+    profileId,
+    decision,
+    reason
+  ) => {
+    assertOnlineForLiveWrite('review insurance profile');
+    if (
+      isPatientSession ||
+      !currentUser ||
+      (currentUser.role !== 'Admin' && currentUser.role !== 'Accountant')
+    ) {
+      await logAccessDenied('insuranceClaims', 'approve', profileId);
+      throw new Error('Only Admin or Accountant may verify or reject insurance profiles.');
+    }
+    const existing = patientInsuranceProfilesRaw.find((p) => p.id === profileId);
+    if (!existing) throw new Error('Patient insurance profile not found.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const { updatedProfile, audit } = reviewInsuranceProfileEngine({
+      profile: existing,
+      decision,
+      reason,
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await savePatientInsuranceProfileInFirestore(updatedProfile);
+      if (!ok) throw new Error('Failed to update insurance profile verification in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setPatientInsuranceProfilesRaw((prev) =>
+      prev.map((p) => (p.id === updatedProfile.id ? updatedProfile : p))
+    );
+    await appendInsuranceAuditSafe(audit);
+    if (decision === 'Verified' || decision === 'Rejected' || decision === 'Expired') {
+      await dispatchNotification(
+        createInsuranceNotification({
+          type:
+            decision === 'Verified'
+              ? 'insurance_profile_verified'
+              : decision === 'Rejected'
+              ? 'insurance_profile_rejected'
+              : 'insurance_profile_expiring',
+          recordId: updatedProfile.id,
+          referenceCode: updatedProfile.profileCode,
+          branchId: updatedProfile.branchId,
+          recipientPatientId: updatedProfile.patientId,
+          createdByUid: actorUid,
+          detailText: `${updatedProfile.providerName} (${updatedProfile.policyReferenceMasked})`,
+        })
+      );
+    }
+    return updatedProfile;
+  };
+
+  const attachDocumentToInsuranceEntity: DataContextType['attachDocumentToInsuranceEntity'] = async ({
+    entityType,
+    entityId,
+    document,
+  }) => {
+    assertOnlineForLiveWrite('attach insurance document');
+    if (!canLinkInsuranceDocumentCategory(document.category)) {
+      throw new Error('Selected document category is not permitted for insurance linkage.');
+    }
+    const nowIso = new Date().toISOString();
+    const actorUid = isPatientSession
+      ? firebaseUser?.uid || patientAccount?.uid || 'patient'
+      : firebaseUser && !isDemoMode
+      ? firebaseUser.uid
+      : currentUser?.id || 'staff';
+    const actorName = isPatientSession
+      ? myPatientRecord?.name || patientAccount?.name || 'Patient'
+      : currentUser?.name || 'Clinic Staff';
+    const actorRole: StaffRole | 'Patient' = isPatientSession
+      ? 'Patient'
+      : (currentUser?.role as StaffRole) || 'Receptionist';
+
+    const link: InsuranceDocumentLink = {
+      id: `insdoc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      documentId: document.id,
+      category: document.category,
+      sanitizedFilename: document.sanitizedFilename,
+      storageObjectKey: document.storageObjectKey,
+      sha256Checksum: document.sha256Checksum,
+      uploadedAt: document.uploadedAt,
+      uploadedByUid: document.uploadedByUid,
+      uploadedByName: document.uploadedByName,
+      uploadedByRole: document.uploadedByRole,
+      verified: false,
+    };
+
+    if (entityType === 'Profile') {
+      const target =
+        (isPatientSession ? patientScopedInsProfilesRaw : []).find((p) => p.id === entityId) ||
+        patientInsuranceProfilesRaw.find((p) => p.id === entityId);
+      if (!target) throw new Error('Insurance profile not found.');
+      if (target.documentRefs.some((d) => d.documentId === document.id)) return;
+      const audit = buildInsuranceAuditRecord({
+        timestamp: nowIso,
+        entityType: 'Profile',
+        entityId: target.id,
+        referenceCode: target.profileCode,
+        branchId: target.branchId,
+        patientId: target.patientId,
+        action: 'Document Linked',
+        actorUid,
+        actorName,
+        actorRole,
+        details: `Linked private document (${document.category}) to ${target.profileCode}.`,
+      });
+      const updated: PatientInsuranceProfileRecord = {
+        ...target,
+        documentRefs: [...target.documentRefs, link],
+        history: [...target.history, audit],
+        updatedAt: nowIso,
+      };
+      if (firebaseUser && !isDemoMode && !isDemoPatient) {
+        await savePatientInsuranceProfileInFirestore(updated);
+      }
+      setPatientInsuranceProfilesRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      if (isPatientSession) {
+        setPatientScopedInsProfilesRaw((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      }
+      await appendInsuranceAuditSafe(audit);
+      return;
+    }
+
+    if (entityType === 'PreAuth') {
+      const target = insurancePreAuthsRaw.find((pa) => pa.id === entityId);
+      if (!target) throw new Error('Pre-authorization not found.');
+      if (target.supportingDocRefs.some((d) => d.documentId === document.id)) return;
+      const audit = buildInsuranceAuditRecord({
+        timestamp: nowIso,
+        entityType: 'PreAuth',
+        entityId: target.id,
+        referenceCode: target.preAuthNumber,
+        branchId: target.branchId,
+        patientId: target.patientId,
+        action: 'Document Linked',
+        actorUid,
+        actorName,
+        actorRole,
+        details: `Linked private document (${document.category}) to ${target.preAuthNumber}.`,
+      });
+      const updated: InsurancePreAuthRecord = {
+        ...target,
+        supportingDocRefs: [...target.supportingDocRefs, link],
+        history: [...target.history, audit],
+        updatedAt: nowIso,
+      };
+      if (firebaseUser && !isDemoMode) await saveInsurancePreAuthInFirestore(updated);
+      setInsurancePreAuthsRaw((prev) => prev.map((pa) => (pa.id === updated.id ? updated : pa)));
+      await appendInsuranceAuditSafe(audit);
+      return;
+    }
+
+    const target =
+      (isPatientSession ? patientScopedInsClaimsRaw : []).find((c) => c.id === entityId) ||
+      insuranceClaimsRaw.find((c) => c.id === entityId);
+    if (!target) throw new Error('Insurance claim not found.');
+    if (target.supportingDocRefs.some((d) => d.documentId === document.id)) return;
+    const audit = buildInsuranceAuditRecord({
+      timestamp: nowIso,
+      entityType: 'Claim',
+      entityId: target.id,
+      referenceCode: target.claimNumber,
+      branchId: target.branchId,
+      patientId: target.patientId,
+      action: 'Document Linked',
+      actorUid,
+      actorName,
+      actorRole,
+      details: `Linked private document (${document.category}) to ${target.claimNumber}.`,
+    });
+    const updated: InsuranceClaimRecord = {
+      ...target,
+      supportingDocRefs: [...target.supportingDocRefs, link],
+      updatedAt: nowIso,
+    };
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      await saveInsuranceClaimInFirestore(updated);
+    }
+    setInsuranceClaimsRaw((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    if (isPatientSession) {
+      setPatientScopedInsClaimsRaw((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    }
+    await appendInsuranceAuditSafe(audit);
+  };
+
+  const createInsurancePreAuth: DataContextType['createInsurancePreAuth'] = async (input) => {
+    assertOnlineForLiveWrite('create pre-authorization');
+    if (isPatientSession || !currentUser || currentUser.role === 'Pharmacist' || !canPerform('insuranceClaims', 'create')) {
+      await logAccessDenied('insuranceClaims', 'create', 'preauth-create');
+      throw new Error('Permission denied to create pre-authorization requests.');
+    }
+    const profile = patientInsuranceProfilesRaw.find((p) => p.id === input.insuranceProfileId);
+    if (!profile) throw new Error('Selected patient insurance profile not found.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const seq = insurancePreAuthsRaw.length + 1;
+    const { preAuth, audit } = createPreAuthEngine({
+      ...input,
+      id: `pau-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      preAuthNumber: makeInsuranceRefCode('PAU', seq),
+      profile,
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsurancePreAuthInFirestore(preAuth);
+      if (!ok) throw new Error('Failed to save pre-authorization in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setInsurancePreAuthsRaw((prev) => [preAuth, ...prev]);
+    await appendInsuranceAuditSafe(audit);
+    if (preAuth.status === 'Submitted') {
+      await dispatchNotification(
+        createInsuranceNotification({
+          type: 'preauth_submitted',
+          recordId: preAuth.id,
+          referenceCode: preAuth.preAuthNumber,
+          branchId: preAuth.branchId,
+          recipientPatientId: preAuth.patientId,
+          createdByUid: actorUid,
+          detailText: preAuth.providerName,
+        })
+      );
+    }
+    return preAuth;
+  };
+
+  const updatePreAuthClinicalJustification: DataContextType['updatePreAuthClinicalJustification'] = async (
+    preAuthId,
+    clinicalJustificationNote
+  ) => {
+    assertOnlineForLiveWrite('update pre-auth clinical justification');
+    if (isPatientSession || !currentUser || currentUser.role !== 'Doctor') {
+      await logAccessDenied('insuranceClaims', 'edit', preAuthId);
+      throw new Error('Only an authorized Doctor may update clinical justification notes.');
+    }
+    const existing = insurancePreAuthsRaw.find((pa) => pa.id === preAuthId);
+    if (!existing) throw new Error('Pre-authorization not found.');
+    const cleanNote = clinicalJustificationNote.trim();
+    if (!cleanNote) throw new Error('Clinical justification note cannot be empty.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const audit = buildInsuranceAuditRecord({
+      timestamp: nowIso,
+      entityType: 'PreAuth',
+      entityId: existing.id,
+      referenceCode: existing.preAuthNumber,
+      branchId: existing.branchId,
+      patientId: existing.patientId,
+      action: 'Pre-Auth Clinical Note Updated',
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      details: `Doctor updated clinical supporting justification on ${existing.preAuthNumber}.`,
+    });
+    const updated: InsurancePreAuthRecord = {
+      ...existing,
+      clinicalJustificationNote: cleanNote,
+      clinicalSupportingUpdatedByUid: actorUid,
+      clinicalSupportingUpdatedByName: currentUser.name,
+      history: [...existing.history, audit],
+      updatedAt: nowIso,
+    };
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsurancePreAuthInFirestore(updated);
+      if (!ok) throw new Error('Failed to save pre-auth clinical justification.');
+    }
+    setInsurancePreAuthsRaw((prev) => prev.map((pa) => (pa.id === updated.id ? updated : pa)));
+    await appendInsuranceAuditSafe(audit);
+    return updated;
+  };
+
+  const transitionInsurancePreAuth: DataContextType['transitionInsurancePreAuth'] = async (
+    preAuthId,
+    input
+  ) => {
+    assertOnlineForLiveWrite('update pre-authorization status');
+    if (isPatientSession || !currentUser || currentUser.role === 'Pharmacist') {
+      await logAccessDenied('insuranceClaims', 'edit', preAuthId);
+      throw new Error('Permission denied to update pre-authorization.');
+    }
+    const existing = insurancePreAuthsRaw.find((pa) => pa.id === preAuthId);
+    if (!existing) throw new Error('Pre-authorization not found.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const { updatedPreAuth, audit } = transitionPreAuthEngine({
+      preAuth: existing,
+      nextStatus: input.nextStatus,
+      authorizedAmountPaise: input.authorizedAmountPaise,
+      authorizationReferenceNumber: input.authorizationReferenceNumber,
+      validityStartDate: input.validityStartDate,
+      validityEndDate: input.validityEndDate,
+      reason: input.reason,
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsurancePreAuthInFirestore(updatedPreAuth);
+      if (!ok) throw new Error('Failed to update pre-authorization in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setInsurancePreAuthsRaw((prev) =>
+      prev.map((pa) => (pa.id === updatedPreAuth.id ? updatedPreAuth : pa))
+    );
+    await appendInsuranceAuditSafe(audit);
+    const notifMap: Partial<Record<InsurancePreAuthStatus, Parameters<typeof createInsuranceNotification>[0]['type']>> = {
+      Submitted: 'preauth_submitted',
+      'Query Raised': 'preauth_query_raised',
+      Approved: 'preauth_approved',
+      'Partially Approved': 'preauth_approved',
+      Rejected: 'preauth_rejected',
+      Expired: 'insurance_profile_expiring',
+    };
+    const notifType = notifMap[updatedPreAuth.status];
+    if (notifType) {
+      await dispatchNotification(
+        createInsuranceNotification({
+          type: notifType,
+          recordId: updatedPreAuth.id,
+          referenceCode: updatedPreAuth.preAuthNumber,
+          branchId: updatedPreAuth.branchId,
+          recipientPatientId: updatedPreAuth.patientId,
+          createdByUid: actorUid,
+          detailText: updatedPreAuth.providerName,
+        })
+      );
+    }
+    return updatedPreAuth;
+  };
+
+  const raiseOrRespondInsuranceQuery: DataContextType['raiseOrRespondInsuranceQuery'] = async (
+    params
+  ) => {
+    assertOnlineForLiveWrite('update insurer query');
+    const actorRole: StaffRole | 'Patient' = isPatientSession
+      ? 'Patient'
+      : (currentUser?.role as StaffRole) || 'Receptionist';
+    if (!isPatientSession && (!currentUser || currentUser.role === 'Pharmacist')) {
+      await logAccessDenied('insuranceClaims', 'edit', params.entityId);
+      throw new Error('Permission denied for insurer query handling.');
+    }
+    const actorUid = isPatientSession
+      ? firebaseUser && !isDemoPatient
+        ? firebaseUser.uid
+        : patientAccount?.uid || 'patient'
+      : firebaseUser && !isDemoMode
+      ? firebaseUser.uid
+      : currentUser!.id;
+    const actorName = isPatientSession
+      ? myPatientRecord?.name || patientAccount?.name || 'Patient'
+      : currentUser!.name;
+    const nowIso = new Date().toISOString();
+
+    if (params.entityType === 'PreAuth') {
+      const existing = insurancePreAuthsRaw.find((pa) => pa.id === params.entityId);
+      if (!existing) throw new Error('Pre-authorization not found.');
+      const { updatedQueries, nextStatus, audit } = addOrRespondInsurerQueryEngine({
+        record: existing,
+        entityType: 'PreAuth',
+        referenceCode: existing.preAuthNumber,
+        mode: params.mode,
+        queryId: params.queryId,
+        queryReference: params.queryReference,
+        message: params.message,
+        requestedDocs: params.requestedDocs,
+        responseDocumentIds: params.responseDocumentIds,
+        actorUid,
+        actorName,
+        actorRole,
+        nowIso,
+      });
+      const updatedRecord: InsurancePreAuthRecord = {
+        ...existing,
+        queries: updatedQueries,
+        status: nextStatus as InsurancePreAuthStatus,
+        history: [...existing.history, audit],
+        updatedAt: nowIso,
+      };
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveInsurancePreAuthInFirestore(updatedRecord);
+        if (!ok) throw new Error('Failed to save pre-auth query update in Firestore.');
+      }
+      setInsurancePreAuthsRaw((prev) =>
+        prev.map((pa) => (pa.id === updatedRecord.id ? updatedRecord : pa))
+      );
+      await appendInsuranceAuditSafe(audit);
+      await dispatchNotification(
+        createInsuranceNotification({
+          type: params.mode === 'raise' ? 'preauth_query_raised' : 'preauth_query_responded',
+          recordId: updatedRecord.id,
+          referenceCode: updatedRecord.preAuthNumber,
+          branchId: updatedRecord.branchId,
+          recipientPatientId: updatedRecord.patientId,
+          createdByUid: actorUid,
+        })
+      );
+      return;
+    }
+
+    const existing =
+      (isPatientSession ? patientScopedInsClaimsRaw : []).find((c) => c.id === params.entityId) ||
+      insuranceClaimsRaw.find((c) => c.id === params.entityId);
+    if (!existing) throw new Error('Insurance claim not found.');
+    const { updatedQueries, nextStatus, audit } = addOrRespondInsurerQueryEngine({
+      record: existing,
+      entityType: 'Claim',
+      referenceCode: existing.claimNumber,
+      mode: params.mode,
+      queryId: params.queryId,
+      queryReference: params.queryReference,
+      message: params.message,
+      requestedDocs: params.requestedDocs,
+      responseDocumentIds: params.responseDocumentIds,
+      actorUid,
+      actorName,
+      actorRole,
+      nowIso,
+    });
+    const updatedRecord: InsuranceClaimRecord = {
+      ...existing,
+      queries: updatedQueries,
+      status: nextStatus as InsuranceClaimStatus,
+      statusHistory: [
+        ...existing.statusHistory,
+        {
+          id: `chst_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: nowIso,
+          previousStatus: existing.status,
+          newStatus: nextStatus as InsuranceClaimStatus,
+          action: params.mode === 'raise' ? 'Insurer Query Raised' : 'Insurer Query Responded',
+          actorUid,
+          actorName,
+          actorRole,
+        },
+      ],
+      updatedAt: nowIso,
+    };
+    if (firebaseUser && !isDemoMode && !isDemoPatient) {
+      const ok = await saveInsuranceClaimInFirestore(updatedRecord);
+      if (!ok) throw new Error('Failed to save claim query update in Firestore.');
+    }
+    setInsuranceClaimsRaw((prev) => prev.map((c) => (c.id === updatedRecord.id ? updatedRecord : c)));
+    if (isPatientSession) {
+      setPatientScopedInsClaimsRaw((prev) =>
+        prev.map((c) => (c.id === updatedRecord.id ? updatedRecord : c))
+      );
+    }
+    await appendInsuranceAuditSafe(audit);
+    await dispatchNotification(
+      createInsuranceNotification({
+        type: params.mode === 'raise' ? 'claim_query_raised' : 'claim_query_responded',
+        recordId: updatedRecord.id,
+        referenceCode: updatedRecord.claimNumber,
+        branchId: updatedRecord.branchId,
+        recipientPatientId: updatedRecord.patientId,
+        createdByUid: actorUid,
+      })
+    );
+  };
+
+  const createInsuranceClaim: DataContextType['createInsuranceClaim'] = async (input) => {
+    assertOnlineForLiveWrite('create insurance claim');
+    if (
+      isPatientSession ||
+      !currentUser ||
+      (currentUser.role !== 'Admin' &&
+        currentUser.role !== 'Accountant' &&
+        currentUser.role !== 'Receptionist')
+    ) {
+      await logAccessDenied('insuranceClaims', 'create', 'claim-create');
+      throw new Error('Only Admin, Receptionist, or Accountant may initiate insurance claims.');
+    }
+    const invoice = invoices.find((inv) => inv.id === input.invoiceId);
+    if (!invoice) throw new Error('Linked active finalized invoice not found.');
+    const profile = patientInsuranceProfilesRaw.find((p) => p.id === input.insuranceProfileId);
+    if (!profile) throw new Error('Linked verified insurance profile not found.');
+    const provider = insuranceProvidersRaw.find((p) => p.id === profile.providerId);
+    if (!provider) throw new Error('Linked insurance provider not found.');
+    const preAuth = input.preAuthId
+      ? insurancePreAuthsRaw.find((pa) => pa.id === input.preAuthId)
+      : undefined;
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const seq = insuranceClaimsRaw.length + 1;
+
+    const { claim: createdClaim, audit } = createInsuranceClaimEngine({
+      id: `clm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      claimNumber: makeInsuranceRefCode('CLM', seq),
+      claimType: input.claimType,
+      profile,
+      provider,
+      invoice,
+      preAuth,
+      existingClaims: insuranceClaimsRaw,
+      requestedAmountPaise: input.requestedAmountPaise,
+      linkedServiceRefs: input.linkedServiceRefs,
+      supportingDocRefs: input.supportingDocRefs,
+      submitImmediately: input.submitImmediately,
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+    const claim: InsuranceClaimRecord = input.clinicalSupportNotes?.trim()
+      ? { ...createdClaim, clinicalSupportNotes: input.clinicalSupportNotes.trim() }
+      : createdClaim;
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsuranceClaimInFirestore(claim);
+      if (!ok) throw new Error('Failed to save insurance claim in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setInsuranceClaimsRaw((prev) => [claim, ...prev]);
+    await appendInsuranceAuditSafe(audit);
+    if (claim.status === 'Submitted') {
+      await dispatchNotification(
+        createInsuranceNotification({
+          type: 'claim_submitted',
+          recordId: claim.id,
+          referenceCode: claim.claimNumber,
+          branchId: claim.branchId,
+          recipientPatientId: claim.patientId,
+          createdByUid: actorUid,
+          detailText: `Invoice #${claim.invoiceNumber}`,
+        })
+      );
+    }
+    return claim;
+  };
+
+  const submitInsuranceClaim: DataContextType['submitInsuranceClaim'] = async (
+    claimId,
+    claimReferenceNumber
+  ) => {
+    assertOnlineForLiveWrite('submit insurance claim');
+    if (
+      isPatientSession ||
+      !currentUser ||
+      (currentUser.role !== 'Admin' &&
+        currentUser.role !== 'Accountant' &&
+        currentUser.role !== 'Receptionist')
+    ) {
+      await logAccessDenied('insuranceClaims', 'edit', claimId);
+      throw new Error('Permission denied to submit insurance claim.');
+    }
+    const existing = insuranceClaimsRaw.find((c) => c.id === claimId);
+    if (!existing) throw new Error('Insurance claim not found.');
+    const profile = patientInsuranceProfilesRaw.find((p) => p.id === existing.insuranceProfileId);
+    if (!profile) throw new Error('Linked patient insurance profile not found.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const { updatedClaim, audit } = submitExistingClaimEngine({
+      claim: existing,
+      profile,
+      claimReferenceNumber,
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsuranceClaimInFirestore(updatedClaim);
+      if (!ok) throw new Error('Failed to submit insurance claim in Firestore.');
+    }
+    setInsuranceClaimsRaw((prev) => prev.map((c) => (c.id === updatedClaim.id ? updatedClaim : c)));
+    await appendInsuranceAuditSafe(audit);
+    await dispatchNotification(
+      createInsuranceNotification({
+        type: 'claim_submitted',
+        recordId: updatedClaim.id,
+        referenceCode: updatedClaim.claimNumber,
+        branchId: updatedClaim.branchId,
+        recipientPatientId: updatedClaim.patientId,
+        createdByUid: actorUid,
+      })
+    );
+    return updatedClaim;
+  };
+
+  const recordInsuranceClaimDecision: DataContextType['recordInsuranceClaimDecision'] = async (
+    claimId,
+    input
+  ) => {
+    assertOnlineForLiveWrite('record claim decision');
+    if (
+      isPatientSession ||
+      !currentUser ||
+      (currentUser.role !== 'Admin' && currentUser.role !== 'Accountant')
+    ) {
+      await logAccessDenied('insuranceClaims', 'approve', claimId);
+      throw new Error('Only Admin or Accountant may record insurer claim approval, deduction, or rejection.');
+    }
+    const existing = insuranceClaimsRaw.find((c) => c.id === claimId);
+    if (!existing) throw new Error('Insurance claim not found.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+
+    let updatedClaim: InsuranceClaimRecord;
+    let audit: InsuranceAuditRecord;
+    if (input.decision === 'Closed' || input.decision === 'Cancelled') {
+      const reasonText = (input.rejectionReason || input.deductionReason || `Marked ${input.decision}`).trim();
+      audit = buildInsuranceAuditRecord({
+        timestamp: nowIso,
+        entityType: 'Claim',
+        entityId: existing.id,
+        referenceCode: existing.claimNumber,
+        branchId: existing.branchId,
+        patientId: existing.patientId,
+        action: input.decision === 'Closed' ? 'Claim Closed' : 'Claim Cancelled',
+        actorUid,
+        actorName: currentUser.name,
+        actorRole: currentUser.role,
+        previousStatus: existing.status,
+        newStatus: input.decision,
+        details: `Claim ${existing.claimNumber} marked ${input.decision}: ${reasonText}.`,
+      });
+      updatedClaim = {
+        ...existing,
+        status: input.decision,
+        statusHistory: [
+          ...existing.statusHistory,
+          {
+            id: `chst_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: nowIso,
+            previousStatus: existing.status,
+            newStatus: input.decision,
+            action: `Marked Claim ${input.decision}`,
+            actorUid,
+            actorName: currentUser.name,
+            actorRole: currentUser.role,
+            notes: reasonText,
+          },
+        ],
+        updatedAt: nowIso,
+      };
+    } else {
+      const res = recordClaimDecisionEngine({
+        claim: existing,
+        decision: input.decision,
+        approvedAmountPaise: input.approvedAmountPaise,
+        deductionReason: input.deductionReason,
+        rejectionReason: input.rejectionReason,
+        appealAllowedUntil: input.appealAllowedUntil,
+        claimReferenceNumber: input.claimReferenceNumber,
+        actorUid,
+        actorName: currentUser.name,
+        actorRole: currentUser.role,
+        nowIso,
+      });
+      updatedClaim = res.updatedClaim;
+      audit = res.audit;
+    }
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsuranceClaimInFirestore(updatedClaim);
+      if (!ok) throw new Error('Failed to save insurer claim decision in Firestore.');
+      reportConnectivitySuccess();
+    }
+    setInsuranceClaimsRaw((prev) => prev.map((c) => (c.id === updatedClaim.id ? updatedClaim : c)));
+    await appendInsuranceAuditSafe(audit);
+    if (
+      updatedClaim.status === 'Approved' ||
+      updatedClaim.status === 'Partially Approved' ||
+      updatedClaim.status === 'Rejected'
+    ) {
+      await dispatchNotification(
+        createInsuranceNotification({
+          type:
+            updatedClaim.status === 'Rejected' ? 'claim_rejected' : 'claim_approved',
+          recordId: updatedClaim.id,
+          referenceCode: updatedClaim.claimNumber,
+          branchId: updatedClaim.branchId,
+          recipientPatientId: updatedClaim.patientId,
+          createdByUid: actorUid,
+        })
+      );
+    }
+    return updatedClaim;
+  };
+
+  const appealInsuranceClaim: DataContextType['appealInsuranceClaim'] = async (claimId, input) => {
+    assertOnlineForLiveWrite('appeal insurance claim');
+    if (
+      isPatientSession ||
+      !currentUser ||
+      (currentUser.role !== 'Admin' &&
+        currentUser.role !== 'Accountant' &&
+        currentUser.role !== 'Receptionist')
+    ) {
+      await logAccessDenied('insuranceClaims', 'edit', claimId);
+      throw new Error('Permission denied to file insurance claim appeal.');
+    }
+    const existing = insuranceClaimsRaw.find((c) => c.id === claimId);
+    if (!existing) throw new Error('Insurance claim not found.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const { updatedClaim, audit } = appealOrResubmitClaimEngine({
+      claim: existing,
+      reason: input.reason,
+      resubmittedAmountPaise: input.resubmittedAmountPaise,
+      additionalDocumentIds: input.additionalDocumentIds,
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveInsuranceClaimInFirestore(updatedClaim);
+      if (!ok) throw new Error('Failed to submit claim appeal in Firestore.');
+    }
+    setInsuranceClaimsRaw((prev) => prev.map((c) => (c.id === updatedClaim.id ? updatedClaim : c)));
+    await appendInsuranceAuditSafe(audit);
+    await dispatchNotification(
+      createInsuranceNotification({
+        type: 'claim_appealed',
+        recordId: updatedClaim.id,
+        referenceCode: updatedClaim.claimNumber,
+        branchId: updatedClaim.branchId,
+        recipientPatientId: updatedClaim.patientId,
+        createdByUid: actorUid,
+      })
+    );
+    return updatedClaim;
+  };
+
+  const reconcileInsuranceSettlement: DataContextType['reconcileInsuranceSettlement'] = async (
+    claimId,
+    input
+  ) => {
+    assertOnlineForLiveWrite('reconcile insurance settlement');
+    if (
+      isPatientSession ||
+      !currentUser ||
+      (currentUser.role !== 'Admin' && currentUser.role !== 'Accountant')
+    ) {
+      await logAccessDenied('insuranceClaims', 'approve', claimId);
+      throw new Error('Only Admin or Accountant may reconcile insurer settlement remittances.');
+    }
+    const existing = insuranceClaimsRaw.find((c) => c.id === claimId);
+    if (!existing) throw new Error('Insurance claim not found.');
+    const nowIso = new Date().toISOString();
+    const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
+    const seq = insuranceSettlementsRaw.length + 1;
+
+    const { settlement, updatedClaim, audit } = recordAndReconcileSettlementEngine({
+      settlementId: `set-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      settlementCode: makeInsuranceRefCode('SET', seq),
+      claim: existing,
+      existingSettlements: insuranceSettlementsRaw,
+      settlementReference: input.settlementReference,
+      settlementDate: input.settlementDate,
+      settlementAmountPaise: input.settlementAmountPaise,
+      tdsOrAdjustmentPaise: input.tdsOrAdjustmentPaise,
+      settlementMode: input.settlementMode,
+      confirmationDocId: input.confirmationDocId,
+      notes: input.notes,
+      actorUid,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      nowIso,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await recordInsuranceSettlementTransactionInFirestore({
+        settlement,
+        updatedClaim,
+        auditEntry: audit,
+      });
+      if (!ok) {
+        throw new Error('Atomic settlement reconciliation transaction failed in Firestore.');
+      }
+      reportConnectivitySuccess();
+    } else {
+      await appendInsuranceAuditSafe(audit);
+    }
+    if (firebaseUser && !isDemoMode) {
+      setInsuranceAuditsRaw((prev) => [audit, ...prev]);
+    }
+    setInsuranceSettlementsRaw((prev) => [settlement, ...prev]);
+    setInsuranceClaimsRaw((prev) =>
+      prev.map((c) => (c.id === updatedClaim.id ? updatedClaim : c))
+    );
+    await dispatchNotification(
+      createInsuranceNotification({
+        type: 'claim_settled',
+        recordId: updatedClaim.id,
+        referenceCode: updatedClaim.claimNumber,
+        branchId: updatedClaim.branchId,
+        recipientPatientId: updatedClaim.patientId,
+        createdByUid: actorUid,
+      })
+    );
+    await logAction(
+      'INSURANCE_SETTLEMENT_RECONCILED',
+      'Insurance & Claims',
+      `Reconciled settlement ${settlement.settlementCode} for claim ${updatedClaim.claimNumber}.`,
+      currentUser.name,
+      { targetId: settlement.id }
+    );
+    return { settlement, claim: updatedClaim };
+  };
+
+  const getInsuranceAnalyticsSummary: DataContextType['getInsuranceAnalyticsSummary'] = useCallback(
+    (branchFilter) => {
+      return computeInsuranceAnalyticsEngine({
+        providers: insuranceProviders,
+        profiles: patientInsuranceProfiles,
+        preAuths: insurancePreAuths,
+        claims: insuranceClaims,
+        settlements: insuranceSettlements,
+        todayIso: getClinicToday(),
+        branchId: branchFilter,
+      });
+    },
+    [
+      insuranceProviders,
+      patientInsuranceProfiles,
+      insurancePreAuths,
+      insuranceClaims,
+      insuranceSettlements,
+      getClinicToday,
+    ]
+  );
+
+  const exportInsuranceClaimsZeroPiiCsv: DataContextType['exportInsuranceClaimsZeroPiiCsv'] = async (
+    branchFilter
+  ) => {
+    if (isPatientSession || !currentUser || !canPerform('insuranceClaims', 'export')) {
+      await logAccessDenied('insuranceClaims', 'export', 'insurance-claims-csv');
+      throw new Error('Permission denied to export insurance claims CSV.');
+    }
+    const scoped =
+      branchFilter && branchFilter !== 'all'
+        ? insuranceClaims.filter((c) => resolveRecordBranchId(c.branchId) === branchFilter)
+        : insuranceClaims;
+    const csv = buildZeroPiiInsuranceCsvEngine(scoped);
+    await logAction(
+      'EXPORT_INSURANCE_CLAIMS_CSV',
+      'Insurance & Claims',
+      `Exported zero-PII insurance claims CSV (${scoped.length} rows).`,
+      currentUser.name,
+      { targetId: 'insurance-claims-csv' }
+    );
+    return csv;
+  };
+
   return (
     <DataContext.Provider
       value={{
@@ -56650,6 +59410,54 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dispatchEducationReviewDueNotifications,
         getPatientEducationAnalyticsSummary,
         exportPatientEducationAnalyticsCsv,
+        financialAssistancePrograms,
+        financialAssistanceApplications,
+        paymentSupportRecords,
+        financialAssistanceAudits,
+        createFinancialAssistanceProgram,
+        updateFinancialAssistanceProgram,
+        setFinancialAssistanceProgramStatus,
+        submitFinancialAssistanceApplication,
+        submitFinancialAssistanceDraft,
+        withdrawFinancialAssistanceApplication,
+        closeFinancialAssistanceApplication,
+        assignApplicationReviewer,
+        requestMoreApplicationInfo,
+        submitAdditionalApplicationInfo,
+        recordApplicationDecision,
+        reviseApplicationDecision,
+        applyAssistanceSubsidyToInvoice,
+        createPaymentSupportPlan,
+        approvePaymentSupportPlan,
+        rejectPaymentSupportPlan,
+        recordInstallmentPayment,
+        sendPaymentSupportReminder,
+        getFinancialAssistanceAnalytics,
+        exportFinancialAssistanceCsv,
+        exportPaymentSupportCsv,
+        insuranceProviders,
+        patientInsuranceProfiles,
+        insurancePreAuths,
+        insuranceClaims,
+        insuranceSettlements,
+        insuranceAudits,
+        createInsuranceProvider,
+        updateInsuranceProvider,
+        createPatientInsuranceProfile,
+        reviewPatientInsuranceProfile,
+        uploadInsurancePrivateDocument,
+        attachDocumentToInsuranceEntity,
+        createInsurancePreAuth,
+        updatePreAuthClinicalJustification,
+        transitionInsurancePreAuth,
+        raiseOrRespondInsuranceQuery,
+        createInsuranceClaim,
+        submitInsuranceClaim,
+        recordInsuranceClaimDecision,
+        appealInsuranceClaim,
+        reconcileInsuranceSettlement,
+        getInsuranceAnalyticsSummary,
+        exportInsuranceClaimsZeroPiiCsv,
       }}
     >
       {children}
