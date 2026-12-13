@@ -373,13 +373,36 @@ export const ALL_NOTIFICATION_TYPES: Array<{
   { type: 'equipment_return_to_service_pending', label: 'Return-to-Service Approval Requested', category: 'biomedical_equipment' },
   { type: 'equipment_return_to_service_approved', label: 'Equipment Returned to Service', category: 'biomedical_equipment' },
   { type: 'equipment_safety_warning', label: 'Clinical Equipment Safety Warning', category: 'biomedical_equipment' },
+  { type: 'emergency_cart_inspection_due', label: 'Crash Cart Inspection Due', category: 'emergency_carts' },
+  { type: 'emergency_cart_inspection_overdue', label: 'Crash Cart Inspection Overdue', category: 'emergency_carts' },
+  { type: 'emergency_cart_inspection_failed', label: 'Crash Cart Inspection Failed', category: 'emergency_carts' },
+  { type: 'emergency_cart_inspection_approved', label: 'Crash Cart Inspection Approved', category: 'emergency_carts' },
+  { type: 'emergency_cart_seal_broken', label: 'Crash Cart Seal Broken — Inspection Required', category: 'emergency_carts' },
+  { type: 'emergency_cart_sealed', label: 'Crash Cart Sealed Ready', category: 'emergency_carts' },
+  { type: 'emergency_cart_shortage_detected', label: 'Crash Cart Supply Shortage Detected', category: 'emergency_carts' },
+  { type: 'emergency_cart_expired_item', label: 'Crash Cart Expired or Recalled Item', category: 'emergency_carts' },
+  { type: 'emergency_replenishment_requested', label: 'Crash Cart Replenishment Requested', category: 'emergency_carts' },
+  { type: 'emergency_replenishment_approved', label: 'Crash Cart Replenishment Approved', category: 'emergency_carts' },
+  { type: 'emergency_replenishment_fulfilled', label: 'Crash Cart Replenishment Fulfilled', category: 'emergency_carts' },
+  { type: 'emergency_cart_out_of_service', label: 'Crash Cart Marked Out of Service', category: 'emergency_carts' },
+  { type: 'emergency_event_reported', label: 'Emergency Code Event Reported', category: 'emergency_coordination' },
+  { type: 'emergency_event_acknowledged', label: 'Emergency Code Event Acknowledged', category: 'emergency_coordination' },
+  { type: 'emergency_team_dispatched', label: 'Emergency Response Team Assigned / Dispatched', category: 'emergency_coordination' },
+  { type: 'emergency_escalated', label: 'Emergency Response Escalated', category: 'emergency_coordination' },
+  { type: 'emergency_stabilized', label: 'Emergency Event Scene / Patient Stabilized', category: 'emergency_coordination' },
+  { type: 'emergency_transferred', label: 'Emergency Medical Transfer Initiated', category: 'emergency_coordination' },
+  { type: 'emergency_event_closed', label: 'Emergency Response Event Closed', category: 'emergency_coordination' },
+  { type: 'emergency_review_submitted', label: 'Post-Incident Review Submitted', category: 'emergency_coordination' },
+  { type: 'emergency_review_approved', label: 'Post-Incident Review Approved', category: 'emergency_coordination' },
+  { type: 'emergency_corrective_action_assigned', label: 'Emergency Corrective Action Assigned', category: 'emergency_coordination' },
+  { type: 'emergency_corrective_action_overdue', label: 'Emergency Corrective Action Overdue', category: 'emergency_coordination' },
 ];
 
 export const ROLE_ALLOWED_CATEGORIES: Record<StaffRole, NotificationCategory[]> = {
-  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment'],
-  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment'],
-  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment'],
-  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'biomedical_equipment'],
+  Admin: ['appointments', 'inventory', 'finance', 'approvals', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'security', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment', 'emergency_carts', 'emergency_coordination'],
+  Doctor: ['appointments', 'admin', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment', 'emergency_carts', 'emergency_coordination'],
+  Receptionist: ['appointments', 'admin', 'patient_portal', 'laboratory', 'radiology', 'telemedicine', 'referrals', 'care_plans', 'procedures', 'vaccinations', 'service_quality', 'medical_certificates', 'external_records', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'data_privacy', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'clinical_quality_indicators', 'clinical_governance', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'insurance_claims', 'patient_transport', 'community_outreach', 'biomedical_equipment', 'emergency_coordination'],
+  Pharmacist: ['inventory', 'admin', 'laboratory', 'radiology', 'telemedicine', 'vaccinations', 'service_quality', 'clinical_safety', 'chronic_care', 'clinical_qa', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'knowledge_base', 'patient_safety_incidents', 'clinical_handovers', 'patient_safety_alerts', 'clinical_quality_indicators', 'clinical_governance', 'staff_credentials', 'staff_scheduling', 'staff_performance', 'staff_wellness', 'patient_education', 'financial_assistance', 'biomedical_equipment', 'emergency_carts', 'emergency_coordination'],
   Accountant: ['finance', 'approvals', 'admin', 'service_quality', 'tasks', 'maintenance', 'biomedical_waste', 'emergency_safety', 'infection_control', 'quality_management', 'legal_documents', 'procurement', 'it_infrastructure', 'business_continuity', 'clinical_quality_indicators', 'clinical_governance', 'staff_wellness', 'financial_assistance', 'insurance_claims', 'patient_transport'],
 };
 
@@ -462,6 +485,8 @@ export function getAuthorizedRolesForNotification(
     patient_transport: ['Admin', 'Doctor', 'Receptionist'],
     community_outreach: ['Admin', 'Doctor', 'Receptionist'],
     biomedical_equipment: ['Admin', 'Doctor', 'Pharmacist', 'Receptionist'],
+    emergency_carts: ['Admin', 'Doctor', 'Pharmacist'],
+    emergency_coordination: ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'],
   };
 
   if (!requestedRoles || requestedRoles.length === 0) {
@@ -935,6 +960,181 @@ export function buildLegalDocumentNotification(params: {
       params.type === 'legal_doc_rejected'
         ? 'high'
         : 'normal'),
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+// Phase 96 Emergency Coordination Notifications
+export type EmergencyCoordinationNotificationType =
+  | 'emergency_event_reported'
+  | 'emergency_event_acknowledged'
+  | 'emergency_team_dispatched'
+  | 'emergency_escalated'
+  | 'emergency_stabilized'
+  | 'emergency_transferred'
+  | 'emergency_event_closed'
+  | 'emergency_review_submitted'
+  | 'emergency_review_approved'
+  | 'emergency_corrective_action_assigned'
+  | 'emergency_corrective_action_overdue';
+
+export function createEmergencyCoordinationNotification(params: {
+  type: EmergencyCoordinationNotificationType;
+  recordId: string;
+  eventCode: string;
+  category?: string;
+  location?: string;
+  details?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const safeDetail = params.details ? ` (${sanitizeNotificationText(params.details, 80)})` : '';
+  const locText = params.location ? ` at ${sanitizeNotificationText(params.location, 60)}` : '';
+  const catText = params.category ? ` [${sanitizeNotificationText(params.category, 60)}]` : '';
+
+  const titles: Record<EmergencyCoordinationNotificationType, string> = {
+    emergency_event_reported: `EMERGENCY ALERT: ${params.eventCode}${catText}`,
+    emergency_event_acknowledged: `Emergency Acknowledged: ${params.eventCode}`,
+    emergency_team_dispatched: `Response Team Dispatched: ${params.eventCode}`,
+    emergency_escalated: `ESCALATION: ${params.eventCode}`,
+    emergency_stabilized: `Stabilized: ${params.eventCode}`,
+    emergency_transferred: `Transfer Initiated: ${params.eventCode}`,
+    emergency_event_closed: `Emergency Closed: ${params.eventCode}`,
+    emergency_review_submitted: `Post-Incident Review Submitted: ${params.eventCode}`,
+    emergency_review_approved: `Post-Incident Review Approved: ${params.eventCode}`,
+    emergency_corrective_action_assigned: `Corrective Action Assigned: ${params.eventCode}`,
+    emergency_corrective_action_overdue: `OVERDUE Action: ${params.eventCode}`,
+  };
+
+  const messages: Record<EmergencyCoordinationNotificationType, string> = {
+    emergency_event_reported: `Emergency code reported${locText}. Immediate response team coordination required.`,
+    emergency_event_acknowledged: `Emergency event ${params.eventCode} has been acknowledged by response lead${safeDetail}.`,
+    emergency_team_dispatched: `Response team members have been assigned and dispatched to ${params.eventCode}${locText}.`,
+    emergency_escalated: `Emergency response level has been escalated for ${params.eventCode}${safeDetail}.`,
+    emergency_stabilized: `Clinical team confirmed scene and patient stabilization for ${params.eventCode}${safeDetail}.`,
+    emergency_transferred: `Emergency transfer handover initiated for ${params.eventCode}${safeDetail}.`,
+    emergency_event_closed: `Emergency event ${params.eventCode} has been formally closed${safeDetail}.`,
+    emergency_review_submitted: `Post-incident review submitted for ${params.eventCode}. Awaiting clinical governance approval.`,
+    emergency_review_approved: `Post-incident review approved for ${params.eventCode}. Corrective recommendations active.`,
+    emergency_corrective_action_assigned: `You have been assigned a post-incident corrective action for ${params.eventCode}${safeDetail}.`,
+    emergency_corrective_action_overdue: `Post-incident corrective action recommendation for ${params.eventCode} is past due!`,
+  };
+
+  const highPriorityTypes = new Set<EmergencyCoordinationNotificationType>([
+    'emergency_event_reported',
+    'emergency_escalated',
+    'emergency_team_dispatched',
+    'emergency_corrective_action_overdue',
+  ]);
+
+  const defaultRoles: StaffRole[] = ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'];
+  const resolvedRoles = params.recipientUid
+    ? []
+    : (params.recipientRoles ?? defaultRoles).filter((r) => r !== 'Accountant');
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'emergency_coordination',
+    relatedRecordId: params.recordId,
+    actionModule: 'emergencyCoordination',
+    createdByUid: params.createdByUid,
+    priority: highPriorityTypes.has(params.type) ? 'high' : 'normal',
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
+  });
+}
+
+
+// Phase 96 Emergency Coordination Notifications
+export type EmergencyCoordinationNotificationType =
+  | 'emergency_event_reported'
+  | 'emergency_event_acknowledged'
+  | 'emergency_team_dispatched'
+  | 'emergency_escalated'
+  | 'emergency_stabilized'
+  | 'emergency_transferred'
+  | 'emergency_event_closed'
+  | 'emergency_review_submitted'
+  | 'emergency_review_approved'
+  | 'emergency_corrective_action_assigned'
+  | 'emergency_corrective_action_overdue';
+
+export function createEmergencyCoordinationNotification(params: {
+  type: EmergencyCoordinationNotificationType;
+  recordId: string;
+  eventCode: string;
+  category?: string;
+  location?: string;
+  details?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const safeDetail = params.details ? ` (${sanitizeNotificationText(params.details, 80)})` : '';
+  const locText = params.location ? ` at ${sanitizeNotificationText(params.location, 60)}` : '';
+  const catText = params.category ? ` [${sanitizeNotificationText(params.category, 60)}]` : '';
+
+  const titles: Record<EmergencyCoordinationNotificationType, string> = {
+    emergency_event_reported: `EMERGENCY ALERT: ${params.eventCode}${catText}`,
+    emergency_event_acknowledged: `Emergency Acknowledged: ${params.eventCode}`,
+    emergency_team_dispatched: `Response Team Dispatched: ${params.eventCode}`,
+    emergency_escalated: `ESCALATION: ${params.eventCode}`,
+    emergency_stabilized: `Stabilized: ${params.eventCode}`,
+    emergency_transferred: `Transfer Initiated: ${params.eventCode}`,
+    emergency_event_closed: `Emergency Closed: ${params.eventCode}`,
+    emergency_review_submitted: `Post-Incident Review Submitted: ${params.eventCode}`,
+    emergency_review_approved: `Post-Incident Review Approved: ${params.eventCode}`,
+    emergency_corrective_action_assigned: `Corrective Action Assigned: ${params.eventCode}`,
+    emergency_corrective_action_overdue: `OVERDUE Action: ${params.eventCode}`,
+  };
+
+  const messages: Record<EmergencyCoordinationNotificationType, string> = {
+    emergency_event_reported: `Emergency code reported${locText}. Immediate response team coordination required.`,
+    emergency_event_acknowledged: `Emergency event ${params.eventCode} has been acknowledged by response lead${safeDetail}.`,
+    emergency_team_dispatched: `Response team members have been assigned and dispatched to ${params.eventCode}${locText}.`,
+    emergency_escalated: `Emergency response level has been escalated for ${params.eventCode}${safeDetail}.`,
+    emergency_stabilized: `Clinical team confirmed scene and patient stabilization for ${params.eventCode}${safeDetail}.`,
+    emergency_transferred: `Emergency transfer handover initiated for ${params.eventCode}${safeDetail}.`,
+    emergency_event_closed: `Emergency event ${params.eventCode} has been formally closed${safeDetail}.`,
+    emergency_review_submitted: `Post-incident review submitted for ${params.eventCode}. Awaiting clinical governance approval.`,
+    emergency_review_approved: `Post-incident review approved for ${params.eventCode}. Corrective recommendations active.`,
+    emergency_corrective_action_assigned: `You have been assigned a post-incident corrective action for ${params.eventCode}${safeDetail}.`,
+    emergency_corrective_action_overdue: `Post-incident corrective action recommendation for ${params.eventCode} is past due!`,
+  };
+
+  const highPriorityTypes = new Set<EmergencyCoordinationNotificationType>([
+    'emergency_event_reported',
+    'emergency_escalated',
+    'emergency_team_dispatched',
+    'emergency_corrective_action_overdue',
+  ]);
+
+  const defaultRoles: StaffRole[] = ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'];
+  const resolvedRoles = params.recipientUid
+    ? []
+    : (params.recipientRoles ?? defaultRoles).filter((r) => r !== 'Accountant');
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'emergency_coordination',
+    relatedRecordId: params.recordId,
+    actionModule: 'emergencyCoordination',
+    createdByUid: params.createdByUid,
+    priority: highPriorityTypes.has(params.type) ? 'high' : 'normal',
     dedupKey:
       params.dedupKey ||
       `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
@@ -2749,6 +2949,103 @@ export function createEngagementNotification(params: {
     dedupKey:
       params.dedupKey ||
       `${params.type}__${params.recordId}__${params.recipientUid || params.recipientPatientId || 'roles'}`,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 95: Emergency Crash Cart, Emergency Supplies & Readiness Notifications
+// Strictly zero-PII; excludes Receptionist, Accountant, and Patient.
+// ---------------------------------------------------------------------------
+
+export type EmergencyCartNotificationType = Extract<
+  NotificationType,
+  | 'emergency_cart_inspection_due'
+  | 'emergency_cart_inspection_overdue'
+  | 'emergency_cart_inspection_failed'
+  | 'emergency_cart_inspection_approved'
+  | 'emergency_cart_seal_broken'
+  | 'emergency_cart_sealed'
+  | 'emergency_cart_shortage_detected'
+  | 'emergency_cart_expired_item'
+  | 'emergency_replenishment_requested'
+  | 'emergency_replenishment_approved'
+  | 'emergency_replenishment_fulfilled'
+  | 'emergency_cart_out_of_service'
+>;
+
+export function createEmergencyCartNotification(params: {
+  type: EmergencyCartNotificationType;
+  recordId: string;
+  cartCode: string;
+  branchId?: string;
+  detail?: string;
+  recipientUid?: string;
+  recipientRoles?: StaffRole[];
+  createdByUid?: string;
+  dedupKey?: string;
+}): AppNotification {
+  const branchText = params.branchId && params.branchId !== 'ALL' ? ` [${params.branchId}]` : '';
+  const safeDetail = params.detail ? ` — ${sanitizeNotificationText(params.detail, 90)}` : '';
+
+  const titles: Record<EmergencyCartNotificationType, string> = {
+    emergency_cart_inspection_due: `Crash Cart Inspection Due: ${params.cartCode}`,
+    emergency_cart_inspection_overdue: `Crash Cart Inspection Overdue: ${params.cartCode}`,
+    emergency_cart_inspection_failed: `Crash Cart Inspection Failed: ${params.cartCode}`,
+    emergency_cart_inspection_approved: `Crash Cart Inspection Verified: ${params.cartCode}`,
+    emergency_cart_seal_broken: `Crash Cart Seal Broken: ${params.cartCode}`,
+    emergency_cart_sealed: `Crash Cart Sealed Ready: ${params.cartCode}`,
+    emergency_cart_shortage_detected: `Crash Cart Shortage Detected: ${params.cartCode}`,
+    emergency_cart_expired_item: `Crash Cart Expired/Recalled Supply: ${params.cartCode}`,
+    emergency_replenishment_requested: `Cart Replenishment Requested: ${params.cartCode}`,
+    emergency_replenishment_approved: `Cart Replenishment Approved: ${params.cartCode}`,
+    emergency_replenishment_fulfilled: `Cart Replenishment Fulfilled: ${params.cartCode}`,
+    emergency_cart_out_of_service: `Crash Cart Out of Service: ${params.cartCode}`,
+  };
+
+  const messages: Record<EmergencyCartNotificationType, string> = {
+    emergency_cart_inspection_due: `Scheduled readiness inspection is due for crash cart ${params.cartCode}${branchText}${safeDetail}.`,
+    emergency_cart_inspection_overdue: `Readiness inspection is overdue for crash cart ${params.cartCode}${branchText}${safeDetail}.`,
+    emergency_cart_inspection_failed: `Crash cart ${params.cartCode}${branchText} failed inspection checks and cannot be marked Ready${safeDetail}.`,
+    emergency_cart_inspection_approved: `Crash cart inspection for ${params.cartCode}${branchText} was verified and approved${safeDetail}.`,
+    emergency_cart_seal_broken: `Security seal broken on crash cart ${params.cartCode}${branchText}. Fresh inspection is required before sealing Ready${safeDetail}.`,
+    emergency_cart_sealed: `Crash cart ${params.cartCode}${branchText} has been verified and sealed for readiness${safeDetail}.`,
+    emergency_cart_shortage_detected: `Supply shortage logged for crash cart ${params.cartCode}${branchText}${safeDetail}.`,
+    emergency_cart_expired_item: `Expired or recalled item flagged on crash cart ${params.cartCode}${branchText}${safeDetail}.`,
+    emergency_replenishment_requested: `Emergency supply replenishment requested for crash cart ${params.cartCode}${branchText}${safeDetail}.`,
+    emergency_replenishment_approved: `Human-approved replenishment authorized for crash cart ${params.cartCode}${branchText}${safeDetail}.`,
+    emergency_replenishment_fulfilled: `Replenishment stock fulfilled for crash cart ${params.cartCode}${branchText}${safeDetail}. Re-inspection may proceed.`,
+    emergency_cart_out_of_service: `Crash cart ${params.cartCode}${branchText} has been placed Out of Service${safeDetail}.`,
+  };
+
+  const resolvedRoles = params.recipientUid
+    ? []
+    : (params.recipientRoles ?? (['Admin', 'Doctor', 'Pharmacist'] as StaffRole[])).filter(
+        (r) => r !== 'Receptionist' && r !== 'Accountant'
+      );
+
+  const highPriorityTypes = new Set<EmergencyCartNotificationType>([
+    'emergency_cart_inspection_overdue',
+    'emergency_cart_inspection_failed',
+    'emergency_cart_seal_broken',
+    'emergency_cart_expired_item',
+    'emergency_cart_out_of_service',
+    'emergency_cart_shortage_detected',
+  ]);
+
+  return createSafeNotification({
+    recipientUid: params.recipientUid,
+    recipientRoles: resolvedRoles,
+    title: titles[params.type],
+    message: messages[params.type],
+    type: params.type,
+    category: 'emergency_carts',
+    relatedRecordId: params.recordId,
+    actionModule: 'emergencyCarts',
+    createdByUid: params.createdByUid,
+    priority: highPriorityTypes.has(params.type) ? 'high' : 'normal',
+    dedupKey:
+      params.dedupKey ||
+      `${params.type}__${params.recordId}__${params.recipientUid || 'roles'}`,
   });
 }
 

@@ -90,6 +90,8 @@ export const CLINIC_MODULES: Array<{
   { id: 'financialAssistance', label: 'Patient Financial Assistance & Payment Support', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'insuranceClaims', label: 'Patient Insurance, TPA & Cashless Claims', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'patientTransport', label: 'Patient Transport & Medical Transfers', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'emergencyCarts', label: 'Emergency Crash Carts & Readiness', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'emergencyCoordination', label: 'Emergency Response Coordination & Code Events', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -179,6 +181,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     financialAssistance: allPerms(),
     insuranceClaims: allPerms(),
     patientTransport: allPerms(),
+    emergencyCarts: allPerms(),
+    emergencyCoordination: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -241,6 +245,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     financialAssistance: perms({ view: true, create: true }),
     insuranceClaims: perms({ view: true, create: true, edit: true }),
     patientTransport: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    emergencyCarts: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    emergencyCoordination: perms({ view: true, create: true, edit: true, approve: true, export: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -303,6 +309,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     financialAssistance: perms({ view: true, create: true, edit: true }),
     insuranceClaims: perms({ view: true, create: true, edit: true }),
     patientTransport: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
+    emergencyCarts: emptySet(),
+    emergencyCoordination: perms({ view: true, create: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -365,6 +373,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     financialAssistance: perms({ view: true }),
     insuranceClaims: emptySet(),
     patientTransport: emptySet(),
+    emergencyCarts: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    emergencyCoordination: perms({ view: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -427,6 +437,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     financialAssistance: perms({ view: true, create: true, edit: true, approve: true, export: true, manage: true }),
     insuranceClaims: perms({ view: true, create: true, edit: true, approve: true, export: true, manage: true }),
     patientTransport: perms({ view: true, edit: true, export: true }),
+    emergencyCarts: perms({ view: true }),
+    emergencyCoordination: emptySet(),
   },
 };
 

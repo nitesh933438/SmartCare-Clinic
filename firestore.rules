@@ -10569,8 +10569,69 @@ service cloud.firestore {
         incoming().actorUid == request.auth.uid;
       allow update, delete: if false;
     }
+
+    // --- Phase 96: Emergency Response Coordination, Code Events & Post-Incident Review Management ---
+    match /emergencyEvents/{eventId} {
+      allow get, list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        hasRole('Doctor') ||
+        hasRole('Receptionist') ||
+        hasRole('Pharmacist') ||
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+      allow create: if isValidId(eventId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == eventId;
+      allow update: if isValidId(eventId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == existing().id;
+      allow delete: if false;
+    }
+
+    match /emergencyTimelines/{timelineId} {
+      allow get, list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        hasRole('Doctor') ||
+        hasRole('Receptionist') ||
+        hasRole('Pharmacist') ||
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+      allow create: if isValidId(timelineId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor') || hasRole('Receptionist')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == timelineId &&
+        incoming().actorUid == request.auth.uid;
+      allow update, delete: if false; // Strict append-only audit requirement
+    }
+
+    match /emergencyReviews/{reviewId} {
+      allow get, list: if isNonAccountantStaff() && (
+        isAdmin() ||
+        hasRole('Doctor') ||
+        hasRole('Pharmacist') ||
+        staffCanAccessRecordBranch(resource.data.branchId)
+      );
+      allow create: if isValidId(reviewId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor')) &&
+        staffCanAccessRecordBranch(incoming().branchId) &&
+        incoming().id == reviewId;
+      allow update: if isValidId(reviewId) &&
+        isNonAccountantStaff() &&
+        (isAdmin() || hasRole('Doctor')) &&
+        staffCanAccessRecordBranch(existing().branchId) &&
+        incoming().id == existing().id;
+      allow delete: if false;
+    }
   }
 }
+
 
 
 

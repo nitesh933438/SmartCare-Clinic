@@ -52447,7 +52447,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const invoice = await addInvoice({
       patientId: existing.patientId,
       patientName: existing.patientName,
-      patientPhone: existing.patientPhone,
+      patientPhone: existing.patientPhone || '',
       doctorName: existing.doctorName || existing.authorizedByDoctorName,
       type: 'vaccination_service',
       consultationFee: payload.administrationChargeInr,
@@ -52899,9 +52899,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    const existingPool =
+    const existingPool: PatientComplaintRecord[] =
       firebaseUser && !isDemoMode && !isDemoPatient
-        ? patientScopedComplaintsRaw.map((c) => ({ ...c, internalNotes: [] }))
+        ? patientScopedComplaintsRaw.map((c) => ({ ...c, internalNotes: [] as any[] } as PatientComplaintRecord))
         : patientComplaints;
     const seq = existingPool.length + 1;
     const complaintNumber = `CMP-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
@@ -53568,7 +53568,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const portalMatch = patientScopedComplaints.find((c) => c.id === complaintId);
       const staffMatch = patientComplaints.find((c) => c.id === complaintId);
       const baseRecord: PatientComplaintRecord | undefined =
-        staffMatch || (portalMatch ? { ...portalMatch, internalNotes: [] } : undefined);
+        staffMatch || (portalMatch ? ({ ...portalMatch, internalNotes: [] as any[] } as PatientComplaintRecord) : undefined);
       if (!baseRecord) {
         throw new Error(`Complaint not found: ${complaintId}`);
       }
@@ -53689,7 +53689,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const portalMatch = patientScopedComplaints.find((c) => c.id === complaintId);
       const staffMatch = patientComplaints.find((c) => c.id === complaintId);
       const baseRecord: PatientComplaintRecord | undefined =
-        staffMatch || (portalMatch ? { ...portalMatch, internalNotes: [] } : undefined);
+        staffMatch || (portalMatch ? ({ ...portalMatch, internalNotes: [] as any[] } as PatientComplaintRecord) : undefined);
       if (!baseRecord) throw new Error(`Complaint not found: ${complaintId}`);
 
       const updated = reopenComplaintHelper({

@@ -5272,7 +5272,7 @@ export const PatientPortalShell: React.FC = () => {
                         >
                           <input
                             type="checkbox"
-                            checked={privPrefFeatures[key]}
+                            checked={Boolean(privPrefFeatures?.[key])}
                             disabled={isLiveOffline || privPrefBusy}
                             onChange={(e) =>
                               setPrivPrefFeatures((prev) => ({ ...prev, [key]: e.target.checked }))
@@ -8530,7 +8530,7 @@ export const PatientPortalShell: React.FC = () => {
                   <div>
                     Clinically Reviewed by:{' '}
                     <strong>{eduSelectedArticle.approvedByDoctorName || 'Clinic Physician'}</strong>{' '}
-                    · Effective {formatDate(eduSelectedArticle.effectiveDate)}
+                    {eduSelectedArticle.effectiveDate ? `· Effective ${formatDate(eduSelectedArticle.effectiveDate)}` : ''}
                   </div>
                   <div>{eduSelectedArticle.nonClinicalDisclaimer}</div>
                 </div>

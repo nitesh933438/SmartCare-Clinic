@@ -9,6 +9,7 @@ import { LanguageProvider } from './context/LanguageContext';
 import { NetworkProvider, useNetwork } from './context/NetworkContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider, useData } from './context/DataContext';
+import { EmergencyCoordinationProvider } from './context/EmergencyCoordinationContext';
 
 import { Sidebar, NavModule } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
@@ -245,6 +246,9 @@ const TransportCoordinationPage = lazy(() =>
 );
 const EmergencyCartsPage = lazy(() =>
   import('./pages/EmergencyCartsPage').then((m) => ({ default: m.EmergencyCartsPage }))
+);
+const EmergencyCoordinationPage = lazy(() =>
+  import('./pages/EmergencyCoordinationPage').then((m) => ({ default: m.EmergencyCoordinationPage }))
 );
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -600,6 +604,8 @@ const ClinicPortal: React.FC = () => {
         return <TransportCoordinationPage />;
       case 'emergencyCarts':
         return <EmergencyCartsPage />;
+      case 'emergencyCoordination':
+        return <EmergencyCoordinationPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:
@@ -764,8 +770,10 @@ export default function App() {
         <NetworkProvider>
           <AuthProvider>
             <DataProvider>
-              <ClinicPortal />
-              <PWAUpdatePrompt />
+              <EmergencyCoordinationProvider>
+                <ClinicPortal />
+                <PWAUpdatePrompt />
+              </EmergencyCoordinationProvider>
             </DataProvider>
           </AuthProvider>
         </NetworkProvider>

@@ -159,7 +159,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 {invoice.invoiceNumber}
               </div>
               <div className="text-xs text-slate-500 font-mono mt-0.5">
-                Date: {formatDate(invoice.date)} {formatTime(invoice.time)}
+                Date: {formatDate(invoice.date)} {invoice.time ? formatTime(invoice.time) : ''}
               </div>
               <div
                 className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded border ${
