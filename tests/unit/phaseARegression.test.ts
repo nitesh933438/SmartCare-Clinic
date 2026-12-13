@@ -103,18 +103,11 @@ describe('Phase A — Routing, Permissions, Verified Admin & Sandbox Gate Regres
     expect(rulesSource).toMatch(/match \/\{document=\*\*\} \{\s*allow read, write: if false;\s*\}/);
   });
 
-  it('4. Gates Demo Sandbox UI & login paths behind VITE_DISABLE_DEMO_SANDBOX', () => {
+  it('4. Permanently disables demo sandbox for 100% real authentication', () => {
     const authCtx = fs.readFileSync(path.resolve(process.cwd(), 'src/context/AuthContext.tsx'), 'utf8');
-    const authScreen = fs.readFileSync(path.resolve(process.cwd(), 'src/components/auth/AuthScreen.tsx'), 'utf8');
-    const pendingScreen = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/auth/AccessPendingScreen.tsx'),
-      'utf8'
-    );
 
     expect(authCtx).toContain('export function isDemoSandboxEnabled()');
-    expect(authCtx).toContain("VITE_DISABLE_DEMO_SANDBOX !== 'true'");
-    expect(authScreen).toContain('isDemoSandboxEnabled()');
-    expect(pendingScreen).toContain('isDemoSandboxEnabled()');
+    expect(authCtx).toContain('return false;');
   });
 
   it('5. Aligns App.tsx desktop workspace padding with Sidebar widths to eliminate layout overlap', () => {

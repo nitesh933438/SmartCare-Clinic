@@ -177,8 +177,10 @@ export const Topbar: React.FC<TopbarProps> = ({
       </div>
 
       {/* Right actions: install app, search mobile, language, theme, notifications, profile */}
-      <div className="flex items-center gap-2 sm:gap-3">
-        <PWAInstallButton />
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="hidden sm:inline-flex">
+          <PWAInstallButton />
+        </div>
         {/* Mobile search button */}
         <button
           onClick={onOpenSearch}

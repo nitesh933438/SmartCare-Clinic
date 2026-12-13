@@ -43,7 +43,7 @@ import { createAuditLogRecord } from '../lib/auditLogger';
 import { purgeNonShellCachesOnLogout } from '../lib/connectivity';
 
 export function isDemoSandboxEnabled(): boolean {
-  return import.meta.env.VITE_DISABLE_DEMO_SANDBOX !== 'true';
+  return false;
 }
 
 export type SessionStatus = 'active' | 'expired' | 'reauth_required' | 'signed_out';
