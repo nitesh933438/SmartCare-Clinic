@@ -8,6 +8,7 @@ import {
   PatientDocumentRecord,
   StaffRole,
 } from '../types/clinic';
+import { validateR2PresignEndpointUrl } from './envConfig';
 
 export const INSURANCE_DOCUMENT_CATEGORIES: DocumentCategory[] = [
   'Insurance Policy Document',
@@ -547,7 +548,7 @@ export function canRoleAccessDocument(
       RECEPTIONIST_ALLOWED_DOC_CATEGORIES.includes(doc.category)
     );
   }
-  return false;
+  return doc.status !== 'Deleted';
 }
 
 export function canStaffAccessDocumentBranch(
@@ -608,10 +609,15 @@ export function canPatientViewDocument(params: {
 
 export function filterDocumentsForStaffRole(
   docs: PatientDocumentRecord[],
-  role?: StaffRole | null
+  role?: StaffRole | null,
+  staffProfile?: { role?: StaffRole; branchId?: string; branchIds?: string[] } | null
 ): PatientDocumentRecord[] {
   return docs
-    .filter((doc) => canRoleAccessDocument(role, doc))
+    .filter((doc) =>
+      staffProfile
+        ? canStaffAccessPatientDocument(staffProfile, doc)
+        : canRoleAccessDocument(role, doc)
+    )
     .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
 }
 
@@ -692,15 +698,44 @@ export interface PrivateDocumentStorageAdapter {
   readonly providerId: 'cloudflare_r2_presigned' | 'demo_memory_only';
   uploadObject: (input: PrivateStorageUploadInput) => Promise<PrivateStorageUploadResult>;
   downloadObject: (input: PrivateStorageDownloadInput) => Promise<Uint8Array>;
+  deleteObject?: (input: PrivateStorageDownloadInput) => Promise<void>;
 }
 
 export function getConfiguredR2PresignEndpoint(): string {
   try {
     const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-    return (env?.VITE_R2_PRESIGN_ENDPOINT || '').trim().replace(/\/+$/, '');
+    const validation = validateR2PresignEndpointUrl(env?.VITE_R2_PRESIGN_ENDPOINT);
+    return validation.valid ? validation.normalizedUrl : '';
   } catch {
     return '';
   }
+}
+
+export function assertSafePrivateSignedUrl(
+  rawUrl: string | undefined,
+  isPublicFlag: boolean | undefined,
+  kind: 'upload' | 'download'
+): string {
+  if (!rawUrl || isPublicFlag) {
+    throw new Error(`Storage signer returned invalid or non-private ${kind} URL.`);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Storage signer returned malformed ${kind} URL.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Storage signer ${kind} URL must not embed credentials.`);
+  }
+  const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocalHost)) {
+    throw new Error(`Storage signer ${kind} URL rejected: HTTPS is required.`);
+  }
+  if (/\.r2\.dev$/i.test(parsed.hostname) || /\/public\//i.test(parsed.pathname)) {
+    throw new Error(`Storage signer returned non-private public ${kind} URL.`);
+  }
+  return rawUrl;
 }
 
 export function getDocumentStorageRuntimeStatus(
@@ -723,6 +758,19 @@ export function getDocumentStorageRuntimeStatus(
 
   const endpoint = (endpointOverride ?? getConfiguredR2PresignEndpoint()).trim();
   if (endpoint) {
+    const endpointCheck = validateR2PresignEndpointUrl(endpoint);
+    if (!endpointCheck.valid) {
+      return {
+        mode: 'live_unconfigured',
+        configured: false,
+        providerLabel: 'Cloudflare R2 Presigned Worker (Invalid Endpoint Rejected)',
+        endpointConfigured: false,
+        integrityMechanism: 'Web Crypto SHA-256 checksum verification',
+        encryptionAtRestClaim:
+          'Invalid R2 signer endpoint rejected fail-closed; no live binary persistence active',
+        notes: endpointCheck.error || 'Invalid VITE_R2_PRESIGN_ENDPOINT configuration.',
+      };
+    }
     return {
       mode: 'live_r2_presigned',
       configured: true,
@@ -771,11 +819,8 @@ export class CloudflareR2DocumentStorageAdapter implements PrivateDocumentStorag
         'Cloudflare R2 storage signer endpoint is not configured (VITE_R2_PRESIGN_ENDPOINT). Live binary uploads are blocked fail-closed.'
       );
     }
-    if (
-      !this.endpointUrl.startsWith('https://') &&
-      !this.endpointUrl.startsWith('http://localhost') &&
-      !this.endpointUrl.startsWith('http://127.0.0.1')
-    ) {
+    const validation = validateR2PresignEndpointUrl(this.endpointUrl);
+    if (!validation.valid) {
       throw new Error('Insecure storage signer URL rejected. HTTPS is required.');
     }
   }
@@ -807,16 +852,18 @@ export class CloudflareR2DocumentStorageAdapter implements PrivateDocumentStorag
       throw new Error(`Storage presign failed (${presignRes.status}). No document metadata saved.`);
     }
     const presignBody = (await presignRes.json()) as { uploadUrl?: string; public?: boolean };
-    if (!presignBody.uploadUrl || presignBody.public) {
-      throw new Error('Storage signer returned invalid or non-private upload URL.');
-    }
+    const safeUploadUrl = assertSafePrivateSignedUrl(
+      presignBody.uploadUrl,
+      presignBody.public,
+      'upload'
+    );
 
     const blobBuffer = input.bytes.buffer.slice(
       input.bytes.byteOffset,
       input.bytes.byteOffset + input.bytes.byteLength
     ) as ArrayBuffer;
 
-    const putRes = await this.fetchImpl(presignBody.uploadUrl, {
+    const putRes = await this.fetchImpl(safeUploadUrl, {
       method: 'PUT',
       headers: {
         'Content-Type': input.mimeType,
@@ -857,12 +904,10 @@ export class CloudflareR2DocumentStorageAdapter implements PrivateDocumentStorag
     if (!presignRes.ok) {
       throw new Error(`Unable to obtain short-lived download authorization (${presignRes.status}).`);
     }
-    const body = (await presignRes.json()) as { downloadUrl?: string };
-    if (!body.downloadUrl) {
-      throw new Error('Storage signer returned empty download URL.');
-    }
+    const body = (await presignRes.json()) as { downloadUrl?: string; public?: boolean };
+    const safeDownloadUrl = assertSafePrivateSignedUrl(body.downloadUrl, body.public, 'download');
 
-    const fileRes = await this.fetchImpl(body.downloadUrl, { method: 'GET' });
+    const fileRes = await this.fetchImpl(safeDownloadUrl, { method: 'GET' });
     if (fileRes.status === 401 || fileRes.status === 403 || fileRes.status === 410) {
       throw new Error(`Presigned download URL has expired or is unauthorized (${fileRes.status}).`);
     }
@@ -871,6 +916,31 @@ export class CloudflareR2DocumentStorageAdapter implements PrivateDocumentStorag
     }
     const buf = await fileRes.arrayBuffer();
     return new Uint8Array(buf);
+  }
+
+  async deleteObject(input: PrivateStorageDownloadInput): Promise<void> {
+    this.assertConfigured();
+    const token = await this.getBearerToken();
+    if (!token) {
+      throw new Error('Authenticated Firebase ID token required to delete private R2 object.');
+    }
+
+    const delRes = await this.fetchImpl(`${this.endpointUrl}/delete-object`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        storageObjectKey: input.storageObjectKey,
+        documentId: input.documentId,
+        patientId: input.patientId,
+      }),
+    });
+
+    if (!delRes.ok) {
+      throw new Error(`Private object deletion failed (${delRes.status}).`);
+    }
   }
 }
 
@@ -908,6 +978,10 @@ export class DemoMemoryDocumentStorageAdapter implements PrivateDocumentStorageA
       );
     }
     return new Uint8Array(found);
+  }
+
+  async deleteObject(input: PrivateStorageDownloadInput): Promise<void> {
+    this.store.delete(input.storageObjectKey);
   }
 }
 

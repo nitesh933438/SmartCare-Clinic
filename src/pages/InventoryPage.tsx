@@ -55,6 +55,7 @@ export const InventoryPage: React.FC = () => {
   const [safetyMode, setSafetyMode] = useState<'recall' | 'quarantine' | 'clear'>('recall');
   const [safetyReason, setSafetyReason] = useState('');
   const [safetyBusy, setSafetyBusy] = useState(false);
+  const [safetyError, setSafetyError] = useState<string | null>(null);
 
   const visibleBatches = medicineBatches.filter((b) => {
     if (branchFilter !== 'all' && resolveRecordBranchId(b.branchId) !== branchFilter) return false;
@@ -570,6 +571,7 @@ export const InventoryPage: React.FC = () => {
             onSubmit={async (e) => {
               e.preventDefault();
               if (safetyBusy) return;
+              setSafetyError(null);
               setSafetyBusy(true);
               try {
                 const updated = await toggleBatchRecallOrQuarantine({
@@ -586,7 +588,7 @@ export const InventoryPage: React.FC = () => {
                   }).`
                 );
               } catch (err: any) {
-                setTransferError(err?.message || 'Unable to update batch safety status.');
+                setSafetyError(err?.message || 'Unable to update batch safety status.');
               } finally {
                 setSafetyBusy(false);
               }
@@ -610,6 +612,11 @@ export const InventoryPage: React.FC = () => {
               </button>
             </div>
             <div className="p-6 space-y-3">
+              {safetyError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                  {safetyError}
+                </div>
+              )}
               {safetyMode !== 'clear' ? (
                 <div>
                   <label className="block font-semibold mb-1">Safety Reason *</label>
@@ -631,17 +638,21 @@ export const InventoryPage: React.FC = () => {
             <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900/90 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setSafetyTargetId(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+                disabled={safetyBusy}
+                onClick={() => {
+                  setSafetyError(null);
+                  setSafetyTargetId(null);
+                }}
+                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={safetyBusy}
-                className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-teal-600 text-white font-semibold cursor-pointer disabled:opacity-50"
               >
-                Confirm
+                {safetyBusy ? 'Updating...' : 'Confirm'}
               </button>
             </div>
           </form>

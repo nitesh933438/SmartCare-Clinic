@@ -1605,8 +1605,32 @@ export async function executeStagedRestoreBatchesInFirestore(params: {
       skippedCount += params.plan.creationsByCategory[cat]?.length || 0;
       continue;
     }
-    const targetCol = mapBackupCategoryToCollection(cat);
     for (const row of params.plan.creationsByCategory[cat] || []) {
+      if (cat === 'staff') {
+        const sourceCol = String(row._sourceCollection || 'staff');
+        if (sourceCol === 'users' || sourceCol === 'rolePermissions') {
+          skippedCount++;
+          continue;
+        }
+        const targetCol = sourceCol === 'staffInvitations' ? 'staffInvitations' : 'staff';
+        const id = resolveDocId(row, 'staf');
+        ops.push({ collection: targetCol, id, data: { ...row, id }, isUpdate: false });
+        continue;
+      }
+      if (cat === 'settings') {
+        const rawId = String(row.id || row._docId || '');
+        if (rawId === 'clinicSettings-general' || rawId === 'general') {
+          ops.push({ collection: 'clinicSettings', id: 'general', data: { ...row, id: 'general' }, isUpdate: false });
+        } else if (rawId === 'clinicSettings-preferences' || rawId === 'preferences') {
+          ops.push({ collection: 'clinicSettings', id: 'preferences', data: { ...row, id: 'preferences' }, isUpdate: false });
+        } else if (rawId === 'clinicSettings-clinicalConfig' || rawId === 'clinicalConfig') {
+          ops.push({ collection: 'clinicSettings', id: 'clinicalConfig', data: { ...row, id: 'clinicalConfig' }, isUpdate: false });
+        } else if (rawId.startsWith('userPreferences-')) {
+          ops.push({ collection: 'userPreferences', id: params.adminUid, data: { ...row, uid: params.adminUid }, isUpdate: false });
+        }
+        continue;
+      }
+      const targetCol = mapBackupCategoryToCollection(cat);
       const id = resolveDocId(row, cat.slice(0, 4));
       ops.push({ collection: targetCol, id, data: { ...row, id }, isUpdate: false });
     }
@@ -1615,14 +1639,21 @@ export async function executeStagedRestoreBatchesInFirestore(params: {
   for (const cat of Object.keys(params.plan.safeUpdatesByCategory) as BackupCategory[]) {
     if (cat !== 'settings') continue;
     for (const row of params.plan.safeUpdatesByCategory[cat] || []) {
-      const rawId = String(row.id || '');
-      if (rawId === 'clinicSettings-general') {
+      const rawId = String(row.id || row._docId || '');
+      if (rawId === 'clinicSettings-general' || rawId === 'general') {
         ops.push({ collection: 'clinicSettings', id: 'general', data: { ...row, id: 'general' }, isUpdate: true });
-      } else if (rawId === 'clinicSettings-preferences') {
+      } else if (rawId === 'clinicSettings-preferences' || rawId === 'preferences') {
         ops.push({
           collection: 'clinicSettings',
           id: 'preferences',
           data: { ...row, id: 'preferences' },
+          isUpdate: true,
+        });
+      } else if (rawId === 'clinicSettings-clinicalConfig' || rawId === 'clinicalConfig') {
+        ops.push({
+          collection: 'clinicSettings',
+          id: 'clinicalConfig',
+          data: { ...row, id: 'clinicalConfig' },
           isUpdate: true,
         });
       } else if (rawId.startsWith('userPreferences-')) {

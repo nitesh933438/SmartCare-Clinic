@@ -3,6 +3,26 @@ import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { isLikelyNetworkError, reportConnectivityFailure, reportConnectivitySuccess } from './connectivity';
+import { validateClientEnvironmentConfig, validateFirebaseAppletConfig } from './envConfig';
+
+const firebaseConfigValidation = validateFirebaseAppletConfig(firebaseConfig);
+if (!firebaseConfigValidation.valid) {
+  throw new Error(
+    `Invalid Firebase client configuration: ${firebaseConfigValidation.errors.join(' ')}`
+  );
+}
+
+export const clientEnvironmentValidation = validateClientEnvironmentConfig(
+  undefined,
+  firebaseConfig
+);
+
+if (clientEnvironmentValidation.errors.length > 0) {
+  console.warn(
+    '[SmartCare Config Validation]',
+    clientEnvironmentValidation.errors.join(' | ')
+  );
+}
 
 const app = initializeApp(firebaseConfig);
 

@@ -295,11 +295,18 @@ describe('Phase B — Mocked-Firestore Persistence, Rules Alignment & UI Error C
       'src/pages/ExpensesPage.tsx',
       'src/components/finance/PayrollTab.tsx',
       'src/components/finance/ReconciliationSection.tsx',
+      'src/pages/InventoryPage.tsx',
+      'src/pages/PatientsPage.tsx',
     ]) {
       const uiSource = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
-      expect(uiSource).toMatch(/isSubmitting|isSavingPolicy/);
+      expect(uiSource).toMatch(/isSubmitting|isSavingPolicy|safetyBusy|portalBusyId/);
       expect(uiSource).toMatch(/catch\s*\(\s*err/);
     }
+
+    const invSource = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/InventoryPage.tsx'), 'utf8');
+    expect(invSource).toMatch(/setSafetyError\(err\?\.message/);
+    const patSource = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/PatientsPage.tsx'), 'utf8');
+    expect(patSource).toMatch(/reviewPatientCorrectionRequest[\s\S]*?setPortalNotice\(\{\s*type:\s*'err'/);
   });
 
   it('5. Verifies firestore.rules aligns doctor stock deduction, accountant supplier balance settlement, and staff expense approvals without opening public access', () => {

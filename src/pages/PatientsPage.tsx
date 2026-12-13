@@ -804,27 +804,59 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
                       />
                       <button
                         type="button"
+                        disabled={portalBusyId === req.id}
                         onClick={async () => {
-                          await reviewPatientCorrectionRequest(
-                            req.id,
-                            'Approved',
-                            note || 'Verified and updated'
-                          );
+                          setPortalBusyId(req.id);
+                          setPortalNotice(null);
+                          try {
+                            await reviewPatientCorrectionRequest(
+                              req.id,
+                              'Approved',
+                              note || 'Verified and updated'
+                            );
+                            setPortalNotice({
+                              type: 'ok',
+                              text: `Approved correction request for ${req.patientName} (${req.fieldName}).`,
+                            });
+                          } catch (err: any) {
+                            setPortalNotice({
+                              type: 'err',
+                              text: err?.message || 'Unable to approve correction request.',
+                            });
+                          } finally {
+                            setPortalBusyId(null);
+                          }
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        Approve & Apply
+                        {portalBusyId === req.id ? 'Saving...' : 'Approve & Apply'}
                       </button>
                       <button
                         type="button"
+                        disabled={portalBusyId === req.id}
                         onClick={async () => {
-                          await reviewPatientCorrectionRequest(
-                            req.id,
-                            'Rejected',
-                            note || 'Unable to verify correction request'
-                          );
+                          setPortalBusyId(req.id);
+                          setPortalNotice(null);
+                          try {
+                            await reviewPatientCorrectionRequest(
+                              req.id,
+                              'Rejected',
+                              note || 'Unable to verify correction request'
+                            );
+                            setPortalNotice({
+                              type: 'ok',
+                              text: `Rejected correction request for ${req.patientName}.`,
+                            });
+                          } catch (err: any) {
+                            setPortalNotice({
+                              type: 'err',
+                              text: err?.message || 'Unable to reject correction request.',
+                            });
+                          } finally {
+                            setPortalBusyId(null);
+                          }
                         }}
-                        className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 font-semibold cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 font-semibold cursor-pointer disabled:opacity-50"
                       >
                         Reject
                       </button>

@@ -22,7 +22,7 @@ Phase B audited and repaired cross-module data flows, transactional persistence,
 - **Phase A Baseline Documents:** `PHASE_A_TECHNICAL_FINALIZATION_REPORT.md`, `SMARTCARE_FINAL_MODULE_INVENTORY.md`, `SMARTCARE_REMAINING_BLOCKERS.md`, `SMARTCARE_CONSOLIDATED_TEST_PLAN.md`
 - **State & Persistence Layer:** `src/context/DataContext.tsx`, `src/context/EmergencyCoordinationContext.tsx`, `src/context/MedicalGasContext.tsx`, `src/context/MedicalElectricalSafetyContext.tsx`, `src/context/WaterSafetyContext.tsx`, `src/lib/firestore.ts`, `firestore.rules`
 - **Domain Engines:** `src/lib/receptionQueue.ts`, `src/lib/allergySafety.ts`, `src/lib/pharmacyIntegrity.ts`, `src/lib/financeMath.ts`, `src/lib/procurement.ts`, `src/lib/staffScheduling.ts`, `src/lib/visitClosure.ts`, `src/lib/vaccinations.ts`
-- **UI Screens & Components Audited:** `src/pages/PurchasesPage.tsx`, `src/pages/SuppliersPage.tsx`, `src/pages/ExpensesPage.tsx`, `src/pages/ProcurementPage.tsx`, `src/pages/FinancialOperationsPage.tsx`, `src/pages/VaccinationsPage.tsx`, `src/components/finance/PayrollTab.tsx`, `src/components/finance/ReconciliationSection.tsx`
+- **UI Screens & Components Audited:** `src/pages/PurchasesPage.tsx`, `src/pages/SuppliersPage.tsx`, `src/pages/ExpensesPage.tsx`, `src/pages/InventoryPage.tsx`, `src/pages/PatientsPage.tsx`, `src/pages/PrescriptionsPage.tsx`, `src/pages/BillingPage.tsx`, `src/pages/AppointmentsPage.tsx`, `src/pages/ConsultationsPage.tsx`, `src/pages/PharmacyPage.tsx`, `src/pages/ProcurementPage.tsx`, `src/pages/FinancialOperationsPage.tsx`, `src/pages/VaccinationsPage.tsx`, `src/components/finance/PayrollTab.tsx`, `src/components/finance/ReconciliationSection.tsx`, `src/components/layout/Topbar.tsx`, `src/components/notifications/NotificationCenterModal.tsx`, `src/context/ThemeContext.tsx`, `src/context/LanguageContext.tsx`
 
 ---
 
@@ -61,6 +61,9 @@ Phase B audited and repaired cross-module data flows, transactional persistence,
 - **`src/pages/ExpensesPage.tsx`:** Synced policy form inputs with hydrated `expensePolicy` via `useEffect`, added `policyError`/`isSavingPolicy` handling to `handleSavePolicy`, and kept the rejection modal open if status transition fails.
 - **`src/components/finance/PayrollTab.tsx`:** Added `isSubmitting` guard and `try/catch/finally` displaying `formError` on failed salary disbursement saves.
 - **`src/components/finance/ReconciliationSection.tsx`:** Added `verifyError` and `isSubmitting` state inside the Verification Confirmation Modal.
+- **`src/pages/InventoryPage.tsx`:** Fixed silent error handling in the batch recall/quarantine modal (`safetyTargetId`) by replacing hidden `transferError` writes with a dedicated `safetyError` banner, `safetyBusy` loading guard, and modal submit feedback (`Updating...`).
+- **`src/pages/PatientsPage.tsx`:** Wrapped `reviewPatientCorrectionRequest` approval and rejection handlers in `try/catch/finally` with `portalBusyId` locking and `portalNotice` error/success feedback.
+- **UX Navigation, Theme & Language Verification:** Verified `Topbar.tsx` and `NotificationCenterModal.tsx` notification clicks mark items read and route through `canPerform(actionModule, 'view')`, `ThemeContext.tsx` toggles `.dark` cleanly on `document.documentElement`, and `LanguageContext.tsx` switches cleanly between English (`en`) and Hindi (`hi`).
 
 ---
 
@@ -76,6 +79,8 @@ Phase B audited and repaired cross-module data flows, transactional persistence,
 - `/src/pages/PurchasesPage.tsx`
 - `/src/pages/SuppliersPage.tsx`
 - `/src/pages/ExpensesPage.tsx`
+- `/src/pages/InventoryPage.tsx`
+- `/src/pages/PatientsPage.tsx`
 - `/src/components/finance/PayrollTab.tsx`
 - `/src/components/finance/ReconciliationSection.tsx`
 

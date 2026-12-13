@@ -1137,8 +1137,12 @@ export async function validateRestoreBackupJson(
           catSkips += 1;
         }
       } else {
-        // Patient-authored collections and immutable audit logs cannot be forged on restore
-        if (cat === 'patientCommunicationPreferences' || cat === 'patientConsents') {
+        // Patient-authored collections, immutable audit logs, and protected user/RBAC documents cannot be forged on restore
+        if (
+          cat === 'patientCommunicationPreferences' ||
+          cat === 'patientConsents' ||
+          (cat === 'staff' && (item._sourceCollection === 'users' || item._sourceCollection === 'rolePermissions'))
+        ) {
           catSkips += 1;
         } else {
           catCreates += 1;

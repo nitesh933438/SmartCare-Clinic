@@ -2179,6 +2179,7 @@ import {
   canStaffDownloadPatientDocument,
   canRoleOpenPatientDocuments,
   canRoleSoftDeleteDocument,
+  canStaffAccessPatientDocument,
   CloudflareR2DocumentStorageAdapter,
   computeBinarySha256Hex,
   DemoMemoryDocumentStorageAdapter,
@@ -14998,8 +14999,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const patientDocuments = useMemo(
-    () => filterDocumentsForStaffRole(patientDocumentsRaw, currentUser?.role),
-    [patientDocumentsRaw, currentUser?.role]
+    () => filterDocumentsForStaffRole(patientDocumentsRaw, currentUser?.role, currentUser),
+    [patientDocumentsRaw, currentUser]
   );
 
   const patientDocumentEvents = useMemo(() => {
@@ -49202,6 +49203,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const existing = patientDocumentsRaw.find((d) => d.id === params.documentId);
     if (!existing) throw new Error('Document record not found.');
+    if (!canStaffAccessPatientDocument(currentUser, existing)) {
+      throw new Error('Access denied: document belongs to another branch.');
+    }
     if (existing.status !== 'Active') {
       throw new Error('Only Active documents can be approved for Patient Portal visibility.');
     }
@@ -49270,6 +49274,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     assertOnlineForLiveWrite('archive patient document');
     const existing = patientDocumentsRaw.find((d) => d.id === params.documentId);
     if (!existing) throw new Error('Document record not found.');
+    if (!canStaffAccessPatientDocument(currentUser, existing)) {
+      throw new Error('Access denied: document belongs to another branch.');
+    }
     if (
       isPatientSession ||
       !currentUser ||
@@ -49344,6 +49351,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     assertOnlineForLiveWrite('restore archived document');
     const existing = patientDocumentsRaw.find((d) => d.id === params.documentId);
     if (!existing) throw new Error('Document record not found.');
+    if (!canStaffAccessPatientDocument(currentUser, existing)) {
+      throw new Error('Access denied: document belongs to another branch.');
+    }
     if (
       isPatientSession ||
       !currentUser ||
@@ -49420,12 +49430,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const existing = patientDocumentsRaw.find((d) => d.id === params.documentId);
     if (!existing) throw new Error('Document record not found.');
+    if (!canStaffAccessPatientDocument(currentUser, existing)) {
+      await logAccessDenied('Medical Documents', 'Blocked cross-branch document deletion', params.documentId);
+      throw new Error('Access denied: document belongs to another branch.');
+    }
     if (existing.status === 'Deleted') {
       throw new Error('Document is already marked as Deleted.');
     }
     const reason = (params.reason || '').trim();
     if (reason.length < 5) {
       throw new Error('Mandatory audit reason (at least 5 characters) is required to mark a document Deleted.');
+    }
+
+    const storageAdapter = getDocumentStorageAdapter();
+    if (
+      existing.storageProvider === 'demo_memory_only' ||
+      (existing.storageProvider === 'cloudflare_r2_presigned' && Boolean(getConfiguredR2PresignEndpoint()))
+    ) {
+      try {
+        await storageAdapter.deleteObject?.({
+          storageObjectKey: existing.storageObjectKey,
+          documentId: existing.id,
+          patientId: existing.patientId,
+        });
+      } catch (delErr: any) {
+        throw new Error(`Failed to delete private storage object: ${delErr?.message || 'Storage delete error'}`);
+      }
     }
 
     const actorUid = firebaseUser && !isDemoMode ? firebaseUser.uid : currentUser.id;
