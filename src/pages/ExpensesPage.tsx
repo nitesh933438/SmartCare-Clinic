@@ -568,7 +568,14 @@ export const ExpensesPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {paginatedExpenses.map((exp) => {
+                  {paginatedExpenses.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 px-4 text-center text-xs text-slate-400">
+                        No expenses match the active search or status filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedExpenses.map((exp) => {
                     const status: ExpenseStatus = exp.status || 'Approved';
                     const isDraft = status === 'Draft';
                     const isPending = status === 'Pending Approval';
@@ -694,7 +701,8 @@ export const ExpensesPage: React.FC = () => {
                         </td>
                       </tr>
                     );
-                  })}
+                    })
+                  )}
                 </tbody>
               </table>
             </div>

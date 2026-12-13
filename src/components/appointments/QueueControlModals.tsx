@@ -725,42 +725,44 @@ export const WaitingRoomDisplayModal: React.FC<WaitingRoomDisplayModalProps> = (
                 No tokens currently waiting in queue.
               </div>
             ) : (
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                    <th className="py-2.5 px-5 font-semibold">Queue Token</th>
-                    {activeMode === 'token_and_masked_name' && (
-                      <th className="py-2.5 px-5 font-semibold">Masked Label</th>
-                    )}
-                    <th className="py-2.5 px-5 font-semibold">Department</th>
-                    <th className="py-2.5 px-5 font-semibold">Room</th>
-                    <th className="py-2.5 px-5 font-semibold">Display Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {projection.waitingTokens.map((tok) => (
-                    <tr key={`wait-${tok.tokenNumber}`}>
-                      <td className="py-3 px-5 font-mono font-bold text-sm text-slate-900 dark:text-white tabular-nums">
-                        #{tok.tokenNumber}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th className="py-2.5 px-5 font-semibold">Queue Token</th>
                       {activeMode === 'token_and_masked_name' && (
-                        <td className="py-3 px-5 font-mono text-slate-600 dark:text-slate-300">
-                          {tok.maskedLabel || '—'}
-                        </td>
+                        <th className="py-2.5 px-5 font-semibold">Masked Label</th>
                       )}
-                      <td className="py-3 px-5 text-slate-700 dark:text-slate-300">
-                        {tok.department}
-                      </td>
-                      <td className="py-3 px-5 font-mono text-slate-600 dark:text-slate-400">
-                        {tok.roomNumber || 'Awaiting Room'}
-                      </td>
-                      <td className="py-3 px-5 font-semibold text-amber-700 dark:text-amber-400">
-                        {tok.displayStatus}
-                      </td>
+                      <th className="py-2.5 px-5 font-semibold">Department</th>
+                      <th className="py-2.5 px-5 font-semibold">Room</th>
+                      <th className="py-2.5 px-5 font-semibold">Display Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {projection.waitingTokens.map((tok) => (
+                      <tr key={`wait-${tok.tokenNumber}`}>
+                        <td className="py-3 px-5 font-mono font-bold text-sm text-slate-900 dark:text-white tabular-nums">
+                          #{tok.tokenNumber}
+                        </td>
+                        {activeMode === 'token_and_masked_name' && (
+                          <td className="py-3 px-5 font-mono text-slate-600 dark:text-slate-300">
+                            {tok.maskedLabel || '—'}
+                          </td>
+                        )}
+                        <td className="py-3 px-5 text-slate-700 dark:text-slate-300">
+                          {tok.department}
+                        </td>
+                        <td className="py-3 px-5 font-mono text-slate-600 dark:text-slate-400">
+                          {tok.roomNumber || 'Awaiting Room'}
+                        </td>
+                        <td className="py-3 px-5 font-semibold text-amber-700 dark:text-amber-400">
+                          {tok.displayStatus}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
 

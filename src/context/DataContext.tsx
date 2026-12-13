@@ -1630,6 +1630,17 @@ import {
   saveEmergencySealEventToFirestore,
   fetchEmergencyAuditsFromFirestore,
   saveEmergencyAuditToFirestore,
+  listTelemedicineConsentsFromFirestore,
+  saveTelemedicineConsentInFirestore,
+  listTelemedicineSessionsFromFirestore,
+  saveTelemedicineSessionInFirestore,
+  listCrmTemplatesFromFirestore,
+  saveCrmTemplateInFirestore,
+  listCrmCampaignsFromFirestore,
+  saveCrmCampaignInFirestore,
+  listCrmEngagementTasksFromFirestore,
+  saveCrmEngagementTaskInFirestore,
+  executeCrmCampaignAtomicInFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -3620,9 +3631,9 @@ interface DataContextType {
   // Phase 37: Telemedicine & Virtual Consultation Management
   telemedicineSessions: TelemedicineSessionRecord[];
   telemedicineConsents: TelemedicineConsentRecord[];
-  addTelemedicineConsent: (record: TelemedicineConsentRecord) => void;
-  addTelemedicineSession: (session: TelemedicineSessionRecord) => void;
-  updateTelemedicineSession: (session: TelemedicineSessionRecord) => void;
+  addTelemedicineConsent: (record: TelemedicineConsentRecord) => Promise<TelemedicineConsentRecord>;
+  addTelemedicineSession: (session: TelemedicineSessionRecord) => Promise<TelemedicineSessionRecord>;
+  updateTelemedicineSession: (session: TelemedicineSessionRecord) => Promise<TelemedicineSessionRecord>;
   saveImagingTest: (
     data: Omit<ImagingTestCatalogItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
   ) => Promise<ImagingTestCatalogItem>;
@@ -8563,17 +8574,52 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [telemedicineSessions, setTelemedicineSessions] = useState<TelemedicineSessionRecord[]>([]);
   const [telemedicineConsents, setTelemedicineConsents] = useState<TelemedicineConsentRecord[]>([]);
 
-  const addTelemedicineConsent = (record: TelemedicineConsentRecord) => {
-    setTelemedicineConsents((prev) => [record, ...prev]);
-  };
+  const addTelemedicineConsent = useCallback(
+    async (record: TelemedicineConsentRecord): Promise<TelemedicineConsentRecord> => {
+      assertOnlineForLiveWrite('record telemedicine consent');
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveTelemedicineConsentInFirestore(record);
+        if (!ok) throw new Error('Failed to save telemedicine consent to Firestore.');
+      }
+      setTelemedicineConsents((prev) =>
+        prev.some((c) => c.id === record.id)
+          ? prev.map((c) => (c.id === record.id ? record : c))
+          : [record, ...prev]
+      );
+      return record;
+    },
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode]
+  );
 
-  const addTelemedicineSession = (session: TelemedicineSessionRecord) => {
-    setTelemedicineSessions((prev) => [session, ...prev]);
-  };
+  const addTelemedicineSession = useCallback(
+    async (session: TelemedicineSessionRecord): Promise<TelemedicineSessionRecord> => {
+      assertOnlineForLiveWrite('create telemedicine session');
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveTelemedicineSessionInFirestore(session);
+        if (!ok) throw new Error('Failed to save telemedicine session to Firestore.');
+      }
+      setTelemedicineSessions((prev) =>
+        prev.some((s) => s.id === session.id)
+          ? prev.map((s) => (s.id === session.id ? session : s))
+          : [session, ...prev]
+      );
+      return session;
+    },
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode]
+  );
 
-  const updateTelemedicineSession = (session: TelemedicineSessionRecord) => {
-    setTelemedicineSessions((prev) => prev.map((s) => (s.id === session.id ? session : s)));
-  };
+  const updateTelemedicineSession = useCallback(
+    async (session: TelemedicineSessionRecord): Promise<TelemedicineSessionRecord> => {
+      assertOnlineForLiveWrite('update telemedicine session');
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveTelemedicineSessionInFirestore(session);
+        if (!ok) throw new Error('Failed to update telemedicine session in Firestore.');
+      }
+      setTelemedicineSessions((prev) => prev.map((s) => (s.id === session.id ? session : s)));
+      return session;
+    },
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode]
+  );
   const [specialists, setSpecialists] = useState<SpecialistDirectoryEntry[]>([]);
   const [referrals, setReferrals] = useState<ClinicalReferralRecord[]>([]);
 
@@ -12037,6 +12083,367 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [pendingAuthAuditEvents, consumeAuthAuditEvents]);
 
+  const hydrateExtendedClinicModulesFromFirestore = useCallback(
+    async (params: {
+      role?: StaffRole;
+      actorUid: string;
+      shouldApply?: () => boolean;
+    }) => {
+      const { role, actorUid, shouldApply } = params;
+      const canApply = () => (shouldApply ? shouldApply() : true);
+      const [
+        remoteSafetyObservations,
+        remoteTeleConsents,
+        remoteTeleSessions,
+        remoteCrmTemplates,
+        remoteCrmCampaigns,
+        remoteCrmTasks,
+        remoteGovPolicies,
+        remoteGovCommittees,
+        remoteCommitteeMeetings,
+        remoteComplianceReviews,
+        remotePolicyAcks,
+        remoteGovActions,
+        remoteStaffTrainings,
+        remoteTrainingAssignments,
+        remoteCompetencyRecords,
+        remoteInternalCerts,
+        remoteStaffCredentials,
+        remoteCredentialRenewals,
+        remoteWorkforceShifts,
+        remoteWorkforceRosters,
+        remoteWorkforceCoverageTargets,
+        remoteShiftSwaps,
+        remoteAppraisalCycles,
+        remoteStaffAppraisals,
+        remoteStaffDevelopmentGoals,
+        remoteStaffRecognitionSupport,
+        remoteWellnessPrograms,
+        remoteWellnessParticipations,
+        remoteOhRecords,
+        remoteOhConfidential,
+        remoteExposureIncidents,
+        remoteSafetyInspections,
+        remoteWorkloadPolicies,
+        remoteWellnessSupportRequests,
+        remoteEduResources,
+        remoteEduShares,
+        remoteEduBookmarks,
+        remoteEduFeedback,
+        remotePrevProgrammes,
+        remotePrevParticipations,
+        remotePrevReminders,
+        remoteFaPrograms,
+        remoteFaApplications,
+        remotePsRecords,
+        remoteFaAudits,
+        remoteInsProviders,
+        remoteInsProfiles,
+        remoteInsPreAuths,
+        remoteInsClaims,
+        remoteInsSettlements,
+        remoteInsAudits,
+        remoteTransportProviders,
+        remoteTransportRequests,
+        remoteMedicalTransfers,
+        remoteTransportAudits,
+        remoteSurveyTemplates,
+        remoteSurveyResponses,
+        remoteFeedbackFollowUps,
+        remoteLoyaltyPolicy,
+        remoteLoyaltyLedger,
+        remoteOutreachProgrammes,
+        remoteOutreachRegistrations,
+        remoteEngagementAudits,
+        remoteEquipmentCalibrations,
+        remoteEquipmentPreventivePlans,
+        remoteEquipmentVendorServices,
+        remoteEquipmentDocuments,
+        remoteEquipmentComplianceAudits,
+        remoteEmergencyCarts,
+        remoteEmergencyInspections,
+        remoteEmergencyReplenishments,
+        remoteEmergencySealEvents,
+        remoteEmergencyAudits,
+      ] = await Promise.all([
+        role !== 'Accountant'
+          ? listClinicalSafetyObservationsFromFirestore({ maxResults: 300 }).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listTelemedicineConsentsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        listTelemedicineSessionsFromFirestore(300).catch(() => []),
+        role !== 'Accountant'
+          ? listCrmTemplatesFromFirestore(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listCrmCampaignsFromFirestore(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listCrmEngagementTasksFromFirestore(400).catch(() => [])
+          : Promise.resolve([]),
+        fetchClinicalGovernancePoliciesFromFirestore(200).catch(() => []),
+        fetchGovernanceCommitteesFromFirestore(100).catch(() => []),
+        fetchCommitteeMeetingsFromFirestore(250).catch(() => []),
+        fetchInternalComplianceReviewsFromFirestore(250).catch(() => []),
+        fetchStaffPolicyAcknowledgementsFromFirestore(400).catch(() => []),
+        fetchGovernanceActionsFromFirestore(300).catch(() => []),
+        fetchStaffTrainingRecordsFromFirestore(250).catch(() => []),
+        fetchStaffTrainingAssignmentsFromFirestore(300).catch(() => []),
+        fetchStaffCompetencyRecordsFromFirestore(300).catch(() => []),
+        fetchInternalTrainingCertificatesFromFirestore(300).catch(() => []),
+        fetchStaffCredentialsFromFirestore(250).catch(() => []),
+        fetchStaffCredentialRenewalsFromFirestore(250).catch(() => []),
+        role !== 'Accountant'
+          ? fetchWorkforceShiftsFromFirestore(500, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchWorkforceRostersFromFirestore(200, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchWorkforceCoverageTargetsFromFirestore(200, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchShiftSwapRequestsFromFirestore(300, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchAppraisalCyclesFromFirestore(100, role).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchStaffAppraisalsFromFirestore(300, role, actorUid).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchStaffDevelopmentGoalsFromFirestore(300, role, actorUid).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? fetchStaffRecognitionSupportFromFirestore(300, role, actorUid).catch(() => [])
+          : Promise.resolve([]),
+        fetchStaffWellnessProgramsFromFirestore(150, role).catch(() => []),
+        fetchStaffWellnessParticipationsFromFirestore(300, role, actorUid).catch(() => []),
+        fetchOccupationalHealthRecordsFromFirestore(
+          250,
+          role,
+          actorUid,
+          Boolean(currentUser?.occupationalHealthAuthorized),
+          Boolean(currentUser?.safetyOfficerAuthorized)
+        ).catch(() => []),
+        fetchOccupationalHealthConfidentialFromFirestore(
+          250,
+          role,
+          actorUid,
+          Boolean(currentUser?.occupationalHealthAuthorized)
+        ).catch(() => []),
+        fetchWorkplaceExposureIncidentsFromFirestore(
+          300,
+          role,
+          actorUid,
+          Boolean(currentUser?.safetyOfficerAuthorized),
+          Boolean(currentUser?.occupationalHealthAuthorized)
+        ).catch(() => []),
+        fetchWorkplaceSafetyInspectionsFromFirestore(250, role).catch(() => []),
+        fetchWorkloadFatiguePoliciesFromFirestore(20, role).catch(() => []),
+        fetchStaffWellnessSupportRequestsFromFirestore(
+          250,
+          role,
+          actorUid,
+          Boolean(currentUser?.safetyOfficerAuthorized),
+          Boolean(currentUser?.occupationalHealthAuthorized)
+        ).catch(() => []),
+        fetchPatientEducationResourcesFromFirestore(250, role, actorUid).catch(() => []),
+        fetchPatientEducationSharesFromFirestore(300, role).catch(() => []),
+        fetchPatientEducationBookmarksFromFirestore(400, role).catch(() => []),
+        fetchPatientEducationFeedbackFromFirestore(300, role).catch(() => []),
+        fetchPreventiveCareProgrammesFromFirestore(150, role).catch(() => []),
+        fetchPreventiveCareParticipationsFromFirestore(300, role).catch(() => []),
+        fetchPreventiveCareRemindersFromFirestore(300, role).catch(() => []),
+        fetchFinancialAssistanceProgramsFromFirestore(150).catch(() => []),
+        fetchFinancialAssistanceApplicationsFromFirestore(300).catch(() => []),
+        fetchPaymentSupportRecordsFromFirestore(300).catch(() => []),
+        role === 'Admin' || role === 'Accountant'
+          ? fetchFinancialAssistanceAuditsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist'
+          ? fetchInsuranceProvidersFromFirestore(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist'
+          ? fetchPatientInsuranceProfilesFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist'
+          ? fetchInsurancePreAuthsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist'
+          ? fetchInsuranceClaimsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist' && role !== 'Doctor'
+          ? fetchInsuranceSettlementsFromFirestore(300).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Accountant'
+          ? fetchInsuranceAuditsFromFirestore(400).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist' || Boolean(currentUser?.transportStaffAuthorized)
+          ? listTransportProviders(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Pharmacist' || Boolean(currentUser?.transportStaffAuthorized)
+          ? listTransportRequests(300).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor' || role === 'Receptionist'
+          ? listMedicalTransfers(200).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor' || role === 'Accountant'
+          ? listTransportAudits(400).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listSurveyTemplates(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listSurveyResponses(400).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listFeedbackFollowUps(300).catch(() => [])
+          : Promise.resolve([]),
+        fetchLoyaltyProgramPolicy('default').catch(() => null),
+        role !== 'Accountant'
+          ? listLoyaltyLedgerEntries(500).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant' && (role !== 'Pharmacist' || Boolean(currentUser?.crmAuthorized))
+          ? listOutreachProgrammes(200).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant' && (role !== 'Pharmacist' || Boolean(currentUser?.crmAuthorized))
+          ? listOutreachRegistrations(500).catch(() => [])
+          : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor' || Boolean(currentUser?.crmAuthorized)
+          ? listEngagementAudits(500).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listEquipmentCalibrations(500).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant'
+          ? listEquipmentPreventivePlans(500).catch(() => [])
+          : Promise.resolve([]),
+        listEquipmentVendorServices(500).catch(() => []),
+        listEquipmentPrivateDocuments(500).catch(() => []),
+        role === 'Admin' ||
+        Boolean(currentUser?.equipmentManagerAuthorized) ||
+        Boolean(currentUser?.safetyOfficerAuthorized)
+          ? listEquipmentComplianceAudits(500).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant' ? fetchEmergencyCartsFromFirestore(200).catch(() => []) : Promise.resolve([]),
+        role !== 'Accountant' ? fetchEmergencyInspectionsFromFirestore(250).catch(() => []) : Promise.resolve([]),
+        role !== 'Accountant' ? fetchEmergencyReplenishmentsFromFirestore(250).catch(() => []) : Promise.resolve([]),
+        role !== 'Accountant' ? fetchEmergencySealEventsFromFirestore(250).catch(() => []) : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor' || Boolean(currentUser?.safetyOfficerAuthorized)
+          ? fetchEmergencyAuditsFromFirestore(250).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+
+      if (!canApply()) return;
+      setClinicalSafetyObservations(remoteSafetyObservations);
+      setTelemedicineConsents(remoteTeleConsents);
+      setTelemedicineSessions(remoteTeleSessions);
+      if (remoteCrmTemplates.length > 0) setCrmTemplatesRaw(remoteCrmTemplates);
+      if (remoteCrmCampaigns.length > 0) setCrmCampaignsRaw(remoteCrmCampaigns);
+      if (remoteCrmTasks.length > 0) setCrmTasksRaw(remoteCrmTasks);
+      if (remoteGovPolicies.length > 0) setClinicalGovernancePoliciesRaw(remoteGovPolicies);
+      if (remoteGovCommittees.length > 0) setGovernanceCommitteesRaw(remoteGovCommittees);
+      if (remoteCommitteeMeetings.length > 0) setCommitteeMeetingsRaw(remoteCommitteeMeetings);
+      if (remoteComplianceReviews.length > 0) setInternalComplianceReviewsRaw(remoteComplianceReviews);
+      if (remotePolicyAcks.length > 0) setStaffPolicyAcknowledgementsRaw(remotePolicyAcks);
+      if (remoteGovActions.length > 0) setGovernanceActionsRaw(remoteGovActions);
+      if (remoteStaffTrainings.length > 0) setStaffTrainingRecordsRaw(remoteStaffTrainings);
+      if (remoteTrainingAssignments.length > 0) setStaffTrainingAssignmentsRaw(remoteTrainingAssignments);
+      if (remoteCompetencyRecords.length > 0) setStaffCompetencyRecordsRaw(remoteCompetencyRecords);
+      if (remoteInternalCerts.length > 0) setInternalTrainingCertificatesRaw(remoteInternalCerts);
+      if (remoteStaffCredentials.length > 0) setStaffCredentialsRaw(remoteStaffCredentials);
+      if (remoteCredentialRenewals.length > 0) setStaffCredentialRenewalsRaw(remoteCredentialRenewals);
+      if (remoteWorkforceShifts.length > 0) setWorkforceShiftsRaw(remoteWorkforceShifts);
+      if (remoteWorkforceRosters.length > 0) setWorkforceRostersRaw(remoteWorkforceRosters);
+      if (remoteWorkforceCoverageTargets.length > 0) setWorkforceCoverageTargetsRaw(remoteWorkforceCoverageTargets);
+      if (remoteShiftSwaps.length > 0) setShiftSwapRequestsRaw(remoteShiftSwaps);
+      if (remoteAppraisalCycles.length > 0) setAppraisalCyclesRaw(remoteAppraisalCycles);
+      if (remoteStaffAppraisals.length > 0) setStaffAppraisalsRaw(remoteStaffAppraisals);
+      if (remoteStaffDevelopmentGoals.length > 0) setStaffDevelopmentGoalsRaw(remoteStaffDevelopmentGoals);
+      if (remoteStaffRecognitionSupport.length > 0) setStaffRecognitionSupportRaw(remoteStaffRecognitionSupport);
+      if (remoteWellnessPrograms.length > 0) setWellnessProgramsRaw(remoteWellnessPrograms);
+      if (remoteWellnessParticipations.length > 0) setWellnessParticipationsRaw(remoteWellnessParticipations);
+      if (remoteOhRecords.length > 0) setOccupationalHealthRecordsRaw(remoteOhRecords);
+      if (remoteOhConfidential.length > 0) setOccupationalHealthConfidentialRaw(remoteOhConfidential);
+      if (remoteExposureIncidents.length > 0) setWorkplaceExposureIncidentsRaw(remoteExposureIncidents);
+      if (remoteSafetyInspections.length > 0) setWorkplaceSafetyInspectionsRaw(remoteSafetyInspections);
+      if (remoteWorkloadPolicies.length > 0) setWorkloadFatiguePolicy(remoteWorkloadPolicies[0]);
+      if (remoteWellnessSupportRequests.length > 0) setStaffWellnessSupportRequestsRaw(remoteWellnessSupportRequests);
+      if (remoteEduResources.length > 0) setPatientEducationResourcesRaw(remoteEduResources);
+      if (remoteEduShares.length > 0) setPatientEducationSharesRaw(remoteEduShares);
+      if (remoteEduBookmarks.length > 0) setPatientEducationBookmarksRaw(remoteEduBookmarks);
+      if (remoteEduFeedback.length > 0) setPatientEducationFeedbackRaw(remoteEduFeedback);
+      if (remotePrevProgrammes.length > 0) setPreventiveCareProgrammesRaw(remotePrevProgrammes);
+      if (remotePrevParticipations.length > 0) setPreventiveCareParticipationsRaw(remotePrevParticipations);
+      if (remotePrevReminders.length > 0) setPreventiveCareRemindersRaw(remotePrevReminders);
+      if (remoteFaPrograms.length > 0) setFinancialAssistanceProgramsRaw(remoteFaPrograms);
+      if (remoteFaApplications.length > 0) setFinancialAssistanceApplicationsRaw(remoteFaApplications);
+      if (remotePsRecords.length > 0) setPaymentSupportRecordsRaw(remotePsRecords);
+      if (remoteFaAudits.length > 0) {
+        setFinancialAssistanceAuditsRaw(
+          [...remoteFaAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
+      if (remoteInsProviders.length > 0) setInsuranceProvidersRaw(remoteInsProviders);
+      if (remoteInsProfiles.length > 0) setPatientInsuranceProfilesRaw(remoteInsProfiles);
+      if (remoteInsPreAuths.length > 0) setInsurancePreAuthsRaw(remoteInsPreAuths);
+      if (remoteInsClaims.length > 0) setInsuranceClaimsRaw(remoteInsClaims);
+      if (remoteInsSettlements.length > 0) setInsuranceSettlementsRaw(remoteInsSettlements);
+      if (remoteInsAudits.length > 0) {
+        setInsuranceAuditsRaw(
+          [...remoteInsAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
+      if (remoteTransportProviders.length > 0) setTransportProvidersRaw(remoteTransportProviders);
+      if (remoteTransportRequests.length > 0) setTransportRequestsRaw(remoteTransportRequests);
+      if (remoteMedicalTransfers.length > 0) setMedicalTransfersRaw(remoteMedicalTransfers);
+      if (remoteTransportAudits.length > 0) {
+        setTransportAuditsRaw(
+          [...remoteTransportAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
+      if (remoteSurveyTemplates.length > 0) setSurveyTemplatesRaw(remoteSurveyTemplates);
+      if (remoteSurveyResponses.length > 0) setSurveyResponsesRaw(remoteSurveyResponses);
+      if (remoteFeedbackFollowUps.length > 0) setFeedbackFollowUpsRaw(remoteFeedbackFollowUps);
+      if (remoteLoyaltyPolicy) {
+        setLoyaltyConfigState(normalizeGovernedLoyaltyConfig(remoteLoyaltyPolicy));
+      }
+      if (remoteLoyaltyLedger.length > 0) setLoyaltyLedgerRaw(remoteLoyaltyLedger);
+      if (remoteOutreachProgrammes.length > 0) setOutreachProgrammesRaw(remoteOutreachProgrammes);
+      if (remoteOutreachRegistrations.length > 0) setOutreachRegistrationsRaw(remoteOutreachRegistrations);
+      if (remoteEngagementAudits.length > 0) {
+        setEngagementAuditsRaw(
+          [...remoteEngagementAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        );
+      }
+      if (remoteEquipmentCalibrations.length > 0) setEquipmentCalibrationsRaw(remoteEquipmentCalibrations);
+      if (remoteEquipmentPreventivePlans.length > 0) setEquipmentPreventivePlansRaw(remoteEquipmentPreventivePlans);
+      if (remoteEquipmentVendorServices.length > 0) setEquipmentVendorServicesRaw(remoteEquipmentVendorServices);
+      if (remoteEquipmentDocuments.length > 0) setEquipmentDocumentsRaw(remoteEquipmentDocuments);
+      if (remoteEquipmentComplianceAudits.length > 0) {
+        setEquipmentComplianceAuditsRaw(
+          [...remoteEquipmentComplianceAudits].sort((a, b) =>
+            b.timestamp.localeCompare(a.timestamp)
+          )
+        );
+      }
+      if (remoteEmergencyCarts.length > 0) setEmergencyCarts(remoteEmergencyCarts);
+      if (remoteEmergencyInspections.length > 0) setEmergencyCartInspections(remoteEmergencyInspections);
+      if (remoteEmergencyReplenishments.length > 0) setEmergencyReplenishments(remoteEmergencyReplenishments);
+      if (remoteEmergencySealEvents.length > 0) setEmergencySealEvents(remoteEmergencySealEvents);
+      if (remoteEmergencyAudits.length > 0) setEmergencyAudits(remoteEmergencyAudits);
+    },
+    [
+      currentUser?.occupationalHealthAuthorized,
+      currentUser?.safetyOfficerAuthorized,
+      currentUser?.transportStaffAuthorized,
+      currentUser?.crmAuthorized,
+      currentUser?.equipmentManagerAuthorized,
+    ]
+  );
+
   // Startup connection & strict Demo vs Live Firebase isolation
   useEffect(() => {
     let isMounted = true;
@@ -12910,6 +13317,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setImagingOrders([]);
       setImagingAppointments([]);
       setImagingReports([]);
+      setTelemedicineSessions([]);
+      setTelemedicineConsents([]);
       setPatientScopedImagingAppointments([]);
       setPatientScopedImagingReports([]);
       setVaccineCatalogue([]);
@@ -13751,6 +14160,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setClinicalQualityPlansRaw(remoteCqiPlans);
         }
 
+        await hydrateExtendedClinicModulesFromFirestore({
+          role,
+          actorUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system',
+          shouldApply: () => isMounted,
+        });
+
         const remoteStaff = await listStaffMembersFromFirestore(100);
         if (isMounted) {
           setStaff(remoteStaff);
@@ -14310,7 +14725,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteMonitoringPlans,
         remoteChronicReviews,
         remoteSelfMeasurements,
-        remoteSafetyObservations,
         remoteQaTemplates,
         remoteQaCases,
         remoteAutomationRules,
@@ -14338,61 +14752,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteCqiDefs,
         remoteCqiAudits,
         remoteCqiPlans,
-        remoteWorkforceShifts,
-        remoteWorkforceRosters,
-        remoteWorkforceCoverageTargets,
-        remoteShiftSwaps,
-        remoteAppraisalCycles,
-        remoteStaffAppraisals,
-        remoteStaffDevelopmentGoals,
-        remoteStaffRecognitionSupport,
-        remoteWellnessPrograms,
-        remoteWellnessParticipations,
-        remoteOhRecords,
-        remoteOhConfidential,
-        remoteExposureIncidents,
-        remoteSafetyInspections,
-        remoteWorkloadPolicies,
-        remoteWellnessSupportRequests,
-        remoteEduResources,
-        remoteEduShares,
-        remoteEduBookmarks,
-        remoteEduFeedback,
-        remotePrevProgrammes,
-        remotePrevParticipations,
-        remotePrevReminders,
-        remoteFaPrograms,
-        remoteFaApplications,
-        remotePsRecords,
-        remoteFaAudits,
-        remoteInsProviders,
-        remoteInsProfiles,
-        remoteInsPreAuths,
-        remoteInsClaims,
-        remoteInsSettlements,
-        remoteInsAudits,
-        remoteTransportProviders,
-        remoteTransportRequests,
-        remoteMedicalTransfers,
-        remoteTransportAudits,
-        remoteSurveyTemplates,
-        remoteSurveyResponses,
-        remoteFeedbackFollowUps,
-        remoteLoyaltyPolicy,
-        remoteLoyaltyLedger,
-        remoteOutreachProgrammes,
-        remoteOutreachRegistrations,
-        remoteEngagementAudits,
-        remoteEquipmentCalibrations,
-        remoteEquipmentPreventivePlans,
-        remoteEquipmentVendorServices,
-        remoteEquipmentDocuments,
-        remoteEquipmentComplianceAudits,
-        remoteEmergencyCarts,
-        remoteEmergencyInspections,
-        remoteEmergencyReplenishments,
-        remoteEmergencySealEvents,
-        remoteEmergencyAudits,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -14446,9 +14805,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : Promise.resolve([]),
         role !== 'Accountant'
           ? listSelfMeasurementsFromFirestore({ maxResults: 300 }).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? listClinicalSafetyObservationsFromFirestore({ maxResults: 300 }).catch(() => [])
           : Promise.resolve([]),
         role !== 'Accountant'
           ? listQaChecklistTemplatesFromFirestore(50).catch(() => [])
@@ -14518,144 +14874,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : Promise.resolve([]),
         role !== 'Accountant'
           ? fetchClinicalQualityPlansFromFirestore(300, role).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? fetchWorkforceShiftsFromFirestore(500, role).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? fetchWorkforceRostersFromFirestore(200, role).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? fetchWorkforceCoverageTargetsFromFirestore(200, role).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? fetchShiftSwapRequestsFromFirestore(300, role).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? fetchAppraisalCyclesFromFirestore(100, role).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? fetchStaffAppraisalsFromFirestore(300, role, firebaseUser.uid).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? fetchStaffDevelopmentGoalsFromFirestore(300, role, firebaseUser.uid).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? fetchStaffRecognitionSupportFromFirestore(300, role, firebaseUser.uid).catch(() => [])
-          : Promise.resolve([]),
-        fetchStaffWellnessProgramsFromFirestore(150, role).catch(() => []),
-        fetchStaffWellnessParticipationsFromFirestore(300, role, firebaseUser.uid).catch(() => []),
-        fetchOccupationalHealthRecordsFromFirestore(
-          250,
-          role,
-          firebaseUser.uid,
-          Boolean(currentUser?.occupationalHealthAuthorized),
-          Boolean(currentUser?.safetyOfficerAuthorized)
-        ).catch(() => []),
-        fetchOccupationalHealthConfidentialFromFirestore(
-          250,
-          role,
-          firebaseUser.uid,
-          Boolean(currentUser?.occupationalHealthAuthorized)
-        ).catch(() => []),
-        fetchWorkplaceExposureIncidentsFromFirestore(
-          300,
-          role,
-          firebaseUser.uid,
-          Boolean(currentUser?.safetyOfficerAuthorized),
-          Boolean(currentUser?.occupationalHealthAuthorized)
-        ).catch(() => []),
-        fetchWorkplaceSafetyInspectionsFromFirestore(250, role).catch(() => []),
-        fetchWorkloadFatiguePoliciesFromFirestore(20, role).catch(() => []),
-        fetchStaffWellnessSupportRequestsFromFirestore(
-          250,
-          role,
-          firebaseUser.uid,
-          Boolean(currentUser?.safetyOfficerAuthorized),
-          Boolean(currentUser?.occupationalHealthAuthorized)
-        ).catch(() => []),
-        fetchPatientEducationResourcesFromFirestore(250, role, firebaseUser.uid).catch(() => []),
-        fetchPatientEducationSharesFromFirestore(300, role).catch(() => []),
-        fetchPatientEducationBookmarksFromFirestore(400, role).catch(() => []),
-        fetchPatientEducationFeedbackFromFirestore(300, role).catch(() => []),
-        fetchPreventiveCareProgrammesFromFirestore(150, role).catch(() => []),
-        fetchPreventiveCareParticipationsFromFirestore(300, role).catch(() => []),
-        fetchPreventiveCareRemindersFromFirestore(300, role).catch(() => []),
-        fetchFinancialAssistanceProgramsFromFirestore(150).catch(() => []),
-        fetchFinancialAssistanceApplicationsFromFirestore(300).catch(() => []),
-        fetchPaymentSupportRecordsFromFirestore(300).catch(() => []),
-        role === 'Admin' || role === 'Accountant'
-          ? fetchFinancialAssistanceAuditsFromFirestore(300).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Pharmacist'
-          ? fetchInsuranceProvidersFromFirestore(200).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Pharmacist'
-          ? fetchPatientInsuranceProfilesFromFirestore(300).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Pharmacist'
-          ? fetchInsurancePreAuthsFromFirestore(300).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Pharmacist'
-          ? fetchInsuranceClaimsFromFirestore(300).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Pharmacist' && role !== 'Doctor'
-          ? fetchInsuranceSettlementsFromFirestore(300).catch(() => [])
-          : Promise.resolve([]),
-        role === 'Admin' || role === 'Accountant'
-          ? fetchInsuranceAuditsFromFirestore(400).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Pharmacist' || Boolean(currentUser?.transportStaffAuthorized)
-          ? listTransportProviders(200).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Pharmacist' || Boolean(currentUser?.transportStaffAuthorized)
-          ? listTransportRequests(300).catch(() => [])
-          : Promise.resolve([]),
-        role === 'Admin' || role === 'Doctor' || role === 'Receptionist'
-          ? listMedicalTransfers(200).catch(() => [])
-          : Promise.resolve([]),
-        role === 'Admin' || role === 'Doctor' || role === 'Accountant'
-          ? listTransportAudits(400).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? listSurveyTemplates(200).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? listSurveyResponses(400).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? listFeedbackFollowUps(300).catch(() => [])
-          : Promise.resolve([]),
-        fetchLoyaltyProgramPolicy('default').catch(() => null),
-        role !== 'Accountant'
-          ? listLoyaltyLedgerEntries(500).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant' && (role !== 'Pharmacist' || Boolean(currentUser?.crmAuthorized))
-          ? listOutreachProgrammes(200).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant' && (role !== 'Pharmacist' || Boolean(currentUser?.crmAuthorized))
-          ? listOutreachRegistrations(500).catch(() => [])
-          : Promise.resolve([]),
-        role === 'Admin' || role === 'Doctor' || Boolean(currentUser?.crmAuthorized)
-          ? listEngagementAudits(500).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? listEquipmentCalibrations(500).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant'
-          ? listEquipmentPreventivePlans(500).catch(() => [])
-          : Promise.resolve([]),
-        listEquipmentVendorServices(500).catch(() => []),
-        listEquipmentPrivateDocuments(500).catch(() => []),
-        role === 'Admin' || Boolean(currentUser?.equipmentManagerAuthorized) || Boolean(currentUser?.safetyOfficerAuthorized)
-          ? listEquipmentComplianceAudits(500).catch(() => [])
-          : Promise.resolve([]),
-        role !== 'Accountant' ? fetchEmergencyCartsFromFirestore(200).catch(() => []) : Promise.resolve([]),
-        role !== 'Accountant' ? fetchEmergencyInspectionsFromFirestore(250).catch(() => []) : Promise.resolve([]),
-        role !== 'Accountant' ? fetchEmergencyReplenishmentsFromFirestore(250).catch(() => []) : Promise.resolve([]),
-        role !== 'Accountant' ? fetchEmergencySealEventsFromFirestore(250).catch(() => []) : Promise.resolve([]),
-        role === 'Admin' || role === 'Doctor' || Boolean(currentUser?.safetyOfficerAuthorized)
-          ? fetchEmergencyAuditsFromFirestore(250).catch(() => [])
           : Promise.resolve([]),
       ]);
       const refreshLabActor: LabActorContext = {
@@ -14784,7 +15002,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setMonitoringPlans(remoteMonitoringPlans);
       setChronicReviews(remoteChronicReviews);
       setPatientSelfMeasurements(remoteSelfMeasurements);
-      setClinicalSafetyObservations(remoteSafetyObservations);
       if (remoteQaTemplates.length > 0) {
         setQaChecklistTemplates(remoteQaTemplates);
       }
@@ -14820,111 +15037,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       setClinicalQualityAuditsRaw(remoteCqiAudits);
       setClinicalQualityPlansRaw(remoteCqiPlans);
-      if (remoteWorkforceShifts.length > 0) setWorkforceShiftsRaw(remoteWorkforceShifts);
-      if (remoteWorkforceRosters.length > 0) setWorkforceRostersRaw(remoteWorkforceRosters);
-      if (remoteWorkforceCoverageTargets.length > 0) setWorkforceCoverageTargetsRaw(remoteWorkforceCoverageTargets);
-      if (remoteShiftSwaps.length > 0) setShiftSwapRequestsRaw(remoteShiftSwaps);
-      if (remoteAppraisalCycles.length > 0) setAppraisalCyclesRaw(remoteAppraisalCycles);
-      if (remoteStaffAppraisals.length > 0) setStaffAppraisalsRaw(remoteStaffAppraisals);
-      if (remoteStaffDevelopmentGoals.length > 0) setStaffDevelopmentGoalsRaw(remoteStaffDevelopmentGoals);
-      if (remoteStaffRecognitionSupport.length > 0) setStaffRecognitionSupportRaw(remoteStaffRecognitionSupport);
-      if (remoteWellnessPrograms.length > 0) setWellnessProgramsRaw(remoteWellnessPrograms);
-      if (remoteWellnessParticipations.length > 0) setWellnessParticipationsRaw(remoteWellnessParticipations);
-      if (remoteOhRecords.length > 0) setOccupationalHealthRecordsRaw(remoteOhRecords);
-      if (remoteOhConfidential.length > 0) setOccupationalHealthConfidentialRaw(remoteOhConfidential);
-      if (remoteExposureIncidents.length > 0) setWorkplaceExposureIncidentsRaw(remoteExposureIncidents);
-      if (remoteSafetyInspections.length > 0) setWorkplaceSafetyInspectionsRaw(remoteSafetyInspections);
-      if (remoteWorkloadPolicies.length > 0) setWorkloadFatiguePolicy(remoteWorkloadPolicies[0]);
-      if (remoteWellnessSupportRequests.length > 0) setStaffWellnessSupportRequestsRaw(remoteWellnessSupportRequests);
-      if (remoteEduResources.length > 0) setPatientEducationResourcesRaw(remoteEduResources);
-      if (remoteEduShares.length > 0) setPatientEducationSharesRaw(remoteEduShares);
-      if (remoteEduBookmarks.length > 0) setPatientEducationBookmarksRaw(remoteEduBookmarks);
-      if (remoteEduFeedback.length > 0) setPatientEducationFeedbackRaw(remoteEduFeedback);
-      if (remotePrevProgrammes.length > 0) setPreventiveCareProgrammesRaw(remotePrevProgrammes);
-      if (remotePrevParticipations.length > 0) setPreventiveCareParticipationsRaw(remotePrevParticipations);
-      if (remotePrevReminders.length > 0) setPreventiveCareRemindersRaw(remotePrevReminders);
-      if (remoteFaPrograms.length > 0) setFinancialAssistanceProgramsRaw(remoteFaPrograms);
-      if (remoteFaApplications.length > 0) setFinancialAssistanceApplicationsRaw(remoteFaApplications);
-      if (remotePsRecords.length > 0) setPaymentSupportRecordsRaw(remotePsRecords);
-      if (remoteFaAudits.length > 0) {
-        setFinancialAssistanceAuditsRaw(
-          [...remoteFaAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-        );
-      }
-      if (remoteInsProviders.length > 0) setInsuranceProvidersRaw(remoteInsProviders);
-      if (remoteInsProfiles.length > 0) setPatientInsuranceProfilesRaw(remoteInsProfiles);
-      if (remoteInsPreAuths.length > 0) setInsurancePreAuthsRaw(remoteInsPreAuths);
-      if (remoteInsClaims.length > 0) setInsuranceClaimsRaw(remoteInsClaims);
-      if (remoteInsSettlements.length > 0) setInsuranceSettlementsRaw(remoteInsSettlements);
-      if (remoteInsAudits.length > 0) {
-        setInsuranceAuditsRaw(
-          [...remoteInsAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-        );
-      }
-      if (remoteTransportProviders.length > 0) {
-        setTransportProvidersRaw(remoteTransportProviders);
-      }
-      if (remoteTransportRequests.length > 0) {
-        setTransportRequestsRaw(remoteTransportRequests);
-      }
-      if (remoteMedicalTransfers.length > 0) {
-        setMedicalTransfersRaw(remoteMedicalTransfers);
-      }
-      if (remoteTransportAudits.length > 0) {
-        setTransportAuditsRaw(
-          [...remoteTransportAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-        );
-      }
-      if (remoteSurveyTemplates.length > 0) {
-        setSurveyTemplatesRaw(remoteSurveyTemplates);
-      }
-      if (remoteSurveyResponses.length > 0) {
-        setSurveyResponsesRaw(remoteSurveyResponses);
-      }
-      if (remoteFeedbackFollowUps.length > 0) {
-        setFeedbackFollowUpsRaw(remoteFeedbackFollowUps);
-      }
-      if (remoteLoyaltyPolicy) {
-        setLoyaltyConfigState(normalizeGovernedLoyaltyConfig(remoteLoyaltyPolicy));
-      }
-      if (remoteLoyaltyLedger.length > 0) {
-        setLoyaltyLedgerRaw(remoteLoyaltyLedger);
-      }
-      if (remoteOutreachProgrammes.length > 0) {
-        setOutreachProgrammesRaw(remoteOutreachProgrammes);
-      }
-      if (remoteOutreachRegistrations.length > 0) {
-        setOutreachRegistrationsRaw(remoteOutreachRegistrations);
-      }
-      if (remoteEngagementAudits.length > 0) {
-        setEngagementAuditsRaw(
-          [...remoteEngagementAudits].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-        );
-      }
-      if (remoteEquipmentCalibrations.length > 0) {
-        setEquipmentCalibrationsRaw(remoteEquipmentCalibrations);
-      }
-      if (remoteEquipmentPreventivePlans.length > 0) {
-        setEquipmentPreventivePlansRaw(remoteEquipmentPreventivePlans);
-      }
-      if (remoteEquipmentVendorServices.length > 0) {
-        setEquipmentVendorServicesRaw(remoteEquipmentVendorServices);
-      }
-      if (remoteEquipmentDocuments.length > 0) {
-        setEquipmentDocumentsRaw(remoteEquipmentDocuments);
-      }
-      if (remoteEquipmentComplianceAudits.length > 0) {
-        setEquipmentComplianceAuditsRaw(
-          [...remoteEquipmentComplianceAudits].sort((a, b) =>
-            b.timestamp.localeCompare(a.timestamp)
-          )
-        );
-      }
-      if (remoteEmergencyCarts.length > 0) setEmergencyCarts(remoteEmergencyCarts);
-      if (remoteEmergencyInspections.length > 0) setEmergencyCartInspections(remoteEmergencyInspections);
-      if (remoteEmergencyReplenishments.length > 0) setEmergencyReplenishments(remoteEmergencyReplenishments);
-      if (remoteEmergencySealEvents.length > 0) setEmergencySealEvents(remoteEmergencySealEvents);
-      if (remoteEmergencyAudits.length > 0) setEmergencyAudits(remoteEmergencyAudits);
+      await hydrateExtendedClinicModulesFromFirestore({
+        role,
+        actorUid: firebaseUser.uid,
+      });
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -36086,6 +36202,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       bodyTemplate: string;
       changeNotes: string;
     }): Promise<CrmMessageTemplate> => {
+      assertOnlineForLiveWrite('save CRM message template');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Admin',
@@ -36107,6 +36224,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actor: actor as any,
       });
 
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveCrmTemplateInFirestore(updated);
+        if (!ok) throw new Error('Failed to persist CRM message template to Firestore.');
+      }
+
       setCrmTemplatesRaw((prev) =>
         existing ? prev.map((t) => (t.id === updated.id ? updated : t)) : [updated, ...prev]
       );
@@ -36119,7 +36241,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return updated;
     },
-    [staffCrmActor, currentUser, crmTemplatesRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, crmTemplatesRaw, logAction]
   );
 
   const createCrmCampaignDraft = useCallback(
@@ -36131,6 +36253,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       channel: CrmCampaignChannel;
       branchScope: string;
     }): Promise<CrmCampaignRecord> => {
+      assertOnlineForLiveWrite('create CRM campaign draft');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Admin',
@@ -36154,6 +36277,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actor: actor as any,
       });
 
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveCrmCampaignInFirestore(draft);
+        if (!ok) throw new Error('Failed to save CRM campaign draft to Firestore.');
+      }
+
       setCrmCampaignsRaw((prev) => [draft, ...prev]);
       await logAction(
         'CRM_CAMPAIGN_DRAFTED',
@@ -36164,11 +36292,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return draft;
     },
-    [staffCrmActor, currentUser, crmSegmentsRaw, crmTemplatesRaw, getPatientCrmOverviews, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, crmSegmentsRaw, crmTemplatesRaw, getPatientCrmOverviews, logAction]
   );
 
   const submitCrmCampaignForReview = useCallback(
     async (campaignId: string): Promise<CrmCampaignRecord> => {
+      assertOnlineForLiveWrite('submit CRM campaign for approval');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Admin',
@@ -36183,6 +36312,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actor: actor as any,
       });
 
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveCrmCampaignInFirestore(submitted);
+        if (!ok) throw new Error('Failed to update campaign status in Firestore.');
+      }
+
       setCrmCampaignsRaw((prev) => prev.map((c) => (c.id === submitted.id ? submitted : c)));
       await logAction(
         'CRM_CAMPAIGN_SUBMITTED',
@@ -36193,11 +36327,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return submitted;
     },
-    [staffCrmActor, currentUser, crmCampaignsRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, crmCampaignsRaw, logAction]
   );
 
   const approveCrmCampaignAction = useCallback(
     async (params: { campaignId: string; approvalNotes: string }): Promise<CrmCampaignRecord> => {
+      assertOnlineForLiveWrite('approve CRM campaign');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Admin',
@@ -36213,6 +36348,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actor: actor as any,
       });
 
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveCrmCampaignInFirestore(approved);
+        if (!ok) throw new Error('Failed to save campaign approval to Firestore.');
+      }
+
       setCrmCampaignsRaw((prev) => prev.map((c) => (c.id === approved.id ? approved : c)));
       await logAction(
         'CRM_CAMPAIGN_APPROVED',
@@ -36223,11 +36363,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return approved;
     },
-    [staffCrmActor, currentUser, crmCampaignsRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, crmCampaignsRaw, logAction]
   );
 
   const cancelCrmCampaignAction = useCallback(
     async (params: { campaignId: string; reason: string }): Promise<CrmCampaignRecord> => {
+      assertOnlineForLiveWrite('cancel CRM campaign');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Admin',
@@ -36243,6 +36384,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actor: actor as any,
       });
 
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveCrmCampaignInFirestore(cancelled);
+        if (!ok) throw new Error('Failed to persist campaign cancellation to Firestore.');
+      }
+
       setCrmCampaignsRaw((prev) => prev.map((c) => (c.id === cancelled.id ? cancelled : c)));
       await logAction(
         'CRM_CAMPAIGN_CANCELLED',
@@ -36253,11 +36399,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return cancelled;
     },
-    [staffCrmActor, currentUser, crmCampaignsRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, crmCampaignsRaw, logAction]
   );
 
   const executeCrmCampaignAction = useCallback(
     async (campaignId: string): Promise<{ campaign: CrmCampaignRecord; createdTasksCount: number }> => {
+      assertOnlineForLiveWrite('execute CRM campaign');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Admin',
@@ -36274,6 +36421,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         existingTasks: crmTasksRaw,
         actor: actor as any,
       });
+
+      if (firebaseUser && !isDemoMode) {
+        const ok = await executeCrmCampaignAtomicInFirestore({
+          completedCampaign: res.completedCampaign,
+          generatedTasks: res.generatedTasks,
+        });
+        if (!ok) throw new Error('Failed to persist CRM campaign execution to Firestore.');
+      }
 
       setCrmCampaignsRaw((prev) => prev.map((c) => (c.id === res.completedCampaign.id ? res.completedCampaign : c)));
       if (res.generatedTasks.length > 0) {
@@ -36293,7 +36448,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createdTasksCount: res.generatedTasks.length,
       };
     },
-    [staffCrmActor, currentUser, crmCampaignsRaw, getPatientCrmOverviews, crmTasksRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, crmCampaignsRaw, getPatientCrmOverviews, crmTasksRaw, logAction]
   );
 
   const createCrmEngagementTaskAction = useCallback(
@@ -36311,6 +36466,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       linkedFeedbackId?: string;
       idempotencyKey?: string;
     }): Promise<CrmEngagementTask> => {
+      assertOnlineForLiveWrite('create CRM engagement task');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Staff',
@@ -36339,7 +36495,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actor: actor as any,
       });
 
-      setCrmTasksRaw((prev) => [task, ...prev]);
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveCrmEngagementTaskInFirestore(task);
+        if (!ok) throw new Error('Failed to save CRM engagement task to Firestore.');
+      }
+
+      setCrmTasksRaw((prev) =>
+        prev.some((t) => t.id === task.id) ? prev : [task, ...prev]
+      );
       await logAction(
         'CRM_TASK_CREATED',
         'crm',
@@ -36349,7 +36512,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return task;
     },
-    [staffCrmActor, currentUser, patients, crmTasksRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, patients, crmTasksRaw, logAction]
   );
 
   const recordCrmContactAttemptAction = useCallback(
@@ -36359,6 +36522,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       outcome: CrmFollowUpOutcome;
       notes: string;
     }): Promise<CrmEngagementTask> => {
+      assertOnlineForLiveWrite('record CRM contact attempt');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Staff',
@@ -36376,6 +36540,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         actor: actor as any,
       });
 
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveCrmEngagementTaskInFirestore(updated);
+        if (!ok) throw new Error('Failed to persist CRM contact attempt to Firestore.');
+      }
+
       setCrmTasksRaw((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       await logAction(
         'CRM_CONTACT_RECORDED',
@@ -36386,21 +36555,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return updated;
     },
-    [staffCrmActor, currentUser, crmTasksRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, crmTasksRaw, logAction]
   );
 
   const updateLoyaltyConfigAction = useCallback(
     async (newConfig: LoyaltyProgramConfig): Promise<LoyaltyProgramConfig> => {
+      assertOnlineForLiveWrite('update loyalty programme configuration');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Admin',
         role: currentUser?.role || 'Admin',
         status: 'active',
       };
-      const updated = updateLoyaltyConfig({
-        config: newConfig,
-        actor: actor as any,
-      });
+      const updated = normalizeGovernedLoyaltyConfig(
+        updateLoyaltyConfig({
+          config: newConfig,
+          actor: actor as any,
+        })
+      );
+
+      if (firebaseUser && !isDemoMode) {
+        const ok = await saveLoyaltyProgramPolicy(updated, 'default');
+        if (!ok) throw new Error('Failed to persist loyalty programme configuration to Firestore.');
+      }
 
       setLoyaltyConfigState(updated);
       await logAction(
@@ -36411,11 +36588,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return updated;
     },
-    [staffCrmActor, currentUser, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, logAction]
   );
 
   const awardLoyaltyPointsForVisit = useCallback(
     async (params: { patientId: string; visitId: string; branchId: string }): Promise<LoyaltyLedgerEntry> => {
+      assertOnlineForLiveWrite('award loyalty points');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Staff',
@@ -36424,8 +36602,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
       if (!pat) throw new Error('Patient not found.');
+      const linkedAcct = patientAccounts.find((a) => a.linkedPatientDocId === pat.id);
 
-      const entry = awardVisitLoyaltyPoints({
+      const rawEntry = awardVisitLoyaltyPoints({
         patientId: pat.id,
         patientName: pat.name,
         branchId: params.branchId,
@@ -36434,8 +36613,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         existingEntries: loyaltyLedgerRaw,
         actor: actor as any,
       });
+      const entry: LoyaltyLedgerEntry = linkedAcct?.uid
+        ? { ...rawEntry, patientUid: linkedAcct.uid }
+        : rawEntry;
 
-      setLoyaltyLedgerRaw((prev) => [entry, ...prev]);
+      if (firebaseUser && !isDemoMode) {
+        const ok = await appendLoyaltyLedgerTransactionInFirestore({ entry });
+        if (!ok) throw new Error('Failed to record loyalty points in Firestore.');
+      }
+
+      setLoyaltyLedgerRaw((prev) =>
+        prev.some((e) => e.id === entry.id) ? prev : [entry, ...prev]
+      );
       await logAction(
         'LOYALTY_POINTS_AWARDED',
         'crm',
@@ -36445,7 +36634,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return entry;
     },
-    [staffCrmActor, currentUser, patients, loyaltyConfigState, loyaltyLedgerRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, patients, patientAccounts, loyaltyConfigState, loyaltyLedgerRaw, logAction]
   );
 
   const redeemLoyaltyPointsAction = useCallback(
@@ -36455,6 +36644,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pointsToRedeem: number;
       invoiceId?: string;
     }): Promise<LoyaltyLedgerEntry> => {
+      assertOnlineForLiveWrite('redeem loyalty points');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Staff',
@@ -36463,8 +36653,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
       if (!pat) throw new Error('Patient not found.');
+      const linkedAcct = patientAccounts.find((a) => a.linkedPatientDocId === pat.id);
 
-      const entry = redeemLoyaltyPoints({
+      const rawEntry = redeemLoyaltyPoints({
         patientId: pat.id,
         patientName: pat.name,
         branchId: params.branchId,
@@ -36474,6 +36665,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         existingEntries: loyaltyLedgerRaw,
         actor: actor as any,
       });
+      const entry: LoyaltyLedgerEntry = linkedAcct?.uid
+        ? { ...rawEntry, patientUid: linkedAcct.uid }
+        : rawEntry;
+
+      if (firebaseUser && !isDemoMode) {
+        const ok = await appendLoyaltyLedgerTransactionInFirestore({ entry });
+        if (!ok) throw new Error('Failed to record loyalty redemption in Firestore.');
+      }
 
       setLoyaltyLedgerRaw((prev) => [entry, ...prev]);
       await logAction(
@@ -36485,7 +36684,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return entry;
     },
-    [staffCrmActor, currentUser, patients, loyaltyConfigState, loyaltyLedgerRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, patients, patientAccounts, loyaltyConfigState, loyaltyLedgerRaw, logAction]
   );
 
   const adjustLoyaltyPointsManualAction = useCallback(
@@ -36495,6 +36694,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pointsDelta: number;
       reason: string;
     }): Promise<LoyaltyLedgerEntry> => {
+      assertOnlineForLiveWrite('adjust loyalty points');
       const actor = staffCrmActor || {
         uid: currentUser?.id || 'admin-1',
         name: currentUser?.name || 'Clinic Admin',
@@ -36503,8 +36703,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       const pat = patients.find((p) => p.id === params.patientId || p.patientId === params.patientId);
       if (!pat) throw new Error('Patient not found.');
+      const linkedAcct = patientAccounts.find((a) => a.linkedPatientDocId === pat.id);
 
-      const entry = adjustLoyaltyPointsManual({
+      const rawEntry = adjustLoyaltyPointsManual({
         patientId: pat.id,
         patientName: pat.name,
         branchId: params.branchId,
@@ -36513,6 +36714,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         existingEntries: loyaltyLedgerRaw,
         actor: actor as any,
       });
+      const entry: LoyaltyLedgerEntry = linkedAcct?.uid
+        ? { ...rawEntry, patientUid: linkedAcct.uid }
+        : rawEntry;
+
+      if (firebaseUser && !isDemoMode) {
+        const ok = await appendLoyaltyLedgerTransactionInFirestore({ entry });
+        if (!ok) throw new Error('Failed to record loyalty adjustment in Firestore.');
+      }
 
       setLoyaltyLedgerRaw((prev) => [entry, ...prev]);
       await logAction(
@@ -36524,7 +36733,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return entry;
     },
-    [staffCrmActor, currentUser, patients, loyaltyLedgerRaw, logAction]
+    [assertOnlineForLiveWrite, firebaseUser, isDemoMode, staffCrmActor, currentUser, patients, patientAccounts, loyaltyLedgerRaw, logAction]
   );
 
   // =========================================================================
@@ -54295,6 +54504,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (firebaseUser && !isDemoMode) {
+      const taskOk = await saveCrmEngagementTaskInFirestore(task);
+      if (!taskOk) throw new Error('Failed to save service recovery CRM task in Firestore.');
       const ok = await updatePatientComplaintInFirestore(updatedComplaint.id, {
         linkedRecoveryTaskId: updatedComplaint.linkedRecoveryTaskId,
         statusHistory: updatedComplaint.statusHistory,

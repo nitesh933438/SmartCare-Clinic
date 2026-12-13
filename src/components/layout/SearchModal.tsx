@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -40,15 +40,23 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   const { patients, medicines, invoices, appointments, diagnosticOrders, clinicalSafetyObservations, clinicalQaCases, workflowTasks, clinicalKnowledgeDocs, patientSafetyIncidents, clinicalHandovers, patientSafetyAlerts, clinicalQualityIndicatorDefs, clinicalQualityAudits, clinicalQualityImprovementPlans, transportRequests, departments, staff, canPerform } = useData();
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  // Keyboard shortcut listener for '/' and 'Escape'
   useEffect(() => {
+    if (isOpen) {
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    } else if (previousFocusRef.current) {
+      previousFocusRef.current.focus();
+      previousFocusRef.current = null;
+    }
+  }, [isOpen]);
+
+  // Keyboard listener for 'Escape' while open
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === '/' && !isOpen && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
-        e.preventDefault();
-        // open is handled by parent, but let's support escape inside
-      }
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape') {
         onClose();
       }
     };
@@ -333,14 +341,25 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     filteredTransportRequests.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center pt-16 sm:pt-24 px-4 animate-in fade-in"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.topbar.searchPlaceholder}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden"
+      >
         {/* Search Input Bar */}
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
           <Search className="w-5 h-5 text-slate-400 shrink-0" />
           <input
             type="text"
             autoFocus
+            aria-label={t.common.search}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Type patient name, phone, medicine name, batch or invoice #..."
@@ -348,15 +367,19 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
-              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              aria-label={t.common.clearFilters}
+              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer rounded"
             >
               <X className="w-4 h-4" />
             </button>
           )}
           <button
+            type="button"
             onClick={onClose}
-            className="px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md"
+            aria-label={t.shell.closeModal}
+            className="px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md cursor-pointer"
           >
             ESC
           </button>

@@ -5,7 +5,7 @@
 
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
-import { LanguageProvider } from './context/LanguageContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { NetworkProvider, useNetwork } from './context/NetworkContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider, useData } from './context/DataContext';
@@ -321,6 +321,7 @@ const ClinicPortal: React.FC = () => {
     logAccessDenied,
     userPreferences,
   } = useData();
+  const { t } = useLanguage();
   const { isOffline } = useNetwork();
 
   const [currentModule, setCurrentModule] = useState<NavModule>('dashboard');
@@ -378,6 +379,27 @@ const ClinicPortal: React.FC = () => {
       setCurrentModule('dashboard');
     }
   }, [isAuthenticated, isPatientSession, currentUser?.role, currentModule, canPerform]);
+
+  // Global keyboard shortcut ('/') to open quick search when not typing in a field
+  useEffect(() => {
+    if (!isAuthenticated || isPatientSession || isPending || isSuspended || isStaffDeactivated) {
+      return;
+    }
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        Boolean(target?.isContentEditable);
+      if (isEditable || isSearchOpen) return;
+      e.preventDefault();
+      setIsSearchOpen(true);
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [isAuthenticated, isPatientSession, isPending, isSuspended, isStaffDeactivated, isSearchOpen]);
 
   if (isAuthLoading) {
     return (
@@ -665,6 +687,13 @@ const ClinicPortal: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex transition-colors">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-teal-600 focus:text-white focus:text-xs focus:font-semibold shadow-lg"
+      >
+        {t.shell.skipToContent}
+      </a>
+
       {/* Sidebar */}
       <Sidebar
         currentModule={currentModule}
@@ -677,7 +706,7 @@ const ClinicPortal: React.FC = () => {
 
       {/* Main Workspace Frame */}
       <div
-        className={`flex-1 flex flex-col min-h-screen transition-all duration-300 ease-in-out ${
+        className={`flex-1 flex flex-col min-w-0 min-h-screen transition-all duration-300 ease-in-out print:pl-0 ${
           sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-72'
         }`}
       >
@@ -692,27 +721,36 @@ const ClinicPortal: React.FC = () => {
         />
 
         {/* Page Content Viewport */}
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-4">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-4 sm:p-6 pb-24 lg:pb-6 max-w-7xl w-full mx-auto space-y-4 focus:outline-hidden"
+        >
           <NetworkStatusBanner isDemoMode={isDemoMode} />
 
           {sessionStatus === 'expired' && (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
-              <div className="flex items-center gap-2">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
                   Your authentication session has expired or requires verification. Please re-authenticate or sign in again to continue protected writes.
                 </span>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
+                  type="button"
                   onClick={() => setIsProfileOpen(true)}
-                  className="px-3 py-1 rounded-md bg-amber-600 text-white font-semibold cursor-pointer"
+                  className="px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer"
                 >
                   Re-authenticate
                 </button>
                 <button
+                  type="button"
                   onClick={logout}
-                  className="px-3 py-1 rounded-md border border-amber-300 dark:border-amber-700 font-semibold cursor-pointer"
+                  className="px-3 py-1.5 rounded-md border border-amber-300 dark:border-amber-700 font-semibold cursor-pointer"
                 >
                   Sign Out
                 </button>
@@ -721,14 +759,19 @@ const ClinicPortal: React.FC = () => {
           )}
 
           {accessDeniedNotice && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
-              <div className="flex items-center gap-2">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300"
+            >
+              <div className="flex items-center gap-2 min-w-0">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
                 <span>{accessDeniedNotice}</span>
               </div>
               <button
+                type="button"
                 onClick={() => setAccessDeniedNotice(null)}
-                className="text-rose-400 hover:text-rose-600 cursor-pointer"
+                aria-label={t.shell.dismissNotice}
+                className="p-1 text-rose-500 hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer shrink-0 rounded"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -803,43 +846,55 @@ const ClinicPortal: React.FC = () => {
       </Suspense>
 
       {/* Mobile Bottom Navigation Bar */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900 border-t border-slate-800 px-2 py-2 flex items-center justify-around text-slate-400">
+      <nav
+        aria-label={t.shell.mobileNavigation}
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900 border-t border-slate-800 px-2 py-1.5 flex items-center justify-around text-slate-300 print:hidden"
+      >
         <button
+          type="button"
           onClick={() => handleNavigate('dashboard')}
-          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium ${currentModule === 'dashboard' ? 'text-teal-400' : 'hover:text-white'}`}
+          aria-current={currentModule === 'dashboard' ? 'page' : undefined}
+          className={`flex flex-col items-center justify-center min-h-[44px] min-w-[44px] px-2 gap-0.5 text-[10px] font-medium rounded-lg cursor-pointer ${currentModule === 'dashboard' ? 'text-teal-400' : 'text-slate-300 hover:text-white'}`}
         >
           <Home className="w-5 h-5" />
-          <span>Home</span>
+          <span>{t.shell.mobileNav.home}</span>
         </button>
         <button
+          type="button"
           onClick={() => handleNavigate('patients')}
-          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium ${currentModule === 'patients' ? 'text-teal-400' : 'hover:text-white'}`}
+          aria-current={currentModule === 'patients' ? 'page' : undefined}
+          className={`flex flex-col items-center justify-center min-h-[44px] min-w-[44px] px-2 gap-0.5 text-[10px] font-medium rounded-lg cursor-pointer ${currentModule === 'patients' ? 'text-teal-400' : 'text-slate-300 hover:text-white'}`}
         >
           <Users className="w-5 h-5" />
-          <span>Patients</span>
+          <span>{t.shell.mobileNav.patients}</span>
         </button>
         <button
+          type="button"
           onClick={() => handleNavigate('appointments')}
-          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium ${currentModule === 'appointments' ? 'text-teal-400' : 'hover:text-white'}`}
+          aria-current={currentModule === 'appointments' ? 'page' : undefined}
+          className={`flex flex-col items-center justify-center min-h-[44px] min-w-[44px] px-2 gap-0.5 text-[10px] font-medium rounded-lg cursor-pointer ${currentModule === 'appointments' ? 'text-teal-400' : 'text-slate-300 hover:text-white'}`}
         >
           <Calendar className="w-5 h-5" />
-          <span>Appts</span>
+          <span>{t.shell.mobileNav.appts}</span>
         </button>
         <button
+          type="button"
           onClick={() => setIsSearchOpen(true)}
-          className="flex flex-col items-center gap-0.5 text-[10px] font-medium hover:text-white"
+          className="flex flex-col items-center justify-center min-h-[44px] min-w-[44px] px-2 gap-0.5 text-[10px] font-medium rounded-lg text-slate-300 hover:text-white cursor-pointer"
         >
           <Search className="w-5 h-5" />
-          <span>Search</span>
+          <span>{t.shell.mobileNav.search}</span>
         </button>
         <button
+          type="button"
           onClick={() => setIsMobileMenuOpen(true)}
-          className="flex flex-col items-center gap-0.5 text-[10px] font-medium hover:text-white"
+          aria-expanded={isMobileMenuOpen}
+          className="flex flex-col items-center justify-center min-h-[44px] min-w-[44px] px-2 gap-0.5 text-[10px] font-medium rounded-lg text-slate-300 hover:text-white cursor-pointer"
         >
           <Menu className="w-5 h-5" />
-          <span>More</span>
+          <span>{t.shell.mobileNav.more}</span>
         </button>
-      </div>
+      </nav>
     </div>
   );
 };

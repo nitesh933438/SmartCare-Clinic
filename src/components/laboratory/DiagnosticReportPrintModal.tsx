@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { DiagnosticOrder, DiagnosticResultRecord } from '../../types/clinic';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -23,6 +23,17 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
 }) => {
   const { currentUser, isPatientSession } = useAuth();
   const { clinicSettings, branches, diagnosticSamples, formatDateTime, formatDate } = useData();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !result) return null;
 
@@ -71,8 +82,18 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-6 print:shadow-none print:m-0 print:max-w-none print:border-0">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Diagnostic Laboratory Report"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-6 print:shadow-none print:m-0 print:max-w-none print:border-0 print:rounded-none"
+      >
         {/* Top Action Bar (hidden on print) */}
         <div className="p-4 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -308,7 +329,7 @@ export const DiagnosticReportPrintModal: React.FC<DiagnosticReportPrintModalProp
               Measured Laboratory Parameters
             </h2>
             {result.entries.length > 0 ? (
-              <div className="border border-slate-300 rounded-lg overflow-hidden">
+              <div className="border border-slate-300 rounded-lg overflow-x-auto print:overflow-visible">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-100 border-b border-slate-300 text-slate-700">

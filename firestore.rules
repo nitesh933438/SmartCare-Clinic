@@ -2095,6 +2095,60 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // TELEMEDICINE & CRM ENGAGEMENT COLLECTIONS
+    // =========================================================================
+    match /telemedicineConsents/{consentId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' &&
+          canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isActiveStaff() &&
+        staffRole() in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'] &&
+        isValidId(consentId) &&
+        canStaffAccessBranch(incoming().get('branchId', null)) &&
+        incoming().get('recordingConsentGranted', false) == false;
+      allow delete: if false;
+    }
+
+    match /telemedicineSessions/{sessionId} {
+      allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isActiveStaff() &&
+        staffRole() in ['Admin', 'Doctor', 'Receptionist', 'Pharmacist'] &&
+        isValidId(sessionId) &&
+        canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isActiveStaff() &&
+        staffRole() in ['Admin', 'Doctor', 'Receptionist'] &&
+        isValidId(sessionId) &&
+        canStaffAccessBranch(existing().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /crmTemplates/{templateId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant';
+      allow create, update: if isClinicalOrFrontDesk() && isValidId(templateId);
+      allow delete: if false;
+    }
+
+    match /crmCampaigns/{campaignId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant';
+      allow create: if isClinicalOrFrontDesk() && isValidId(campaignId);
+      allow update: if isValidId(campaignId) && (
+        (incoming().get('status', '') == 'Approved' && isAdmin()) ||
+        (incoming().get('status', '') != 'Approved' && isClinicalOrFrontDesk())
+      );
+      allow delete: if false;
+    }
+
+    match /crmEngagementTasks/{taskId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant' &&
+        canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isClinicalOrFrontDesk() &&
+        isValidId(taskId) &&
+        canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    // =========================================================================
     // IMMUTABLE APPEND-ONLY AUDIT LOGS
     // =========================================================================
     match /auditLogs/{logId} {

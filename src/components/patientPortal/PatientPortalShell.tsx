@@ -378,6 +378,7 @@ export const PatientPortalShell: React.FC = () => {
   const [portalVerifyResult, setPortalVerifyResult] = useState<CertificateVerificationView | null>(null);
   const [portalVerifyBusy, setPortalVerifyBusy] = useState(false);
   const [portalVerifyError, setPortalVerifyError] = useState<string | null>(null);
+  const [portalCertError, setPortalCertError] = useState<string | null>(null);
   const [corrReason, setCorrReason] = useState('');
   const [corrBusy, setCorrBusy] = useState(false);
   const [corrNotice, setCorrNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -956,9 +957,17 @@ export const PatientPortalShell: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-teal-600 focus:text-white focus:text-xs focus:font-semibold shadow-lg"
+      >
+        Skip to main content
+      </a>
+
       {/* Patient-Only Sidebar Navigation */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform lg:static lg:translate-x-0 ${
+        aria-label="Patient portal navigation"
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform lg:static lg:translate-x-0 print:hidden ${
           mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -995,7 +1004,7 @@ export const PatientPortalShell: React.FC = () => {
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav aria-label="Patient portal navigation" className="flex-1 p-3 space-y-1 overflow-y-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -1003,11 +1012,12 @@ export const PatientPortalShell: React.FC = () => {
               <button
                 key={item.id}
                 type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => {
                   setActiveTab(item.id);
                   setMobileNavOpen(false);
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between px-3 py-2 min-h-[38px] rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-teal-600 text-white shadow-xs'
                     : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -1050,24 +1060,25 @@ export const PatientPortalShell: React.FC = () => {
 
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
+          aria-hidden="true"
+          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden print:hidden"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-20 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 print:hidden">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="lg:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+            <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
               {NAV_ITEMS.find((i) => i.id === activeTab)?.label || 'Patient Portal'}
             </h1>
             {isDemoPatient || !firebaseUser ? (
@@ -1120,7 +1131,7 @@ export const PatientPortalShell: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-5">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-5 focus:outline-hidden">
           <NetworkStatusBanner isDemoMode={isDemoPatient || !firebaseUser} />
 
           {isLiveOffline && !myPatientRecord && !patientLoading && (
@@ -3555,6 +3566,19 @@ export const PatientPortalShell: React.FC = () => {
                 </div>
               </div>
 
+              {portalCertError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+                  <span>{portalCertError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPortalCertError(null)}
+                    className="font-semibold underline cursor-pointer shrink-0"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {patientScopedCertificates.map((cert) => (
                   <div
@@ -3607,6 +3631,7 @@ export const PatientPortalShell: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
+                            setPortalCertError(null);
                             try {
                               const result = await downloadCertificatePdf(cert.id);
                               const copyBytes = new Uint8Array(result.bytes.byteLength);
@@ -3621,7 +3646,7 @@ export const PatientPortalShell: React.FC = () => {
                               a.remove();
                               URL.revokeObjectURL(url);
                             } catch (err: any) {
-                              alert(err?.message || 'Failed to download certificate PDF.');
+                              setPortalCertError(err?.message || 'Failed to download certificate PDF.');
                             }
                           }}
                           className="flex-1 py-2 px-3 rounded-lg bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
@@ -7873,11 +7898,10 @@ export const PatientPortalShell: React.FC = () => {
                       return (
                         <div
                           key={notif.id}
-                          onClick={() => !isRead && markPatientNotificationRead(notif.id)}
                           className={`py-3.5 px-3 rounded-lg transition-colors flex flex-col sm:flex-row sm:items-start justify-between gap-3 ${
                             isRead
                               ? 'opacity-80'
-                              : 'bg-teal-50/40 dark:bg-teal-950/20 cursor-pointer'
+                              : 'bg-teal-50/40 dark:bg-teal-950/20'
                           }`}
                         >
                           <div className="space-y-1 min-w-0 flex-1">

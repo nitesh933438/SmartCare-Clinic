@@ -1026,34 +1026,36 @@ export const BusinessIntelligencePage: React.FC = () => {
               {opsData.doctorWorkload.length === 0 ? (
                 <p className="text-xs text-slate-400">No doctor encounters in selected window.</p>
               ) : (
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500">
-                      <th className="pb-2">Doctor</th>
-                      <th className="pb-2 text-right">Appointments</th>
-                      <th className="pb-2 text-right">Completed</th>
-                      <th className="pb-2 text-right">Consultations</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {opsData.doctorWorkload.map((doc) => (
-                      <tr key={doc.doctorName}>
-                        <td className="py-2 font-medium text-slate-800 dark:text-slate-200">
-                          {doc.doctorName}
-                        </td>
-                        <td className="py-2 text-right font-mono tabular-nums">
-                          {doc.appointmentsCount}
-                        </td>
-                        <td className="py-2 text-right font-mono tabular-nums">
-                          {doc.completedAppointmentsCount}
-                        </td>
-                        <td className="py-2 text-right font-mono tabular-nums">
-                          {doc.consultationsCount}
-                        </td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500">
+                        <th className="pb-2">Doctor</th>
+                        <th className="pb-2 text-right">Appointments</th>
+                        <th className="pb-2 text-right">Completed</th>
+                        <th className="pb-2 text-right">Consultations</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {opsData.doctorWorkload.map((doc) => (
+                        <tr key={doc.doctorName}>
+                          <td className="py-2 font-medium text-slate-800 dark:text-slate-200">
+                            {doc.doctorName}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular-nums">
+                            {doc.appointmentsCount}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular-nums">
+                            {doc.completedAppointmentsCount}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular-nums">
+                            {doc.consultationsCount}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
 
@@ -1069,34 +1071,36 @@ export const BusinessIntelligencePage: React.FC = () => {
               {opsData.departmentWorkload.length === 0 ? (
                 <p className="text-xs text-slate-400">No department appointments in range.</p>
               ) : (
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500">
-                      <th className="pb-2">Department</th>
-                      <th className="pb-2 text-right">Total</th>
-                      <th className="pb-2 text-right">Completed</th>
-                      <th className="pb-2 text-right">Cancel / No-Show</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {opsData.departmentWorkload.map((d) => (
-                      <tr key={d.department}>
-                        <td className="py-2 font-medium text-slate-800 dark:text-slate-200">
-                          {d.department}
-                        </td>
-                        <td className="py-2 text-right font-mono tabular-nums">
-                          {d.appointmentsCount}
-                        </td>
-                        <td className="py-2 text-right font-mono tabular-nums">
-                          {d.completedCount}
-                        </td>
-                        <td className="py-2 text-right font-mono tabular-nums">
-                          {d.cancelledOrNoShowCount}
-                        </td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500">
+                        <th className="pb-2">Department</th>
+                        <th className="pb-2 text-right">Total</th>
+                        <th className="pb-2 text-right">Completed</th>
+                        <th className="pb-2 text-right">Cancel / No-Show</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {opsData.departmentWorkload.map((d) => (
+                        <tr key={d.department}>
+                          <td className="py-2 font-medium text-slate-800 dark:text-slate-200">
+                            {d.department}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular-nums">
+                            {d.appointmentsCount}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular-nums">
+                            {d.completedCount}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular-nums">
+                            {d.cancelledOrNoShowCount}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>
@@ -1213,32 +1217,34 @@ export const BusinessIntelligencePage: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
                 Aggregate Payroll Cost by Authorized Branch (Admin / Accountant Only)
               </h3>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500">
-                    <th className="pb-2">Branch</th>
-                    <th className="pb-2 text-right">Runs</th>
-                    <th className="pb-2 text-right">Net Payable</th>
-                    <th className="pb-2 text-right">Paid</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {hrData.payrollByBranch.map((b) => (
-                    <tr key={b.branchId}>
-                      <td className="py-2 font-medium text-slate-800 dark:text-slate-200">
-                        {b.branchName}
-                      </td>
-                      <td className="py-2 text-right font-mono tabular-nums">{b.runsCount}</td>
-                      <td className="py-2 text-right font-mono tabular-nums">
-                        {formatPaiseINR(b.netPayablePaise)}
-                      </td>
-                      <td className="py-2 text-right font-mono tabular-nums">
-                        {formatPaiseINR(b.paidPaise)}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500">
+                      <th className="pb-2">Branch</th>
+                      <th className="pb-2 text-right">Runs</th>
+                      <th className="pb-2 text-right">Net Payable</th>
+                      <th className="pb-2 text-right">Paid</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {hrData.payrollByBranch.map((b) => (
+                      <tr key={b.branchId}>
+                        <td className="py-2 font-medium text-slate-800 dark:text-slate-200">
+                          {b.branchName}
+                        </td>
+                        <td className="py-2 text-right font-mono tabular-nums">{b.runsCount}</td>
+                        <td className="py-2 text-right font-mono tabular-nums">
+                          {formatPaiseINR(b.netPayablePaise)}
+                        </td>
+                        <td className="py-2 text-right font-mono tabular-nums">
+                          {formatPaiseINR(b.paidPaise)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

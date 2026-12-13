@@ -14,6 +14,8 @@ import {
   SupervisedTestScenario,
   computePilotOverallReadiness,
   fetchPilotApprovalsFromFirestore,
+  fetchPilotControlFromFirestore,
+  fetchPilotIssuesFromFirestore,
   loadLocalStage7PilotState,
   saveLocalStage7PilotState,
   syncPilotApprovalToFirestore,
@@ -46,6 +48,7 @@ export const PilotApprovalPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('approvals');
   const [editingRole, setEditingRole] = useState<StaffRole | null>(null);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [isHydratingRemote, setIsHydratingRemote] = useState(false);
 
   // New issue draft state
   const [newIssueTitle, setNewIssueTitle] = useState('');
@@ -61,20 +64,51 @@ export const PilotApprovalPage: React.FC = () => {
     saveLocalStage7PilotState(pilotState);
   }, [pilotState]);
 
-  // Hydrate existing Firestore approvals if live, authorized, & non-demo
+  // Hydrate existing Firestore approvals, issues, and controls if live, authorized, & non-demo
   useEffect(() => {
     if (isDemoMode || !firebaseUser || !isAuthorized || isPatientSession) return;
     let active = true;
-    void fetchPilotApprovalsFromFirestore().then((remote) => {
-      if (!active || !remote || remote.length === 0) return;
-      setPilotState((prev) => ({
-        ...prev,
-        approvals: prev.approvals.map((localItem) => {
-          const match = remote.find((r) => r.reviewerRole === localItem.reviewerRole);
-          return match ? { ...localItem, ...match } : localItem;
-        }),
-      }));
-    });
+    setIsHydratingRemote(true);
+    void Promise.all([
+      fetchPilotApprovalsFromFirestore(),
+      fetchPilotIssuesFromFirestore(),
+      fetchPilotControlFromFirestore(),
+    ])
+      .then(([remoteApprovals, remoteIssues, remoteControl]) => {
+        if (!active) return;
+        setPilotState((prev) => ({
+          ...prev,
+          approvals:
+            remoteApprovals && remoteApprovals.length > 0
+              ? prev.approvals.map((localItem) => {
+                  const match = remoteApprovals.find(
+                    (r) => r.reviewerRole === localItem.reviewerRole
+                  );
+                  return match ? { ...localItem, ...match } : localItem;
+                })
+              : prev.approvals,
+          issues:
+            remoteIssues && remoteIssues.length > 0
+              ? (() => {
+                  const byId = new Map<string, PilotIssueItem>();
+                  for (const item of prev.issues) byId.set(item.id, item);
+                  for (const item of remoteIssues) byId.set(item.id, item);
+                  return Array.from(byId.values());
+                })()
+              : prev.issues,
+          controls: remoteControl
+            ? { ...prev.controls, ...remoteControl, fictionalDataOnly: true }
+            : prev.controls,
+        }));
+      })
+      .catch(() => {
+        if (active) {
+          setStatusFeedback('Unable to load remote pilot governance records from Firestore.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsHydratingRemote(false);
+      });
     return () => {
       active = false;
     };
@@ -134,13 +168,16 @@ export const PilotApprovalPage: React.FC = () => {
     }));
 
     setEditingRole(null);
-    setStatusFeedback(
-      `${finalizedRecord.reviewerRole} review saved (${finalizedRecord.status} · ${finalizedRecord.explicitApproval}).`
-    );
-
+    let remoteSynced = true;
     if (!isDemoMode) {
-      await syncPilotApprovalToFirestore(finalizedRecord);
+      remoteSynced = await syncPilotApprovalToFirestore(finalizedRecord);
     }
+
+    setStatusFeedback(
+      remoteSynced
+        ? `${finalizedRecord.reviewerRole} review saved (${finalizedRecord.status} · ${finalizedRecord.explicitApproval}).`
+        : `${finalizedRecord.reviewerRole} review saved locally, but Firestore sync failed. Check permissions or network connection.`
+    );
 
     await logAction(
       'PILOT_ROLE_REVIEW_RECORDED',
@@ -205,11 +242,16 @@ export const PilotApprovalPage: React.FC = () => {
     setNewIssueDescription('');
     setNewIssueMitigation('');
     setNewIssueBlocksPilot(false);
-    setStatusFeedback(`Logged ${issue.id} (${issue.severity}).`);
 
+    let issueSynced = true;
     if (!isDemoMode) {
-      await syncPilotIssueToFirestore(issue);
+      issueSynced = await syncPilotIssueToFirestore(issue);
     }
+    setStatusFeedback(
+      issueSynced
+        ? `Logged ${issue.id} (${issue.severity}).`
+        : `Logged ${issue.id} locally, but Firestore sync failed.`
+    );
 
     await logAction(
       'PILOT_ISSUE_LOGGED',
@@ -239,7 +281,10 @@ export const PilotApprovalPage: React.FC = () => {
     }));
 
     if (updatedIssue && !isDemoMode) {
-      await syncPilotIssueToFirestore(updatedIssue);
+      const ok = await syncPilotIssueToFirestore(updatedIssue);
+      if (!ok) {
+        setStatusFeedback(`Updated issue ${issueId} locally, but Firestore sync failed.`);
+      }
     }
 
     await logAction(
@@ -267,15 +312,17 @@ export const PilotApprovalPage: React.FC = () => {
     };
 
     setPilotState((prev) => ({ ...prev, controls: nextControls }));
+    let controlSynced = true;
+    if (!isDemoMode) {
+      controlSynced = await syncPilotControlToFirestore(nextControls);
+    }
     setStatusFeedback(
-      nextStop
+      !controlSynced
+        ? 'Updated Stop-Pilot state locally, but Firestore sync failed.'
+        : nextStop
         ? 'Stop-Pilot emergency pause activated. Pilot access remains BLOCKED.'
         : 'Stop-Pilot pause cleared. Standard readiness checks still govern approval.'
     );
-
-    if (!isDemoMode) {
-      await syncPilotControlToFirestore(nextControls);
-    }
 
     await logAction(
       nextStop ? 'PILOT_EMERGENCY_STOPPED' : 'PILOT_STOP_CLEARED',
@@ -325,7 +372,10 @@ export const PilotApprovalPage: React.FC = () => {
     setPilotState((prev) => ({ ...prev, controls: nextControls }));
 
     if (!isDemoMode) {
-      await syncPilotControlToFirestore(nextControls);
+      const ok = await syncPilotControlToFirestore(nextControls);
+      if (!ok) {
+        setStatusFeedback(`Updated ${field} locally, but Firestore sync failed.`);
+      }
     }
 
     await logAction(
@@ -369,7 +419,7 @@ export const PilotApprovalPage: React.FC = () => {
             <span>OVERALL PILOT APPROVAL: {readiness.overallStatus}</span>
           </div>
           <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-            Classification: {readiness.classification}
+            {isHydratingRemote ? 'Syncing governance register…' : `Classification: ${readiness.classification}`}
           </span>
         </div>
       </div>

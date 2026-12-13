@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Printer, Download, X } from 'lucide-react';
 
 export interface PrintableReportData {
@@ -24,13 +24,34 @@ export const PrintableFinancialReportModal: React.FC<PrintableFinancialReportMod
   onClose,
   onExportCSV,
 }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !report) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-8 print:my-0 print:border-0 print:shadow-none print:rounded-none">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={report.title}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-8 print:my-0 print:border-0 print:shadow-none print:rounded-none"
+      >
         {/* Toolbar (hidden on print) */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/60 print:hidden">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800/60 print:hidden">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               Printable Report Preview · {report.title}
@@ -59,6 +80,7 @@ export const PrintableFinancialReportModal: React.FC<PrintableFinancialReportMod
             <button
               type="button"
               onClick={onClose}
+              aria-label="Close financial report preview"
               className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -103,7 +125,7 @@ export const PrintableFinancialReportModal: React.FC<PrintableFinancialReportMod
           )}
 
           {/* Data Table */}
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
+          <div className="border border-slate-200 rounded-lg overflow-x-auto print:overflow-visible">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-200 text-slate-700 font-semibold">

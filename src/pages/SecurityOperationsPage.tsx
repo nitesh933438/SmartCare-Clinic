@@ -650,10 +650,11 @@ export const SecurityOperationsPage: React.FC = () => {
                   <div className="p-6 text-center text-slate-500 text-xs">No incidents recorded.</div>
                 ) : (
                   securityIncidents.map((inc: SecurityIncidentRecord) => (
-                    <div
+                    <button
+                      type="button"
                       key={inc.id}
                       onClick={() => setSelectedIncident(inc)}
-                      className={`p-4 cursor-pointer transition-colors space-y-1.5 ${
+                      className={`w-full text-left p-4 cursor-pointer transition-colors space-y-1.5 ${
                         selectedIncident?.id === inc.id
                           ? 'bg-rose-50/80 dark:bg-rose-950/40 border-l-4 border-rose-600'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
@@ -674,7 +675,7 @@ export const SecurityOperationsPage: React.FC = () => {
                         <span>{inc.category}</span>
                         {getSeverityBadge(inc.severity)}
                       </div>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>
@@ -808,10 +809,11 @@ export const SecurityOperationsPage: React.FC = () => {
                   <div className="p-6 text-center text-slate-500 text-xs">No review cycles initiated.</div>
                 ) : (
                   staffAccessReviews.map((cycle: StaffAccessReviewCycleRecord) => (
-                    <div
+                    <button
+                      type="button"
                       key={cycle.id}
                       onClick={() => setSelectedReviewCycle(cycle)}
-                      className={`p-4 cursor-pointer transition-colors space-y-1.5 ${
+                      className={`w-full text-left p-4 cursor-pointer transition-colors space-y-1.5 ${
                         selectedReviewCycle?.id === cycle.id
                           ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-l-4 border-indigo-600'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
@@ -829,7 +831,7 @@ export const SecurityOperationsPage: React.FC = () => {
                       <div className="text-xs text-slate-500">
                         Staff Reviewed: {cycle.reviewedCount} / {cycle.totalStaffCount}
                       </div>
-                    </div>
+                    </button>
                   ))
                 )}
               </div>

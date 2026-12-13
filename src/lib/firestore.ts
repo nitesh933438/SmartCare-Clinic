@@ -3971,3 +3971,57 @@ export const fetchWaterSanitationInspectionsFromFirestore = makeListReader<any>(
   'waterSanitationInspections',
   250
 );
+
+// =============================================================================
+// TELEMEDICINE & CRM ENGAGEMENT PERSISTENCE
+// =============================================================================
+
+export const listTelemedicineConsentsFromFirestore = makeListReader<any>('telemedicineConsents', 300);
+export const saveTelemedicineConsentInFirestore = makeRecordSaver('telemedicineConsents', true);
+export const listTelemedicineSessionsFromFirestore = makeListReader<any>('telemedicineSessions', 300);
+export const saveTelemedicineSessionInFirestore = makeRecordSaver('telemedicineSessions', true);
+
+export const listCrmTemplatesFromFirestore = makeListReader<any>('crmTemplates', 200);
+export const saveCrmTemplateInFirestore = makeRecordSaver('crmTemplates', true);
+export const listCrmCampaignsFromFirestore = makeListReader<any>('crmCampaigns', 200);
+export const saveCrmCampaignInFirestore = makeRecordSaver('crmCampaigns', true);
+export const listCrmEngagementTasksFromFirestore = makeListReader<any>('crmEngagementTasks', 400);
+export const saveCrmEngagementTaskInFirestore = makeRecordSaver('crmEngagementTasks', true);
+
+export async function executeCrmCampaignAtomicInFirestore(params: {
+  completedCampaign: any;
+  generatedTasks: any[];
+}): Promise<boolean> {
+  if (params.generatedTasks.length <= 400) {
+    const writes: AtomicWriteEntry[] = [
+      {
+        collection: 'crmCampaigns',
+        id: params.completedCampaign.id,
+        mode: 'merge',
+        data: params.completedCampaign,
+      },
+      ...params.generatedTasks.map((task) => ({
+        collection: 'crmEngagementTasks',
+        id: task.id,
+        mode: 'createOnly' as const,
+        data: task,
+      })),
+    ];
+    return executeAtomicTransaction(`crmCampaigns/${params.completedCampaign.id}`, writes);
+  }
+
+  for (let i = 0; i < params.generatedTasks.length; i += 400) {
+    const chunk = params.generatedTasks.slice(i, i + 400);
+    await executeAtomicTransaction(
+      `crmCampaigns/${params.completedCampaign.id}/tasks/${i}`,
+      chunk.map((task) => ({
+        collection: 'crmEngagementTasks',
+        id: task.id,
+        mode: 'createOnly' as const,
+        data: task,
+      }))
+    );
+  }
+  return saveCrmCampaignInFirestore(params.completedCampaign);
+}
+

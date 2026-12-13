@@ -1070,13 +1070,15 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                     const bookedCount = dayApts.length;
 
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={dateKey}
                         onClick={() => {
                           setCalendarSelectedDate(dateKey);
                           setCalendarViewMode('day');
                         }}
-                        className={`p-2.5 rounded-lg border text-left min-h-[96px] flex flex-col justify-between transition-all cursor-pointer hover:border-teal-400 ${
+                        aria-label={`${dateKey}${bookedCount > 0 ? `, ${bookedCount} booked` : ''}`}
+                        className={`w-full p-2.5 rounded-lg border text-left min-h-[96px] flex flex-col justify-between transition-all cursor-pointer hover:border-teal-400 ${
                           isSelected
                             ? 'border-teal-500 ring-2 ring-teal-500/20 bg-teal-50/30 dark:bg-teal-950/20'
                             : isToday
@@ -1084,7 +1086,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                             : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
+                        <div className="w-full flex items-center justify-between">
                           <span
                             className={`font-mono text-xs font-bold ${
                               isToday
@@ -1101,7 +1103,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                           )}
                         </div>
 
-                        <div className="space-y-1 mt-1">
+                        <div className="w-full space-y-1 mt-1">
                           {holidayClosure && (
                             <div
                               className={`text-[9px] px-1.5 py-0.5 rounded font-semibold truncate ${
@@ -1129,7 +1131,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                             </div>
                           )}
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>

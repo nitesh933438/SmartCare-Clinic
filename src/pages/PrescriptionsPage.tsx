@@ -168,8 +168,29 @@ export const PrescriptionsPage: React.FC = () => {
       </div>
 
       {/* Prescriptions Grid Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filtered.map((c) => {
+      {filtered.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center space-y-3">
+          <p className="text-xs text-slate-400">
+            {searchQuery.trim() || statusFilter !== 'all'
+              ? 'No prescriptions match the current search or status filter.'
+              : 'No prescriptions recorded yet.'}
+          </p>
+          {(searchQuery.trim() || statusFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setStatusFilter('all');
+              }}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              Reset Filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filtered.map((c) => {
           const isApproved = c.prescriptionStatus === 'Approved';
           const isRejected = !isApproved && c.rxReviewStatus === 'Rejected' && Boolean(c.rxRejection?.rejected);
           const stockHints = showPharmacyAvailability
@@ -224,16 +245,7 @@ export const PrescriptionsPage: React.FC = () => {
                           Rev #{c.revisionNumber}
                         </span>
                       )}
-                      <div className="mt-3">
-                  <PatientSafetyAlertBanner
-                    patientId={c.patientId}
-                    encounterReference={c.rxNumber}
-                    contextLabel="Prescription Order"
-                    compact
-                  />
-                </div>
-
-                {warnings.length > 0 && (
+                      {warnings.length > 0 && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 font-semibold flex items-center gap-1">
                           <ShieldAlert className="w-3 h-3" />
                           {warnings.length} Allergy Alert
@@ -257,6 +269,15 @@ export const PrescriptionsPage: React.FC = () => {
                     <Printer className="w-3.5 h-3.5" />
                     <span>{isApproved ? 'Print Rx' : 'Preview Draft'}</span>
                   </button>
+                </div>
+
+                <div className="mt-3">
+                  <PatientSafetyAlertBanner
+                    patientId={c.patientId}
+                    encounterReference={c.rxNumber}
+                    contextLabel="Prescription Order"
+                    compact
+                  />
                 </div>
 
                 {isRejected && c.rxRejection && (
@@ -362,8 +383,9 @@ export const PrescriptionsPage: React.FC = () => {
               </div>
             </div>
           );
-        })}
-      </div>
+          })}
+        </div>
+      )}
 
       {/* Printable Prescription Modal */}
       {selectedRx && (

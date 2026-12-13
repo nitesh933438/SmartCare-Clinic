@@ -11,7 +11,7 @@ export const PWAUpdatePrompt: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 left-4 z-50 max-w-sm bg-slate-900 text-white border border-teal-500/40 rounded-xl p-4 shadow-2xl space-y-3"
+      className="fixed bottom-20 lg:bottom-4 left-4 right-4 sm:right-auto z-50 sm:max-w-sm bg-slate-900 text-white border border-teal-500/40 rounded-xl p-4 shadow-2xl space-y-3 print:hidden"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2.5">

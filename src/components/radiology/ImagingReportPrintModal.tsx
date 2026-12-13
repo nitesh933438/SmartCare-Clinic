@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ImagingOrder, ImagingReportRecord } from '../../types/clinic';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -47,6 +47,17 @@ export const ImagingReportPrintModal: React.FC<ImagingReportPrintModalProps> = (
   const [downloadNotice, setDownloadNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen || !report) return null;
 
@@ -123,8 +134,18 @@ export const ImagingReportPrintModal: React.FC<ImagingReportPrintModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-6 print:shadow-none print:m-0 print:max-w-none print:border-0">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Radiology and Imaging Report"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-6 print:shadow-none print:m-0 print:max-w-none print:border-0 print:rounded-none"
+      >
         {/* Top Action Bar (hidden on print) */}
         <div className="p-4 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div className="flex flex-wrap items-center gap-2 text-xs">

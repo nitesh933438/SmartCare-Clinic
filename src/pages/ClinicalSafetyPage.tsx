@@ -822,7 +822,15 @@ export const ClinicalSafetyPage: React.FC = () => {
               return (
                 <div
                   key={obs.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedObsId(obs.id)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      setSelectedObsId(obs.id);
+                    }
+                  }}
                   className={`bg-white dark:bg-slate-900 border rounded-xl p-4 space-y-3 transition-colors cursor-pointer ${
                     isSelected
                       ? 'border-teal-600 dark:border-teal-500'

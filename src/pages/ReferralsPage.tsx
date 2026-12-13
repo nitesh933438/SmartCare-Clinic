@@ -89,6 +89,12 @@ export const ReferralsPage: React.FC = () => {
   const [outcomeFollowUpPlan, setOutcomeFollowUpPlan] = useState('');
 
   // Status reason / Link Appointment / Attach Doc modals
+  const [transitionReasonTarget, setTransitionReasonTarget] = useState<{
+    referral: ClinicalReferralRecord;
+    nextStatus: ReferralStatus;
+  } | null>(null);
+  const [transitionReasonText, setTransitionReasonText] = useState('');
+  const [transitionReasonError, setTransitionReasonError] = useState<string | null>(null);
   const [linkAptTarget, setLinkAptTarget] = useState<ClinicalReferralRecord | null>(null);
   const [selectedAptId, setSelectedAptId] = useState('');
   const [attachDocTarget, setAttachDocTarget] = useState<ClinicalReferralRecord | null>(null);
@@ -200,15 +206,11 @@ export const ReferralsPage: React.FC = () => {
     }
   };
 
-  const handleTransition = async (referral: ClinicalReferralRecord, nextStatus: ReferralStatus) => {
-    let reason: string | undefined;
-    if (nextStatus === 'Declined' || nextStatus === 'Cancelled') {
-      reason = window.prompt(`Enter reason to mark referral ${referral.referralNumber} as ${nextStatus}:`) || '';
-      if (reason.trim().length < 5) {
-        setNotice({ type: 'err', text: 'A clear reason (at least 5 characters) is required.' });
-        return;
-      }
-    }
+  const executeTransition = async (
+    referral: ClinicalReferralRecord,
+    nextStatus: ReferralStatus,
+    reason?: string
+  ) => {
     setBusy(true);
     setNotice(null);
     try {
@@ -219,10 +221,42 @@ export const ReferralsPage: React.FC = () => {
       });
       if (selectedReferral?.id === updated.id) setSelectedReferral(updated);
       setNotice({ type: 'ok', text: `Referral ${updated.referralNumber} updated to ${updated.status}.` });
+      return true;
     } catch (err: any) {
       setNotice({ type: 'err', text: err?.message || 'Unable to update referral status.' });
+      return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleTransition = async (referral: ClinicalReferralRecord, nextStatus: ReferralStatus) => {
+    if (nextStatus === 'Declined' || nextStatus === 'Cancelled') {
+      setTransitionReasonTarget({ referral, nextStatus });
+      setTransitionReasonText('');
+      setTransitionReasonError(null);
+      return;
+    }
+    await executeTransition(referral, nextStatus);
+  };
+
+  const handleConfirmTransitionWithReason = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transitionReasonTarget) return;
+    const trimmed = transitionReasonText.trim();
+    if (trimmed.length < 5) {
+      setTransitionReasonError('A clear reason (at least 5 characters) is required.');
+      return;
+    }
+    setTransitionReasonError(null);
+    const ok = await executeTransition(
+      transitionReasonTarget.referral,
+      transitionReasonTarget.nextStatus,
+      trimmed
+    );
+    if (ok) {
+      setTransitionReasonTarget(null);
+      setTransitionReasonText('');
     }
   };
 
@@ -1172,6 +1206,64 @@ export const ReferralsPage: React.FC = () => {
                 className="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-semibold cursor-pointer"
               >
                 Save Specialist
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {transitionReasonTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmTransitionWithReason}
+            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4 text-xs shadow-2xl"
+          >
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Mark Referral {transitionReasonTarget.referral.referralNumber} as{' '}
+              {transitionReasonTarget.nextStatus}
+            </h3>
+            <p className="text-slate-500 dark:text-slate-400">
+              Provide a clear clinical or administrative reason for audit logging (minimum 5 characters).
+            </p>
+            {transitionReasonError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+                {transitionReasonError}
+              </div>
+            )}
+            <div>
+              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Reason *
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={transitionReasonText}
+                onChange={(e) => {
+                  setTransitionReasonText(e.target.value);
+                  if (transitionReasonError) setTransitionReasonError(null);
+                }}
+                placeholder={`Enter reason to mark as ${transitionReasonTarget.nextStatus}...`}
+                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setTransitionReasonTarget(null);
+                  setTransitionReasonError(null);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'Updating...' : `Confirm ${transitionReasonTarget.nextStatus}`}
               </button>
             </div>
           </form>

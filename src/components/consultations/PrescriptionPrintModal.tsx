@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Consultation, Patient } from '../../types/clinic';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -22,6 +22,17 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
 }) => {
   const { currentUser } = useAuth();
   const { clinicSettings, doctors, formatDate } = useData();
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !consultation) return null;
 
   const matchedDoctor = doctors.find(
@@ -38,11 +49,21 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden my-6 animate-in fade-in zoom-in-95 print:shadow-none print:m-0 print:max-w-none">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Digital Prescription"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden my-6 animate-in fade-in zoom-in-95 print:shadow-none print:m-0 print:max-w-none print:border-0 print:rounded-none"
+      >
         {/* Top Control Bar (Hidden on print) */}
-        <div className="p-4 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between print:hidden">
-          <div className="flex items-center gap-2">
+        <div className="p-4 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold text-xs uppercase tracking-wider text-slate-700 dark:text-slate-300">
               Digital Prescription & Treatment Plan (A4 Printable)
             </span>
@@ -51,9 +72,10 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {!isApproved && isDoctor && onApprove && (
               <button
+                type="button"
                 onClick={onApprove}
                 className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
@@ -62,6 +84,7 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
               </button>
             )}
             <button
+              type="button"
               onClick={handlePrint}
               disabled={!isApproved}
               title={!isApproved ? 'Doctor approval required before printing final Rx' : undefined}
@@ -71,7 +94,9 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
               <span>Print / Export PDF</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Close prescription modal"
               className="p-1.5 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -80,14 +105,14 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
         </div>
 
         {/* Printable A4 Sheet Content */}
-        <div className="p-8 sm:p-12 space-y-6 bg-white text-slate-900 font-sans print:p-6 print:space-y-4">
+        <div className="p-6 sm:p-12 space-y-6 bg-white text-slate-900 font-sans print:p-6 print:space-y-4">
           {!isApproved && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium">
               UNVERIFIED DRAFT: This prescription has not been approved by an authorized Doctor and is hidden from the Patient Portal and final dispensing.
             </div>
           )}
           {/* Clinic Letterhead */}
-          <div className="flex items-start justify-between border-b-2 border-slate-900 pb-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-900 pb-6">
             <div className="flex items-center gap-3">
               {clinicSettings.logoUrl && isSafeLogoUrl(clinicSettings.logoUrl) ? (
                 <img
@@ -122,7 +147,7 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
           </div>
 
           {/* Patient Demographics & Vitals Box */}
-          <div className="grid grid-cols-2 gap-4 p-4 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 p-4 rounded-xl border border-slate-300 bg-slate-50 text-xs">
             <div className="space-y-1">
               <div><strong className="text-slate-700">Patient Name:</strong> <span className="font-bold text-slate-900 text-sm">{consultation.patientName}</span></div>
               <div><strong className="text-slate-700">Patient ID:</strong> <span className="font-mono">{consultation.patientId}</span></div>
@@ -167,28 +192,30 @@ export const PrescriptionPrintModal: React.FC<PrescriptionPrintModalProps> = ({
               ℞
             </div>
 
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b-2 border-slate-900 text-slate-700">
-                  <th className="py-2 px-3 font-bold">#</th>
-                  <th className="py-2 px-3 font-bold">Medicine Name & Strength</th>
-                  <th className="py-2 px-3 font-bold">Dosage & Frequency</th>
-                  <th className="py-2 px-3 font-bold">Duration</th>
-                  <th className="py-2 px-3 font-bold">Instructions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {consultation.prescriptions.map((rx, idx) => (
-                  <tr key={idx}>
-                    <td className="py-2.5 px-3 font-mono font-medium text-slate-600">{idx + 1}</td>
-                    <td className="py-2.5 px-3 font-bold text-slate-900">{rx.medicineName} <span className="font-normal font-mono text-slate-600">({rx.dosage})</span></td>
-                    <td className="py-2.5 px-3 font-mono text-slate-800">{rx.frequency}</td>
-                    <td className="py-2.5 px-3 font-mono text-slate-800">{rx.duration}</td>
-                    <td className="py-2.5 px-3 text-slate-700 italic">{rx.instructions}</td>
+            <div className="border border-slate-300 rounded-lg overflow-x-auto print:overflow-visible">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b-2 border-slate-900 text-slate-700">
+                    <th className="py-2 px-3 font-bold">#</th>
+                    <th className="py-2 px-3 font-bold">Medicine Name & Strength</th>
+                    <th className="py-2 px-3 font-bold">Dosage & Frequency</th>
+                    <th className="py-2 px-3 font-bold">Duration</th>
+                    <th className="py-2 px-3 font-bold">Instructions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {consultation.prescriptions.map((rx, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2.5 px-3 font-mono font-medium text-slate-600">{idx + 1}</td>
+                      <td className="py-2.5 px-3 font-bold text-slate-900">{rx.medicineName} <span className="font-normal font-mono text-slate-600">({rx.dosage})</span></td>
+                      <td className="py-2.5 px-3 font-mono text-slate-800">{rx.frequency}</td>
+                      <td className="py-2.5 px-3 font-mono text-slate-800">{rx.duration}</td>
+                      <td className="py-2.5 px-3 text-slate-700 italic">{rx.instructions}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             {consultation.allergyWarningAcknowledgement && (
               <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-[11px] text-slate-800 space-y-1">

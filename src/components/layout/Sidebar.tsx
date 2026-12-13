@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -63,6 +63,7 @@ import {
   Search,
   Award,
   BadgeCheck,
+  X,
 } from 'lucide-react';
 
 export type NavModule =
@@ -171,20 +172,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [searchFilter, setSearchFilter] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
-  const toggleGroup = (title: string) => {
-    setCollapsedGroups((prev) => ({ ...prev, [title]: !prev[title] }));
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const navGroups: NavGroup[] = [
+  useEffect(() => {
+    if (!isMobileOpen || !onCloseMobile) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobileOpen, onCloseMobile]);
+
+  const navGroups: Array<NavGroup & { key: string }> = [
     {
-      title: 'Overview',
+      key: 'overview',
+      title: t.shell.sidebarGroups.overview,
       modules: [
         { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
         { id: 'reports', label: t.nav.reports, icon: BarChart3 },
       ],
     },
     {
-      title: 'Patient Care',
+      key: 'patientCare',
+      title: t.shell.sidebarGroups.patientCare,
       modules: [
         { id: 'patients', label: t.nav.patients, icon: Users },
         { id: 'appointments', label: t.nav.appointments, icon: Calendar },
@@ -206,7 +218,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      title: 'Diagnostics',
+      key: 'diagnostics',
+      title: t.shell.sidebarGroups.diagnostics,
       modules: [
         { id: 'laboratory', label: t.nav.laboratory, icon: FlaskConical },
         { id: 'radiology', label: t.nav.radiology, icon: Scan },
@@ -216,7 +229,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      title: 'Pharmacy & Finance',
+      key: 'pharmacyFinance',
+      title: t.shell.sidebarGroups.pharmacyFinance,
       modules: [
         { id: 'pharmacy', label: t.nav.pharmacy, icon: Pill, badge: totalPharmacyAlerts },
         { id: 'medicineInventory', label: t.nav.medicineInventory, icon: Package },
@@ -230,7 +244,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      title: 'Clinic Operations',
+      key: 'clinicOperations',
+      title: t.shell.sidebarGroups.clinicOperations,
       modules: [
         { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
         { id: 'maintenance', label: t.nav.maintenance, icon: Wrench },
@@ -244,11 +259,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      title: 'Safety & Emergency',
+      key: 'safetyEmergency',
+      title: t.shell.sidebarGroups.safetyEmergency,
       modules: [
         { id: 'emergencySafety', label: t.nav.emergencySafety, icon: Flame },
         { id: 'emergencyCoordination', label: t.nav.emergencyCoordination || 'Emergency Coordination', icon: AlertOctagon },
-        { id: 'emergencyCarts', label: 'Emergency Carts', icon: Flame },
+        { id: 'emergencyCarts', label: t.nav.emergencyCarts || 'Emergency Carts', icon: Flame },
         { id: 'medicalGas', label: t.nav.medicalGas || 'Medical Gas', icon: Flame },
         { id: 'medicalElectricalSafety', label: t.nav.medicalElectricalSafety || 'Electrical Safety', icon: Zap },
         { id: 'waterSafety', label: t.nav.waterSafety || 'Water Safety', icon: Droplets },
@@ -258,7 +274,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      title: 'Administration',
+      key: 'administration',
+      title: t.shell.sidebarGroups.administration,
       modules: [
         { id: 'businessIntelligence', label: t.nav.businessIntelligence, icon: TrendingUp },
         { id: 'serviceQuality', label: t.nav.serviceQuality, icon: Award },
@@ -290,14 +307,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile backdrop */}
       {isMobileOpen && (
         <div
+          aria-hidden="true"
           onClick={onCloseMobile}
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 lg:hidden"
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 lg:hidden print:hidden"
         />
       )}
 
       {/* Sidebar container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 lg:z-30 flex flex-col bg-slate-900 text-slate-300 border-r border-slate-800 transition-all duration-300 ease-in-out ${
+        aria-label={t.shell.primaryNavigation}
+        className={`fixed top-0 bottom-0 left-0 z-50 lg:z-30 flex flex-col bg-slate-900 text-slate-300 border-r border-slate-800 transition-all duration-300 ease-in-out print:hidden ${
           collapsed ? 'w-20' : 'w-72'
         } ${
           isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
@@ -315,39 +334,64 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {t.appName}
                 </span>
                 <span className="text-[10px] text-teal-400 font-medium tracking-wide uppercase">
-                  Stage 2 Enterprise
+                  {t.shell.enterpriseClinic}
                 </span>
               </div>
             )}
           </div>
 
           <button
+            type="button"
             onClick={onToggleCollapse}
-            className="hidden lg:flex p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? t.shell.expandSidebar : t.shell.collapseSidebar}
+            title={collapsed ? t.shell.expandSidebar : t.shell.collapseSidebar}
+            className="hidden lg:flex p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
           >
             {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
+
+          {onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label={t.shell.closeMenu}
+              className="lg:hidden p-2 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Sidebar module filter when expanded */}
         {!collapsed && (
           <div className="p-3 border-b border-slate-800/60 bg-slate-950/40">
             <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-slate-500" />
+              <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
               <input
                 type="text"
+                aria-label={t.shell.filterModulesLabel}
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Filter modules..."
-                className="w-full pl-8 pr-3 py-1.5 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-teal-500 transition-colors"
+                placeholder={t.shell.filterModulesPlaceholder}
+                className="w-full pl-8 pr-7 py-1.5 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-teal-500 transition-colors"
               />
+              {searchFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSearchFilter('')}
+                  aria-label={t.shell.clearFilter}
+                  className="absolute right-1.5 top-1.5 p-0.5 rounded text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         )}
 
         {/* Navigation list with groups */}
-        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
+        <nav aria-label={t.shell.primaryNavigation} className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
           {navGroups.map((group) => {
             const authorizedModules = group.modules.filter(
               (item) =>
@@ -358,14 +402,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             if (authorizedModules.length === 0) return null;
 
-            const isGroupCollapsed = collapsedGroups[group.title];
+            const isGroupCollapsed = collapsedGroups[group.key];
 
             return (
-              <div key={group.title} className="space-y-1">
+              <div key={group.key} className="space-y-1">
                 {!collapsed && (
                   <button
-                    onClick={() => toggleGroup(group.title)}
-                    className="w-full flex items-center justify-between px-2 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider hover:text-slate-200 transition-colors"
+                    type="button"
+                    aria-expanded={!isGroupCollapsed}
+                    onClick={() => toggleGroup(group.key)}
+                    className="w-full flex items-center justify-between px-2 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider hover:text-slate-200 transition-colors cursor-pointer"
                   >
                     <span>{group.title}</span>
                     {isGroupCollapsed ? (
@@ -387,11 +433,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           key={item.id}
                           type="button"
                           onClick={() => handleItemClick(item.id)}
+                          aria-current={isActive ? 'page' : undefined}
                           title={collapsed ? item.label : undefined}
-                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group relative ${
+                          aria-label={collapsed ? item.label : undefined}
+                          className={`w-full flex items-center gap-3 px-3 py-2 min-h-[38px] rounded-lg text-xs font-medium transition-all group relative cursor-pointer ${
                             isActive
                               ? 'bg-teal-600 text-white shadow-xs font-semibold'
-                              : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                              : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
                           }`}
                         >
                           <Icon
@@ -421,7 +469,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             );
           })}
-        </div>
+        </nav>
 
         {/* Clinic badge footer */}
         {!collapsed && (
@@ -429,11 +477,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="flex items-center justify-between text-slate-400 mb-1">
               <span className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-teal-400 inline-block" />
-                Enterprise Security
+                {t.shell.enterpriseSecurity}
               </span>
-              <span className="text-[10px] text-slate-500">{currentUser?.role || 'Staff'}</span>
+              <span className="text-[10px] text-slate-400">{currentUser?.role || 'Staff'}</span>
             </div>
-            <div className="text-[10px] text-slate-500 truncate">
+            <div className="text-[10px] text-slate-400 truncate">
               {currentUser?.name || 'Clinic Staff'}
             </div>
           </div>

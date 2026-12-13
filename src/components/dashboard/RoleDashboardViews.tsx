@@ -76,21 +76,33 @@ const KpiCard: React.FC<KpiCardProps> = ({
             ? 'text-rose-600 dark:text-rose-400'
             : 'text-slate-500 dark:text-slate-400';
 
-  return (
-    <div
-      onClick={onClick}
-      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 transition-colors ${
-        onClick ? 'hover:border-teal-500/60 cursor-pointer' : ''
-      }`}
-    >
+  const baseClass =
+    'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 transition-colors';
+
+  const content = (
+    <>
       <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1.5">
         <span className="text-[11px] font-medium truncate pr-2">{label}</span>
         <Icon className={`w-4 h-4 shrink-0 ${iconColor}`} />
       </div>
       <div className={`text-lg font-bold font-mono tabular-nums ${toneText}`}>{value}</div>
       <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">{hint}</div>
-    </div>
+    </>
   );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`${baseClass} w-full text-left hover:border-teal-500/60 cursor-pointer`}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return <div className={baseClass}>{content}</div>;
 };
 
 // ============================================================================

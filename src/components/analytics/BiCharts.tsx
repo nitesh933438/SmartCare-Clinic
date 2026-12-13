@@ -81,12 +81,20 @@ export const BarTrendChart: React.FC<BarTrendChartProps> = ({
                 ? Math.max(4, Math.round((pt.secondary / maxVal) * 124))
                 : 0;
 
+            const summaryLabel = `${pt.date}: ${primaryLabel} ${valuePrefix}${pt.primary.toLocaleString('en-IN')}${
+              secondaryLabel && pt.secondary !== undefined
+                ? `, ${secondaryLabel} ${valuePrefix}${pt.secondary.toLocaleString('en-IN')}`
+                : ''
+            }`;
+
             return (
               <div
                 key={pt.date}
-                className="flex-1 min-w-[26px] flex flex-col items-center justify-end h-full group relative"
+                tabIndex={0}
+                aria-label={summaryLabel}
+                className="flex-1 min-w-[26px] flex flex-col items-center justify-end h-full group relative rounded focus:outline-hidden"
               >
-                <div className="absolute -top-9 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 dark:bg-slate-800 text-white text-[10px] py-1 px-2 rounded pointer-events-none whitespace-nowrap z-10 font-mono shadow-md">
+                <div className="absolute -top-9 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-focus:opacity-100 transition-opacity bg-slate-900 dark:bg-slate-800 text-white text-[10px] py-1 px-2 rounded pointer-events-none whitespace-nowrap z-10 font-mono shadow-md">
                   <div>{pt.date}</div>
                   <div>
                     {primaryLabel}: {valuePrefix}

@@ -714,6 +714,39 @@ export const en = {
     humanResourceNotice: 'Resource Governance Mandate: Crash carts, medical devices, ambulances, and staff allocations require explicit human clinician authorization.',
     noRecordsFound: 'No matching emergency coordination or code event records found.',
   },
+
+  shell: {
+    skipToContent: 'Skip to main content',
+    primaryNavigation: 'Primary navigation',
+    mobileNavigation: 'Mobile navigation',
+    patientNavigation: 'Patient portal navigation',
+    enterpriseClinic: 'Enterprise Clinic',
+    enterpriseSecurity: 'Enterprise Security',
+    filterModulesPlaceholder: 'Filter modules...',
+    filterModulesLabel: 'Filter navigation modules',
+    clearFilter: 'Clear module filter',
+    expandSidebar: 'Expand sidebar',
+    collapseSidebar: 'Collapse sidebar',
+    closeMenu: 'Close navigation menu',
+    closeModal: 'Close dialog',
+    dismissNotice: 'Dismiss notice',
+    sidebarGroups: {
+      overview: 'Overview',
+      patientCare: 'Patient Care',
+      diagnostics: 'Diagnostics',
+      pharmacyFinance: 'Pharmacy & Finance',
+      clinicOperations: 'Clinic Operations',
+      safetyEmergency: 'Safety & Emergency',
+      administration: 'Administration',
+    },
+    mobileNav: {
+      home: 'Home',
+      patients: 'Patients',
+      appts: 'Appts',
+      search: 'Search',
+      more: 'More',
+    },
+  },
 };
 
 export type TranslationKey = typeof en;

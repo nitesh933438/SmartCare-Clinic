@@ -1695,56 +1695,60 @@ export const ClinicalQaPage: React.FC = () => {
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
                 Branch-Wise Quality Summary
               </h3>
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                    <th className="py-2">Branch</th>
-                    <th className="py-2 text-right">Open</th>
-                    <th className="py-2 text-right">Overdue</th>
-                    <th className="py-2 text-right">Resolved / Closed</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono tabular-nums">
-                  {dashboardSummary.byBranch.map((b) => (
-                    <tr key={b.branchId}>
-                      <td className="py-2 font-sans font-semibold text-slate-800 dark:text-slate-200">
-                        {b.branchName}
-                      </td>
-                      <td className="py-2 text-right">{b.openCount}</td>
-                      <td className="py-2 text-right text-rose-600">{b.overdueCount}</td>
-                      <td className="py-2 text-right text-emerald-600">{b.resolvedOrClosedCount}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th className="py-2">Branch</th>
+                      <th className="py-2 text-right">Open</th>
+                      <th className="py-2 text-right">Overdue</th>
+                      <th className="py-2 text-right">Resolved / Closed</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono tabular-nums">
+                    {dashboardSummary.byBranch.map((b) => (
+                      <tr key={b.branchId}>
+                        <td className="py-2 font-sans font-semibold text-slate-800 dark:text-slate-200">
+                          {b.branchName}
+                        </td>
+                        <td className="py-2 text-right">{b.openCount}</td>
+                        <td className="py-2 text-right text-rose-600">{b.overdueCount}</td>
+                        <td className="py-2 text-right text-emerald-600">{b.resolvedOrClosedCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
                 By Clinical Record Type
               </h3>
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                    <th className="py-2">Record Category</th>
-                    <th className="py-2 text-right">Open</th>
-                    <th className="py-2 text-right">Resolved / Closed</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono tabular-nums">
-                  {dashboardSummary.byRecordType.map((row) => (
-                    <tr key={row.recordType}>
-                      <td className="py-2 font-sans font-semibold text-slate-800 dark:text-slate-200">
-                        {row.label}
-                      </td>
-                      <td className="py-2 text-right">{row.openCount}</td>
-                      <td className="py-2 text-right text-emerald-600">
-                        {row.resolvedOrClosedCount}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th className="py-2">Record Category</th>
+                      <th className="py-2 text-right">Open</th>
+                      <th className="py-2 text-right">Resolved / Closed</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono tabular-nums">
+                    {dashboardSummary.byRecordType.map((row) => (
+                      <tr key={row.recordType}>
+                        <td className="py-2 font-sans font-semibold text-slate-800 dark:text-slate-200">
+                          {row.label}
+                        </td>
+                        <td className="py-2 text-right">{row.openCount}</td>
+                        <td className="py-2 text-right text-emerald-600">
+                          {row.resolvedOrClosedCount}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>

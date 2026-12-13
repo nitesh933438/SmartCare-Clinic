@@ -64,6 +64,7 @@ export const DutySchedulingTab: React.FC = () => {
   // Cancel Shift Modal
   const [cancellingSchedule, setCancellingSchedule] = useState<StaffDutySchedule | null>(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
 
   const activeStaffList = useMemo(
@@ -182,12 +183,13 @@ export const DutySchedulingTab: React.FC = () => {
   const handleCancelSubmit = async () => {
     if (!cancellingSchedule) return;
     setCancelSubmitting(true);
+    setCancelError(null);
     try {
       await cancelDutySchedule(cancellingSchedule.id, cancelReason.trim());
       setCancellingSchedule(null);
       setCancelReason('');
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to cancel shift.');
+      setCancelError(err instanceof Error ? err.message : 'Failed to cancel shift.');
     } finally {
       setCancelSubmitting(false);
     }
@@ -596,6 +598,12 @@ export const DutySchedulingTab: React.FC = () => {
               {cancellingSchedule.startTime} – {cancellingSchedule.endTime})?
             </p>
 
+            {cancelError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
+                {cancelError}
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Reason for Cancellation
@@ -603,7 +611,10 @@ export const DutySchedulingTab: React.FC = () => {
               <input
                 type="text"
                 value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
+                onChange={(e) => {
+                  setCancelReason(e.target.value);
+                  if (cancelError) setCancelError(null);
+                }}
                 placeholder="e.g. Doctor schedule change, emergency leave..."
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-xs text-slate-900 dark:text-white"
               />
@@ -612,7 +623,10 @@ export const DutySchedulingTab: React.FC = () => {
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => setCancellingSchedule(null)}
+                onClick={() => {
+                  setCancellingSchedule(null);
+                  setCancelError(null);
+                }}
                 className="px-3 py-1.5 text-xs text-slate-600 hover:text-slate-800 dark:text-slate-400 cursor-pointer"
               >
                 Keep Shift

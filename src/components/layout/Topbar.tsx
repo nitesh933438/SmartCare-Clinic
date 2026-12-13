@@ -73,7 +73,7 @@ export const Topbar: React.FC<TopbarProps> = ({
 
   const showBadge = userPreferences.notificationPreferences.desktopBadge;
 
-  // Close menus on click outside
+  // Close menus on click outside or Escape
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
@@ -83,28 +83,39 @@ export const Topbar: React.FC<TopbarProps> = ({
         setShowNotifications(false);
       }
     };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowProfileMenu(false);
+        setShowNotifications(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   return (
-    <header className="sticky top-0 z-20 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-4 transition-colors">
+    <header className="sticky top-0 z-20 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 transition-colors print:hidden">
       {/* Left zone: Mobile trigger & breadcrumb title */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 md:flex-initial">
         <button
+          type="button"
           onClick={onOpenMobileMenu}
-          className="lg:hidden p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+          className="lg:hidden p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0 cursor-pointer"
           aria-label="Open menu"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider hidden sm:inline">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider hidden sm:inline shrink-0">
             SmartCare
           </span>
-          <span className="text-xs text-slate-300 dark:text-slate-700 hidden sm:inline">/</span>
-          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white capitalize">
+          <span className="text-xs text-slate-300 dark:text-slate-700 hidden sm:inline shrink-0">/</span>
+          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
             {t.nav[currentModule] || currentModule}
           </h2>
         </div>
@@ -204,9 +215,12 @@ export const Topbar: React.FC<TopbarProps> = ({
         {/* Notifications Dropdown */}
         <div className="relative" ref={notifRef}>
           <button
+            type="button"
             onClick={() => setShowNotifications(!showNotifications)}
+            aria-haspopup="menu"
+            aria-expanded={showNotifications}
+            aria-label={t.topbar.notifications}
             className="relative p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
-            aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />
             {showBadge && unreadNotificationsCount > 0 && (
@@ -217,7 +231,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95">
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-1rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95">
               <div className="p-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
                 <span className="font-semibold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
@@ -238,8 +252,9 @@ export const Topbar: React.FC<TopbarProps> = ({
                 {visibleNotifications.slice(0, 8).map((notif) => {
                   const read = isNotificationRead(notif);
                   return (
-                    <div
+                    <button
                       key={notif.id}
+                      type="button"
                       onClick={() => {
                         markNotificationRead(notif.id);
                         if (notif.actionModule && canPerform(notif.actionModule, 'view')) {
@@ -247,7 +262,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                         }
                         setShowNotifications(false);
                       }}
-                      className={`p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors ${
+                      className={`w-full text-left p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors block ${
                         read ? 'opacity-70' : 'bg-teal-50/25 dark:bg-teal-950/15'
                       }`}
                     >
@@ -267,7 +282,7 @@ export const Topbar: React.FC<TopbarProps> = ({
                         <Clock className="w-3 h-3" />
                         <span>{formatDateTime(notif.createdAt)}</span>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
 
@@ -305,8 +320,12 @@ export const Topbar: React.FC<TopbarProps> = ({
         {/* User Profile Menu */}
         <div className="relative" ref={profileRef}>
           <button
+            type="button"
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            className="flex items-center gap-2 p-1 pl-2 pr-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            aria-haspopup="menu"
+            aria-expanded={showProfileMenu}
+            aria-label={t.topbar.profile}
+            className="flex items-center gap-2 p-1 pl-2 pr-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <div className="w-7 h-7 rounded-md bg-slate-900 dark:bg-teal-600 text-white flex items-center justify-center font-bold text-xs">
               {currentUser?.name.charAt(0) || 'U'}
@@ -323,7 +342,7 @@ export const Topbar: React.FC<TopbarProps> = ({
           </button>
 
           {showProfileMenu && (
-            <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-2 z-50 animate-in fade-in zoom-in-95">
+            <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-2 z-50 animate-in fade-in zoom-in-95">
               <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 mb-1">
                 <p className="text-xs font-bold text-slate-900 dark:text-white">
                   {currentUser?.name}

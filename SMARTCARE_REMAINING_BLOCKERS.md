@@ -1,13 +1,17 @@
-# SMARTCARE CLINIC — REMAINING BLOCKERS REGISTER (PHASE C)
+# SMARTCARE CLINIC — REMAINING BLOCKERS REGISTER
 
-**Status**: **PILOT BLOCKED — INFRASTRUCTURE REPAIRS COMPLETE.**
+## 1. Active Status
+- **Version 1.0 Product Completion (Phase K) Completed.**
+- **Automated Verification:** 88 test files / 714 unit tests passing, TypeScript compilation and Vite production build passing with zero errors.
 
----
+## 2. External Verification & Approval Actions Pending
+1. 52 Firestore Emulator security & concurrency tests.
+2. Authorized Firebase rules deployment (`firestore.rules`).
+3. Optional Cloudflare R2 Worker attachment setup.
+4. Admin backup export and staged restore verification.
+5. 11 browser E2E scenario execution.
+6. Five mandatory human sign-off approvals.
+7. Physical device, print-preview, and screen-reader checks.
 
-## Unresolved Blockers / External Prerequisites
-1. **ISS-001 (Firestore Emulator Security Rules Verification)**:
-   - *Status*: Implemented and tested in unit suite; live emulator rules execution pending external Windows Java 21/17 installation (`JAVA_NOT_FOUND` in AI Studio container).
-2. **ISS-006 (Cloudflare R2 Live Binary Storage)**:
-   - *Status*: Client adapter, signed URL validation, and deletion endpoints fully implemented with fail-closed safeguards. Awaiting deployment of the Cloudflare Worker signer and configuration of `VITE_R2_PRESIGN_ENDPOINT` in `.env.local`.
-3. **Pilot Activation Sign-Off**:
-   - *Status*: Controlled pilot sign-off is held pending completion of the local Windows test execution cycle.
+**Final Classification:**
+**VERSION 1.0 FINAL PRODUCT PREPARED — EXTERNAL VERIFICATION AND HUMAN APPROVAL REQUIRED.**

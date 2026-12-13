@@ -11,9 +11,46 @@
     font-family: var(--font-sans);
   }
 
+  /* Accessible keyboard focus indicator across interactive elements */
+  :is(a, button, input, select, textarea, summary, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid #0d9488;
+    outline-offset: 2px;
+  }
+
   /* Tabular numbers for all financial, code, and date figures */
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Respect user reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean print formatting across printable invoices, Rx, lab & financial reports */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  aside,
+  header,
+  nav[aria-label="Mobile navigation"],
+  [role="status"].fixed {
+    display: none !important;
+  }
+
+  .overflow-x-auto {
+    overflow: visible !important;
   }
 }
 

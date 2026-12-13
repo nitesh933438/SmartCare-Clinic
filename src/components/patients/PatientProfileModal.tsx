@@ -164,6 +164,17 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
     }
   }, [livePatient?.id, isOpen]);
 
+  useEffect(() => {
+    if (!isOpen || isNewVisitOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isNewVisitOpen, onClose]);
+
   if (!isOpen || !livePatient) return null;
 
   const isArchived = livePatient.status === 'Archived';
@@ -344,8 +355,18 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-6 animate-in fade-in zoom-in-95">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={livePatient.name}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden my-6 animate-in fade-in zoom-in-95"
+      >
         {/* Modal Header */}
         <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 bg-slate-50/50 dark:bg-slate-800/40">
           <div className="flex items-start gap-4">
@@ -431,7 +452,9 @@ export const PatientProfileModal: React.FC<PatientProfileModalProps> = ({
               <span>Record Repeat Visit</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Close patient profile"
               className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md cursor-pointer"
             >
               <X className="w-5 h-5" />

@@ -117,15 +117,21 @@ export const MedicalCertificatesPage: React.FC = () => {
   const [draftRestrictions, setDraftRestrictions] = useState<string>('');
   const [draftActionBusy, setDraftActionBusy] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   // Replace Form State
   const [replaceReason, setReplaceReason] = useState<string>('');
   const [replaceStatements, setReplaceStatements] = useState<string>('');
   const [replaceBusy, setReplaceBusy] = useState(false);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
 
   // Revoke Form State
   const [revokeReason, setRevokeReason] = useState<string>('');
   const [revokeBusy, setRevokeBusy] = useState(false);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   // Verification Search Tab State
   const [verifyRefInput, setVerifyRefInput] = useState<string>('');
@@ -210,6 +216,25 @@ export const MedicalCertificatesPage: React.FC = () => {
       </div>
 
       {/* Sub-Navigation Tabs */}
+      {actionFeedback && (
+        <div
+          className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+            actionFeedback.type === 'error'
+              ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+              : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+          }`}
+        >
+          <span>{actionFeedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
         <button
           type="button"
@@ -373,13 +398,21 @@ export const MedicalCertificatesPage: React.FC = () => {
                               disabled={draftActionBusy}
                               onClick={async () => {
                                 setDraftActionBusy(true);
+                                setActionFeedback(null);
                                 try {
                                   if (cert.status === 'Draft') {
                                     await approveCertificate(cert.id);
                                   }
                                   await issueCertificate({ certificateId: cert.id, approveAndIssue: true });
+                                  setActionFeedback({
+                                    type: 'success',
+                                    text: `Certificate ${cert.certificateReference} approved and issued.`,
+                                  });
                                 } catch (err: any) {
-                                  alert(err?.message || 'Failed to issue certificate.');
+                                  setActionFeedback({
+                                    type: 'error',
+                                    text: err?.message || 'Failed to issue certificate.',
+                                  });
                                 } finally {
                                   setDraftActionBusy(false);
                                 }
@@ -395,6 +428,7 @@ export const MedicalCertificatesPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => {
+                                  setReplaceError(null);
                                   setReplaceReason('');
                                   setReplaceStatements(cert.clinicalStatements);
                                   setReplaceTargetCert(cert);
@@ -911,21 +945,31 @@ export const MedicalCertificatesPage: React.FC = () => {
               onSubmit={async (e) => {
                 e.preventDefault();
                 setReplaceBusy(true);
+                setReplaceError(null);
                 try {
                   await replaceIssuedCertificate({
                     originalCertificateId: replaceTargetCert.id,
                     replacementReason: replaceReason,
                     clinicalStatements: replaceStatements,
                   });
+                  setActionFeedback({
+                    type: 'success',
+                    text: `Replacement issued for ${replaceTargetCert.certificateReference}.`,
+                  });
                   setReplaceTargetCert(null);
                 } catch (err: any) {
-                  alert(err?.message || 'Failed to issue replacement certificate.');
+                  setReplaceError(err?.message || 'Failed to issue replacement certificate.');
                 } finally {
                   setReplaceBusy(false);
                 }
               }}
               className="p-6 space-y-4 text-xs"
             >
+              {replaceError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+                  {replaceError}
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Replacement Reason * (Min 5 chars)
@@ -992,20 +1036,30 @@ export const MedicalCertificatesPage: React.FC = () => {
               onSubmit={async (e) => {
                 e.preventDefault();
                 setRevokeBusy(true);
+                setRevokeError(null);
                 try {
                   await revokeIssuedCertificate({
                     certificateId: revokeTargetCert.id,
                     revocationReason: revokeReason,
                   });
+                  setActionFeedback({
+                    type: 'success',
+                    text: `Certificate ${revokeTargetCert.certificateReference} revoked.`,
+                  });
                   setRevokeTargetCert(null);
                 } catch (err: any) {
-                  alert(err?.message || 'Failed to revoke certificate.');
+                  setRevokeError(err?.message || 'Failed to revoke certificate.');
                 } finally {
                   setRevokeBusy(false);
                 }
               }}
               className="p-6 space-y-4 text-xs"
             >
+              {revokeError && (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+                  {revokeError}
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Revocation Reason * (Min 5 chars)

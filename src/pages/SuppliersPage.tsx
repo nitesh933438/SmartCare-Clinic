@@ -167,14 +167,22 @@ export const SuppliersPage: React.FC = () => {
       </div>
 
       {/* Supplier Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {filtered.map((s) => (
-          <div
+      {filtered.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-xs text-slate-400">
+          {searchQuery.trim()
+            ? `No suppliers matching "${searchQuery.trim()}".`
+            : 'No suppliers registered yet.'}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {filtered.map((s) => (
+          <button
+            type="button"
             key={s.id}
             onClick={() => setSelectedSupplier(s)}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs flex flex-col justify-between space-y-4 hover:border-slate-400 dark:hover:border-teal-500 transition-all cursor-pointer"
+            className="w-full text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs flex flex-col justify-between space-y-4 hover:border-slate-400 dark:hover:border-teal-500 transition-all cursor-pointer"
           >
-            <div>
+            <div className="w-full">
               <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div>
                   <span className="text-[10px] font-mono text-slate-400">{s.supplierId}</span>
@@ -207,7 +215,7 @@ export const SuppliersPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+            <div className="w-full pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
               <span className="text-slate-500 font-mono">{s.creditDays} Days Credit</span>
               <div className="text-right">
                 <span className="text-[10px] text-slate-400 block">Payable Balance</span>
@@ -216,15 +224,26 @@ export const SuppliersPage: React.FC = () => {
                 </span>
               </div>
             </div>
-          </div>
-        ))}
-      </div>
+          </button>
+          ))}
+        </div>
+      )}
 
       {/* Supplier Ledger Modal / Detail View */}
       {liveSelectedSupplier && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedSupplier(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${liveSelectedSupplier.name} Ledger and Account Details`}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800">
               <div>
                 <span className="text-xs font-mono text-teal-600 dark:text-teal-400">{liveSelectedSupplier.supplierId}</span>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">
@@ -233,18 +252,21 @@ export const SuppliersPage: React.FC = () => {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
                     setModalError(null);
                     setIsPaymentModalOpen(true);
                   }}
-                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs"
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >
                   <DollarSign className="w-3.5 h-3.5" />
                   <span>Record Payment</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSelectedSupplier(null)}
-                  className="p-1 text-slate-400 hover:text-slate-600"
+                  aria-label="Close supplier ledger modal"
+                  className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -283,7 +305,7 @@ export const SuppliersPage: React.FC = () => {
                     Opening balance: ₹{liveSelectedSupplier.openingBalance.toLocaleString()} · Recorded movements below
                   </span>
                 </div>
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
                   <table className="w-full text-left">
                     <thead>
                       <tr className="bg-slate-50 dark:bg-slate-800 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-700">
@@ -296,9 +318,20 @@ export const SuppliersPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {supplierLedger
-                        .filter((l) => l.supplierId === liveSelectedSupplier.id)
-                        .map((entry) => (
+                      {(() => {
+                        const ledgerRows = supplierLedger.filter(
+                          (l) => l.supplierId === liveSelectedSupplier.id
+                        );
+                        if (ledgerRows.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={6} className="py-8 px-3 text-center text-slate-400">
+                                No ledger movements recorded for this supplier yet.
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return ledgerRows.map((entry) => (
                           <tr key={entry.id} className="hover:bg-slate-50/50">
                             <td className="py-2.5 px-3 font-mono text-slate-500">{entry.date}</td>
                             <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200">
@@ -313,7 +346,8 @@ export const SuppliersPage: React.FC = () => {
                             </td>
                             <td className="py-2.5 px-3 text-slate-500">{entry.notes}</td>
                           </tr>
-                        ))}
+                        ));
+                      })()}
                     </tbody>
                   </table>
                 </div>

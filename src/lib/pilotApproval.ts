@@ -627,3 +627,26 @@ export async function fetchPilotApprovalsFromFirestore(): Promise<HumanApprovalR
     return null;
   }
 }
+
+export async function fetchPilotIssuesFromFirestore(): Promise<PilotIssueItem[] | null> {
+  if (!db) return null;
+  try {
+    const snap = await getDocs(collection(db, 'pilotIssueLogs'));
+    if (snap.empty) return null;
+    return snap.docs.map((d) => d.data() as PilotIssueItem);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPilotControlFromFirestore(): Promise<ControlledPilotConfig | null> {
+  if (!db) return null;
+  try {
+    const snap = await getDocs(collection(db, 'pilotControls'));
+    if (snap.empty) return null;
+    const defaultDoc = snap.docs.find((d) => d.id === 'default-supervised-pilot') || snap.docs[0];
+    return defaultDoc ? (defaultDoc.data() as ControlledPilotConfig) : null;
+  } catch {
+    return null;
+  }
+}

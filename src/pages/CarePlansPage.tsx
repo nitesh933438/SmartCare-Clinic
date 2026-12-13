@@ -413,10 +413,11 @@ export const CarePlansPage: React.FC = () => {
                     : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700';
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={cp.id}
                     onClick={() => setSelectedPlan(cp)}
-                    className={`p-4 cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 ${
+                    className={`w-full text-left p-4 cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 ${
                       isSelected ? 'bg-teal-50/60 dark:bg-teal-950/30 border-l-4 border-teal-600' : ''
                     }`}
                   >
@@ -437,7 +438,7 @@ export const CarePlansPage: React.FC = () => {
                       <span>Dr. {cp.doctorName}</span>
                       <span>Review: {cp.plannedReviewDate}</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}

@@ -60,6 +60,16 @@ export const PurchasesPage: React.FC = () => {
     );
   });
 
+  const filteredInvoices = purchaseInvoices.filter((inv) => {
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      !q ||
+      inv.invoiceNumber.toLowerCase().includes(q) ||
+      inv.supplierName.toLowerCase().includes(q) ||
+      (inv.receiptRef || '').toLowerCase().includes(q)
+    );
+  });
+
   const handleAddItemRow = () => {
     setPoItems((prev) => [
       ...prev,
@@ -244,7 +254,16 @@ export const PurchasesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.map((po) => (
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 px-4 text-center text-xs text-slate-400">
+                      {searchQuery.trim()
+                        ? `No purchase orders matching "${searchQuery.trim()}".`
+                        : 'No purchase orders recorded yet.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((po) => (
                   <tr key={po.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                     <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
                       {po.orderNumber}
@@ -311,7 +330,8 @@ export const PurchasesPage: React.FC = () => {
                       )}
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -333,7 +353,16 @@ export const PurchasesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {purchaseInvoices.map((inv) => (
+                {filteredInvoices.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 px-4 text-center text-xs text-slate-400">
+                      {searchQuery.trim()
+                        ? `No supplier invoices matching "${searchQuery.trim()}".`
+                        : 'No supplier invoices recorded yet.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredInvoices.map((inv) => (
                   <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                     <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
                       {inv.invoiceNumber}
@@ -366,7 +395,8 @@ export const PurchasesPage: React.FC = () => {
                       </span>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

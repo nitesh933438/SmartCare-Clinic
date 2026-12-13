@@ -145,13 +145,13 @@ export const PatientAccessGateScreen: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-between transition-colors">
       {/* Header */}
-      <header className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center shadow-xs">
+      <header className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center shadow-xs shrink-0">
             <Activity className="w-5 h-5" />
           </div>
-          <div>
-            <span className="font-bold text-base sm:text-lg text-slate-900 dark:text-white tracking-tight">
+          <div className="min-w-0">
+            <span className="font-bold text-base sm:text-lg text-slate-900 dark:text-white tracking-tight truncate block">
               SmartCare Patient Portal
             </span>
             <span className="block text-[11px] text-slate-500 dark:text-slate-400">
@@ -160,7 +160,7 @@ export const PatientAccessGateScreen: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <NetworkStatusPill isDemoMode={isDemoPatient} />
           <select
             aria-label="Language selector"

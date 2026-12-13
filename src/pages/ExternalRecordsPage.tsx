@@ -439,37 +439,37 @@ export const ExternalRecordsPage: React.FC = () => {
     switch (status) {
       case 'Accepted':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800">
             <CheckCircle className="w-3.5 h-3.5" /> Reconciled & Accepted
           </span>
         );
       case 'Under Doctor Review':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200 animate-pulse">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800 animate-pulse">
             <Stethoscope className="w-3.5 h-3.5" /> Under Doctor Review
           </span>
         );
       case 'Received':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800">
             <Clock className="w-3.5 h-3.5" /> Received
           </span>
         );
       case 'Pending Review':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800">
             <HelpCircle className="w-3.5 h-3.5" /> Clarification Pending
           </span>
         );
       case 'Rejected':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800">
             <XCircle className="w-3.5 h-3.5" /> Rejected
           </span>
         );
       case 'Superseded':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-300">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
             <RefreshCw className="w-3.5 h-3.5" /> Superseded
           </span>
         );
@@ -484,14 +484,14 @@ export const ExternalRecordsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <div className="p-2 bg-indigo-50 text-indigo-700 rounded-lg">
+            <div className="p-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-lg">
               <FolderInput className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-slate-900">
+              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
                 External Records & Medical History Import
               </h1>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-500 dark:text-slate-400">
                 Intake external medical records, verify cryptographic integrity, and clinically reconcile diagnoses & medications into the patient timeline.
               </p>
             </div>
@@ -512,21 +512,21 @@ export const ExternalRecordsPage: React.FC = () => {
         <div
           className={`p-4 rounded-lg flex items-center justify-between text-sm ${
             feedbackMsg.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border border-rose-200'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
+              : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
           }`}
         >
           <div className="flex items-center gap-2">
             {feedbackMsg.type === 'success' ? (
-              <CheckCircle className="w-5 h-5 text-emerald-600" />
+              <CheckCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <AlertCircle className="w-5 h-5 text-rose-600" />
+              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400" />
             )}
             <span>{feedbackMsg.text}</span>
           </div>
           <button
             onClick={() => setFeedbackMsg(null)}
-            className="text-slate-400 hover:text-slate-600 text-xs font-semibold"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-semibold"
           >
             Dismiss
           </button>
@@ -535,30 +535,30 @@ export const ExternalRecordsPage: React.FC = () => {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Records</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900">{stats.total}</div>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Records</div>
+          <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{stats.total}</div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-xs font-semibold text-amber-600 uppercase tracking-wider">Pending / Received</div>
-          <div className="mt-1 text-2xl font-bold text-amber-700">{stats.received}</div>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Pending / Received</div>
+          <div className="mt-1 text-2xl font-bold text-amber-700 dark:text-amber-300">{stats.received}</div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-xs font-semibold text-blue-600 uppercase tracking-wider">Under Doctor Review</div>
-          <div className="mt-1 text-2xl font-bold text-blue-700">{stats.underReview}</div>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="text-xs font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Under Doctor Review</div>
+          <div className="mt-1 text-2xl font-bold text-blue-700 dark:text-blue-300">{stats.underReview}</div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Reconciled & Accepted</div>
-          <div className="mt-1 text-2xl font-bold text-emerald-700">{stats.accepted}</div>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Reconciled & Accepted</div>
+          <div className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-300">{stats.accepted}</div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-xs font-semibold text-rose-600 uppercase tracking-wider">Rejected</div>
-          <div className="mt-1 text-2xl font-bold text-rose-700">{stats.rejected}</div>
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="text-xs font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wider">Rejected</div>
+          <div className="mt-1 text-2xl font-bold text-rose-700 dark:text-rose-300">{stats.rejected}</div>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
         <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -567,14 +567,14 @@ export const ExternalRecordsPage: React.FC = () => {
               placeholder="Search by patient name, code, reference, or hospital..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full pl-9 pr-4 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
           <div className="flex gap-2 flex-wrap">
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="all">All Statuses</option>
               <option value="Received">Received</option>
@@ -587,7 +587,7 @@ export const ExternalRecordsPage: React.FC = () => {
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="all">All Categories</option>
               <option value="Discharge Summary">Discharge Summary</option>
@@ -603,7 +603,7 @@ export const ExternalRecordsPage: React.FC = () => {
               <select
                 value={selectedBranch}
                 onChange={(e) => setSelectedBranch(e.target.value)}
-                className="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 <option value="all">All Branches</option>
                 {branches.map((b) => (
@@ -618,10 +618,10 @@ export const ExternalRecordsPage: React.FC = () => {
       </div>
 
       {/* Records Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+            <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               <tr>
                 <th className="px-4 py-3">Reference / Category</th>
                 <th className="px-4 py-3">Patient</th>
@@ -632,13 +632,13 @@ export const ExternalRecordsPage: React.FC = () => {
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
-                    <FolderInput className="w-10 h-10 mx-auto text-slate-300 mb-2" />
-                    <p className="font-medium text-slate-700">No external records found</p>
-                    <p className="text-xs text-slate-400">
+                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500 dark:text-slate-400">
+                    <FolderInput className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
+                    <p className="font-medium text-slate-700 dark:text-slate-300">No external records found</p>
+                    <p className="text-xs text-slate-400 dark:text-slate-500">
                       {searchQuery || selectedStatus !== 'all'
                         ? 'Try adjusting your search or filters.'
                         : 'Register an external record to get started.'}
@@ -647,37 +647,37 @@ export const ExternalRecordsPage: React.FC = () => {
                 </tr>
               ) : (
                 filteredRecords.map((record) => (
-                  <tr key={record.id} className="hover:bg-slate-50 transition-colors">
+                  <tr key={record.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-indigo-700">{record.recordReference}</div>
-                      <div className="text-xs font-medium text-slate-600">{record.category}</div>
+                      <div className="font-semibold text-indigo-700 dark:text-indigo-400">{record.recordReference}</div>
+                      <div className="text-xs font-medium text-slate-600 dark:text-slate-400">{record.category}</div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{record.patientName}</div>
-                      <div className="text-xs text-slate-500 font-mono">{record.patientCode}</div>
+                      <div className="font-medium text-slate-900 dark:text-white">{record.patientName}</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 font-mono">{record.patientCode}</div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-800">{record.sourceOrganization}</div>
-                      <div className="text-xs text-slate-500">{record.facilityType}</div>
+                      <div className="font-medium text-slate-800 dark:text-slate-200">{record.sourceOrganization}</div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">{record.facilityType}</div>
                     </td>
-                    <td className="px-4 py-3 text-slate-700">
+                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
                       {formatClinicDate(record.documentDate, { timezone: clinicSettings.timezone })}
                     </td>
                     <td className="px-4 py-3">{getStatusBadge(record.status)}</td>
                     <td className="px-4 py-3">
-                      <div className="text-xs font-medium text-slate-700 truncate max-w-[180px]">
+                      <div className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate max-w-[180px]">
                         {record.fileName}
                       </div>
-                      <div className="flex items-center gap-1 text-[11px] text-slate-400 font-mono">
-                        <ShieldCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <div className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500 font-mono">
+                        <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <span>{record.fileSha256.substring(0, 10)}...</span>
                         <button
                           onClick={() => copyToClipboard(record.fileSha256, record.id)}
-                          className="hover:text-slate-600"
+                          className="hover:text-slate-600 dark:hover:text-slate-300"
                           title="Copy full SHA-256 hash"
                         >
                           {copiedHash === record.id ? (
-                            <Check className="w-3 h-3 text-emerald-600" />
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                           ) : (
                             <Copy className="w-3 h-3" />
                           )}
@@ -689,14 +689,14 @@ export const ExternalRecordsPage: React.FC = () => {
                         <button
                           onClick={() => handleDownload(record)}
                           disabled={isDownloading === record.id}
-                          className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                          className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 rounded disabled:opacity-50"
                           title="Download & verify SHA-256 integrity"
                         >
                           <Download className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => setSelectedRecordForDetails(record)}
-                          className="p-1.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                          className="p-1.5 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 rounded"
                           title="View audit trail & record details"
                         >
                           <Eye className="w-4 h-4" />
@@ -704,7 +704,7 @@ export const ExternalRecordsPage: React.FC = () => {
                         {isDoctor && (
                           <button
                             onClick={() => handleOpenReview(record)}
-                            className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-md transition-colors"
+                            className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-md transition-colors"
                           >
                             {record.status === 'Accepted' ? 'View Reconciliation' : 'Doctor Review'}
                           </button>
@@ -722,15 +722,15 @@ export const ExternalRecordsPage: React.FC = () => {
       {/* Intake Modal */}
       {isIntakeModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 my-8 space-y-4">
-            <div className="flex items-center justify-between border-b pb-3 border-slate-200">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 dark:border-slate-700 my-8 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3 border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2">
-                <FolderInput className="w-5 h-5 text-indigo-600" />
-                <h2 className="text-lg font-bold text-slate-900">Intake External Medical Record</h2>
+                <FolderInput className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">Intake External Medical Record</h2>
               </div>
               <button
                 onClick={() => setIsIntakeModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg font-bold"
               >
                 ✕
               </button>
@@ -739,7 +739,7 @@ export const ExternalRecordsPage: React.FC = () => {
             <form onSubmit={handleSubmitIntake} className="space-y-4 text-sm">
               {/* Patient Selector */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Select Patient <span className="text-rose-500">*</span>
                 </label>
                 <select
@@ -758,7 +758,7 @@ export const ExternalRecordsPage: React.FC = () => {
                     }
                   }}
                   required
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white"
+                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 >
                   <option value="">-- Choose patient --</option>
                   {patients.map((p) => (
@@ -772,13 +772,13 @@ export const ExternalRecordsPage: React.FC = () => {
               {/* Category & Facility Type */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Document Category <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={intakeCategory}
                     onChange={(e) => setIntakeCategory(e.target.value as ExternalRecordCategory)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white"
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Discharge Summary">Discharge Summary</option>
                     <option value="Hospital IPD/OPD Record">Hospital IPD/OPD Record</option>
@@ -792,13 +792,13 @@ export const ExternalRecordsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Facility Type <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={intakeFacilityType}
                     onChange={(e) => setIntakeFacilityType(e.target.value as ExternalRecordFacilityType)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white"
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Hospital">Hospital</option>
                     <option value="Diagnostic Centre / Lab">Diagnostic Centre / Lab</option>
@@ -813,7 +813,7 @@ export const ExternalRecordsPage: React.FC = () => {
               {/* Source Org & Document Date */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Source Organization <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -822,12 +822,12 @@ export const ExternalRecordsPage: React.FC = () => {
                     value={intakeSourceOrg}
                     onChange={(e) => setIntakeSourceOrg(e.target.value)}
                     required
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Document Date <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -835,20 +835,20 @@ export const ExternalRecordsPage: React.FC = () => {
                     value={intakeDocDate}
                     onChange={(e) => setIntakeDocDate(e.target.value)}
                     required
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white"
+                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
 
               {/* Consent Method */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Documented Consent / Authorization Method <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={intakeConsentMethod}
                   onChange={(e) => setIntakeConsentMethod(e.target.value as ExternalRecordConsentMethod)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white"
+                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
                 >
                   <option value="In-Person Physical Form">In-Person Physical Form</option>
                   <option value="Verbal Consent at Reception">Verbal Consent at Reception</option>
@@ -860,7 +860,7 @@ export const ExternalRecordsPage: React.FC = () => {
 
               {/* Intake Notes */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Intake Notes / Clinical Context (Optional)
                 </label>
                 <textarea
@@ -868,12 +868,12 @@ export const ExternalRecordsPage: React.FC = () => {
                   placeholder="e.g. Patient brought printed copy from previous hospitalization..."
                   value={intakeNotes}
                   onChange={(e) => setIntakeNotes(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               {/* File Attachment */}
-              <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center hover:border-indigo-400 transition-colors">
+              <div className="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-4 text-center hover:border-indigo-400 transition-colors">
                 <input
                   type="file"
                   id="external-doc-file"
@@ -882,21 +882,21 @@ export const ExternalRecordsPage: React.FC = () => {
                   className="hidden"
                 />
                 <label htmlFor="external-doc-file" className="cursor-pointer block">
-                  <FileText className="w-8 h-8 text-indigo-500 mx-auto mb-2" />
-                  <span className="text-indigo-600 font-semibold hover:underline">
+                  <FileText className="w-8 h-8 text-indigo-500 dark:text-indigo-400 mx-auto mb-2" />
+                  <span className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">
                     {intakeFile ? intakeFile.name : 'Click to select document file'}
                   </span>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                     Allowed formats: PDF, PNG, JPG, WEBP (Max 15MB). Scripts/executables are strictly blocked.
                   </p>
                 </label>
 
                 {intakeFile && (
-                  <div className="mt-3 p-2 bg-slate-50 rounded-lg text-xs text-left font-mono text-slate-600">
+                  <div className="mt-3 p-2 bg-slate-50 dark:bg-slate-800 rounded-lg text-xs text-left font-mono text-slate-600 dark:text-slate-300">
                     <div>Size: {(intakeFile.size / 1024).toFixed(1)} KB</div>
                     <div>MIME: {intakeFile.type || 'application/octet-stream'}</div>
                     {intakeFileSha256 && (
-                      <div className="text-emerald-700 truncate">
+                      <div className="text-emerald-700 dark:text-emerald-400 truncate">
                         SHA-256: {intakeFileSha256}
                       </div>
                     )}
@@ -905,24 +905,24 @@ export const ExternalRecordsPage: React.FC = () => {
               </div>
 
               {intakeFileError && (
-                <div className="p-3 bg-rose-50 text-rose-800 rounded-lg text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 rounded-lg text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                   <span>{intakeFileError}</span>
                 </div>
               )}
 
               {intakeDuplicateWarning && (
-                <div className="p-3 bg-amber-50 text-amber-800 rounded-lg text-xs flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 rounded-lg text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span>{intakeDuplicateWarning}</span>
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
                   onClick={() => setIsIntakeModalOpen(false)}
-                  className="px-4 py-2 text-slate-700 hover:bg-slate-100 rounded-lg font-medium transition-colors"
+                  className="px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg font-medium transition-colors"
                 >
                   Cancel
                 </button>
@@ -942,53 +942,53 @@ export const ExternalRecordsPage: React.FC = () => {
       {/* Doctor Review & Reconciliation Modal */}
       {selectedRecordForReview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 my-8 space-y-5">
-            <div className="flex items-center justify-between border-b pb-3 border-slate-200">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 dark:border-slate-700 my-8 space-y-5">
+            <div className="flex items-center justify-between border-b pb-3 border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2">
-                <Stethoscope className="w-5 h-5 text-indigo-600" />
-                <h2 className="text-lg font-bold text-slate-900">
+                <Stethoscope className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                   Doctor Clinical Reconciliation & Timeline Integration
                 </h2>
               </div>
               <button
                 onClick={() => setSelectedRecordForReview(null)}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg font-bold"
               >
                 ✕
               </button>
             </div>
 
             {/* Document Header Summary */}
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-bold text-slate-900 text-sm">{selectedRecordForReview.recordReference}</span>
-                  <span className="text-slate-500 ml-2">({selectedRecordForReview.category})</span>
+                  <span className="font-bold text-slate-900 dark:text-white text-sm">{selectedRecordForReview.recordReference}</span>
+                  <span className="text-slate-500 dark:text-slate-400 ml-2">({selectedRecordForReview.category})</span>
                 </div>
                 <div>{getStatusBadge(selectedRecordForReview.status)}</div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-slate-600">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-slate-600 dark:text-slate-300">
                 <div>
-                  <span className="text-slate-400">Patient:</span> {selectedRecordForReview.patientName} ({selectedRecordForReview.patientCode})
+                  <span className="text-slate-400 dark:text-slate-500">Patient:</span> {selectedRecordForReview.patientName} ({selectedRecordForReview.patientCode})
                 </div>
                 <div>
-                  <span className="text-slate-400">Source:</span> {selectedRecordForReview.sourceOrganization}
+                  <span className="text-slate-400 dark:text-slate-500">Source:</span> {selectedRecordForReview.sourceOrganization}
                 </div>
                 <div>
-                  <span className="text-slate-400">Doc Date:</span> {selectedRecordForReview.documentDate}
+                  <span className="text-slate-400 dark:text-slate-500">Doc Date:</span> {selectedRecordForReview.documentDate}
                 </div>
                 <div>
-                  <span className="text-slate-400">Uploaded:</span> {formatClinicDate(selectedRecordForReview.uploadDate, { timezone: clinicSettings.timezone })}
+                  <span className="text-slate-400 dark:text-slate-500">Uploaded:</span> {formatClinicDate(selectedRecordForReview.uploadDate, { timezone: clinicSettings.timezone })}
                 </div>
               </div>
-              <div className="flex items-center justify-between pt-1 border-t border-slate-200/80">
-                <div className="font-mono text-[11px] text-slate-500">
+              <div className="flex items-center justify-between pt-1 border-t border-slate-200/80 dark:border-slate-700 flex-wrap gap-2">
+                <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 break-all">
                   SHA-256: {selectedRecordForReview.fileSha256}
                 </div>
                 <button
                   type="button"
                   onClick={() => handleDownload(selectedRecordForReview)}
-                  className="inline-flex items-center gap-1 text-indigo-600 hover:underline font-semibold"
+                  className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline font-semibold"
                 >
                   <Download className="w-3.5 h-3.5" /> Download File
                 </button>
@@ -997,12 +997,12 @@ export const ExternalRecordsPage: React.FC = () => {
 
             {/* Doctor Review Actions if not yet claimed */}
             {selectedRecordForReview.status === 'Received' && (
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center justify-between text-xs text-blue-900">
+              <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl flex items-center justify-between gap-2 text-xs text-blue-900 dark:text-blue-200">
                 <span>This external record is currently in intake status. Claim it to begin clinical reconciliation.</span>
                 <button
                   onClick={() => handleClaimReview(selectedRecordForReview.id)}
                   disabled={isSubmitting}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold"
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold disabled:opacity-50"
                 >
                   Claim for Review
                 </button>
@@ -1012,7 +1012,7 @@ export const ExternalRecordsPage: React.FC = () => {
             {/* Main Reconciliation Form */}
             <div className="space-y-4 text-sm">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Reconciliation Summary (Patient Timeline Heading) <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -1020,12 +1020,12 @@ export const ExternalRecordsPage: React.FC = () => {
                   placeholder="e.g. Hospital discharge summary reviewed. Acute gastroenteritis resolved without organ involvement."
                   value={reviewSummary}
                   onChange={(e) => setReviewSummary(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Clinical Interpretation & Physician Findings <span className="text-rose-500">*</span>
                 </label>
                 <textarea
@@ -1033,13 +1033,13 @@ export const ExternalRecordsPage: React.FC = () => {
                   placeholder="Detailed clinical evaluation, comparisons with prior encounters, and reconciliation reasoning (min 10 characters)..."
                   value={reviewInterpretation}
                   onChange={(e) => setReviewInterpretation(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
               {/* Reconciled Diagnoses Tagging */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Reconciled Diagnoses (Tags)
                 </label>
                 <div className="flex gap-2 mb-2">
@@ -1048,7 +1048,7 @@ export const ExternalRecordsPage: React.FC = () => {
                     placeholder="e.g. Acute Gastroenteritis, Essential Hypertension..."
                     value={newDiagnosisInput}
                     onChange={(e) => setNewDiagnosisInput(e.target.value)}
-                    className="flex-1 px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
+                    className="flex-1 px-3 py-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-lg text-xs"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -1067,7 +1067,7 @@ export const ExternalRecordsPage: React.FC = () => {
                         setNewDiagnosisInput('');
                       }
                     }}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg"
+                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-lg"
                   >
                     Add Tag
                   </button>
@@ -1077,13 +1077,13 @@ export const ExternalRecordsPage: React.FC = () => {
                     {reviewDiagnoses.map((diag, idx) => (
                       <span
                         key={idx}
-                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium"
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-medium"
                       >
                         {diag}
                         <button
                           type="button"
                           onClick={() => setReviewDiagnoses(reviewDiagnoses.filter((_, i) => i !== idx))}
-                          className="hover:text-rose-600 text-xs ml-0.5"
+                          className="hover:text-rose-600 dark:hover:text-rose-400 text-xs ml-0.5"
                         >
                           ×
                         </button>
@@ -1094,12 +1094,12 @@ export const ExternalRecordsPage: React.FC = () => {
               </div>
 
               {/* Medication Reconciliation Table */}
-              <div className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                    <Pill className="w-3.5 h-3.5 text-indigo-600" /> Reconciled Medications
+              <div className="border border-slate-200 dark:border-slate-700 rounded-xl p-3 bg-slate-50 dark:bg-slate-800/70 space-y-2">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                    <Pill className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" /> Reconciled Medications
                   </span>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     Track external medications and clinical decisions
                   </span>
                 </div>
@@ -1110,19 +1110,19 @@ export const ExternalRecordsPage: React.FC = () => {
                     placeholder="Medicine Name"
                     value={newMedName}
                     onChange={(e) => setNewMedName(e.target.value)}
-                    className="px-2 py-1.5 border border-slate-200 rounded bg-white"
+                    className="px-2 py-1.5 border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                   />
                   <input
                     type="text"
                     placeholder="Dosage (e.g. 500mg)"
                     value={newMedDosage}
                     onChange={(e) => setNewMedDosage(e.target.value)}
-                    className="px-2 py-1.5 border border-slate-200 rounded bg-white"
+                    className="px-2 py-1.5 border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                   />
                   <select
                     value={newMedAction}
                     onChange={(e) => setNewMedAction(e.target.value as ReconciledMedication['status'])}
-                    className="px-2 py-1.5 border border-slate-200 rounded bg-white"
+                    className="px-2 py-1.5 border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                   >
                     <option value="Continue">Continue</option>
                     <option value="Discontinue">Discontinue</option>
@@ -1134,7 +1134,7 @@ export const ExternalRecordsPage: React.FC = () => {
                     placeholder="Clinical Note"
                     value={newMedNotes}
                     onChange={(e) => setNewMedNotes(e.target.value)}
-                    className="px-2 py-1.5 border border-slate-200 rounded bg-white"
+                    className="px-2 py-1.5 border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                   />
                   <button
                     type="button"
@@ -1165,32 +1165,32 @@ export const ExternalRecordsPage: React.FC = () => {
                     {reconciledMeds.map((med, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded border border-slate-200 text-xs"
+                        className="flex items-center justify-between bg-white dark:bg-slate-900 px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 text-xs"
                       >
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-slate-800">{med.medicineName}</span>
-                          {med.dosage && <span className="text-slate-500">({med.dosage})</span>}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">{med.medicineName}</span>
+                          {med.dosage && <span className="text-slate-500 dark:text-slate-400">({med.dosage})</span>}
                           <span
                             className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                               med.status === 'Continue'
-                                ? 'bg-emerald-100 text-emerald-800'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                                 : med.status === 'Discontinue'
-                                ? 'bg-rose-100 text-rose-800'
+                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
                                 : med.status === 'Modify'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-slate-100 text-slate-700'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                             }`}
                           >
                             {med.status}
                           </span>
                           {med.clinicalNotes && (
-                            <span className="text-slate-500 italic">— {med.clinicalNotes}</span>
+                            <span className="text-slate-500 dark:text-slate-400 italic">— {med.clinicalNotes}</span>
                           )}
                         </div>
                         <button
                           type="button"
                           onClick={() => setReconciledMeds(reconciledMeds.filter((_, i) => i !== idx))}
-                          className="text-slate-400 hover:text-rose-600"
+                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
                         >
                           ✕
                         </button>
@@ -1201,10 +1201,10 @@ export const ExternalRecordsPage: React.FC = () => {
               </div>
 
               {/* Release Toggle */}
-              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
+              <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700">
                 <div>
-                  <div className="font-semibold text-slate-800 text-xs">Release Reconciliation to Patient Portal</div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200 text-xs">Release Reconciliation to Patient Portal</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     Allows patient to view doctor's verification summary and verified external document.
                   </div>
                 </div>
@@ -1218,22 +1218,22 @@ export const ExternalRecordsPage: React.FC = () => {
 
               {/* Rejection Drawer */}
               {showRejectBox && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
-                  <label className="block text-xs font-bold text-rose-900">
-                    Rejection Reason & Clinical Justification (min 5 chars) <span className="text-rose-600">*</span>
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-xl space-y-2">
+                  <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
+                    Rejection Reason & Clinical Justification (min 5 chars) <span className="text-rose-600 dark:text-rose-400">*</span>
                   </label>
                   <textarea
                     rows={2}
                     placeholder="e.g. Illegible document scan; diagnostic report was cropped or missing clinician signature."
                     value={rejectionReasonInput}
                     onChange={(e) => setRejectionReasonInput(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-rose-300 rounded-lg text-xs focus:ring-2 focus:ring-rose-500 bg-white"
+                    className="w-full px-3 py-1.5 border border-rose-300 dark:border-rose-700 rounded-lg text-xs focus:ring-2 focus:ring-rose-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                   />
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setShowRejectBox(false)}
-                      className="px-3 py-1 text-xs text-slate-600 hover:bg-slate-100 rounded"
+                      className="px-3 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
                     >
                       Cancel
                     </button>
@@ -1251,22 +1251,22 @@ export const ExternalRecordsPage: React.FC = () => {
 
               {/* Clarification Drawer */}
               {showClarifyBox && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2">
-                  <label className="block text-xs font-bold text-amber-900">
-                    Clarification Request to Patient (min 5 chars) <span className="text-amber-600">*</span>
+                <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl space-y-2">
+                  <label className="block text-xs font-bold text-amber-900 dark:text-amber-200">
+                    Clarification Request to Patient (min 5 chars) <span className="text-amber-600 dark:text-amber-400">*</span>
                   </label>
                   <textarea
                     rows={2}
                     placeholder="e.g. Please provide page 2 of the discharge summary containing medication advice."
                     value={clarificationInput}
                     onChange={(e) => setClarificationInput(e.target.value)}
-                    className="w-full px-3 py-1.5 border border-amber-300 rounded-lg text-xs focus:ring-2 focus:ring-amber-500 bg-white"
+                    className="w-full px-3 py-1.5 border border-amber-300 dark:border-amber-700 rounded-lg text-xs focus:ring-2 focus:ring-amber-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                   />
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setShowClarifyBox(false)}
-                      className="px-3 py-1 text-xs text-slate-600 hover:bg-slate-100 rounded"
+                      className="px-3 py-1 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded"
                     >
                       Cancel
                     </button>
@@ -1283,7 +1283,7 @@ export const ExternalRecordsPage: React.FC = () => {
               )}
 
               {/* Action Buttons */}
-              <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+              <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-700 flex-wrap gap-2">
                 <div className="flex items-center gap-2">
                   {!showRejectBox && (
                     <button
@@ -1292,7 +1292,7 @@ export const ExternalRecordsPage: React.FC = () => {
                         setShowRejectBox(true);
                         setShowClarifyBox(false);
                       }}
-                      className="px-3 py-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg font-medium text-xs transition-colors"
+                      className="px-3 py-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg font-medium text-xs transition-colors"
                     >
                       Reject Record
                     </button>
@@ -1304,7 +1304,7 @@ export const ExternalRecordsPage: React.FC = () => {
                         setShowClarifyBox(true);
                         setShowRejectBox(false);
                       }}
-                      className="px-3 py-1.5 text-amber-700 hover:bg-amber-50 border border-amber-200 rounded-lg font-medium text-xs transition-colors"
+                      className="px-3 py-1.5 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg font-medium text-xs transition-colors"
                     >
                       Request Clarification
                     </button>
@@ -1315,7 +1315,7 @@ export const ExternalRecordsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedRecordForReview(null)}
-                    className="px-4 py-2 text-slate-700 hover:bg-slate-100 rounded-lg font-medium text-xs transition-colors"
+                    className="px-4 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg font-medium text-xs transition-colors"
                   >
                     Close
                   </button>
@@ -1337,81 +1337,81 @@ export const ExternalRecordsPage: React.FC = () => {
       {/* Details & Audit Trail Modal */}
       {selectedRecordForDetails && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 my-8 space-y-4">
-            <div className="flex items-center justify-between border-b pb-3 border-slate-200">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 dark:border-slate-700 my-8 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3 border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-indigo-600" />
-                <h2 className="text-lg font-bold text-slate-900">
+                <ShieldCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                   External Record Details & Integrity Trail
                 </h2>
               </div>
               <button
                 onClick={() => setSelectedRecordForDetails(null)}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg font-bold"
               >
                 ✕
               </button>
             </div>
 
             <div className="space-y-3 text-sm">
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300">
                 <div>
-                  <span className="text-slate-400">Reference:</span>{' '}
-                  <span className="font-bold text-slate-800">{selectedRecordForDetails.recordReference}</span>
+                  <span className="text-slate-400 dark:text-slate-500">Reference:</span>{' '}
+                  <span className="font-bold text-slate-800 dark:text-white">{selectedRecordForDetails.recordReference}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Status:</span> {getStatusBadge(selectedRecordForDetails.status)}
+                  <span className="text-slate-400 dark:text-slate-500">Status:</span> {getStatusBadge(selectedRecordForDetails.status)}
                 </div>
                 <div>
-                  <span className="text-slate-400">Patient:</span> {selectedRecordForDetails.patientName} ({selectedRecordForDetails.patientCode})
+                  <span className="text-slate-400 dark:text-slate-500">Patient:</span> {selectedRecordForDetails.patientName} ({selectedRecordForDetails.patientCode})
                 </div>
                 <div>
-                  <span className="text-slate-400">Category:</span> {selectedRecordForDetails.category}
+                  <span className="text-slate-400 dark:text-slate-500">Category:</span> {selectedRecordForDetails.category}
                 </div>
                 <div>
-                  <span className="text-slate-400">Source:</span> {selectedRecordForDetails.sourceOrganization} ({selectedRecordForDetails.facilityType})
+                  <span className="text-slate-400 dark:text-slate-500">Source:</span> {selectedRecordForDetails.sourceOrganization} ({selectedRecordForDetails.facilityType})
                 </div>
                 <div>
-                  <span className="text-slate-400">Document Date:</span> {selectedRecordForDetails.documentDate}
+                  <span className="text-slate-400 dark:text-slate-500">Document Date:</span> {selectedRecordForDetails.documentDate}
                 </div>
                 <div>
-                  <span className="text-slate-400">Consent Method:</span> {selectedRecordForDetails.consentMethod}
+                  <span className="text-slate-400 dark:text-slate-500">Consent Method:</span> {selectedRecordForDetails.consentMethod}
                 </div>
                 <div>
-                  <span className="text-slate-400">Storage Object:</span>{' '}
-                  <span className="font-mono text-[10px] text-slate-600 truncate block">
+                  <span className="text-slate-400 dark:text-slate-500">Storage Object:</span>{' '}
+                  <span className="font-mono text-[10px] text-slate-600 dark:text-slate-400 truncate block">
                     {selectedRecordForDetails.storageObjectKey}
                   </span>
                 </div>
               </div>
 
               {/* SHA-256 Checksum */}
-              <div className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-1">
-                <div className="text-xs font-semibold text-indigo-900 flex items-center justify-between">
+              <div className="p-3 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 rounded-xl space-y-1">
+                <div className="text-xs font-semibold text-indigo-900 dark:text-indigo-200 flex items-center justify-between">
                   <span>Cryptographic SHA-256 Checksum</span>
                   <button
                     onClick={() => copyToClipboard(selectedRecordForDetails.fileSha256, 'detail-hash')}
-                    className="text-xs text-indigo-600 hover:underline flex items-center gap-1 font-mono"
+                    className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-mono"
                   >
-                    {copiedHash === 'detail-hash' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedHash === 'detail-hash' ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     Copy Hash
                   </button>
                 </div>
-                <div className="font-mono text-xs text-indigo-950 break-all select-all">
+                <div className="font-mono text-xs text-indigo-950 dark:text-indigo-300 break-all select-all">
                   {selectedRecordForDetails.fileSha256}
                 </div>
               </div>
 
               {/* Rejection / Clarification notes if present */}
               {selectedRecordForDetails.rejectionReason && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900">
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-900 dark:text-rose-200">
                   <div className="font-bold mb-1">Rejection Reason:</div>
                   <div>{selectedRecordForDetails.rejectionReason}</div>
                 </div>
               )}
 
               {selectedRecordForDetails.clarificationRequest && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+                <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs text-amber-900 dark:text-amber-200">
                   <div className="font-bold mb-1">Clarification Requested:</div>
                   <div>{selectedRecordForDetails.clarificationRequest}</div>
                 </div>
@@ -1419,8 +1419,8 @@ export const ExternalRecordsPage: React.FC = () => {
 
               {/* Reconciliation Details if Accepted */}
               {selectedRecordForDetails.reconciliation && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950 space-y-2">
-                  <div className="font-bold text-emerald-900">
+                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-950 dark:text-emerald-200 space-y-2">
+                  <div className="font-bold text-emerald-900 dark:text-emerald-300">
                     Clinical Reconciliation (Dr. {selectedRecordForDetails.reconciliation.reviewedByDoctorName})
                   </div>
                   <div>
@@ -1433,7 +1433,7 @@ export const ExternalRecordsPage: React.FC = () => {
                     <div className="flex flex-wrap gap-1">
                       <span className="font-semibold mr-1">Diagnoses:</span>
                       {selectedRecordForDetails.reconciliation.reconciledDiagnoses.map((d, i) => (
-                        <span key={i} className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[10px] font-bold">
+                        <span key={i} className="px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 rounded text-[10px] font-bold">
                           {d}
                         </span>
                       ))}
@@ -1444,39 +1444,39 @@ export const ExternalRecordsPage: React.FC = () => {
 
               {/* Immutable Audit History */}
               <div className="space-y-2">
-                <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
                   Lifecycle Audit History
                 </div>
-                <div className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2 max-h-48 overflow-y-auto">
+                <div className="border border-slate-200 dark:border-slate-700 rounded-xl p-3 bg-slate-50 dark:bg-slate-800/70 space-y-2 max-h-48 overflow-y-auto">
                   {selectedRecordForDetails.history.map((entry) => (
-                    <div key={entry.id} className="text-xs border-b border-slate-200/60 pb-2 last:border-0 last:pb-0">
-                      <div className="flex items-center justify-between text-slate-600">
-                        <span className="font-semibold text-slate-800">{entry.action}</span>
-                        <span className="text-[11px] text-slate-400 font-mono">
+                    <div key={entry.id} className="text-xs border-b border-slate-200/60 dark:border-slate-700 pb-2 last:border-0 last:pb-0">
+                      <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
+                        <span className="font-semibold text-slate-800 dark:text-white">{entry.action}</span>
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">
                           {formatClinicDateTime(entry.performedAt, { timezone: clinicSettings.timezone })}
                         </span>
                       </div>
-                      <div className="text-slate-500 text-[11px]">
+                      <div className="text-slate-500 dark:text-slate-400 text-[11px]">
                         By: {entry.performedByName} ({entry.performedByRole})
                       </div>
-                      {entry.notes && <div className="text-slate-700 mt-0.5">{entry.notes}</div>}
+                      {entry.notes && <div className="text-slate-700 dark:text-slate-300 mt-0.5">{entry.notes}</div>}
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+              <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-700">
                 <button
                   type="button"
                   onClick={() => handleDownload(selectedRecordForDetails)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-lg text-xs font-semibold"
                 >
                   <Download className="w-3.5 h-3.5" /> Download Original Document
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedRecordForDetails(null)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-medium text-xs"
+                  className="px-4 py-2 bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white rounded-lg font-medium text-xs"
                 >
                   Close
                 </button>

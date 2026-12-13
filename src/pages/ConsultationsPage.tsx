@@ -898,7 +898,8 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
             {filtered.map((c) => {
               const isSelected = activeConsultation?.id === c.id;
               return (
-                <div
+                <button
+                  type="button"
                   key={c.id}
                   onClick={() => {
                     setActionError(null);
@@ -906,7 +907,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                     setShowConsultationDocs(false);
                     setSelectedConsultation(c);
                   }}
-                  className={`p-3 rounded-lg border text-xs cursor-pointer transition-all ${
+                  className={`w-full text-left p-3 rounded-lg border text-xs cursor-pointer transition-all ${
                     isSelected
                       ? 'bg-teal-50/60 dark:bg-teal-950/40 border-teal-600 dark:border-teal-700'
                       : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 hover:border-slate-300'
@@ -940,7 +941,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                     <span>{c.doctorName} · BP {c.vitals.bloodPressure}</span>
                     <span className="font-mono text-slate-400">{c.date}</span>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

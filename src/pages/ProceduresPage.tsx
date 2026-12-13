@@ -422,10 +422,11 @@ export const ProceduresPage: React.FC = () => {
                     : 'bg-slate-100 text-slate-700 border-slate-200';
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={p.id}
                     onClick={() => setSelectedProcedure(p)}
-                    className={`p-4 cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 ${
+                    className={`w-full text-left p-4 cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 ${
                       isSelected ? 'bg-teal-50/60 dark:bg-teal-950/30 border-l-4 border-teal-600' : ''
                     }`}
                   >
@@ -446,7 +447,7 @@ export const ProceduresPage: React.FC = () => {
                       <span>{p.patientName}</span>
                       <span>{p.scheduledDateTime}</span>
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
