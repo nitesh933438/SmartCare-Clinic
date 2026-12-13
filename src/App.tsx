@@ -10,6 +10,9 @@ import { NetworkProvider, useNetwork } from './context/NetworkContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider, useData } from './context/DataContext';
 import { EmergencyCoordinationProvider } from './context/EmergencyCoordinationContext';
+import { MedicalGasProvider } from './context/MedicalGasContext';
+import { MedicalElectricalSafetyProvider } from './context/MedicalElectricalSafetyContext';
+import { WaterSafetyProvider } from './context/WaterSafetyContext';
 
 import { Sidebar, NavModule } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
@@ -249,6 +252,15 @@ const EmergencyCartsPage = lazy(() =>
 );
 const EmergencyCoordinationPage = lazy(() =>
   import('./pages/EmergencyCoordinationPage').then((m) => ({ default: m.EmergencyCoordinationPage }))
+);
+const MedicalGasPage = lazy(() =>
+  import('./pages/MedicalGasPage').then((m) => ({ default: m.MedicalGasPage }))
+);
+const ElectricalSafetyPage = lazy(() =>
+  import('./pages/ElectricalSafetyPage').then((m) => ({ default: m.ElectricalSafetyPage }))
+);
+const WaterSafetyPage = lazy(() =>
+  import('./pages/WaterSafetyPage').then((m) => ({ default: m.WaterSafetyPage }))
 );
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -606,6 +618,12 @@ const ClinicPortal: React.FC = () => {
         return <EmergencyCartsPage />;
       case 'emergencyCoordination':
         return <EmergencyCoordinationPage />;
+      case 'medicalGas':
+        return <MedicalGasPage />;
+      case 'medicalElectricalSafety':
+        return <ElectricalSafetyPage />;
+      case 'waterSafety':
+        return <WaterSafetyPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:
@@ -771,8 +789,14 @@ export default function App() {
           <AuthProvider>
             <DataProvider>
               <EmergencyCoordinationProvider>
-                <ClinicPortal />
-                <PWAUpdatePrompt />
+                <MedicalGasProvider>
+                  <MedicalElectricalSafetyProvider>
+                    <WaterSafetyProvider>
+                      <ClinicPortal />
+                      <PWAUpdatePrompt />
+                    </WaterSafetyProvider>
+                  </MedicalElectricalSafetyProvider>
+                </MedicalGasProvider>
               </EmergencyCoordinationProvider>
             </DataProvider>
           </AuthProvider>

@@ -624,9 +624,9 @@ export const InfectionControlPage: React.FC = () => {
   const filteredTasks = useMemo(
     () =>
       filterBranchAndSearch(
-        ipcCleaningTasks,
-        (t) => `${t.taskCode} ${t.department} ${t.areaOrEquipmentName} ${t.assignedStaffName}`
-      ).filter((t) => {
+        ipcCleaningTasks as any[],
+        (t: any) => `${t.taskCode || ''} ${t.department || ''} ${t.areaOrEquipmentName || ''} ${t.assignedStaffName || ''}`
+      ).filter((t: any) => {
         if (taskStatusFilter === 'ALL') return true;
         if (taskStatusFilter === 'Overdue') return isCleaningTaskOverdue(t, todayStr);
         if (taskStatusFilter === 'Verified') return t.verified;
@@ -656,9 +656,9 @@ export const InfectionControlPage: React.FC = () => {
   const filteredIncidents = useMemo(
     () =>
       filterBranchAndSearch(
-        ipcIncidents,
-        (i) =>
-          `${i.incidentCode} ${i.title} ${i.category} ${i.department} ${i.roomOrArea} ${i.description}`
+        ipcIncidents as any[],
+        (i: any) =>
+          `${i.incidentCode || ''} ${i.title || ''} ${i.category || ''} ${i.department || ''} ${i.roomOrArea || ''} ${i.description || ''}`
       ),
     [ipcIncidents, selectedBranchId, searchQuery, currentUser]
   );

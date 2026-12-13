@@ -122,6 +122,9 @@ export type NavModule =
   | 'patientTransport'
   | 'emergencyCarts'
   | 'emergencyCoordination'
+  | 'medicalGas'
+  | 'medicalElectricalSafety'
+  | 'waterSafety'
   | 'settings';
 
 interface SidebarProps {
@@ -208,6 +211,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'patientTransport', label: t.nav.patientTransport, icon: Truck },
     { id: 'emergencyCarts', label: 'Emergency Carts & Readiness', icon: Flame },
     { id: 'emergencyCoordination', label: t.nav.emergencyCoordination || 'Emergency Coordination & Codes', icon: AlertOctagon },
+    { id: 'medicalGas', label: t.nav.medicalGas || 'Medical Gas & Cylinder Safety', icon: Flame },
+    { id: 'medicalElectricalSafety', label: t.nav.medicalElectricalSafety || 'Medical Electrical Safety & Testing', icon: Zap },
+    { id: 'waterSafety', label: t.nav.waterSafety || 'Water Quality & Sanitation Safety', icon: Droplets },
     { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];

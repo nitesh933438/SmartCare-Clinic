@@ -690,7 +690,7 @@ export const MaintenancePage: React.FC = () => {
         email: vendor.email,
         address: vendor.address,
         branchId: vendor.branchId,
-        status: vendor.status,
+        status: (vendor.status as 'Active' | 'Inactive') || 'Active',
         notes: vendor.notes || '',
       });
     } else {

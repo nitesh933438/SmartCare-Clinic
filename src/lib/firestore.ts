@@ -22,7 +22,7 @@ export enum OperationType {
 }
 
 export function handleFirestoreError(err: any, op: OperationType, path: string) {
-  console.error(`Firestore error [${op}] at ${path}:`, err);
+  console.warn(`Firestore notice [${op}] at ${path}:`, err?.message || err);
 }
 
 export function stripUndefinedFields(obj: any): any {
@@ -766,3 +766,207 @@ export const saveEquipmentPrivateDocument = genericStub;
 export const listEquipmentComplianceAudits = genericStub;
 export const saveEquipmentComplianceAudit = genericBoolStub;
 export const updateClinicAssetSafetyTransactionInFirestore = genericBoolStub;
+
+// Phase 97 Medical Gas & Cylinder Safety Firestore functions
+export async function saveMedicalGasCylinderToFirestore(cylinder: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'medicalGasCylinders', cylinder.id), stripUndefinedFields(cylinder), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `medicalGasCylinders/${cylinder.id}`);
+    return false;
+  }
+}
+
+export async function fetchMedicalGasCylindersFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'medicalGasCylinders'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'medicalGasCylinders');
+    return [];
+  }
+}
+
+export async function saveCylinderMovementToFirestore(movement: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'cylinderMovements', movement.id), stripUndefinedFields(movement), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `cylinderMovements/${movement.id}`);
+    return false;
+  }
+}
+
+export async function fetchCylinderMovementsFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'cylinderMovements'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'cylinderMovements');
+    return [];
+  }
+}
+
+export async function saveMedicalGasInspectionToFirestore(inspection: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'medicalGasInspections', inspection.id), stripUndefinedFields(inspection), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `medicalGasInspections/${inspection.id}`);
+    return false;
+  }
+}
+
+export async function fetchMedicalGasInspectionsFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'medicalGasInspections'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'medicalGasInspections');
+    return [];
+  }
+}
+
+export async function saveMedicalGasRefillToFirestore(refill: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'medicalGasRefills', refill.id), stripUndefinedFields(refill), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `medicalGasRefills/${refill.id}`);
+    return false;
+  }
+}
+
+export async function fetchMedicalGasRefillsFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'medicalGasRefills'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'medicalGasRefills');
+    return [];
+  }
+}
+
+// Phase 98 Medical Electrical Safety Firestore functions
+export async function saveMedicalElectricalAssetToFirestore(asset: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'medicalElectricalAssets', asset.id), stripUndefinedFields(asset), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `medicalElectricalAssets/${asset.id}`);
+    return false;
+  }
+}
+
+export async function fetchMedicalElectricalAssetsFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'medicalElectricalAssets'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'medicalElectricalAssets');
+    return [];
+  }
+}
+
+export async function saveMedicalElectricalInspectionToFirestore(inspection: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'medicalElectricalInspections', inspection.id), stripUndefinedFields(inspection), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `medicalElectricalInspections/${inspection.id}`);
+    return false;
+  }
+}
+
+export async function fetchMedicalElectricalInspectionsFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'medicalElectricalInspections'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'medicalElectricalInspections');
+    return [];
+  }
+}
+
+// Phase 99 Water Quality & Sanitation Safety Firestore functions
+export async function saveWaterSourceToFirestore(source: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'waterSources', source.id), stripUndefinedFields(source), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `waterSources/${source.id}`);
+    return false;
+  }
+}
+
+export async function fetchWaterSourcesFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'waterSources'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'waterSources');
+    return [];
+  }
+}
+
+export async function saveWaterQualityTestToFirestore(test: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'waterQualityTests', test.id), stripUndefinedFields(test), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `waterQualityTests/${test.id}`);
+    return false;
+  }
+}
+
+export async function fetchWaterQualityTestsFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'waterQualityTests'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'waterQualityTests');
+    return [];
+  }
+}
+
+export async function saveWaterSanitationInspectionToFirestore(inspection: any): Promise<boolean> {
+  if (!db) return false;
+  try {
+    await setDoc(doc(db, 'waterSanitationInspections', inspection.id), stripUndefinedFields(inspection), { merge: true });
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `waterSanitationInspections/${inspection.id}`);
+    return false;
+  }
+}
+
+export async function fetchWaterSanitationInspectionsFromFirestore(): Promise<any[]> {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'waterSanitationInspections'));
+    return snap.docs.map((d) => d.data());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.READ, 'waterSanitationInspections');
+    return [];
+  }
+}
+
+
+
