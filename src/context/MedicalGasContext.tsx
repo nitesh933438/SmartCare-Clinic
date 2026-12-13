@@ -106,13 +106,25 @@ export interface MedicalGasContextType {
 const MedicalGasContext = createContext<MedicalGasContextType | undefined>(undefined);
 
 export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, isPatientSession } = useAuth();
+  const {
+    currentUser,
+    firebaseUser,
+    isAuthenticated,
+    isAuthorized,
+    isPatientSession,
+    isDemoMode,
+    isAuthLoading,
+  } = useAuth();
   const { staff, activeBranchId, createNotification, logAuditEvent } = useData();
 
-  const [cylinders, setCylinders] = useState<MedicalGasCylinderRecord[]>(INITIAL_MEDICAL_GAS_CYLINDERS);
-  const [movements, setMovements] = useState<CylinderMovementRecord[]>(INITIAL_CYLINDER_MOVEMENTS);
-  const [inspections, setInspections] = useState<MedicalGasInspectionRecord[]>(INITIAL_MEDICAL_GAS_INSPECTIONS);
-  const [refills, setRefills] = useState<MedicalGasRefillRequestRecord[]>(INITIAL_MEDICAL_GAS_REFILLS);
+  const [cylinders, setCylinders] = useState<MedicalGasCylinderRecord[]>([]);
+  const [movements, setMovements] = useState<CylinderMovementRecord[]>([]);
+  const [inspections, setInspections] = useState<MedicalGasInspectionRecord[]>([]);
+  const [refills, setRefills] = useState<MedicalGasRefillRequestRecord[]>([]);
+
+  const canPersistToFirestore = Boolean(
+    firebaseUser && !isDemoMode && !isPatientSession && isAuthorized
+  );
 
   const activeActor: MedicalGasActorContext | null = useMemo(() => {
     if (!currentUser || isPatientSession) return null;
@@ -130,21 +142,42 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
   }, [currentUser, isPatientSession, staff, activeBranchId]);
 
-  // Initial load from Firestore
+  // Auth-gated load from Firestore (never queries when unauthenticated, patient, or demo)
   useEffect(() => {
+    if (isAuthLoading) return;
+    if (!isAuthenticated || isPatientSession || !isAuthorized) {
+      setCylinders([]);
+      setMovements([]);
+      setInspections([]);
+      setRefills([]);
+      return;
+    }
+    if (isDemoMode || !firebaseUser) {
+      setCylinders(INITIAL_MEDICAL_GAS_CYLINDERS);
+      setMovements(INITIAL_CYLINDER_MOVEMENTS);
+      setInspections(INITIAL_MEDICAL_GAS_INSPECTIONS);
+      setRefills(INITIAL_MEDICAL_GAS_REFILLS);
+      return;
+    }
+
     let mounted = true;
+    const branchQueryArg =
+      activeActor && activeActor.role !== 'Admin' && activeActor.branchId
+        ? { branchId: activeActor.branchId }
+        : undefined;
+
     Promise.all([
-      fetchMedicalGasCylindersFromFirestore(),
-      fetchCylinderMovementsFromFirestore(),
-      fetchMedicalGasInspectionsFromFirestore(),
-      fetchMedicalGasRefillsFromFirestore(),
+      fetchMedicalGasCylindersFromFirestore(branchQueryArg).catch(() => []),
+      fetchCylinderMovementsFromFirestore().catch(() => []),
+      fetchMedicalGasInspectionsFromFirestore(branchQueryArg).catch(() => []),
+      fetchMedicalGasRefillsFromFirestore(branchQueryArg).catch(() => []),
     ])
       .then(([cList, mList, iList, rList]) => {
         if (!mounted) return;
-        if (cList && cList.length > 0) setCylinders(cList);
-        if (mList && mList.length > 0) setMovements(mList);
-        if (iList && iList.length > 0) setInspections(iList);
-        if (rList && rList.length > 0) setRefills(rList);
+        setCylinders(cList);
+        setMovements(mList);
+        setInspections(iList);
+        setRefills(rList);
       })
       .catch((err) => {
         console.warn('Medical Gas Firestore fetch fallback:', err);
@@ -152,7 +185,16 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [
+    isAuthLoading,
+    isAuthenticated,
+    isAuthorized,
+    isPatientSession,
+    isDemoMode,
+    firebaseUser,
+    activeActor?.role,
+    activeActor?.branchId,
+  ]);
 
   const permissions = useMemo(() => ({
     canView: canActorViewMedicalGas(activeActor),
@@ -189,13 +231,13 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       existingCylinders: cylinders,
     });
 
-    const nextCylinders = [cylinder, ...cylinders];
-    const nextMovements = [movement, ...movements];
-    setCylinders(nextCylinders);
-    setMovements(nextMovements);
+    if (canPersistToFirestore) {
+      await saveMedicalGasCylinderToFirestore(cylinder);
+      await saveCylinderMovementToFirestore(movement);
+    }
 
-    await saveMedicalGasCylinderToFirestore(cylinder);
-    await saveCylinderMovementToFirestore(movement);
+    setCylinders((prev) => [cylinder, ...prev]);
+    setMovements((prev) => [movement, ...prev]);
     await logAuditEvent({
       action: 'REGISTER_MEDICAL_GAS_CYLINDER',
       details: `Registered cylinder ${cylinder.cylinderCode} (${cylinder.gasType}) at ${cylinder.storageLocation}.`,
@@ -205,7 +247,7 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
 
     return cylinder;
-  }, [activeActor, cylinders, movements, logAuditEvent]);
+  }, [activeActor, cylinders, movements, logAuditEvent, canPersistToFirestore]);
 
   const moveCylinderAction = useCallback(async (params: {
     cylinderId: string;
@@ -225,13 +267,13 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       notes: params.notes,
     });
 
-    const nextCylinders = cylinders.map((c) => (c.id === target.id ? updatedCylinder : c));
-    const nextMovements = [movement, ...movements];
-    setCylinders(nextCylinders);
-    setMovements(nextMovements);
+    if (canPersistToFirestore) {
+      await saveMedicalGasCylinderToFirestore(updatedCylinder);
+      await saveCylinderMovementToFirestore(movement);
+    }
 
-    await saveMedicalGasCylinderToFirestore(updatedCylinder);
-    await saveCylinderMovementToFirestore(movement);
+    setCylinders((prev) => prev.map((c) => (c.id === target.id ? updatedCylinder : c)));
+    setMovements((prev) => [movement, ...prev]);
     await logAuditEvent({
       action: 'MOVE_MEDICAL_GAS_CYLINDER',
       details: `Moved cylinder ${updatedCylinder.cylinderCode} to ${updatedCylinder.storageLocation} (Status: ${updatedCylinder.status}).`,
@@ -241,7 +283,7 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
 
     return updatedCylinder;
-  }, [activeActor, cylinders, movements, logAuditEvent]);
+  }, [activeActor, cylinders, movements, logAuditEvent, canPersistToFirestore]);
 
   const createInspectionAction = useCallback(async (params: {
     cylinderId: string;
@@ -266,10 +308,12 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       existingInspections: inspections,
     });
 
-    const nextInspections = [inspection, ...inspections];
-    setInspections(nextInspections);
+    if (canPersistToFirestore) {
+      await saveMedicalGasInspectionToFirestore(inspection);
+    }
 
-    await saveMedicalGasInspectionToFirestore(inspection);
+    setInspections((prev) => [inspection, ...prev]);
+
     if (inspection.safetyEscalationRequired) {
       await createNotification({
         title: `Safety Escalation: Cylinder ${target.cylinderCode}`,
@@ -281,7 +325,7 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
 
     return inspection;
-  }, [activeActor, cylinders, inspections, createNotification]);
+  }, [activeActor, cylinders, inspections, createNotification, canPersistToFirestore]);
 
   const reviewInspectionAction = useCallback(async (params: {
     inspectionId: string;
@@ -302,19 +346,19 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       reviewNotes: params.reviewNotes,
     });
 
-    const nextInspections = inspections.map((i) => (i.id === insp.id ? updatedInsp : i));
-    setInspections(nextInspections);
-
-    let nextCylinders = cylinders;
-    if (updatedCyl) {
-      nextCylinders = cylinders.map((c) => (c.id === target.id ? updatedCyl : c));
-      setCylinders(nextCylinders);
-      await saveMedicalGasCylinderToFirestore(updatedCyl);
+    if (canPersistToFirestore) {
+      if (updatedCyl) {
+        await saveMedicalGasCylinderToFirestore(updatedCyl);
+      }
+      await saveMedicalGasInspectionToFirestore(updatedInsp);
     }
 
-    await saveMedicalGasInspectionToFirestore(updatedInsp);
+    setInspections((prev) => prev.map((i) => (i.id === insp.id ? updatedInsp : i)));
+    if (updatedCyl) {
+      setCylinders((prev) => prev.map((c) => (c.id === target.id ? updatedCyl : c)));
+    }
     return updatedInsp;
-  }, [activeActor, inspections, cylinders]);
+  }, [activeActor, inspections, cylinders, canPersistToFirestore]);
 
   const createRefillRequestAction = useCallback(async (params: {
     branchId: string;
@@ -329,10 +373,11 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       existingRefills: refills,
     });
 
-    const nextRefills = [refill, ...refills];
-    setRefills(nextRefills);
+    if (canPersistToFirestore) {
+      await saveMedicalGasRefillToFirestore(refill);
+    }
 
-    await saveMedicalGasRefillToFirestore(refill);
+    setRefills((prev) => [refill, ...prev]);
     await createNotification({
       title: `New Refill Request: ${refill.refillCode}`,
       message: `${activeActor.name} requested refill for ${refill.cylinderIds.length} cylinders from ${refill.supplierName}.`,
@@ -342,7 +387,7 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
 
     return refill;
-  }, [activeActor, refills, createNotification]);
+  }, [activeActor, refills, createNotification, canPersistToFirestore]);
 
   const processRefillAction = useCallback(async (params: {
     refillId: string;
@@ -361,23 +406,24 @@ export const MedicalGasProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       cylinders,
     });
 
-    const nextRefills = refills.map((r) => (r.id === targetRefill.id ? updatedRefill : r));
-    setRefills(nextRefills);
-    setCylinders(updatedCylinders);
-    setMovements([...newMovements, ...movements]);
-
-    await saveMedicalGasRefillToFirestore(updatedRefill);
-    for (const cyl of updatedCylinders) {
-      if (targetRefill.cylinderIds.includes(cyl.id)) {
-        await saveMedicalGasCylinderToFirestore(cyl);
+    if (canPersistToFirestore) {
+      await saveMedicalGasRefillToFirestore(updatedRefill);
+      for (const cyl of updatedCylinders) {
+        if (targetRefill.cylinderIds.includes(cyl.id)) {
+          await saveMedicalGasCylinderToFirestore(cyl);
+        }
+      }
+      for (const mov of newMovements) {
+        await saveCylinderMovementToFirestore(mov);
       }
     }
-    for (const mov of newMovements) {
-      await saveCylinderMovementToFirestore(mov);
-    }
+
+    setRefills((prev) => prev.map((r) => (r.id === targetRefill.id ? updatedRefill : r)));
+    setCylinders(updatedCylinders);
+    setMovements((prev) => [...newMovements, ...prev]);
 
     return updatedRefill;
-  }, [activeActor, refills, cylinders, movements]);
+  }, [activeActor, refills, cylinders, movements, canPersistToFirestore]);
 
   const exportZeroPiiCsvAction = useCallback(async (branchFilter?: string) => {
     if (!activeActor || !canActorExportMedicalGas(activeActor)) {

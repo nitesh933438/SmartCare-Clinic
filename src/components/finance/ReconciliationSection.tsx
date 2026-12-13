@@ -31,6 +31,8 @@ export const ReconciliationSection: React.FC = () => {
   const [verifyModalItem, setVerifyModalItem] = useState<ReconciliationItem | null>(null);
   const [bankRefInput, setBankRefInput] = useState('');
   const [verifyStatusChoice, setVerifyStatusChoice] = useState<VerificationStatus>('Verified');
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const allRows = useMemo(
     () =>
@@ -83,19 +85,28 @@ export const ReconciliationSection: React.FC = () => {
     setVerifyModalItem(item);
     setVerifyStatusChoice(targetStatus);
     setBankRefInput('');
+    setVerifyError(null);
   };
 
   const handleConfirmVerify = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!verifyModalItem) return;
-    await updateReconciliationVerification(
-      verifyModalItem.sourceType,
-      verifyModalItem.sourceId,
-      verifyStatusChoice,
-      currentUser?.name || 'Accountant',
-      bankRefInput.trim() || undefined
-    );
-    setVerifyModalItem(null);
+    if (!verifyModalItem || isSubmitting) return;
+    setVerifyError(null);
+    setIsSubmitting(true);
+    try {
+      await updateReconciliationVerification(
+        verifyModalItem.sourceType,
+        verifyModalItem.sourceId,
+        verifyStatusChoice,
+        currentUser?.name || 'Accountant',
+        bankRefInput.trim() || undefined
+      );
+      setVerifyModalItem(null);
+    } catch (err: unknown) {
+      setVerifyError(err instanceof Error ? err.message : 'Verification update failed.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -334,6 +345,12 @@ export const ReconciliationSection: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {verifyError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {verifyError}
+              </div>
+            )}
+
             <form onSubmit={handleConfirmVerify} className="space-y-3 text-xs">
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                 <div className="font-semibold text-slate-900 dark:text-white">
@@ -363,20 +380,22 @@ export const ReconciliationSection: React.FC = () => {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setVerifyModalItem(null)}
-                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className={`px-4 py-2 text-white font-semibold rounded-lg cursor-pointer ${
+                  disabled={isSubmitting}
+                  className={`px-4 py-2 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50 ${
                     verifyStatusChoice === 'Verified'
                       ? 'bg-emerald-600 hover:bg-emerald-500'
                       : 'bg-rose-600 hover:bg-rose-500'
                   }`}
                 >
-                  Confirm {verifyStatusChoice}
+                  {isSubmitting ? 'Updating...' : `Confirm ${verifyStatusChoice}`}
                 </button>
               </div>
             </form>

@@ -590,7 +590,7 @@ export const PatientDocumentsPanel: React.FC<PatientDocumentsPanelProps> = ({
             aria-label="Filter documents by status"
             value={statusFilter}
             onChange={(e) =>
-              setStatusFilter(e.target.value as DocumentRecordStatus | 'All')
+              setStatusFilter(e.target.value as 'Active' | 'Archived' | 'Deleted' | 'All')
             }
             className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
           >

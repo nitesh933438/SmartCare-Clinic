@@ -257,7 +257,7 @@ export function buildPatientCrmOverview(params: {
       (c) => c.patientDocId === p.id || c.patientUid === p.portalUid || c.patientCode === p.patientId
     );
     const consentStatus: 'Granted' | 'Withdrawn' | 'Not Recorded' = patientConsent
-      ? patientConsent.status
+      ? (patientConsent.status as 'Granted' | 'Withdrawn' | 'Not Recorded')
       : 'Not Recorded';
 
     const patientPref = (params.preferences || []).find(

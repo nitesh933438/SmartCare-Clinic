@@ -74,11 +74,23 @@ export interface MedicalElectricalSafetyContextType {
 const MedicalElectricalSafetyContext = createContext<MedicalElectricalSafetyContextType | undefined>(undefined);
 
 export const MedicalElectricalSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, isPatientSession } = useAuth();
+  const {
+    currentUser,
+    firebaseUser,
+    isAuthenticated,
+    isAuthorized,
+    isPatientSession,
+    isDemoMode,
+    isAuthLoading,
+  } = useAuth();
   const { staff, activeBranchId, createNotification, logAuditEvent } = useData();
 
-  const [assets, setAssets] = useState<MedicalElectricalSafetyRecord[]>(INITIAL_ELECTRICAL_SAFETY_ASSETS);
-  const [inspections, setInspections] = useState<MedicalElectricalInspectionRecord[]>(INITIAL_ELECTRICAL_INSPECTIONS);
+  const [assets, setAssets] = useState<MedicalElectricalSafetyRecord[]>([]);
+  const [inspections, setInspections] = useState<MedicalElectricalInspectionRecord[]>([]);
+
+  const canPersistToFirestore = Boolean(
+    firebaseUser && !isDemoMode && !isPatientSession && isAuthorized
+  );
 
   const activeActor: ElectricalSafetyActorContext | null = useMemo(() => {
     if (!currentUser || isPatientSession) return null;
@@ -97,17 +109,34 @@ export const MedicalElectricalSafetyProvider: React.FC<{ children: React.ReactNo
     };
   }, [currentUser, isPatientSession, staff, activeBranchId]);
 
-  // Initial load from Firestore
+  // Auth-gated load from Firestore (never queries when unauthenticated, patient, or demo)
   useEffect(() => {
+    if (isAuthLoading) return;
+    if (!isAuthenticated || isPatientSession || !isAuthorized) {
+      setAssets([]);
+      setInspections([]);
+      return;
+    }
+    if (isDemoMode || !firebaseUser) {
+      setAssets(INITIAL_ELECTRICAL_SAFETY_ASSETS);
+      setInspections(INITIAL_ELECTRICAL_INSPECTIONS);
+      return;
+    }
+
     let mounted = true;
+    const branchQueryArg =
+      activeActor && activeActor.role !== 'Admin' && activeActor.branchId
+        ? { branchId: activeActor.branchId }
+        : undefined;
+
     Promise.all([
-      fetchMedicalElectricalAssetsFromFirestore(),
-      fetchMedicalElectricalInspectionsFromFirestore(),
+      fetchMedicalElectricalAssetsFromFirestore(branchQueryArg).catch(() => []),
+      fetchMedicalElectricalInspectionsFromFirestore(branchQueryArg).catch(() => []),
     ])
       .then(([aList, iList]) => {
         if (!mounted) return;
-        if (aList && aList.length > 0) setAssets(aList);
-        if (iList && iList.length > 0) setInspections(iList);
+        setAssets(aList);
+        setInspections(iList);
       })
       .catch((err) => {
         console.warn('Medical Electrical Safety Firestore fetch fallback:', err);
@@ -115,7 +144,16 @@ export const MedicalElectricalSafetyProvider: React.FC<{ children: React.ReactNo
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [
+    isAuthLoading,
+    isAuthenticated,
+    isAuthorized,
+    isPatientSession,
+    isDemoMode,
+    firebaseUser,
+    activeActor?.role,
+    activeActor?.branchId,
+  ]);
 
   const permissions = useMemo(() => ({
     canView: canActorViewElectricalSafety(activeActor),
@@ -147,10 +185,11 @@ export const MedicalElectricalSafetyProvider: React.FC<{ children: React.ReactNo
       existingAssets: assets,
     });
 
-    const nextAssets = [newAsset, ...assets];
-    setAssets(nextAssets);
+    if (canPersistToFirestore) {
+      await saveMedicalElectricalAssetToFirestore(newAsset);
+    }
 
-    await saveMedicalElectricalAssetToFirestore(newAsset);
+    setAssets((prev) => [newAsset, ...prev]);
     await logAuditEvent({
       action: 'REGISTER_ELECTRICAL_SAFETY_ASSET',
       details: `Registered electrical safety asset ${newAsset.assetCode} (${newAsset.equipmentName}).`,
@@ -160,7 +199,7 @@ export const MedicalElectricalSafetyProvider: React.FC<{ children: React.ReactNo
     });
 
     return newAsset;
-  }, [activeActor, assets, logAuditEvent]);
+  }, [activeActor, assets, logAuditEvent, canPersistToFirestore]);
 
   const createInspectionAction = useCallback(async (params: {
     assetId: string;
@@ -186,14 +225,16 @@ export const MedicalElectricalSafetyProvider: React.FC<{ children: React.ReactNo
       existingInspections: inspections,
     });
 
-    const nextInspections = [inspection, ...inspections];
-    setInspections(nextInspections);
+    if (canPersistToFirestore) {
+      await saveMedicalElectricalInspectionToFirestore(inspection);
+      if (inspection.outcome !== 'Pass') {
+        await saveMedicalElectricalAssetToFirestore({ ...targetAsset, operationalStatus: 'Safety Review Required' });
+      }
+    }
 
-    await saveMedicalElectricalInspectionToFirestore(inspection);
+    setInspections((prev) => [inspection, ...prev]);
     if (inspection.outcome !== 'Pass') {
-      const nextAssets = assets.map((a) => (a.id === targetAsset.id ? { ...a, operationalStatus: 'Safety Review Required' } : a));
-      setAssets(nextAssets);
-      await saveMedicalElectricalAssetToFirestore({ ...targetAsset, operationalStatus: 'Safety Review Required' });
+      setAssets((prev) => prev.map((a) => (a.id === targetAsset.id ? { ...a, operationalStatus: 'Safety Review Required' } : a)));
 
       await createNotification({
         title: `Electrical Safety Failure: ${targetAsset.assetCode}`,
@@ -205,7 +246,7 @@ export const MedicalElectricalSafetyProvider: React.FC<{ children: React.ReactNo
     }
 
     return inspection;
-  }, [activeActor, assets, inspections, createNotification]);
+  }, [activeActor, assets, inspections, createNotification, canPersistToFirestore]);
 
   const reviewInspectionAction = useCallback(async (params: {
     inspectionId: string;
@@ -226,17 +267,16 @@ export const MedicalElectricalSafetyProvider: React.FC<{ children: React.ReactNo
       reviewNotes: params.reviewNotes,
     });
 
-    const nextInspections = inspections.map((i) => (i.id === insp.id ? updatedInsp : i));
-    setInspections(nextInspections);
+    if (canPersistToFirestore) {
+      await saveMedicalElectricalInspectionToFirestore(updatedInsp);
+      await saveMedicalElectricalAssetToFirestore(updatedAsset);
+    }
 
-    const nextAssets = assets.map((a) => (a.id === targetAsset.id ? updatedAsset : a));
-    setAssets(nextAssets);
-
-    await saveMedicalElectricalInspectionToFirestore(updatedInsp);
-    await saveMedicalElectricalAssetToFirestore(updatedAsset);
+    setInspections((prev) => prev.map((i) => (i.id === insp.id ? updatedInsp : i)));
+    setAssets((prev) => prev.map((a) => (a.id === targetAsset.id ? updatedAsset : a)));
 
     return updatedInsp;
-  }, [activeActor, inspections, assets]);
+  }, [activeActor, inspections, assets, canPersistToFirestore]);
 
   const exportZeroPiiCsvAction = useCallback(async (branchFilter?: string) => {
     if (!activeActor || !canActorExportElectricalSafety(activeActor)) {

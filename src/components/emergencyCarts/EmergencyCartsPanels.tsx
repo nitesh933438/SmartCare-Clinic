@@ -290,22 +290,22 @@ export const EmergencyCartsRegistryPanel: React.FC = () => {
     <div className="space-y-6">
       {/* Header & Disclosures */}
       <div className="bg-gradient-to-r from-red-600 via-rose-600 to-orange-600 text-white p-6 rounded-2xl shadow-lg">
-        <h1 className="text-2xl font-bold">{t('emergencyCarts.title')}</h1>
-        <p className="text-red-100 mt-1 text-sm">{t('emergencyCarts.subtitle')}</p>
+        <h1 className="text-2xl font-bold">{t.emergencyCarts.title}</h1>
+        <p className="text-red-100 mt-1 text-sm">{t.emergencyCarts.subtitle}</p>
         <div className="mt-4 flex flex-wrap gap-3 items-center">
           {canActorManageCarts(actor) && (
             <button
               onClick={() => setShowRegisterModal(true)}
               className="px-4 py-2 bg-white text-red-700 font-semibold rounded-xl hover:bg-red-50 transition shadow"
             >
-              + {t('emergencyCarts.registerCartBtn')}
+              + {t.emergencyCarts.registerCartBtn}
             </button>
           )}
           <button
             onClick={handleExportCsv}
             className="px-4 py-2 bg-red-700/80 hover:bg-red-700 text-white font-medium rounded-xl border border-red-500/50 transition shadow text-sm flex items-center gap-2"
           >
-            📥 {t('emergencyCarts.exportCsvBtn')}
+            📥 {t.emergencyCarts.exportCsvBtn}
           </button>
         </div>
       </div>
@@ -343,11 +343,11 @@ export const EmergencyCartsRegistryPanel: React.FC = () => {
                 : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400'
             }`}
           >
-            {tab === 'dashboard' && t('emergencyCarts.dashboardTab')}
-            {tab === 'registry' && t('emergencyCarts.registryTab')}
-            {tab === 'inspections' && t('emergencyCarts.inspectionsTab')}
-            {tab === 'replenishments' && t('emergencyCarts.replenishmentsTab')}
-            {tab === 'seals' && t('emergencyCarts.sealHistoryTab')}
+            {tab === 'dashboard' && t.emergencyCarts.dashboardTab}
+            {tab === 'registry' && t.emergencyCarts.registryTab}
+            {tab === 'inspections' && t.emergencyCarts.inspectionsTab}
+            {tab === 'replenishments' && t.emergencyCarts.replenishmentsTab}
+            {tab === 'seals' && t.emergencyCarts.sealHistoryTab}
           </button>
         ))}
       </div>

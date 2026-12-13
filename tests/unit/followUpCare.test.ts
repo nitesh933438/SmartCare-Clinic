@@ -23,17 +23,153 @@ import {
 } from '../../src/lib/followUpCare';
 import { canUserViewNotification } from '../../src/lib/notifications';
 import {
-  INITIAL_FOLLOW_UPS,
-  INITIAL_FOLLOW_UP_RECALLS,
-  INITIAL_PATIENTS,
-  INITIAL_CONSULTATIONS,
-} from '../../src/data/mockData';
-import {
   Consultation,
   FollowUpRecallAttempt,
   FollowUpRecommendation,
   Patient,
 } from '../../src/types/clinic';
+
+const INITIAL_PATIENTS: Patient[] = [
+  {
+    id: 'pat-1',
+    patientId: 'SC-2026-1041',
+    name: 'Aarav Mehta',
+    phone: '9810000001',
+    age: 42,
+    gender: 'Male',
+    bloodGroup: 'O+',
+    registrationDate: '2026-01-10',
+    lastVisit: '2026-03-15',
+    allergies: ['Penicillin'],
+    address: '12 Park Street',
+    branchId: 'branch-main',
+    status: 'Active',
+    emergencyContact: { name: 'Pooja Mehta', relationship: 'Spouse', phone: '9810000099' },
+  },
+  {
+    id: 'pat-2',
+    patientId: 'SC-2026-1042',
+    name: 'Sunita Patil',
+    phone: '9810000002',
+    age: 51,
+    gender: 'Female',
+    bloodGroup: 'A+',
+    registrationDate: '2026-02-05',
+    lastVisit: '2026-03-10',
+    allergies: [],
+    address: '45 Lake View Road',
+    branchId: 'branch-main',
+    status: 'Active',
+    emergencyContact: { name: 'Rohan Patil', relationship: 'Son', phone: '9810000088' },
+  },
+];
+
+const INITIAL_CONSULTATIONS: Consultation[] = [
+  {
+    id: 'con-1',
+    patientId: 'pat-1',
+    patientName: 'Aarav Mehta',
+    doctorId: 'doc-1',
+    doctorName: 'Dr. Rajesh Sharma',
+    date: '2026-03-01',
+    vitals: {
+      bloodPressure: '138/88',
+      pulse: 78,
+      temperature: 98.4,
+      weight: 74,
+      spo2: 99,
+    },
+    chiefComplaints: 'Elevated morning BP reading',
+    diagnosis: 'Essential Hypertension',
+    clinicalNotes: 'Initiated Telmisartan 40mg OD.',
+    followUpDays: 20,
+    prescriptions: [
+      {
+        medicineName: 'Telmisartan 40mg',
+        dosage: '1 tab',
+        frequency: 'OD',
+        duration: '30 days',
+        instructions: 'Morning after breakfast',
+      },
+    ],
+    branchId: 'branch-main',
+  },
+];
+
+const INITIAL_FOLLOW_UPS: FollowUpRecommendation[] = [
+  {
+    id: 'fu-con-1-2026-03-21',
+    patientId: 'pat-1',
+    patientCode: 'SC-2026-1041',
+    patientName: 'Aarav Mehta',
+    consultationId: 'con-1',
+    doctorId: 'doc-1',
+    doctorName: 'Dr. Rajesh Sharma',
+    department: 'General Internal Medicine',
+    recommendedDate: '2026-03-21',
+    reason: 'Review blood pressure chart after 4 weeks of Telmisartan.',
+    status: 'Pending',
+    doctorApproved: true,
+    internalNotes: 'Clinic staff note: confirm home BP log.',
+    createdByUid: 'user-01',
+    createdByName: 'Dr. Rajesh Sharma',
+    createdAt: '2026-03-01T10:00:00.000Z',
+    updatedAt: '2026-03-01T10:00:00.000Z',
+  },
+  {
+    id: 'fu-con-2-2026-03-26',
+    patientId: 'pat-2',
+    patientCode: 'SC-2026-1042',
+    patientName: 'Sunita Patil',
+    consultationId: 'con-2',
+    doctorId: 'doc-1',
+    doctorName: 'Dr. Rajesh Sharma',
+    department: 'General Internal Medicine',
+    recommendedDate: '2026-03-26',
+    reason: 'Repeat fasting lipid profile check.',
+    status: 'Pending',
+    doctorApproved: true,
+    createdByUid: 'user-01',
+    createdByName: 'Dr. Rajesh Sharma',
+    createdAt: '2026-03-05T10:00:00.000Z',
+    updatedAt: '2026-03-05T10:00:00.000Z',
+  },
+  {
+    id: 'fu-con-3-draft',
+    patientId: 'pat-1',
+    patientCode: 'SC-2026-1041',
+    patientName: 'Aarav Mehta',
+    consultationId: 'con-1',
+    doctorId: 'doc-1',
+    doctorName: 'Dr. Rajesh Sharma',
+    department: 'General Internal Medicine',
+    recommendedDate: '2026-04-10',
+    reason: 'Pending clinician sign-off for ECG review.',
+    status: 'Pending',
+    doctorApproved: false,
+    createdByUid: 'user-01',
+    createdByName: 'Dr. Rajesh Sharma',
+    createdAt: '2026-03-10T10:00:00.000Z',
+    updatedAt: '2026-03-10T10:00:00.000Z',
+  },
+];
+
+const INITIAL_FOLLOW_UP_RECALLS: FollowUpRecallAttempt[] = [
+  {
+    id: 'recall-seed-1',
+    followUpId: 'fu-con-2-2026-03-26',
+    patientId: 'pat-2',
+    patientName: 'Sunita Patil',
+    attemptDate: '2026-03-26',
+    method: 'Phone',
+    outcome: 'Callback Requested',
+    staffUid: 'user-04',
+    staffName: 'Amit Verma',
+    staffRole: 'Receptionist',
+    internalNotes: 'Requested call tomorrow afternoon.',
+    createdAt: '2026-03-26T15:00:00.000Z',
+  },
+];
 
 describe('Phase 28 — Patient Follow-up, Recall & Continuity of Care Unit Tests', () => {
   const doctorActor = {

@@ -12,12 +12,40 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
 } from '../../src/lib/permissions';
 import { createClinicalGovernanceNotification } from '../../src/lib/notifications';
-import {
-  mockClinicalGovernancePolicies,
-  mockGovernanceCommittees,
-  mockInternalComplianceReviews,
-  mockGovernanceActions,
-} from '../../src/data/mockData';
+const mockClinicalGovernancePolicies = [
+  {
+    policyCode: 'POL-2026-0001',
+    title: 'Outpatient Medication Safety & Verification Policy',
+    version: 1,
+    versionHistory: [{ version: 1, updatedAt: '2026-01-15', notes: 'Initial baseline policy' }],
+    effectiveDate: '2026-02-01',
+    reviewDate: '2027-02-01',
+  },
+];
+
+const mockGovernanceCommittees = [
+  {
+    committeeCode: 'COM-2026-0001',
+    name: 'Clinical Quality & Patient Safety Committee',
+    branchId: 'branch-main',
+  },
+];
+
+const mockInternalComplianceReviews = [
+  {
+    reviewCode: 'ICR-2026-0001',
+    title: 'Quarterly OPD Prescription Audit',
+    status: 'Completed',
+  },
+];
+
+const mockGovernanceActions = [
+  {
+    actionCode: 'GAC-2026-0001',
+    priority: 'High',
+    status: 'Pending',
+  },
+];
 
 describe('Phase 83 — Clinical Governance, Medical Policy & Compliance Unit Tests', () => {
   describe('Reference Code Generation', () => {

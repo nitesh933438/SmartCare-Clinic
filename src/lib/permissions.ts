@@ -92,6 +92,11 @@ export const CLINIC_MODULES: Array<{
   { id: 'patientTransport', label: 'Patient Transport & Medical Transfers', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'emergencyCarts', label: 'Emergency Crash Carts & Readiness', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
   { id: 'emergencyCoordination', label: 'Emergency Response Coordination & Code Events', supportedActions: ['view', 'create', 'edit', 'approve', 'cancel', 'export', 'manage'] },
+  { id: 'patientPortal', label: 'Patient Portal Linking & Corrections', supportedActions: ['view', 'create', 'edit', 'approve', 'manage'] },
+  { id: 'medicalGas', label: 'Medical Gas & Cylinder Safety', supportedActions: ['view', 'create', 'edit', 'approve', 'export', 'manage'] },
+  { id: 'medicalElectricalSafety', label: 'Medical Electrical Safety & Testing', supportedActions: ['view', 'create', 'edit', 'approve', 'export', 'manage'] },
+  { id: 'waterSafety', label: 'Water Quality & Sanitation Safety', supportedActions: ['view', 'create', 'edit', 'approve', 'export', 'manage'] },
+  { id: 'pilotApproval', label: 'Human Approval & Supervised Pilot Readiness', supportedActions: ['view', 'create', 'edit', 'approve', 'export', 'manage'] },
 ];
 
 const emptySet = (): ModulePermissionSet => ({
@@ -183,6 +188,11 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     patientTransport: allPerms(),
     emergencyCarts: allPerms(),
     emergencyCoordination: allPerms(),
+    patientPortal: allPerms(),
+    medicalGas: allPerms(),
+    medicalElectricalSafety: allPerms(),
+    waterSafety: allPerms(),
+    pilotApproval: allPerms(),
   },
   Doctor: {
     dashboard: perms({ view: true }),
@@ -247,6 +257,11 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     patientTransport: perms({ view: true, create: true, edit: true, approve: true, export: true }),
     emergencyCarts: perms({ view: true, create: true, edit: true, approve: true, export: true }),
     emergencyCoordination: perms({ view: true, create: true, edit: true, approve: true, export: true }),
+    patientPortal: perms({ view: true }),
+    medicalGas: perms({ view: true, create: true }),
+    medicalElectricalSafety: perms({ view: true }),
+    waterSafety: perms({ view: true, approve: true }),
+    pilotApproval: perms({ view: true, create: true, edit: true, approve: true }),
   },
   Receptionist: {
     dashboard: perms({ view: true }),
@@ -311,6 +326,11 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     patientTransport: perms({ view: true, create: true, edit: true, approve: true, cancel: true, export: true }),
     emergencyCarts: emptySet(),
     emergencyCoordination: perms({ view: true, create: true }),
+    patientPortal: perms({ view: true, create: true, edit: true, approve: true }),
+    medicalGas: emptySet(),
+    medicalElectricalSafety: emptySet(),
+    waterSafety: emptySet(),
+    pilotApproval: perms({ view: true, create: true, edit: true, approve: true }),
   },
   Pharmacist: {
     dashboard: perms({ view: true }),
@@ -375,6 +395,11 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     patientTransport: emptySet(),
     emergencyCarts: perms({ view: true, create: true, edit: true, approve: true, export: true }),
     emergencyCoordination: perms({ view: true }),
+    patientPortal: emptySet(),
+    medicalGas: perms({ view: true, create: true, edit: true, export: true }),
+    medicalElectricalSafety: perms({ view: true }),
+    waterSafety: perms({ view: true }),
+    pilotApproval: perms({ view: true, create: true, edit: true, approve: true }),
   },
   Accountant: {
     dashboard: perms({ view: true }),
@@ -439,6 +464,11 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMatrix = {
     patientTransport: perms({ view: true, edit: true, export: true }),
     emergencyCarts: perms({ view: true }),
     emergencyCoordination: emptySet(),
+    patientPortal: emptySet(),
+    medicalGas: perms({ view: true }),
+    medicalElectricalSafety: emptySet(),
+    waterSafety: emptySet(),
+    pilotApproval: perms({ view: true, create: true, edit: true, approve: true }),
   },
 };
 

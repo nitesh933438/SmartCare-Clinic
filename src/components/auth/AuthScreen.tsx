@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { isDemoSandboxEnabled, useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import {
@@ -824,51 +824,53 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess }) => {
               )}
 
               {/* Clearly Isolated Local Demo Sandbox Preview */}
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <FlaskConical className="w-3.5 h-3.5" />
-                    <span>Local Demo Sandbox (Offline Preview)</span>
-                  </span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    Fictional sample data only · Zero Firestore access
-                  </span>
-                </div>
-
-                {portalMode === 'patient' ? (
-                  <button
-                    type="button"
-                    onClick={handleDemoPatientSelect}
-                    className="w-full text-left p-2.5 rounded-lg border text-xs transition-all bg-amber-50/50 dark:bg-amber-950/20 text-slate-800 dark:text-slate-200 border-amber-200 dark:border-amber-800/80 hover:border-amber-400 cursor-pointer flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="font-semibold">Aarav Mehta (SC-2026-1042) — Demo Patient</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Preview patient dashboard, approved Rx, appointments & invoices locally
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-amber-600 shrink-0" />
-                  </button>
-                ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {demoUsers.map((user) => (
-                      <button
-                        key={user.id}
-                        type="button"
-                        onClick={() => handleQuickDemoSelect(user.email, user.role)}
-                        className="text-left p-2 rounded-lg border text-xs transition-all bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-500 dark:hover:border-amber-500 cursor-pointer group"
-                      >
-                        <div className="font-semibold truncate group-hover:text-amber-600 dark:group-hover:text-amber-400">
-                          {user.name}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {user.role} (Demo)
-                        </div>
-                      </button>
-                    ))}
+              {isDemoSandboxEnabled() && (
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <FlaskConical className="w-3.5 h-3.5" />
+                      <span>Local Demo Sandbox (Offline Preview)</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Fictional sample data only · Zero Firestore access
+                    </span>
                   </div>
-                )}
-              </div>
+
+                  {portalMode === 'patient' ? (
+                    <button
+                      type="button"
+                      onClick={handleDemoPatientSelect}
+                      className="w-full text-left p-2.5 rounded-lg border text-xs transition-all bg-amber-50/50 dark:bg-amber-950/20 text-slate-800 dark:text-slate-200 border-amber-200 dark:border-amber-800/80 hover:border-amber-400 cursor-pointer flex items-center justify-between"
+                    >
+                      <div>
+                        <div className="font-semibold">Aarav Mehta (SC-2026-1042) — Demo Patient</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Preview patient dashboard, approved Rx, appointments & invoices locally
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-amber-600 shrink-0" />
+                    </button>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {demoUsers.map((user) => (
+                        <button
+                          key={user.id}
+                          type="button"
+                          onClick={() => handleQuickDemoSelect(user.email, user.role)}
+                          className="text-left p-2 rounded-lg border text-xs transition-all bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-500 dark:hover:border-amber-500 cursor-pointer group"
+                        >
+                          <div className="font-semibold truncate group-hover:text-amber-600 dark:group-hover:text-amber-400">
+                            {user.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {user.role} (Demo)
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Terminal Status Footer */}

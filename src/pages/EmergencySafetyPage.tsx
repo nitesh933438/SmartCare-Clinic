@@ -392,7 +392,7 @@ export const EmergencySafetyPage: React.FC = () => {
     [getEmergencySafetyDashboardMetrics, effectiveBranchId, todayDate]
   );
 
-  const inScope = <T extends { branchId: string }>(items: T[]): T[] => {
+  const inScope = <T extends { branchId?: string }>(items: T[]): T[] => {
     const permitted = items.filter((item) =>
       canStaffAccessBranch(
         {
@@ -400,11 +400,11 @@ export const EmergencySafetyPage: React.FC = () => {
           branchId: currentUser?.branchId,
           branchIds: currentUser?.branchIds,
         },
-        item.branchId
+        item.branchId || 'branch-main'
       )
     );
     if (effectiveBranchId === 'all') return permitted;
-    return permitted.filter((item) => item.branchId === effectiveBranchId);
+    return permitted.filter((item) => (item.branchId || 'branch-main') === effectiveBranchId);
   };
 
   const scopedProfiles = useMemo(() => inScope(emergencyProfiles), [emergencyProfiles, effectiveBranchId, currentUser]);
@@ -1476,7 +1476,7 @@ export const EmergencySafetyPage: React.FC = () => {
                         onClick={() => {
                           setIncidentManageTarget(inc);
                           setIncResponderUid(inc.assignedResponderUid || branchStaff[0]?.uid || actorUid);
-                          setIncEscalationLevel(inc.escalationLevel);
+                          setIncEscalationLevel((Number(inc.escalationLevel) as 1 | 2 | 3) || 1);
                           setIncEscalationContact(inc.escalationContactNotifiedName || '');
                           setIncNextAction('');
                           setIncResolutionNotes(inc.resolutionNotes || '');

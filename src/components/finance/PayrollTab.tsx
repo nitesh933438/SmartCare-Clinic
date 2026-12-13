@@ -33,6 +33,7 @@ export const PayrollTab: React.FC = () => {
   const [paymentStatus, setPaymentStatus] = useState<SalaryPayment['paymentStatus']>('Paid');
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Strict privacy wall for non-Admin/Accountant roles
   if (!isAuthorizedForPayroll) {
@@ -65,6 +66,7 @@ export const PayrollTab: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setFormError(null);
 
     const chosenStaff = staff.find((s) => s.id === selectedStaffId);
@@ -81,24 +83,31 @@ export const PayrollTab: React.FC = () => {
       return;
     }
 
-    await addSalaryPayment({
-      staffId: chosenStaff.id,
-      staffName: chosenStaff.name,
-      staffRole: String(chosenStaff.role),
-      salaryPeriod: salaryPeriod.trim() || 'March 2026',
-      grossAmount: fromPaise(toPaise(grossAmount)),
-      deductions: fromPaise(toPaise(deductions)),
-      paymentDate,
-      paymentMethod,
-      paymentRef: paymentRef.trim() || `SAL-NEFT-${Date.now().toString().slice(-5)}`,
-      paymentStatus,
-      recordedBy: currentUser?.name || 'Accountant',
-      notes: notes.trim() || undefined,
-    });
+    setIsSubmitting(true);
+    try {
+      await addSalaryPayment({
+        staffId: chosenStaff.id,
+        staffName: chosenStaff.name,
+        staffRole: String(chosenStaff.role),
+        salaryPeriod: salaryPeriod.trim() || 'March 2026',
+        grossAmount: fromPaise(toPaise(grossAmount)),
+        deductions: fromPaise(toPaise(deductions)),
+        paymentDate,
+        paymentMethod,
+        paymentRef: paymentRef.trim() || `SAL-NEFT-${Date.now().toString().slice(-5)}`,
+        paymentStatus,
+        recordedBy: currentUser?.name || 'Accountant',
+        notes: notes.trim() || undefined,
+      });
 
-    setIsModalOpen(false);
-    setPaymentRef('');
-    setNotes('');
+      setIsModalOpen(false);
+      setPaymentRef('');
+      setNotes('');
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Failed to save salary payment.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -384,16 +393,18 @@ export const PayrollTab: React.FC = () => {
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-slate-900 dark:bg-teal-600 text-white font-semibold rounded-lg"
+                  disabled={isSubmitting}
+                  className="px-4 py-2 bg-slate-900 dark:bg-teal-600 text-white font-semibold rounded-lg disabled:opacity-50"
                 >
-                  Save Salary Payment
+                  {isSubmitting ? 'Saving...' : 'Save Salary Payment'}
                 </button>
               </div>
             </form>

@@ -872,3 +872,8 @@ export function canActorManageReplenishments(actor?: EmergencyActorContext | nul
   return ['Admin', 'Doctor', 'Pharmacist'].includes(actor.role);
 }
 
+export function canActorSealCarts(actor?: EmergencyActorContext | null): boolean {
+  if (!actor || !isActorActive(actor)) return false;
+  return actor.role !== 'Patient' && actor.role !== 'Receptionist' && actor.role !== 'Accountant';
+}
+

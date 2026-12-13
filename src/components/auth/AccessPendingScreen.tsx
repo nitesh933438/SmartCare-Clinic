@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { isDemoSandboxEnabled, useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useNetwork } from '../../context/NetworkContext';
@@ -222,8 +222,8 @@ export const AccessPendingScreen: React.FC = () => {
             </button>
           </div>
 
-          {/* Reviewer / Evaluator Preview Access (hidden when suspended Firebase account is active) */}
-          {!(firebaseUser && isSuspended) && (
+          {/* Reviewer / Evaluator Preview Access (hidden when suspended Firebase account is active or demo sandbox disabled) */}
+          {isDemoSandboxEnabled() && !(firebaseUser && isSuspended) && (
             <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 text-center">
               <span className="text-[11px] text-slate-400 block mb-2 font-medium">
                 Reviewer / Demo Quick Access (signs out of pending session):

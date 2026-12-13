@@ -29,6 +29,9 @@ export const PurchasesPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'po' | 'invoices'>('po');
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [receivingPo, setReceivingPo] = useState<PurchaseOrder | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // New PO form state
   const [selectedSupplierId, setSelectedSupplierId] = useState(suppliers[0]?.id || '');
@@ -71,54 +74,84 @@ export const PurchasesPage: React.FC = () => {
 
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setModalError(null);
     const sup = suppliers.find((s) => s.id === selectedSupplierId) || suppliers[0];
-    if (!sup) return;
+    if (!sup) {
+      setModalError('Please select a supplier before creating a purchase order.');
+      return;
+    }
 
     const total = poItems.reduce((acc, i) => acc + i.quantity * i.estimatedPrice, 0);
 
-    await addPurchaseOrder({
-      supplierId: sup.id,
-      supplierName: sup.name,
-      expectedDeliveryDate: expectedDate,
-      items: poItems.map((i) => ({ ...i, receivedQuantity: 0 })),
-      discount: 0,
-      tax: total * 0.05,
-      totalAmount: total * 1.05,
-      itemsCount: poItems.length,
-      paymentStatus: 'Credit',
-      createdBy: currentUser?.name || 'Clinic Staff',
-    });
+    setIsSubmitting(true);
+    try {
+      await addPurchaseOrder({
+        supplierId: sup.id,
+        supplierName: sup.name,
+        expectedDeliveryDate: expectedDate,
+        items: poItems.map((i) => ({ ...i, receivedQuantity: 0 })),
+        discount: 0,
+        tax: total * 0.05,
+        totalAmount: total * 1.05,
+        itemsCount: poItems.length,
+        paymentStatus: 'Credit',
+        createdBy: currentUser?.name || 'Clinic Staff',
+      });
+      setIsNewModalOpen(false);
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Failed to create purchase order.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-    setIsNewModalOpen(false);
+  const handleApprovePO = async (poId: string) => {
+    if (isSubmitting) return;
+    setActionError(null);
+    setIsSubmitting(true);
+    try {
+      await updatePOStatus(poId, 'Approved');
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'Failed to approve purchase order.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleReceiveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!receivingPo) return;
-
-    await receiveGoods(receivingPo.id, {
-      poId: receivingPo.id,
-      supplierId: receivingPo.supplierId,
-      supplierName: receivingPo.supplierName,
-      supplierInvoiceRef: supplierInvoiceRef.trim() || 'SINV-001',
-      receivedDate: getClinicToday(),
-      receivedBy: currentUser?.name || 'Clinic Staff',
-      items: receivingPo.items.map((it) => ({
-        medicineId: it.medicineId,
-        medicineName: it.medicineName,
-        batchNumber: batchNumber.trim(),
-        mfgDate,
-        expiryDate,
-        receivedQty: Number(receivedQty) || it.quantity,
-        freeQty: Number(freeQty) || 0,
-        purchaseRate: Number(purchaseRate) || it.estimatedPrice,
-        mrp: Number(mrp) || 200,
-        sellingPrice: Number(sellingPrice) || 190,
-        taxPercent: 5,
-      })),
-    });
-
-    setReceivingPo(null);
+    if (!receivingPo || isSubmitting) return;
+    setModalError(null);
+    setIsSubmitting(true);
+    try {
+      await receiveGoods(receivingPo.id, {
+        poId: receivingPo.id,
+        supplierId: receivingPo.supplierId,
+        supplierName: receivingPo.supplierName,
+        supplierInvoiceRef: supplierInvoiceRef.trim() || 'SINV-001',
+        receivedDate: getClinicToday(),
+        receivedBy: currentUser?.name || 'Clinic Staff',
+        items: receivingPo.items.map((it) => ({
+          medicineId: it.medicineId,
+          medicineName: it.medicineName,
+          batchNumber: batchNumber.trim(),
+          mfgDate,
+          expiryDate,
+          receivedQty: Number(receivedQty) || it.quantity,
+          freeQty: Number(freeQty) || 0,
+          purchaseRate: Number(purchaseRate) || it.estimatedPrice,
+          mrp: Number(mrp) || 200,
+          sellingPrice: Number(sellingPrice) || 190,
+          taxPercent: 5,
+        })),
+      });
+      setReceivingPo(null);
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Failed to post Goods Receipt Note.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -135,13 +168,25 @@ export const PurchasesPage: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsNewModalOpen(true)}
+          onClick={() => {
+            setModalError(null);
+            setIsNewModalOpen(true);
+          }}
           className="px-4 py-2 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition-colors cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>New Purchase Order</span>
         </button>
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="text-rose-500 hover:text-rose-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3 text-xs font-semibold">
@@ -237,16 +282,23 @@ export const PurchasesPage: React.FC = () => {
                     <td className="py-3 px-4 text-center space-x-2 whitespace-nowrap">
                       {po.status === 'Pending Approval' && (
                         <button
-                          onClick={() => updatePOStatus(po.id, 'Approved')}
-                          className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded font-medium shadow-xs"
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => handleApprovePO(po.id)}
+                          className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded font-medium shadow-xs"
                         >
                           Approve
                         </button>
                       )}
                       {(po.status === 'Approved' || po.status === 'Pending Approval') && (
                         <button
-                          onClick={() => setReceivingPo(po)}
-                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-medium shadow-xs flex items-center gap-1 inline-flex"
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            setModalError(null);
+                            setReceivingPo(po);
+                          }}
+                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded font-medium shadow-xs flex items-center gap-1 inline-flex"
                         >
                           <PackageCheck className="w-3 h-3" />
                           <span>Receive GRN</span>
@@ -339,6 +391,12 @@ export const PurchasesPage: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {modalError}
+              </div>
+            )}
 
             <form onSubmit={handleReceiveSubmit} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
@@ -452,17 +510,19 @@ export const PurchasesPage: React.FC = () => {
               <div className="flex justify-end gap-2 pt-4 border-t">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setReceivingPo(null)}
-                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-xs flex items-center gap-1.5"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 rounded-lg shadow-xs flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Confirm GRN & Update Inventory</span>
+                  <span>{isSubmitting ? 'Posting GRN...' : 'Confirm GRN & Update Inventory'}</span>
                 </button>
               </div>
             </form>
@@ -485,6 +545,12 @@ export const PurchasesPage: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {modalError}
+              </div>
+            )}
 
             <form onSubmit={handleCreatePO} className="space-y-4 text-xs">
               <div>
@@ -560,16 +626,18 @@ export const PurchasesPage: React.FC = () => {
               <div className="flex justify-end gap-2 pt-4 border-t">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setIsNewModalOpen(false)}
-                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-lg shadow-xs"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 font-semibold text-white bg-slate-900 dark:bg-teal-600 disabled:opacity-50 rounded-lg shadow-xs"
                 >
-                  Submit PO for Approval
+                  {isSubmitting ? 'Submitting PO...' : 'Submit PO for Approval'}
                 </button>
               </div>
             </form>

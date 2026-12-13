@@ -1639,7 +1639,7 @@ export function computeItInfrastructureDashboardSummary(
     todayStr = paramsOrBranch.todayStr;
     nowIso = paramsOrBranch.nowIso;
   } else {
-    scope = paramsOrBranch || 'ALL';
+    scope = (typeof paramsOrBranch === 'string' ? paramsOrBranch : '') || 'ALL';
     assets = assetsPos || [];
     licenses = licensesPos || [];
     tickets = ticketsPos || [];

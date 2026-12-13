@@ -35,8 +35,42 @@ import {
   canUserViewNotification,
   createPatientSafetyAlertNotification,
 } from '../../src/lib/notifications';
-import { INITIAL_PATIENT_SAFETY_ALERTS } from '../../src/data/mockData';
 import { ClinicBranch, Patient, PatientSafetyAlert } from '../../src/types/clinic';
+
+const INITIAL_PATIENT_SAFETY_ALERTS: PatientSafetyAlert[] = [
+  {
+    id: 'psa_seed_001',
+    alertReference: 'PSA-2026-0001',
+    patientId: 'pat-1',
+    patientCode: 'SC-2026-1001',
+    patientName: 'Aarav TestPatient',
+    category: 'Known allergies',
+    title: 'Penicillin Anaphylaxis Allergy',
+    description: 'Severe anaphylactic history documented with beta-lactam antibiotics.',
+    severity: 'Critical / STAT',
+    source: 'Doctor Verified',
+    branchId: 'branch-main',
+    branchVisibility: 'Single Branch',
+    status: 'Active',
+    reviewDueDate: '2027-01-15',
+    patientPortalApproved: true,
+    patientFacingSummary: 'Severe allergy to Penicillin.',
+    safetyNotice: true,
+    noAutoFactNotice: true,
+    version: 1,
+    versionHistory: [],
+    acknowledgements: [],
+    auditHistory: [],
+    createdByUid: 'user-doc-1',
+    createdByName: 'Dr. Kavita Rao',
+    createdByRole: 'Doctor',
+    verifiedByUid: 'user-doc-1',
+    verifiedByName: 'Dr. Kavita Rao',
+    verifiedAt: '2026-01-15T10:00:00.000Z',
+    createdAt: '2026-01-15T10:00:00.000Z',
+    updatedAt: '2026-01-15T10:00:00.000Z',
+  },
+];
 
 const MOCK_BRANCHES: ClinicBranch[] = [
   {

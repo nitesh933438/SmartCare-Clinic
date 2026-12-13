@@ -550,6 +550,29 @@ export function canRoleAccessDocument(
   return false;
 }
 
+export function canStaffAccessDocumentBranch(
+  staff: { role?: StaffRole; branchId?: string; branchIds?: string[] } | undefined | null,
+  doc: PatientDocumentRecord
+): boolean {
+  if (!staff) return false;
+  if (staff.role === 'Admin') return true;
+  if (!doc.branchId) return true; // Unscoped documents default to accessible
+  const currentBranch = staff.branchId;
+  const currentBranches = staff.branchIds;
+  if (currentBranch && currentBranch === doc.branchId) return true;
+  if (Array.isArray(currentBranches) && currentBranches.includes(doc.branchId)) return true;
+  return false;
+}
+
+export function canStaffAccessPatientDocument(
+  staff: { role?: StaffRole; branchId?: string; branchIds?: string[] } | undefined | null,
+  doc: PatientDocumentRecord
+): boolean {
+  if (!staff?.role) return false;
+  if (!canRoleAccessDocument(staff.role, doc)) return false;
+  return canStaffAccessDocumentBranch(staff, doc);
+}
+
 export function canRoleDownloadDocument(
   role: StaffRole | undefined | null,
   doc: PatientDocumentRecord
@@ -557,6 +580,14 @@ export function canRoleDownloadDocument(
   if (!canRoleAccessDocument(role, doc)) return false;
   if (doc.status === 'Deleted') return false;
   return true;
+}
+
+export function canStaffDownloadPatientDocument(
+  staff: { role?: StaffRole; branchId?: string; branchIds?: string[] } | undefined | null,
+  doc: PatientDocumentRecord
+): boolean {
+  if (!canStaffAccessPatientDocument(staff, doc)) return false;
+  return canRoleDownloadDocument(staff?.role, doc);
 }
 
 export function canPatientViewDocument(params: {
@@ -832,6 +863,9 @@ export class CloudflareR2DocumentStorageAdapter implements PrivateDocumentStorag
     }
 
     const fileRes = await this.fetchImpl(body.downloadUrl, { method: 'GET' });
+    if (fileRes.status === 401 || fileRes.status === 403 || fileRes.status === 410) {
+      throw new Error(`Presigned download URL has expired or is unauthorized (${fileRes.status}).`);
+    }
     if (!fileRes.ok) {
       throw new Error(`Secure file download failed (${fileRes.status}).`);
     }

@@ -5522,6 +5522,54 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
       await assertFails(deleteDoc(doc(admin, 'engagementAudits', 'eaud_93_1')));
     });
   });
+
+  describe('Z. Default-Deny & Unverified Primary Admin Token Guards (Phase A Regression)', () => {
+    it('denies read and write on unmatched collections for all roles including Admin', async () => {
+      const unauth = unauthCtx();
+      const pat1 = patient1Ctx();
+      const recep = staffCtx();
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+
+      for (const ctx of [unauth, pat1, recep, admin]) {
+        await assertFails(getDoc(doc(ctx, 'unregisteredPhaseCollection', 'probe-1')));
+        await assertFails(
+          setDoc(doc(ctx, 'unregisteredPhaseCollection', 'probe-1'), {
+            createdAt: '2026-12-13T00:00:00Z',
+          })
+        );
+      }
+    });
+
+    it('rejects unverified primary admin email token from privileged reads and writes', async () => {
+      const unverifiedPrimaryAdmin = asModularFirestore(
+        testEnv.authenticatedContext('unverified-primary-admin-uid', {
+          email: 'nitesh933438@gmail.com',
+          email_verified: false,
+        })
+      );
+
+      await assertFails(getDoc(doc(unverifiedPrimaryAdmin, 'users', TEST_USERS.admin.uid)));
+      await assertFails(getDoc(doc(unverifiedPrimaryAdmin, 'auditLogs', 'aud-1')));
+      await assertFails(
+        setDoc(doc(unverifiedPrimaryAdmin, 'clinicSettings', 'default'), {
+          clinicName: 'Tampered Clinic',
+        })
+      );
+      await assertFails(
+        setDoc(doc(unverifiedPrimaryAdmin, 'users', 'escalated-admin'), {
+          uid: 'escalated-admin',
+          email: 'nitesh933438@gmail.com',
+          role: 'Admin',
+          status: 'Active',
+        })
+      );
+    });
+  });
 });
 
 

@@ -3,6 +3,10 @@ import {
   CylinderMovementRecord,
   MedicalGasInspectionRecord,
   MedicalGasRefillRequestRecord,
+  MedicalGasType,
+  CylinderCapacity,
+  CylinderOwnership,
+  CylinderStatus,
   StaffRole,
   StaffMember,
 } from '../types/clinic';

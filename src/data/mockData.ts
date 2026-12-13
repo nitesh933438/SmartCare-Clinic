@@ -24,9 +24,10 @@ import {
   PatientSafetyIncidentRecord,
   PatientSafetyCapaRecord,
   StaffMember,
+  AuthUser,
 } from '../types/clinic';
 
-export const DEMO_USERS = [
+export const DEMO_USERS: AuthUser[] = [
   { id: 'user-01', name: 'Dr. Rajesh Sharma', email: 'rajesh.sharma@smartcare.test', role: 'Doctor', branchId: 'branch-main' },
   { id: 'user-admin', name: 'Clinic Admin', email: 'nitesh933438@gmail.com', role: 'Admin', branchId: 'branch-main' },
   { id: 'user-pharm-1', name: 'Priya Nair', email: 'priya.nair@smartcare.test', role: 'Pharmacist', branchId: 'branch-main' },

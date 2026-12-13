@@ -14,6 +14,7 @@ export const hi: TranslationKey = {
     appointments: 'अपॉइंटमेंट्स',
     consultations: 'डॉक्टर परामर्श',
     prescriptions: 'नुस्खे / पर्चियां',
+    patientPortal: 'रोगी पोर्टल (Patient Portal)',
     laboratory: 'लैब एवं जांच (Diagnostics)',
     radiology: 'रेडियोलॉजी एवं इमेजिंग',
     telemedicine: 'टेलीमेडिसिन एवं वर्चुअल केयर',
@@ -73,6 +74,7 @@ export const hi: TranslationKey = {
     medicalElectricalSafety: 'मेडिकल इलेक्ट्रिकल सुरक्षा और परीक्षण',
     waterSafety: 'जल गुणवत्ता एवं स्वच्छता सुरक्षा',
     auditLogs: 'ऑडिट लॉग्स',
+    pilotApproval: 'पायलट स्वीकृति एवं साइन-ऑफ',
     settings: 'सेटिंग्स',
   },
 

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
-import { Supplier, SupplierLedgerEntry } from '../types/clinic';
+import { useAuth } from '../context/AuthContext';
+import { Supplier } from '../types/clinic';
 import {
   Truck,
   Plus,
@@ -22,11 +23,18 @@ import {
 export const SuppliersPage: React.FC = () => {
   const { t } = useLanguage();
   const { suppliers, addSupplier, supplierLedger, addSupplierPayment } = useData();
+  const { currentUser } = useAuth();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const liveSelectedSupplier = selectedSupplier
+    ? suppliers.find((s) => s.id === selectedSupplier.id) || selectedSupplier
+    : null;
 
   // Add Supplier Form
   const [name, setName] = useState('');
@@ -58,51 +66,65 @@ export const SuppliersPage: React.FC = () => {
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || isSubmitting) return;
+    setModalError(null);
+    setIsSubmitting(true);
+    try {
+      await addSupplier({
+        name: name.trim(),
+        contactPerson: contactPerson.trim() || 'Vendor Rep',
+        phone: phone.trim(),
+        email: email.trim() || 'orders@pharma.com',
+        address: address.trim() || 'Industrial Estate, Pune',
+        gstin: gstin.trim() || '27AAAAA0000A1Z5',
+        drugLicenseNo: drugLicenseNo.trim() || 'MH-DL-2023-991',
+        creditDays: Number(creditDays) || 30,
+        openingBalance: Number(openingBalance) || 0,
+        notes: notes.trim(),
+        status: 'Active',
+      });
 
-    await addSupplier({
-      name: name.trim(),
-      contactPerson: contactPerson.trim() || 'Vendor Rep',
-      phone: phone.trim(),
-      email: email.trim() || 'orders@pharma.com',
-      address: address.trim() || 'Industrial Estate, Pune',
-      gstin: gstin.trim() || '27AAAAA0000A1Z5',
-      drugLicenseNo: drugLicenseNo.trim() || 'MH-DL-2023-991',
-      creditDays: Number(creditDays) || 30,
-      openingBalance: Number(openingBalance) || 0,
-      notes: notes.trim(),
-      status: 'Active',
-    });
-
-    setName('');
-    setContactPerson('');
-    setEmail('');
-    setAddress('');
-    setGstin('');
-    setDrugLicenseNo('');
-    setOpeningBalance(0);
-    setNotes('');
-    setIsAddModalOpen(false);
+      setName('');
+      setContactPerson('');
+      setEmail('');
+      setAddress('');
+      setGstin('');
+      setDrugLicenseNo('');
+      setOpeningBalance(0);
+      setNotes('');
+      setIsAddModalOpen(false);
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Failed to register supplier.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSupplier || paymentAmount <= 0) return;
+    if (!liveSelectedSupplier || paymentAmount <= 0 || isSubmitting) return;
+    setModalError(null);
+    setIsSubmitting(true);
+    try {
+      await addSupplierPayment({
+        supplierId: liveSelectedSupplier.id,
+        supplierName: liveSelectedSupplier.name,
+        amount: Number(paymentAmount),
+        paymentMethod,
+        paymentRef: paymentRef.trim() || 'UTR-982134',
+        recordedBy: currentUser?.name || 'Clinic Staff',
+        notes: payNotes.trim(),
+      });
 
-    await addSupplierPayment({
-      supplierId: selectedSupplier.id,
-      supplierName: selectedSupplier.name,
-      amount: Number(paymentAmount),
-      paymentMethod,
-      paymentRef: paymentRef.trim() || 'UTR-982134',
-      recordedBy: 'Amit Verma',
-      notes: payNotes.trim(),
-    });
-
-    setIsPaymentModalOpen(false);
-    setPaymentAmount(10000);
-    setPaymentRef('');
-    setPayNotes('');
+      setIsPaymentModalOpen(false);
+      setPaymentAmount(10000);
+      setPaymentRef('');
+      setPayNotes('');
+    } catch (err: unknown) {
+      setModalError(err instanceof Error ? err.message : 'Failed to record supplier payment.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -119,7 +141,10 @@ export const SuppliersPage: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={() => {
+            setModalError(null);
+            setIsAddModalOpen(true);
+          }}
           className="px-4 py-2 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition-colors cursor-pointer self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -196,19 +221,22 @@ export const SuppliersPage: React.FC = () => {
       </div>
 
       {/* Supplier Ledger Modal / Detail View */}
-      {selectedSupplier && (
+      {liveSelectedSupplier && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800">
               <div>
-                <span className="text-xs font-mono text-teal-600 dark:text-teal-400">{selectedSupplier.supplierId}</span>
+                <span className="text-xs font-mono text-teal-600 dark:text-teal-400">{liveSelectedSupplier.supplierId}</span>
                 <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  {selectedSupplier.name} Ledger & Account Details
+                  {liveSelectedSupplier.name} Ledger & Account Details
                 </h2>
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setIsPaymentModalOpen(true)}
+                  onClick={() => {
+                    setModalError(null);
+                    setIsPaymentModalOpen(true);
+                  }}
                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs"
                 >
                   <DollarSign className="w-3.5 h-3.5" />
@@ -228,28 +256,33 @@ export const SuppliersPage: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
                 <div>
                   <span className="text-slate-400 block text-[11px]">Contact Person</span>
-                  <span className="font-semibold text-slate-900 dark:text-white">{selectedSupplier.contactPerson}</span>
+                  <span className="font-semibold text-slate-900 dark:text-white">{liveSelectedSupplier.contactPerson}</span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">Phone & Email</span>
-                  <span className="font-mono text-slate-800 dark:text-slate-200">{selectedSupplier.phone}</span>
+                  <span className="font-mono text-slate-800 dark:text-slate-200">{liveSelectedSupplier.phone}</span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">GSTIN / Drug Licence</span>
-                  <span className="font-mono text-slate-800 dark:text-slate-200">{selectedSupplier.gstin}</span>
+                  <span className="font-mono text-slate-800 dark:text-slate-200">{liveSelectedSupplier.gstin}</span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">Current Balance Due</span>
-                  <span className="font-bold font-mono text-rose-600 text-sm">₹{selectedSupplier.balanceDue.toLocaleString()}</span>
+                  <span className="font-bold font-mono text-rose-600 text-sm">₹{liveSelectedSupplier.balanceDue.toLocaleString()}</span>
                 </div>
               </div>
 
               {/* Ledger Table */}
               <div>
-                <h3 className="font-bold text-slate-900 dark:text-white mb-3 flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-slate-500" />
-                  <span>Statement of Account Ledger</span>
-                </h3>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-3">
+                  <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-slate-500" />
+                    <span>Statement of Account Ledger</span>
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    Opening balance: ₹{liveSelectedSupplier.openingBalance.toLocaleString()} · Recorded movements below
+                  </span>
+                </div>
                 <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                   <table className="w-full text-left">
                     <thead>
@@ -264,7 +297,7 @@ export const SuppliersPage: React.FC = () => {
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                       {supplierLedger
-                        .filter((l) => l.supplierId === selectedSupplier.id)
+                        .filter((l) => l.supplierId === liveSelectedSupplier.id)
                         .map((entry) => (
                           <tr key={entry.id} className="hover:bg-slate-50/50">
                             <td className="py-2.5 px-3 font-mono text-slate-500">{entry.date}</td>
@@ -291,7 +324,7 @@ export const SuppliersPage: React.FC = () => {
       )}
 
       {/* Record Payment Modal */}
-      {isPaymentModalOpen && selectedSupplier && (
+      {isPaymentModalOpen && liveSelectedSupplier && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6">
             <div className="flex items-center justify-between pb-3 border-b mb-4">
@@ -306,13 +339,19 @@ export const SuppliersPage: React.FC = () => {
               </button>
             </div>
 
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {modalError}
+              </div>
+            )}
+
             <form onSubmit={handlePaymentSubmit} className="space-y-4 text-xs">
               <div>
                 <label className="block font-semibold mb-1">Supplier</label>
                 <input
                   type="text"
                   disabled
-                  value={selectedSupplier.name}
+                  value={liveSelectedSupplier.name}
                   className="w-full px-3 py-2 bg-slate-100 dark:bg-slate-800 border rounded-lg text-slate-500"
                 />
               </div>
@@ -370,16 +409,18 @@ export const SuppliersPage: React.FC = () => {
               <div className="flex justify-end gap-2 pt-4 border-t">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setIsPaymentModalOpen(false)}
-                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-xs"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 rounded-lg shadow-xs"
                 >
-                  Confirm & Pay
+                  {isSubmitting ? 'Posting Payment...' : 'Confirm & Pay'}
                 </button>
               </div>
             </form>
@@ -402,6 +443,12 @@ export const SuppliersPage: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {modalError}
+              </div>
+            )}
 
             <form onSubmit={handleAddSubmit} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
@@ -495,16 +542,18 @@ export const SuppliersPage: React.FC = () => {
               <div className="flex justify-end gap-2 pt-4 border-t">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-4 py-2 font-medium text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 font-semibold text-white bg-slate-900 dark:bg-teal-600 rounded-lg shadow-xs"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 font-semibold text-white bg-slate-900 dark:bg-teal-600 disabled:opacity-50 rounded-lg shadow-xs"
                 >
-                  Save Supplier
+                  {isSubmitting ? 'Saving...' : 'Save Supplier'}
                 </button>
               </div>
             </form>

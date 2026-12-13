@@ -675,6 +675,13 @@ import {
   EquipmentPrivateDocumentRecord,
   EquipmentComplianceAuditRecord,
   BiomedicalComplianceDashboardSummary,
+  EmergencyCartRecord,
+  EmergencyCartInspectionRecord,
+  EmergencyReplenishmentRequestRecord,
+  EmergencyCartSealEventRecord,
+  EmergencyComplianceAuditRecord,
+  EmergencyCartType,
+  EmergencyCartItemType,
 } from '../types/clinic';
 import {
   INITIAL_PATIENTS,
@@ -881,6 +888,11 @@ import {
   INITIAL_TRANSPORT_PROVIDERS_EXPORT,
   INITIAL_TRANSPORT_REQUESTS_EXPORT,
   INITIAL_MEDICAL_TRANSFERS_EXPORT,
+  INITIAL_EMERGENCY_CARTS,
+  INITIAL_EMERGENCY_INSPECTIONS,
+  INITIAL_EMERGENCY_REPLENISHMENTS,
+  INITIAL_EMERGENCY_SEAL_EVENTS,
+  INITIAL_EMERGENCY_AUDITS,
 } from '../data/mockData';
 import {
   validateShiftOverlap,
@@ -1608,6 +1620,16 @@ import {
   listEquipmentComplianceAudits,
   saveEquipmentComplianceAudit,
   updateClinicAssetSafetyTransactionInFirestore,
+  fetchEmergencyCartsFromFirestore,
+  saveEmergencyCartToFirestore,
+  fetchEmergencyInspectionsFromFirestore,
+  saveEmergencyInspectionToFirestore,
+  fetchEmergencyReplenishmentsFromFirestore,
+  saveEmergencyReplenishmentToFirestore,
+  fetchEmergencySealEventsFromFirestore,
+  saveEmergencySealEventToFirestore,
+  fetchEmergencyAuditsFromFirestore,
+  saveEmergencyAuditToFirestore,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -1899,6 +1921,17 @@ import {
   exportSatisfactionOutreachZeroPiiCsv,
 } from '../lib/patientSatisfactionOutreach';
 import {
+  EmergencyActorContext as EmergencyCartActorContext,
+  registerEmergencyCartRecord,
+  recordEmergencyCartInspection,
+  approveEmergencyCartInspection,
+  createEmergencyReplenishmentRequest,
+  approveEmergencyReplenishmentRequest,
+  fulfillEmergencyReplenishmentRequest,
+  sealEmergencyCart,
+  breakEmergencyCartSeal,
+} from '../lib/emergencyCarts';
+import {
   buildSafeLegalDocumentStorageKey,
   validateLegalDocumentUploadFile,
   computeLegalDocumentSha256,
@@ -2143,6 +2176,7 @@ import {
   canRoleApproveDocumentForPatient,
   canRoleArchiveOrRestoreDocument,
   canRoleDownloadDocument,
+  canStaffDownloadPatientDocument,
   canRoleOpenPatientDocuments,
   canRoleSoftDeleteDocument,
   CloudflareR2DocumentStorageAdapter,
@@ -3205,14 +3239,34 @@ interface DataContextType {
     recipientRoles?: StaffRole[];
     title: string;
     message: string;
-    type: NotificationType;
+    type?: NotificationType;
     category: NotificationCategory;
     relatedRecordId?: string;
     actionModule?: ClinicModuleId;
+    branchId?: string;
     priority?: 'normal' | 'high';
     dedupKey?: string;
     isEssentialSecurity?: boolean;
   }) => Promise<AppNotification>;
+  logAuditEvent: (
+    actionOrEvent:
+      | string
+      | {
+          action: string;
+          module?: string;
+          targetId?: string;
+          details: string;
+          result?: string;
+          reason?: string;
+          actorUid?: string;
+          actorName?: string;
+          branchId?: string;
+          [key: string]: any;
+        },
+    detailsOrModule?: string,
+    resultArg?: string,
+    metadataArg?: Record<string, any>
+  ) => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   isNotificationRead: (notif: AppNotification) => boolean;
@@ -8153,6 +8207,63 @@ interface DataContextType {
     accessType: 'Viewed' | 'Downloaded';
   }) => Promise<EquipmentComplianceAuditRecord>;
   exportBiomedicalZeroPiiCsvReport: (branchFilter?: string) => Promise<string>;
+  emergencyCarts: EmergencyCartRecord[];
+  emergencyCartInspections: EmergencyCartInspectionRecord[];
+  emergencyReplenishments: EmergencyReplenishmentRequestRecord[];
+  emergencySealEvents: EmergencyCartSealEventRecord[];
+  emergencyAudits: EmergencyComplianceAuditRecord[];
+  registerEmergencyCartAction: (params: {
+    cartCode?: string;
+    cartName: string;
+    cartType: EmergencyCartType;
+    branchId: string;
+    department: string;
+    physicalLocation: string;
+    assignedStaffUid?: string;
+    assignedStaffName?: string;
+    notes?: string;
+  }) => Promise<EmergencyCartRecord>;
+  recordCartInspectionAction: (params: {
+    cartId: string;
+    inspectionType: 'Scheduled' | 'Ad-Hoc' | 'Post-Seal-Break' | 'Pre-Shift';
+    items: Array<{
+      itemId: string;
+      itemName: string;
+      itemType: EmergencyCartItemType;
+      requiredQuantity: number;
+      availableQuantity: number;
+      batchNumber?: string;
+      expiryDate?: string;
+      condition: 'Good' | 'Expired' | 'Damaged' | 'Missing' | 'Recalled' | 'Near Expiry';
+      notes?: string;
+    }>;
+    findingsSummary?: string;
+    supportingDocReference?: string;
+  }) => Promise<EmergencyCartInspectionRecord>;
+  approveCartInspectionAction: (
+    inspectionId: string,
+    approvalNotes?: string,
+    decision?: 'Approved' | 'Rejected'
+  ) => Promise<EmergencyCartInspectionRecord>;
+  requestReplenishmentAction: (params: {
+    cartId: string;
+    itemDescription: string;
+    requestedQuantity: number;
+    urgency?: string;
+    itemType?: string;
+    itemId?: string;
+    unit?: string;
+  }) => Promise<EmergencyReplenishmentRequestRecord>;
+  approveReplenishmentAction: (
+    requestId: string,
+    approvalNotes?: string
+  ) => Promise<EmergencyReplenishmentRequestRecord>;
+  fulfillReplenishmentAction: (
+    requestId: string,
+    fulfillmentNotes?: string
+  ) => Promise<EmergencyReplenishmentRequestRecord>;
+  sealCartAction: (cartId: string, sealNumber: string) => Promise<EmergencyCartRecord>;
+  breakCartSealAction: (cartId: string, breakReason: string) => Promise<EmergencyCartRecord>;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
@@ -11457,6 +11568,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     EquipmentComplianceAuditRecord[]
   >(INITIAL_EQUIPMENT_COMPLIANCE_AUDITS);
 
+  // --- Phase 95: Emergency Crash Carts, Readiness & Seal Chain State ---
+  const [emergencyCarts, setEmergencyCarts] = useState<EmergencyCartRecord[]>(INITIAL_EMERGENCY_CARTS);
+  const [emergencyCartInspections, setEmergencyCartInspections] = useState<
+    EmergencyCartInspectionRecord[]
+  >(INITIAL_EMERGENCY_INSPECTIONS);
+  const [emergencyReplenishments, setEmergencyReplenishments] = useState<
+    EmergencyReplenishmentRequestRecord[]
+  >(INITIAL_EMERGENCY_REPLENISHMENTS);
+  const [emergencySealEvents, setEmergencySealEvents] = useState<EmergencyCartSealEventRecord[]>(
+    INITIAL_EMERGENCY_SEAL_EVENTS
+  );
+  const [emergencyAudits, setEmergencyAudits] = useState<EmergencyComplianceAuditRecord[]>(
+    INITIAL_EMERGENCY_AUDITS
+  );
+
   const buildBiomedicalActor = useCallback((): BiomedicalActorContext | null => {
     if (!currentUser || isPatientSession) return null;
     const matchedStaff = staff.find(
@@ -12856,6 +12982,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const canReadClinicalNotes = role === 'Admin' || role === 'Doctor';
         const canReadApprovedRx =
           canReadClinicalNotes || role === 'Pharmacist' || role === 'Receptionist';
+        const canReadBilling = role !== 'Doctor';
+        const canReadRefunds =
+          role === 'Admin' || role === 'Accountant' || role === 'Receptionist';
+        const canReadAppointments =
+          role === 'Admin' || role === 'Doctor' || role === 'Receptionist';
+        const canReadFinancialApprovals = role === 'Admin' || role === 'Accountant';
+        const canReadProcurement =
+          role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
 
         const [
           patSnap,
@@ -12877,10 +13011,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ] = await Promise.all([
           getDocs(query(collection(db, 'patients'), limit(100))),
           getDocs(query(collection(db, 'medicines'), limit(100))),
-          getDocs(query(collection(db, 'invoices'), limit(100))),
-          getDocs(query(collection(db, 'payments'), limit(100))),
-          getDocs(query(collection(db, 'refunds'), limit(100))),
-          getDocs(query(collection(db, 'appointments'), limit(100))),
+          canReadBilling
+            ? getDocs(query(collection(db, 'invoices'), limit(100)))
+            : Promise.resolve(null),
+          canReadBilling
+            ? getDocs(query(collection(db, 'payments'), limit(100)))
+            : Promise.resolve(null),
+          canReadRefunds
+            ? getDocs(query(collection(db, 'refunds'), limit(100)))
+            : Promise.resolve(null),
+          canReadAppointments
+            ? getDocs(query(collection(db, 'appointments'), limit(100)))
+            : Promise.resolve(null),
           canReadClinicalNotes
             ? getDocs(query(collection(db, 'consultations'), limit(100)))
             : Promise.resolve(null),
@@ -12896,22 +13038,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ).catch(() => null)
             : Promise.resolve(null),
           getDocs(query(collection(db, 'expenses'), limit(100))),
-          getDocs(query(collection(db, 'expenseApprovals'), limit(100))),
-          getDocs(query(collection(db, 'suppliers'), limit(100))),
-          getDocs(query(collection(db, 'purchases'), limit(100))),
-          getDocs(query(collection(db, 'purchaseReceipts'), limit(100))),
-          getDocs(query(collection(db, 'purchaseInvoices'), limit(100))),
-          getDocs(query(collection(db, 'supplierPayments'), limit(100))),
-          getDocs(query(collection(db, 'purchaseReturns'), limit(100))),
+          canReadFinancialApprovals
+            ? getDocs(query(collection(db, 'expenseApprovals'), limit(100)))
+            : Promise.resolve(null),
+          canReadProcurement
+            ? getDocs(query(collection(db, 'suppliers'), limit(100)))
+            : Promise.resolve(null),
+          canReadProcurement
+            ? getDocs(query(collection(db, 'purchases'), limit(100)))
+            : Promise.resolve(null),
+          canReadProcurement
+            ? getDocs(query(collection(db, 'purchaseReceipts'), limit(100)))
+            : Promise.resolve(null),
+          canReadProcurement
+            ? getDocs(query(collection(db, 'purchaseInvoices'), limit(100)))
+            : Promise.resolve(null),
+          canReadFinancialApprovals
+            ? getDocs(query(collection(db, 'supplierPayments'), limit(100)))
+            : Promise.resolve(null),
+          canReadProcurement
+            ? getDocs(query(collection(db, 'purchaseReturns'), limit(100)))
+            : Promise.resolve(null),
         ]);
 
         if (isMounted) {
           setPatients(patSnap.docs.map((d) => d.data() as Patient));
           setMedicines(medSnap.docs.map((d) => d.data() as Medicine));
-          setInvoices(invSnap.docs.map((d) => d.data() as Invoice));
-          setPayments(paySnap.docs.map((d) => d.data() as PaymentRecord));
-          setRefunds(refSnap.docs.map((d) => d.data() as BillingRefund));
-          setAppointments(aptSnap.docs.map((d) => d.data() as Appointment));
+          setInvoices(invSnap ? invSnap.docs.map((d) => d.data() as Invoice) : []);
+          setPayments(paySnap ? paySnap.docs.map((d) => d.data() as PaymentRecord) : []);
+          setRefunds(refSnap ? refSnap.docs.map((d) => d.data() as BillingRefund) : []);
+          setAppointments(aptSnap ? aptSnap.docs.map((d) => d.data() as Appointment) : []);
           const hydratedConsultations = consSnap
             ? consSnap.docs.map((d) => {
                 const raw = d.data() as Consultation;
@@ -12937,13 +13093,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           setExpenses(expSnap.docs.map((d) => d.data() as Expense));
-          setExpenseApprovals(eappSnap.docs.map((d) => d.data() as ExpenseApproval));
-          setSuppliers(supSnap.docs.map((d) => d.data() as Supplier));
-          setPurchases(poSnap.docs.map((d) => d.data() as PurchaseOrder));
-          setPurchaseReceipts(rcptSnap.docs.map((d) => d.data() as PurchaseReceipt));
-          setPurchaseInvoices(pinvSnap.docs.map((d) => d.data() as PurchaseInvoice));
-          setSupplierPayments(spaySnap.docs.map((d) => d.data() as SupplierPayment));
-          setPurchaseReturns(pretSnap.docs.map((d) => d.data() as PurchaseReturn));
+          setExpenseApprovals(
+            eappSnap ? eappSnap.docs.map((d) => d.data() as ExpenseApproval) : []
+          );
+          setSuppliers(supSnap ? supSnap.docs.map((d) => d.data() as Supplier) : []);
+          setPurchases(poSnap ? poSnap.docs.map((d) => d.data() as PurchaseOrder) : []);
+          setPurchaseReceipts(
+            rcptSnap ? rcptSnap.docs.map((d) => d.data() as PurchaseReceipt) : []
+          );
+          setPurchaseInvoices(
+            pinvSnap ? pinvSnap.docs.map((d) => d.data() as PurchaseInvoice) : []
+          );
+          setSupplierPayments(
+            spaySnap ? spaySnap.docs.map((d) => d.data() as SupplierPayment) : []
+          );
+          setPurchaseReturns(
+            pretSnap ? pretSnap.docs.map((d) => d.data() as PurchaseReturn) : []
+          );
         }
 
         // Phase 13 & Phase 22: Patient portal linking, slots, batches, dispensings & stock movements
@@ -13488,10 +13654,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setQaChecklistTemplates(remoteQaTemplates);
           }
           setClinicalQaCases(remoteQaCases);
-      if (remoteAutomationRules.length > 0) {
-        setWorkflowAutomationRules(remoteAutomationRules);
-      }
-      setWorkflowTasks(remoteWorkflowTasks);
           if (remoteAutomationRules.length > 0) {
             setWorkflowAutomationRules(remoteAutomationRules);
           }
@@ -13613,11 +13775,57 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }));
         }
 
-        const [remoteClinicSettings, remoteClinicalConfig, remoteClinicPrefs] = await Promise.all([
+        const [
+          remoteClinicSettings,
+          remoteClinicalConfig,
+          remoteClinicPrefs,
+          remoteExpensePolicySnap,
+          remoteDutySchedules,
+          remoteAttendance,
+          remoteLeaves,
+        ] = await Promise.all([
           loadClinicSettingsFromFirestore(),
           loadClinicalConfigFromFirestore(),
           loadClinicDefaultPreferencesFromFirestore(),
+          getDoc(doc(db, 'clinicSettings', 'expensePolicy')).catch(() => null),
+          getDocs(query(collection(db, 'dutySchedules'), limit(200)))
+            .then((s) => s.docs.map((d) => d.data() as StaffDutySchedule))
+            .catch(() => []),
+          getDocs(
+            role === 'Admin'
+              ? query(collection(db, 'staffAttendance'), limit(200))
+              : query(
+                  collection(db, 'staffAttendance'),
+                  where('staffUid', '==', firebaseUser.uid),
+                  limit(100)
+                )
+          )
+            .then((s) => s.docs.map((d) => d.data() as StaffAttendanceRecord))
+            .catch(() => []),
+          getDocs(
+            role === 'Admin'
+              ? query(collection(db, 'staffLeaves'), limit(150))
+              : query(
+                  collection(db, 'staffLeaves'),
+                  where('staffUid', '==', firebaseUser.uid),
+                  limit(100)
+                )
+          )
+            .then((s) => s.docs.map((d) => d.data() as StaffLeaveRequest))
+            .catch(() => []),
         ]);
+
+        if (isMounted) {
+          setDutySchedules(remoteDutySchedules);
+          setAttendanceRecords(remoteAttendance);
+          setLeaveRequests(remoteLeaves);
+          if (remoteExpensePolicySnap && remoteExpensePolicySnap.exists()) {
+            setExpensePolicy((prev) => ({
+              ...prev,
+              ...(remoteExpensePolicySnap.data() as Partial<ExpenseApprovalPolicy>),
+            }));
+          }
+        }
 
         if (isMounted && remoteClinicSettings) {
           setClinicSettings((prev) => ({ ...prev, ...remoteClinicSettings }));
@@ -13762,16 +13970,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       let resolvedPrefs: AppPreferences | null = null;
 
       if (firebaseUser && !isDemoMode) {
-        const remotePrefs = await loadUserPreferencesFromFirestore(uid);
-        if (remotePrefs) {
-          resolvedPrefs = {
-            ...clinicDefaultPreferences,
-            ...remotePrefs,
-            notificationPreferences: {
-              ...clinicDefaultPreferences.notificationPreferences,
-              ...(remotePrefs.notificationPreferences || {}),
-            },
-          };
+        try {
+          const remotePrefs = await loadUserPreferencesFromFirestore(uid);
+          if (remotePrefs) {
+            resolvedPrefs = {
+              ...clinicDefaultPreferences,
+              ...remotePrefs,
+              notificationPreferences: {
+                ...clinicDefaultPreferences.notificationPreferences,
+                ...(remotePrefs.notificationPreferences || {}),
+              },
+            };
+          }
+        } catch (err) {
+          console.warn('[SmartCare] Unable to load user preferences from Firestore:', err);
         }
       }
 
@@ -13802,25 +14014,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (firebaseUser && !isDemoMode) {
-        const remoteNotifs = await listNotificationsFromFirestore(uid, role);
-        if (isMounted) {
-          setNotifications((prev) => {
-            const map = new Map<string, AppNotification>();
-            for (const n of remoteNotifs) map.set(n.id, n);
-            for (const p of prev) {
-              if (!map.has(p.id)) map.set(p.id, p);
-            }
-            return Array.from(map.values()).sort((a, b) =>
-              b.createdAt.localeCompare(a.createdAt)
-            );
-          });
-        }
-
-        if (role === 'Admin') {
-          const remoteBackups = await listBackupHistoryFromFirestore(100);
+        try {
+          const remoteNotifs = await listNotificationsFromFirestore(uid, role);
           if (isMounted) {
-            setBackupHistory(remoteBackups);
+            setNotifications((prev) => {
+              const map = new Map<string, AppNotification>();
+              for (const n of remoteNotifs) map.set(n.id, n);
+              for (const p of prev) {
+                if (!map.has(p.id)) map.set(p.id, p);
+              }
+              return Array.from(map.values()).sort((a, b) =>
+                b.createdAt.localeCompare(a.createdAt)
+              );
+            });
           }
+
+          if (role === 'Admin') {
+            const remoteBackups = await listBackupHistoryFromFirestore(100);
+            if (isMounted) {
+              setBackupHistory(remoteBackups);
+            }
+          }
+        } catch (err) {
+          console.warn('[SmartCare] Unable to sync notifications or backup history:', err);
         }
       }
     }
@@ -13839,40 +14055,93 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const canReadClinicalNotes = role === 'Admin' || role === 'Doctor';
       const canReadApprovedRx =
         canReadClinicalNotes || role === 'Pharmacist' || role === 'Receptionist';
+      const canReadBilling = role !== 'Doctor';
+      const canReadRefunds =
+        role === 'Admin' || role === 'Accountant' || role === 'Receptionist';
+      const canReadAppointments =
+        role === 'Admin' || role === 'Doctor' || role === 'Receptionist';
+      const canReadFinancialApprovals = role === 'Admin' || role === 'Accountant';
+      const canReadProcurement =
+        role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
 
-      const [pSnap, mSnap, iSnap, paySnap, refSnap, aSnap, cSnap, rxSnap, expSnap, eappSnap, spaySnap] =
-        await Promise.all([
-          getDocs(query(collection(db, 'patients'), limit(100))),
-          getDocs(query(collection(db, 'medicines'), limit(100))),
-          getDocs(query(collection(db, 'invoices'), limit(100))),
-          getDocs(query(collection(db, 'payments'), limit(100))),
-          getDocs(query(collection(db, 'refunds'), limit(100))),
-          getDocs(query(collection(db, 'appointments'), limit(100))),
-          canReadClinicalNotes
-            ? getDocs(query(collection(db, 'consultations'), limit(100)))
-            : Promise.resolve(null),
-          canReadApprovedRx
-            ? getDocs(
-                canReadClinicalNotes
-                  ? query(collection(db, 'prescriptions'), limit(100))
-                  : query(
-                      collection(db, 'prescriptions'),
-                      where('prescriptionStatus', '==', 'Approved'),
-                      limit(100)
-                    )
-              ).catch(() => null)
-            : Promise.resolve(null),
-          getDocs(query(collection(db, 'expenses'), limit(100))),
-          getDocs(query(collection(db, 'expenseApprovals'), limit(100))),
-          getDocs(query(collection(db, 'supplierPayments'), limit(100))),
-        ]);
+      const [
+        pSnap,
+        mSnap,
+        iSnap,
+        paySnap,
+        refSnap,
+        aSnap,
+        cSnap,
+        rxSnap,
+        expSnap,
+        eappSnap,
+        supSnap,
+        poSnap,
+        rcptSnap,
+        pinvSnap,
+        spaySnap,
+        pretSnap,
+        expensePolicySnap,
+      ] = await Promise.all([
+        getDocs(query(collection(db, 'patients'), limit(100))),
+        getDocs(query(collection(db, 'medicines'), limit(100))),
+        canReadBilling
+          ? getDocs(query(collection(db, 'invoices'), limit(100)))
+          : Promise.resolve(null),
+        canReadBilling
+          ? getDocs(query(collection(db, 'payments'), limit(100)))
+          : Promise.resolve(null),
+        canReadRefunds
+          ? getDocs(query(collection(db, 'refunds'), limit(100)))
+          : Promise.resolve(null),
+        canReadAppointments
+          ? getDocs(query(collection(db, 'appointments'), limit(100)))
+          : Promise.resolve(null),
+        canReadClinicalNotes
+          ? getDocs(query(collection(db, 'consultations'), limit(100)))
+          : Promise.resolve(null),
+        canReadApprovedRx
+          ? getDocs(
+              canReadClinicalNotes
+                ? query(collection(db, 'prescriptions'), limit(100))
+                : query(
+                    collection(db, 'prescriptions'),
+                    where('prescriptionStatus', '==', 'Approved'),
+                    limit(100)
+                  )
+            ).catch(() => null)
+          : Promise.resolve(null),
+        getDocs(query(collection(db, 'expenses'), limit(100))),
+        canReadFinancialApprovals
+          ? getDocs(query(collection(db, 'expenseApprovals'), limit(100)))
+          : Promise.resolve(null),
+        canReadProcurement
+          ? getDocs(query(collection(db, 'suppliers'), limit(100)))
+          : Promise.resolve(null),
+        canReadProcurement
+          ? getDocs(query(collection(db, 'purchases'), limit(100)))
+          : Promise.resolve(null),
+        canReadProcurement
+          ? getDocs(query(collection(db, 'purchaseReceipts'), limit(100)))
+          : Promise.resolve(null),
+        canReadProcurement
+          ? getDocs(query(collection(db, 'purchaseInvoices'), limit(100)))
+          : Promise.resolve(null),
+        canReadFinancialApprovals
+          ? getDocs(query(collection(db, 'supplierPayments'), limit(100)))
+          : Promise.resolve(null),
+        canReadProcurement
+          ? getDocs(query(collection(db, 'purchaseReturns'), limit(100)))
+          : Promise.resolve(null),
+        getDoc(doc(db, 'clinicSettings', 'expensePolicy')).catch(() => null),
+      ]);
 
       setPatients(pSnap.docs.map((d) => d.data() as Patient));
       setMedicines(mSnap.docs.map((d) => d.data() as Medicine));
-      setInvoices(iSnap.docs.map((d) => d.data() as Invoice));
-      setPayments(paySnap.docs.map((d) => d.data() as PaymentRecord));
-      setRefunds(refSnap.docs.map((d) => d.data() as BillingRefund));
-      setAppointments(aSnap.docs.map((d) => d.data() as Appointment));
+      setInvoices(iSnap ? iSnap.docs.map((d) => d.data() as Invoice) : []);
+      setPayments(paySnap ? paySnap.docs.map((d) => d.data() as PaymentRecord) : []);
+      setRefunds(refSnap ? refSnap.docs.map((d) => d.data() as BillingRefund) : []);
+      setAppointments(aSnap ? aSnap.docs.map((d) => d.data() as Appointment) : []);
       const refreshedConsultations = cSnap
         ? cSnap.docs.map((d) => {
             const raw = d.data() as Consultation;
@@ -13893,8 +14162,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPrescriptions([]);
       }
       setExpenses(expSnap.docs.map((d) => d.data() as Expense));
-      setExpenseApprovals(eappSnap.docs.map((d) => d.data() as ExpenseApproval));
-      setSupplierPayments(spaySnap.docs.map((d) => d.data() as SupplierPayment));
+      setExpenseApprovals(
+        eappSnap ? eappSnap.docs.map((d) => d.data() as ExpenseApproval) : []
+      );
+      setSuppliers(supSnap ? supSnap.docs.map((d) => d.data() as Supplier) : []);
+      setPurchases(poSnap ? poSnap.docs.map((d) => d.data() as PurchaseOrder) : []);
+      setPurchaseReceipts(rcptSnap ? rcptSnap.docs.map((d) => d.data() as PurchaseReceipt) : []);
+      setPurchaseInvoices(pinvSnap ? pinvSnap.docs.map((d) => d.data() as PurchaseInvoice) : []);
+      setSupplierPayments(
+        spaySnap ? spaySnap.docs.map((d) => d.data() as SupplierPayment) : []
+      );
+      setPurchaseReturns(pretSnap ? pretSnap.docs.map((d) => d.data() as PurchaseReturn) : []);
+      if (expensePolicySnap && expensePolicySnap.exists()) {
+        setExpensePolicy((prev) => ({
+          ...prev,
+          ...(expensePolicySnap.data() as Partial<ExpenseApprovalPolicy>),
+        }));
+      }
 
       const canReadDispensings =
         role === 'Admin' || role === 'Pharmacist' || role === 'Doctor' || role === 'Receptionist';
@@ -13942,10 +14226,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getDocs(query(collection(db, 'dutySchedules'), limit(200)))
           .then((s) => s.docs.map((d) => d.data() as StaffDutySchedule))
           .catch(() => []),
-        getDocs(query(collection(db, 'staffAttendance'), limit(200)))
+        getDocs(
+          role === 'Admin'
+            ? query(collection(db, 'staffAttendance'), limit(200))
+            : query(
+                collection(db, 'staffAttendance'),
+                where('staffUid', '==', firebaseUser.uid),
+                limit(100)
+              )
+        )
           .then((s) => s.docs.map((d) => d.data() as StaffAttendanceRecord))
           .catch(() => []),
-        getDocs(query(collection(db, 'staffLeaves'), limit(150)))
+        getDocs(
+          role === 'Admin'
+            ? query(collection(db, 'staffLeaves'), limit(150))
+            : query(
+                collection(db, 'staffLeaves'),
+                where('staffUid', '==', firebaseUser.uid),
+                limit(100)
+              )
+        )
           .then((s) => s.docs.map((d) => d.data() as StaffLeaveRequest))
           .catch(() => []),
         canReadFollowUps
@@ -14087,6 +14387,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         remoteEquipmentVendorServices,
         remoteEquipmentDocuments,
         remoteEquipmentComplianceAudits,
+        remoteEmergencyCarts,
+        remoteEmergencyInspections,
+        remoteEmergencyReplenishments,
+        remoteEmergencySealEvents,
+        remoteEmergencyAudits,
       ] = await Promise.all([
         listDiagnosticCatalogFromFirestore().catch(() => ({ tests: [], packages: [] })),
         listDiagnosticOrdersFromFirestore(role, 150).catch(() => []),
@@ -14343,6 +14648,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         listEquipmentPrivateDocuments(500).catch(() => []),
         role === 'Admin' || Boolean(currentUser?.equipmentManagerAuthorized) || Boolean(currentUser?.safetyOfficerAuthorized)
           ? listEquipmentComplianceAudits(500).catch(() => [])
+          : Promise.resolve([]),
+        role !== 'Accountant' ? fetchEmergencyCartsFromFirestore(200).catch(() => []) : Promise.resolve([]),
+        role !== 'Accountant' ? fetchEmergencyInspectionsFromFirestore(250).catch(() => []) : Promise.resolve([]),
+        role !== 'Accountant' ? fetchEmergencyReplenishmentsFromFirestore(250).catch(() => []) : Promise.resolve([]),
+        role !== 'Accountant' ? fetchEmergencySealEventsFromFirestore(250).catch(() => []) : Promise.resolve([]),
+        role === 'Admin' || role === 'Doctor' || Boolean(currentUser?.safetyOfficerAuthorized)
+          ? fetchEmergencyAuditsFromFirestore(250).catch(() => [])
           : Promise.resolve([]),
       ]);
       const refreshLabActor: LabActorContext = {
@@ -14607,6 +14919,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           )
         );
       }
+      if (remoteEmergencyCarts.length > 0) setEmergencyCarts(remoteEmergencyCarts);
+      if (remoteEmergencyInspections.length > 0) setEmergencyCartInspections(remoteEmergencyInspections);
+      if (remoteEmergencyReplenishments.length > 0) setEmergencyReplenishments(remoteEmergencyReplenishments);
+      if (remoteEmergencySealEvents.length > 0) setEmergencySealEvents(remoteEmergencySealEvents);
+      if (remoteEmergencyAudits.length > 0) setEmergencyAudits(remoteEmergencyAudits);
 
       if (canAccessPayroll) {
         const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
@@ -14816,6 +15133,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
     },
     [currentUser, logAction]
+  );
+
+  const logAuditEvent: DataContextType['logAuditEvent'] = useCallback(
+    async (actionOrEvent, detailsOrModule, resultArg, metadataArg) => {
+      if (typeof actionOrEvent === 'string') {
+        await logAction(
+          actionOrEvent,
+          actionOrEvent,
+          detailsOrModule || actionOrEvent,
+          currentUser?.name || 'Current Staff',
+          {
+            result: resultArg === 'denied' || resultArg === 'Denied' ? 'Denied' : 'Success',
+            metadata: metadataArg,
+          }
+        );
+        return;
+      }
+      await logAction(
+        actionOrEvent.action,
+        actionOrEvent.module || 'System',
+        actionOrEvent.details,
+        actionOrEvent.actorName || currentUser?.name || 'Current Staff',
+        {
+          targetId: actionOrEvent.targetId,
+          result: actionOrEvent.result === 'Denied' ? 'Denied' : 'Success',
+          reason: actionOrEvent.reason,
+          metadata: actionOrEvent,
+        }
+      );
+    },
+    [currentUser?.name, logAction]
   );
 
   const canPerform = useCallback(
@@ -15514,6 +15862,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       createdAt: nowIso,
     };
 
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'dutySchedules', newSchedule.id), omitUndefined(newSchedule));
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to persist duty schedule: ${err.message}` : 'Failed to persist duty schedule.'
+        );
+      }
+    }
+
     setDutySchedules((prev) => [newSchedule, ...prev]);
 
     await logAction(
@@ -15523,14 +15883,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: newSchedule.id, metadata: { staffId: newSchedule.staffId, date: newSchedule.date } }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'dutySchedules', newSchedule.id), omitUndefined(newSchedule));
-      } catch (e) {
-        console.warn('Duty schedule persist notice:', e);
-      }
-    }
 
     return newSchedule;
   };
@@ -15552,6 +15904,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updatedAt: nowIso,
     };
 
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(
+          doc(db, 'dutySchedules', id),
+          omitUndefined({ status: 'Cancelled', notes: updated.notes, updatedAt: nowIso })
+        );
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to cancel duty schedule: ${err.message}` : 'Failed to cancel duty schedule.'
+        );
+      }
+    }
+
     setDutySchedules((prev) => prev.map((s) => (s.id === id ? updated : s)));
 
     await logAction(
@@ -15561,14 +15928,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: id }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await updateDoc(doc(db, 'dutySchedules', id), { status: 'Cancelled', updatedAt: nowIso });
-      } catch (e) {
-        console.warn('Duty schedule cancel notice:', e);
-      }
-    }
   };
 
   // --- Phase 49: Clinical Workflow Automation & Task Management ---
@@ -16130,15 +16489,37 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       (a) => a.staffId === targetMember!.id && a.date === today
     );
 
-    const record = processStaffCheckIn({
-      staffId: targetMember.id,
-      staffName: targetMember.name,
-      staffRole: targetMember.role,
-      date: today,
-      checkInTime: timeStr,
-      scheduleForToday,
-      existingRecordToday,
-    });
+    const resolvedStaffUid =
+      targetMember.uid ||
+      (currentUser && targetMember.email?.toLowerCase() === currentUser.email?.toLowerCase()
+        ? firebaseUser?.uid || currentUser.uid || currentUser.id
+        : undefined) ||
+      firebaseUser?.uid;
+
+    const record: StaffAttendanceRecord = {
+      ...processStaffCheckIn({
+        staffId: targetMember.id,
+        staffName: targetMember.name,
+        staffRole: targetMember.role,
+        date: today,
+        checkInTime: timeStr,
+        scheduleForToday,
+        existingRecordToday,
+      }),
+      ...(resolvedStaffUid ? { staffUid: resolvedStaffUid } : {}),
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'staffAttendance', record.id), omitUndefined(record));
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to persist attendance check-in: ${err.message}` : 'Failed to persist attendance check-in.'
+        );
+      }
+    }
 
     setAttendanceRecords((prev) => {
       const idx = prev.findIndex((a) => a.id === record.id);
@@ -16157,14 +16538,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: record.id, metadata: { isLate: record.isLate ?? false } }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'staffAttendance', record.id), omitUndefined(record));
-      } catch (e) {
-        console.warn('Attendance persist notice:', e);
-      }
-    }
 
     return record;
   };
@@ -16203,11 +16576,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       (s) => s.staffId === targetMember!.id && s.date === today && s.status !== 'Cancelled'
     );
 
-    const record = processStaffCheckOut({
-      record: existingRecord,
-      checkOutTime: timeStr,
-      scheduleForToday,
-    });
+    const resolvedStaffUid =
+      existingRecord.staffUid ||
+      targetMember.uid ||
+      (currentUser && targetMember.email?.toLowerCase() === currentUser.email?.toLowerCase()
+        ? firebaseUser?.uid || currentUser.uid || currentUser.id
+        : undefined) ||
+      firebaseUser?.uid;
+
+    const record: StaffAttendanceRecord = {
+      ...processStaffCheckOut({
+        record: existingRecord,
+        checkOutTime: timeStr,
+        scheduleForToday,
+      }),
+      ...(resolvedStaffUid ? { staffUid: resolvedStaffUid } : {}),
+    };
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'staffAttendance', record.id), omitUndefined(record));
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to persist attendance check-out: ${err.message}` : 'Failed to persist attendance check-out.'
+        );
+      }
+    }
 
     setAttendanceRecords((prev) => prev.map((a) => (a.id === record.id ? record : a)));
 
@@ -16218,14 +16614,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: record.id }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'staffAttendance', record.id), omitUndefined(record));
-      } catch (e) {
-        console.warn('Attendance update notice:', e);
-      }
-    }
 
     return record;
   };
@@ -16256,6 +16644,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
     });
 
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'staffAttendance', corrected.id), omitUndefined(corrected));
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to persist attendance correction: ${err.message}` : 'Failed to persist attendance correction.'
+        );
+      }
+    }
+
     setAttendanceRecords((prev) => prev.map((a) => (a.id === corrected.id ? corrected : a)));
 
     await logAction(
@@ -16265,14 +16665,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: corrected.id, reason: params.reason.trim() }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'staffAttendance', corrected.id), omitUndefined(corrected));
-      } catch (e) {
-        console.warn('Attendance correction persist notice:', e);
-      }
-    }
 
     return corrected;
   };
@@ -16294,8 +16686,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       data.daysCount ??
       Math.max(1, Math.round(daysBetweenIso(data.startDate, data.endDate)) + 1);
     const resolvedRole = data.role || data.staffRole || 'Doctor';
+    const matchedStaff = staff.find((s) => s.id === data.staffId || s.uid === data.staffId);
+    const resolvedStaffUid =
+      data.staffUid || matchedStaff?.uid || firebaseUser?.uid || currentUser?.uid || currentUser?.id;
+
     const newLeave: StaffLeaveRequest = {
       ...data,
+      ...(resolvedStaffUid ? { staffUid: resolvedStaffUid } : {}),
       role: resolvedRole,
       staffRole: data.staffRole || resolvedRole,
       daysCount: computedDays,
@@ -16303,6 +16700,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       status: 'Pending',
       appliedAt: today,
     };
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'staffLeaves', newLeave.id), omitUndefined(newLeave));
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to submit leave request: ${err.message}` : 'Failed to submit leave request.'
+        );
+      }
+    }
 
     setLeaveRequests((prev) => [newLeave, ...prev]);
 
@@ -16313,14 +16722,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: newLeave.id, metadata: { staffId: newLeave.staffId, leaveType: newLeave.leaveType } }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'staffLeaves', newLeave.id), omitUndefined(newLeave));
-      } catch (e) {
-        console.warn('Leave request persist notice:', e);
-      }
-    }
 
     return newLeave;
   };
@@ -16341,6 +16742,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const isOwner =
         currentUser &&
         (target.staffId === currentUser.id ||
+          target.staffUid === firebaseUser?.uid ||
           target.staffName.toLowerCase() === currentUser.name.toLowerCase());
       if (!isOwner && currentUser?.role !== 'Admin') {
         throw new Error('You are not authorized to cancel this leave request.');
@@ -16372,6 +16774,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       reviewNotes: params.reviewNotes?.trim() || undefined,
     };
 
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'staffLeaves', updated.id), omitUndefined(updated));
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to update leave request: ${err.message}` : 'Failed to update leave request.'
+        );
+      }
+    }
+
     setLeaveRequests((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
 
     await logAction(
@@ -16381,14 +16795,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: updated.id }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await updateDoc(doc(db, 'staffLeaves', updated.id), omitUndefined(updated));
-      } catch (e) {
-        console.warn('Leave review persist notice:', e);
-      }
-    }
 
     return updated;
   };
@@ -17117,6 +17523,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : currentUser?.id || patientAccount?.uid || 'system';
       const notif = createSafeNotification({
         ...params,
+        type: params.type || 'system_alert',
         createdByUid: actorUid,
       });
 
@@ -20738,7 +21145,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     // Live Firestore atomic invoice + FEFO stock deduction transaction
-    const uniqueMedIds = Array.from(new Set(rawInvoiceData.items.map((it) => it.medicineId)));
+    const uniqueMedIds = Array.from(
+      new Set<string>(rawInvoiceData.items.map((it) => String(it.medicineId)))
+    );
     const batchCandidatesByMed = new Map<string, string[]>();
     if (!rawInvoiceData.dispensingId && uniqueMedIds.length > 0) {
       await Promise.all(
@@ -22660,9 +23069,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const rItems = target.returnItems || [];
-    const medIds = Array.from(new Set(rItems.map((ri) => ri.medicineId)));
+    const medIds = Array.from(new Set<string>(rItems.map((ri) => String(ri.medicineId))));
     const batchIds = Array.from(
-      new Set(rItems.map((ri) => ri.batchId || `bat-${ri.medicineId}-primary`))
+      new Set<string>(rItems.map((ri) => String(ri.batchId || `bat-${ri.medicineId}-primary`)))
     );
 
     let committedRefundedAmount: number | undefined;
@@ -32230,6 +32639,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }
 
+      const led: SupplierLedgerEntry = {
+        id: `led-${Date.now()}`,
+        supplierId: targetSup.id,
+        date: today,
+        type: 'Payment Made',
+        referenceNumber: pay.paymentId,
+        debit: 0,
+        credit: pay.amount,
+        balance: nextSupBalance,
+        notes: `Paid via ${pay.paymentMethod}${pay.paymentRef ? ` (${pay.paymentRef})` : ''}${pay.reconciliationRef ? ` [Rec: ${pay.reconciliationRef}]` : ''}`,
+      };
+
+      if (firebaseUser && !isDemoMode) {
+        await recordFinancialSupplierPaymentAtomicInFirestore({
+          payment: pay,
+          nextSupplierBalanceDue: nextSupBalance,
+          updatedPurchaseInvoice: updatedPinv,
+        });
+      }
+
       setSupplierPayments((prev) => {
         if (prev.some((sp) => sp.id === pay.id)) return prev;
         return [pay, ...prev];
@@ -32244,27 +32673,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           prev.map((pi) => (pi.id === updatedPinv!.id ? updatedPinv! : pi))
         );
       }
-
-      const led: SupplierLedgerEntry = {
-        id: `led-${Date.now()}`,
-        supplierId: targetSup.id,
-        date: today,
-        type: 'Payment Made',
-        referenceNumber: pay.paymentId,
-        debit: 0,
-        credit: pay.amount,
-        balance: nextSupBalance,
-        notes: `Paid via ${pay.paymentMethod}${pay.paymentRef ? ` (${pay.paymentRef})` : ''}${pay.reconciliationRef ? ` [Rec: ${pay.reconciliationRef}]` : ''}`,
-      };
       setSupplierLedger((prev) => [led, ...prev]);
-
-      if (firebaseUser && !isDemoMode) {
-        await recordFinancialSupplierPaymentAtomicInFirestore({
-          payment: pay,
-          nextSupplierBalanceDue: nextSupBalance,
-          updatedPurchaseInvoice: updatedPinv,
-        });
-      }
 
       await logAction(
         'SUPPLIER_RECONCILIATION_PAYMENT',
@@ -36880,15 +37289,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       confirmedPatientCodeOrId: params.confirmedPatientCodeOrId,
     });
     if (params.consultationId) {
+      if (firebaseUser && !isDemoMode) {
+        try {
+          await updateDoc(
+            doc(db, 'consultations', params.consultationId),
+            omitUndefined({ ...confirmation, updatedAt: confirmation.identityConfirmedAt })
+          );
+          reportConnectivitySuccess();
+        } catch (err) {
+          reportConnectivityFailure(err);
+          throw new Error(
+            err instanceof Error
+              ? `Failed to persist patient identity confirmation: ${err.message}`
+              : 'Failed to persist patient identity confirmation.'
+          );
+        }
+      }
       setConsultations((prev) =>
         prev.map((c) => (c.id === params.consultationId ? { ...c, ...confirmation } : c))
       );
-      if (firebaseUser && !isDemoMode) {
-        await updateDoc(
-          doc(db, 'consultations', params.consultationId),
-          omitUndefined({ ...confirmation, updatedAt: confirmation.identityConfirmedAt })
-        ).catch(() => {});
-      }
     }
     await logAction(
       'CONSULTATION_IDENTITY_CONFIRMED',
@@ -45039,6 +45458,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     actorRole: string = currentUser?.role || 'Admin'
   ): Promise<Expense> => {
     assertOnlineForLiveWrite('record an expense');
+    const effectiveRole = currentUser?.role || actorRole;
+    if (
+      effectiveRole !== 'Admin' &&
+      effectiveRole !== 'Accountant' &&
+      !(
+        (effectiveRole === 'Receptionist' && expensePolicy.allowReceptionistSubmit) ||
+        (effectiveRole === 'Pharmacist' && expensePolicy.allowPharmacistSubmit) ||
+        (effectiveRole === 'Doctor' && expensePolicy.allowDoctorSubmit)
+      )
+    ) {
+      await logAccessDenied('expenses', 'create', data.title);
+      throw new Error('Permission denied: your role is not authorized to submit expenses under current clinic policy.');
+    }
+
     const today = getClinicToday();
     const timeStr = formatTime(new Date());
     const expenseCode = `EXP-2026-${String(expenses.length + 1).padStart(3, '0')}`;
@@ -45049,7 +45482,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let approvalReason = data.approvalReason;
 
     if (initialStatus !== 'Draft') {
-      if (actorRole === 'Admin') {
+      if (effectiveRole === 'Admin') {
         initialStatus = 'Approved';
         approvedBy = data.recordedBy;
         approvedAt = `${today} ${timeStr}`;
@@ -45064,7 +45497,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    const newExp: Expense = {
+    const newExp: Expense = omitUndefined({
       ...data,
       id: `exp-${Date.now()}`,
       expenseId: data.expenseId || expenseCode,
@@ -45077,9 +45510,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       verificationStatus: 'Recorded',
       createdAt: today,
       updatedAt: today,
-    };
+    });
 
-    const approvalEntry: ExpenseApproval = {
+    const approvalEntry: ExpenseApproval = omitUndefined({
       id: `eapp-${Date.now()}`,
       approvalId: `APR-2026-${String(expenseApprovals.length + 1).padStart(3, '0')}`,
       expenseId: newExp.id,
@@ -45095,10 +45528,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       previousStatus: 'New',
       newStatus: initialStatus,
       actorName: newExp.recordedBy,
-      actorRole,
+      actorRole: effectiveRole,
       reason: approvalReason || newExp.description || 'Expense entry logged',
       timestamp: `${today} ${timeStr}`,
-    };
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'expenses', newExp.id), newExp);
+        batch.set(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
+        await batch.commit();
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        throw new Error(
+          error instanceof Error
+            ? `Failed to save expense record: ${error.message}`
+            : 'Failed to save expense record in Firestore.'
+        );
+      }
+    }
 
     setExpenses((prev) => [newExp, ...prev]);
     setExpenseApprovals((prev) => [approvalEntry, ...prev]);
@@ -45122,15 +45572,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: newExp.expenseId, metadata: { amount: newExp.amount, status: initialStatus } }
     );
 
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'expenses', newExp.id), newExp);
-        await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
-      } catch (error) {
-        console.warn('Firestore expense save notice:', error);
-      }
-    }
-
     return newExp;
   };
 
@@ -45147,16 +45588,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error('Only Draft expenses can be edited. Finalized or submitted records are locked.');
     }
 
+    const effectiveRole = currentUser?.role || actorRole;
+    if (
+      effectiveRole !== 'Admin' &&
+      effectiveRole !== 'Accountant' &&
+      existing.createdByUid &&
+      currentUser?.id !== existing.createdByUid &&
+      firebaseUser?.uid !== existing.createdByUid
+    ) {
+      throw new Error('Permission denied: only the draft owner, Accountant, or Admin can edit this draft.');
+    }
+
     const today = getClinicToday();
     const timeStr = formatTime(new Date());
-    const updatedExp: Expense = {
+    const updatedExp: Expense = omitUndefined({
       ...existing,
       ...updates,
       status: 'Draft',
       updatedAt: today,
-    };
+    });
 
-    const approvalEntry: ExpenseApproval = {
+    const approvalEntry: ExpenseApproval = omitUndefined({
       id: `eapp-${Date.now()}`,
       approvalId: `APR-2026-${String(expenseApprovals.length + 1).padStart(3, '0')}`,
       expenseId: existing.id,
@@ -45167,22 +45619,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       previousStatus: 'Draft',
       newStatus: 'Draft',
       actorName,
-      actorRole,
+      actorRole: effectiveRole,
       reason: 'Updated draft expense details',
       timestamp: `${today} ${timeStr}`,
-    };
-
-    setExpenses((prev) => prev.map((e) => (e.id === id ? updatedExp : e)));
-    setExpenseApprovals((prev) => [approvalEntry, ...prev]);
+    });
 
     if (firebaseUser && !isDemoMode) {
       try {
-        await updateDoc(doc(db, 'expenses', id), { ...updates, updatedAt: today });
-        await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
-      } catch (e) {
-        console.warn('Draft expense update notice:', e);
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'expenses', id), omitUndefined({ ...updates, updatedAt: today }));
+        batch.set(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
+        await batch.commit();
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to update draft expense: ${err.message}` : 'Failed to update draft expense.'
+        );
       }
     }
+
+    setExpenses((prev) => prev.map((e) => (e.id === id ? updatedExp : e)));
+    setExpenseApprovals((prev) => [approvalEntry, ...prev]);
   };
 
   const transitionExpenseStatus = async (
@@ -45196,18 +45654,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const existing = expenses.find((e) => e.id === id);
     if (!existing) throw new Error('Expense record not found.');
 
+    const effectiveRole = currentUser?.role || actorRole;
     const prevStatus: ExpenseStatus = existing.status || 'Approved';
     if (prevStatus === 'Approved' || prevStatus === 'Rejected' || prevStatus === 'Cancelled') {
       throw new Error(`Expense is already ${prevStatus} and cannot be altered.`);
     }
 
     if (newStatus === 'Approved' || newStatus === 'Rejected') {
-      if (actorRole !== 'Admin' && actorRole !== 'Accountant') {
+      if (effectiveRole !== 'Admin' && effectiveRole !== 'Accountant') {
         throw new Error('Only Admin or Accountant can approve or reject expenses.');
       }
       if (
         newStatus === 'Approved' &&
-        actorRole === 'Accountant' &&
+        effectiveRole === 'Accountant' &&
         toPaise(existing.amount) > toPaise(expensePolicy.accountantLimit)
       ) {
         throw new Error(
@@ -45230,7 +45689,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       Cancelled: 'Cancelled',
     };
 
-    const updatedExp: Expense = {
+    let updatedExp: Expense = omitUndefined({
       ...existing,
       status: newStatus,
       updatedAt: today,
@@ -45246,9 +45705,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             rejectionReason: reason?.trim(),
           }
         : {}),
-    };
+    });
 
-    const approvalEntry: ExpenseApproval = {
+    let approvalEntry: ExpenseApproval = omitUndefined({
       id: `eapp-${Date.now()}`,
       approvalId: `APR-2026-${String(expenseApprovals.length + 1).padStart(3, '0')}`,
       expenseId: existing.id,
@@ -45259,10 +45718,86 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       previousStatus: prevStatus,
       newStatus,
       actorName,
-      actorRole,
+      actorRole: effectiveRole,
       reason: reason?.trim() || `${actionMap[newStatus]} by ${actorName}`,
       timestamp: `${today} ${timeStr}`,
-    };
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        const txResult = await runTransaction(db, async (tx) => {
+          const expRef = doc(db, 'expenses', id);
+          const expSnap = await tx.get(expRef);
+          if (!expSnap.exists()) {
+            throw new Error('Expense record no longer exists in Firestore.');
+          }
+          const liveExp = expSnap.data() as Expense;
+          const liveStatus: ExpenseStatus = liveExp.status || 'Approved';
+          if (liveStatus === 'Approved' || liveStatus === 'Rejected' || liveStatus === 'Cancelled') {
+            throw new Error(`Expense is already ${liveStatus} and cannot be altered.`);
+          }
+          if (
+            newStatus === 'Approved' &&
+            effectiveRole === 'Accountant' &&
+            toPaise(liveExp.amount) > toPaise(expensePolicy.accountantLimit)
+          ) {
+            throw new Error(
+              `Expense exceeds Accountant approval limit (₹${expensePolicy.accountantLimit.toLocaleString()}). Requires Admin approval.`
+            );
+          }
+
+          const nextUpdatedExp: Expense = omitUndefined({
+            ...liveExp,
+            status: newStatus,
+            updatedAt: today,
+            ...(newStatus === 'Approved'
+              ? {
+                  approvedBy: actorName,
+                  approvedAt: `${today} ${timeStr}`,
+                  approvalReason: reason?.trim() || 'Approved after verification',
+                }
+              : {}),
+            ...(newStatus === 'Rejected'
+              ? {
+                  rejectionReason: reason?.trim(),
+                }
+              : {}),
+          });
+
+          const nextApprovalEntry: ExpenseApproval = omitUndefined({
+            ...approvalEntry,
+            expenseCode: liveExp.expenseId || liveExp.id,
+            expenseTitle: liveExp.title,
+            amount: liveExp.amount,
+            previousStatus: liveStatus,
+          });
+
+          tx.update(
+            expRef,
+            omitUndefined({
+              status: newStatus,
+              updatedAt: today,
+              ...(nextUpdatedExp.approvedBy ? { approvedBy: nextUpdatedExp.approvedBy } : {}),
+              ...(nextUpdatedExp.approvedAt ? { approvedAt: nextUpdatedExp.approvedAt } : {}),
+              ...(nextUpdatedExp.approvalReason
+                ? { approvalReason: nextUpdatedExp.approvalReason }
+                : {}),
+              ...(nextUpdatedExp.rejectionReason
+                ? { rejectionReason: nextUpdatedExp.rejectionReason }
+                : {}),
+            })
+          );
+          tx.set(doc(db, 'expenseApprovals', nextApprovalEntry.id), nextApprovalEntry);
+          return { updatedExp: nextUpdatedExp, approvalEntry: nextApprovalEntry };
+        });
+        updatedExp = txResult.updatedExp;
+        approvalEntry = txResult.approvalEntry;
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw err instanceof Error ? err : new Error('Failed to persist expense transition.');
+      }
+    }
 
     setExpenses((prev) => prev.map((e) => (e.id === id ? updatedExp : e)));
     setExpenseApprovals((prev) => [approvalEntry, ...prev]);
@@ -45270,26 +45805,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logAction(
       `EXPENSE_${newStatus.toUpperCase().replace(/\s+/g, '_')}`,
       'Expenses',
-      `${existing.expenseId || existing.title} transitioned ${prevStatus} -> ${newStatus} by ${actorName}`,
+      `${updatedExp.expenseId || updatedExp.title} transitioned ${approvalEntry.previousStatus} -> ${newStatus} by ${actorName}`,
       currentUser?.name,
-      { targetId: existing.expenseId || id, reason: reason?.trim(), metadata: { amount: existing.amount } }
+      { targetId: updatedExp.expenseId || id, reason: reason?.trim(), metadata: { amount: updatedExp.amount } }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await updateDoc(doc(db, 'expenses', id), {
-          status: newStatus,
-          updatedAt: today,
-          ...(updatedExp.approvedBy ? { approvedBy: updatedExp.approvedBy } : {}),
-          ...(updatedExp.approvedAt ? { approvedAt: updatedExp.approvedAt } : {}),
-          ...(updatedExp.approvalReason ? { approvalReason: updatedExp.approvalReason } : {}),
-          ...(updatedExp.rejectionReason ? { rejectionReason: updatedExp.rejectionReason } : {}),
-        });
-        await setDoc(doc(db, 'expenseApprovals', approvalEntry.id), approvalEntry);
-      } catch (e) {
-        console.warn('Expense transition persist notice:', e);
-      }
-    }
   };
 
   const updateExpensePolicy = async (
@@ -45297,6 +45816,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     actorName: string
   ): Promise<void> => {
     assertOnlineForLiveWrite('update expense policy');
+    assertAdminActor(currentUser?.role, rolePermissions);
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(
+          doc(db, 'clinicSettings', 'expensePolicy'),
+          omitUndefined({
+            ...policy,
+            updatedBy: actorName,
+            updatedAt: new Date().toISOString(),
+          })
+        );
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to save expense policy: ${err.message}` : 'Failed to save expense policy.'
+        );
+      }
+    }
     setExpensePolicy(policy);
     await logAction(
       'EXPENSE_POLICY_UPDATED',
@@ -45305,33 +45843,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: 'expensePolicy' }
     );
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'clinicSettings', 'expensePolicy'), {
-          ...policy,
-          updatedBy: actorName,
-        });
-      } catch (err) {
-        reportConnectivityFailure(err);
-      }
-    }
   };
 
   const addSalaryPayment = async (
     data: Omit<SalaryPayment, 'id' | 'paymentId' | 'netAmount' | 'createdAt'>
   ): Promise<SalaryPayment> => {
     assertOnlineForLiveWrite('record salary payment');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Accountant') {
+      await logAccessDenied('expenses', 'create', data.staffId);
+      throw new Error('Access denied: only Admin or Accountant can record salary payments.');
+    }
     const netPaise = Math.max(0, toPaise(data.grossAmount) - toPaise(data.deductions));
     const today = getClinicToday();
 
-    const newSal: SalaryPayment = {
+    const newSal: SalaryPayment = omitUndefined({
       ...data,
       id: `sal-${Date.now()}`,
       paymentId: `SAL-2026-0${301 + salaryPayments.length}`,
       netAmount: fromPaise(netPaise),
       verificationStatus: 'Recorded',
       createdAt: today,
-    };
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'salaryPayments', newSal.id), newSal);
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to save salary payment: ${err.message}` : 'Failed to save salary payment.'
+        );
+      }
+    }
 
     setSalaryPayments((prev) => [newSal, ...prev]);
     await logAction(
@@ -45341,14 +45885,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: newSal.paymentId, metadata: { netAmount: newSal.netAmount } }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'salaryPayments', newSal.id), newSal);
-      } catch (e) {
-        console.warn('Salary payment persist notice:', e);
-      }
-    }
 
     return newSal;
   };
@@ -45366,7 +45902,47 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     bankRef?: string
   ): Promise<void> => {
     assertOnlineForLiveWrite('update reconciliation verification');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Accountant') {
+      await logAccessDenied('financialOperations', 'approve', sourceId);
+      throw new Error('Access denied: only Admin or Accountant can verify or dispute reconciliation entries.');
+    }
     const verifiedAt = `${getClinicToday()} ${formatTime(new Date())}`;
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        if (sourceType === 'Patient Payment') {
+          await updateDoc(doc(db, 'payments', sourceId), omitUndefined({
+            verificationStatus: status,
+            verifiedBy,
+            verifiedAt,
+            ...(bankRef ? { bankStatementRef: bankRef } : {}),
+          }));
+        } else if (sourceType === 'Patient Refund') {
+          await updateDoc(doc(db, 'refunds', sourceId), { verificationStatus: status });
+        } else if (sourceType === 'Supplier Payment') {
+          await updateDoc(doc(db, 'supplierPayments', sourceId), {
+            verificationStatus: status,
+            verifiedBy,
+            verifiedAt,
+          });
+        } else if (sourceType === 'Operating Expense') {
+          await updateDoc(doc(db, 'expenses', sourceId), {
+            verificationStatus: status,
+            verifiedBy,
+          });
+        } else if (sourceType === 'Staff Salary') {
+          await updateDoc(doc(db, 'salaryPayments', sourceId), { verificationStatus: status });
+        }
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error
+            ? `Failed to persist reconciliation verification: ${err.message}`
+            : 'Failed to persist reconciliation verification.'
+        );
+      }
+    }
 
     if (sourceType === 'Patient Payment') {
       setPayments((prev) =>
@@ -45382,21 +45958,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : p
         )
       );
-      if (firebaseUser && !isDemoMode) {
-        updateDoc(doc(db, 'payments', sourceId), {
-          verificationStatus: status,
-          verifiedBy,
-          verifiedAt,
-          ...(bankRef ? { bankStatementRef: bankRef } : {}),
-        }).catch(() => {});
-      }
     } else if (sourceType === 'Patient Refund') {
       setRefunds((prev) =>
         prev.map((r) => (r.id === sourceId ? { ...r, verificationStatus: status } : r))
       );
-      if (firebaseUser && !isDemoMode) {
-        updateDoc(doc(db, 'refunds', sourceId), { verificationStatus: status }).catch(() => {});
-      }
     } else if (sourceType === 'Supplier Payment') {
       setSupplierPayments((prev) =>
         prev.map((sp) =>
@@ -45405,34 +45970,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             : sp
         )
       );
-      if (firebaseUser && !isDemoMode) {
-        updateDoc(doc(db, 'supplierPayments', sourceId), {
-          verificationStatus: status,
-          verifiedBy,
-          verifiedAt,
-        }).catch(() => {});
-      }
     } else if (sourceType === 'Operating Expense') {
       setExpenses((prev) =>
         prev.map((e) =>
           e.id === sourceId ? { ...e, verificationStatus: status, verifiedBy } : e
         )
       );
-      if (firebaseUser && !isDemoMode) {
-        updateDoc(doc(db, 'expenses', sourceId), {
-          verificationStatus: status,
-          verifiedBy,
-        }).catch(() => {});
-      }
     } else if (sourceType === 'Staff Salary') {
       setSalaryPayments((prev) =>
         prev.map((s) => (s.id === sourceId ? { ...s, verificationStatus: status } : s))
       );
-      if (firebaseUser && !isDemoMode) {
-        updateDoc(doc(db, 'salaryPayments', sourceId), { verificationStatus: status }).catch(
-          () => {}
-        );
-      }
     }
 
     await logAction(
@@ -45448,16 +45995,33 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     data: Omit<Supplier, 'id' | 'supplierId' | 'balanceDue' | 'createdAt' | 'updatedAt'>
   ): Promise<Supplier> => {
     assertOnlineForLiveWrite('add a supplier');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
+      await logAccessDenied('suppliers', 'create', data.name);
+      throw new Error('Access denied: only Admin or Pharmacist can register suppliers.');
+    }
     const nextIdNum = suppliers.length + 1;
     const today = getClinicToday();
-    const newSup: Supplier = {
+    const newSup: Supplier = omitUndefined({
       ...data,
       id: `sup-${Date.now()}`,
       supplierId: `SUP-00${nextIdNum}`,
       balanceDue: data.openingBalance || 0,
       createdAt: today,
       updatedAt: today,
-    };
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'suppliers', newSup.id), newSup);
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        throw new Error(
+          error instanceof Error ? `Failed to register supplier: ${error.message}` : 'Failed to register supplier.'
+        );
+      }
+    }
+
     setSuppliers((prev) => [newSup, ...prev]);
     await logAction(
       'SUPPLIER_REGISTERED',
@@ -45467,48 +46031,70 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: newSup.supplierId }
     );
 
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'suppliers', newSup.id), newSup);
-      } catch (error) {
-        console.warn('Firestore supplier save notice:', error);
-      }
-    }
-
     return newSup;
   };
 
   const updateSupplier = async (id: string, data: Partial<Supplier>): Promise<void> => {
     assertOnlineForLiveWrite('update supplier');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
+      await logAccessDenied('suppliers', 'edit', id);
+      throw new Error('Access denied: only Admin or Pharmacist can update supplier details.');
+    }
     const today = getClinicToday();
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'suppliers', id), omitUndefined({ ...data, updatedAt: today }));
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to update supplier: ${err.message}` : 'Failed to update supplier.'
+        );
+      }
+    }
     setSuppliers((prev) =>
       prev.map((s) => (s.id === id ? { ...s, ...data, updatedAt: today } : s))
     );
     await logAction('SUPPLIER_UPDATED', 'Suppliers', `Updated supplier record (${id})`, currentUser?.name, {
       targetId: id,
     });
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await updateDoc(doc(db, 'suppliers', id), { ...data, updatedAt: today });
-      } catch (e) {
-        console.warn('Supplier update notice:', e);
-      }
-    }
   };
 
   const addPurchaseOrder = async (
     data: Omit<PurchaseOrder, 'id' | 'orderNumber' | 'date' | 'status'>
   ): Promise<PurchaseOrder> => {
     assertOnlineForLiveWrite('create a purchase order');
+    if (
+      currentUser?.role !== 'Admin' &&
+      currentUser?.role !== 'Pharmacist' &&
+      currentUser?.role !== 'Accountant'
+    ) {
+      await logAccessDenied('purchases', 'create', data.supplierId);
+      throw new Error('Access denied: only Admin, Pharmacist, or Accountant can create purchase orders.');
+    }
     const nextPoNum = 315 + purchases.length;
     const today = getClinicToday();
-    const newPo: PurchaseOrder = {
+    const newPo: PurchaseOrder = omitUndefined({
       ...data,
       id: `po-${Date.now()}`,
       orderNumber: `PO-2026-0${nextPoNum}`,
       date: today,
       status: 'Pending Approval',
-    };
+      branchId: (data as { branchId?: string }).branchId || activeBranchId || DEFAULT_BRANCH_ID,
+    });
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await setDoc(doc(db, 'purchases', newPo.id), newPo);
+        reportConnectivitySuccess();
+      } catch (error) {
+        reportConnectivityFailure(error);
+        throw new Error(
+          error instanceof Error ? `Failed to create purchase order: ${error.message}` : 'Failed to create purchase order.'
+        );
+      }
+    }
+
     setPurchases((prev) => [newPo, ...prev]);
     await logAction(
       'PO_CREATED',
@@ -45518,19 +46104,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: newPo.orderNumber }
     );
 
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'purchases', newPo.id), newPo);
-      } catch (error) {
-        console.warn('Firestore PO save notice:', error);
-      }
-    }
-
     return newPo;
   };
 
   const updatePOStatus = async (id: string, status: POStatus): Promise<void> => {
     assertOnlineForLiveWrite('update purchase order status');
+    if (
+      currentUser?.role !== 'Admin' &&
+      currentUser?.role !== 'Pharmacist' &&
+      currentUser?.role !== 'Accountant'
+    ) {
+      await logAccessDenied('purchases', 'edit', id);
+      throw new Error('Access denied: only Admin, Pharmacist, or Accountant can update purchase order status.');
+    }
+    if (firebaseUser && !isDemoMode) {
+      try {
+        await updateDoc(doc(db, 'purchases', id), { status });
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to update PO status: ${err.message}` : 'Failed to update PO status.'
+        );
+      }
+    }
     setPurchases((prev) => prev.map((p) => (p.id === id ? { ...p, status } : p)));
     await logAction(
       'PO_STATUS_UPDATED',
@@ -45539,13 +46136,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: id, metadata: { status } }
     );
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await updateDoc(doc(db, 'purchases', id), { status });
-      } catch (e) {
-        console.warn('PO status update notice:', e);
-      }
-    }
   };
 
   const receiveGoods = async (
@@ -45553,115 +46143,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     receiptData: Omit<PurchaseReceipt, 'id' | 'receiptNumber'>
   ): Promise<PurchaseReceipt> => {
     assertOnlineForLiveWrite('record goods receipt');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
+      await logAccessDenied('purchases', 'edit', poId);
+      throw new Error('Access denied: only Admin or Pharmacist can record goods receipt (GRN).');
+    }
+
     const today = getClinicToday();
+    const nowIso = new Date().toISOString();
     const nextGrnNum = 89 + purchaseReceipts.length;
-    const receipt: PurchaseReceipt = {
+    const targetBranchId = activeBranchId || DEFAULT_BRANCH_ID;
+    const baseReceipt: PurchaseReceipt = omitUndefined({
       ...receiptData,
       receivedDate: receiptData.receivedDate || today,
       id: `rcpt-${Date.now()}`,
       receiptNumber: `GRN-2026-0${nextGrnNum}`,
-    };
+      branchId: (receiptData as { branchId?: string }).branchId || targetBranchId,
+    });
 
-    const existingPo = purchases.find((po) => po.id === poId);
-    const poReceiptEval = existingPo
-      ? applyReceiptQuantitiesToPurchaseOrder(existingPo, receipt.items)
-      : null;
-    const updatedPoItems = poReceiptEval ? poReceiptEval.updatedPo.items : [];
-    const nextPoStatus: POStatus = poReceiptEval ? poReceiptEval.nextStatus : 'Received';
-
-    setPurchaseReceipts((prev) => [receipt, ...prev]);
-
-    setPurchases((prev) =>
-      prev.map((po) =>
-        po.id === poId
-          ? {
-              ...po,
-              status: nextPoStatus,
-              receiptRef: receipt.receiptNumber,
-              items: updatedPoItems,
-            }
-          : po
-      )
-    );
-
-    const createdBatches: MedicineBatch[] = [];
-    const createdMovements: StockMovementRecord[] = [];
-    const medUpdates: Array<{ id: string; fields: Partial<Medicine> }> = [];
-    const nowIso = new Date().toISOString();
-
-    for (const ri of receipt.items) {
-      const existingMed = medicines.find((m) => m.id === ri.medicineId);
-      const addedQty = ri.receivedQty + ri.freeQty;
-      const prevStock = existingMed?.stock || 0;
-      const nextStock = prevStock + addedQty;
-      const fields: Partial<Medicine> = {
-        stock: nextStock,
-        purchasePrice: ri.purchaseRate,
-        mrp: ri.mrp,
-        sellingPrice: ri.sellingPrice,
-        batchNumber: ri.batchNumber,
-        expiryDate: ri.expiryDate,
-      };
-      medUpdates.push({ id: ri.medicineId, fields });
-
-      const targetBranchId = activeBranchId || DEFAULT_BRANCH_ID;
-      const batchObj: MedicineBatch = {
-        id: `bat-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        medicineId: ri.medicineId,
-        medicineName: ri.medicineName,
-        batchNumber: ri.batchNumber,
-        expiryDate: ri.expiryDate,
-        mrp: ri.mrp,
-        sellingPrice: ri.sellingPrice,
-        purchasePrice: ri.purchaseRate,
-        stock: addedQty,
-        unit: existingMed?.unit || 'Strip (10 tabs)',
-        rackLocation: existingMed?.rackLocation || 'Main Store',
-        receivedDate: receipt.receivedDate,
-        branchId: targetBranchId,
-      };
-      createdBatches.push(batchObj);
-
-      if (addedQty > 0) {
-        createdMovements.push(
-          omitUndefined({
-            id: `mov-grn-${receipt.id}-${batchObj.id}`,
-            medicineId: ri.medicineId,
-            medicineName: ri.medicineName,
-            batchId: batchObj.id,
-            batchNumber: batchObj.batchNumber,
-            expiryDate: batchObj.expiryDate,
-            type: 'INWARD_GRN',
-            quantityDelta: addedQty,
-            previousStock: prevStock,
-            newStock: nextStock,
-            referenceType: 'PurchaseReceipt',
-            referenceId: receipt.id,
-            reason: `GRN ${receipt.receiptNumber} from ${receipt.supplierName}`,
-            performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
-            performedByName: currentUser?.name || 'Pharmacy Staff',
-            performedByRole: currentUser?.role,
-            createdAt: nowIso,
-            branchId: targetBranchId,
-          })
-        );
-      }
-    }
-
-    setMedicines((prev) =>
-      prev.map((m) => {
-        const upd = medUpdates.find((u) => u.id === m.id);
-        return upd ? { ...m, ...upd.fields } : m;
-      })
-    );
-    if (createdBatches.length > 0) {
-      setMedicineBatches((prev) => [...createdBatches, ...prev]);
-    }
-    if (createdMovements.length > 0) {
-      setStockMovements((prev) => [...createdMovements, ...prev]);
-    }
-
-    const totalValPaise = receipt.items.reduce(
+    const totalValPaise = baseReceipt.items.reduce(
       (acc, x) => acc + x.receivedQty * toPaise(x.purchaseRate),
       0
     );
@@ -45669,14 +46168,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const freightPaise = 25000;
     const grandTotalPaise = totalValPaise + taxPaise + freightPaise;
 
-    const newInv: PurchaseInvoice = {
+    const newInv: PurchaseInvoice = omitUndefined({
       id: `pinv-${Date.now()}`,
       invoiceNumber: `PINV-2026-${Math.floor(100 + Math.random() * 900)}`,
-      supplierId: receipt.supplierId,
-      supplierName: receipt.supplierName,
-      receiptRef: receipt.receiptNumber,
+      supplierId: baseReceipt.supplierId,
+      supplierName: baseReceipt.supplierName,
+      receiptRef: baseReceipt.receiptNumber,
       date: today,
-      items: receipt.items,
+      items: baseReceipt.items,
       subtotal: fromPaise(totalValPaise),
       discount: 0,
       taxAmount: fromPaise(taxPaise),
@@ -45685,153 +46184,380 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       paidAmount: 0,
       outstandingAmount: fromPaise(grandTotalPaise),
       paymentStatus: 'Unpaid',
+      branchId: baseReceipt.branchId,
+    });
+
+    const applyLocalComputation = (params: {
+      livePo?: PurchaseOrder;
+      liveMeds: Map<string, Medicine>;
+      liveSup?: Supplier;
+      liveReq?: ProcurementRequestRecord;
+    }) => {
+      const poReceiptEval = params.livePo
+        ? applyReceiptQuantitiesToPurchaseOrder(params.livePo, baseReceipt.items)
+        : null;
+      const updatedPoItems = poReceiptEval ? poReceiptEval.updatedPo.items : [];
+      const nextPoStatus: POStatus = poReceiptEval ? poReceiptEval.nextStatus : 'Received';
+
+      const createdBatches: MedicineBatch[] = [];
+      const createdMovements: StockMovementRecord[] = [];
+      const medUpdates: Array<{ id: string; fields: Partial<Medicine>; existsRemotely: boolean }> = [];
+      const runningStockByMed = new Map<string, number>();
+
+      baseReceipt.items.forEach((ri, idx) => {
+        const medFromSource = params.liveMeds.get(ri.medicineId);
+        const prevStock = runningStockByMed.has(ri.medicineId)
+          ? runningStockByMed.get(ri.medicineId)!
+          : (medFromSource?.stock || 0);
+        const addedQty = ri.receivedQty + ri.freeQty;
+        const nextStock = prevStock + addedQty;
+        runningStockByMed.set(ri.medicineId, nextStock);
+
+        const fields: Partial<Medicine> = {
+          stock: nextStock,
+          purchasePrice: ri.purchaseRate,
+          mrp: ri.mrp,
+          sellingPrice: ri.sellingPrice,
+          batchNumber: ri.batchNumber,
+          expiryDate: ri.expiryDate,
+        };
+        medUpdates.push({ id: ri.medicineId, fields, existsRemotely: Boolean(medFromSource) });
+
+        const batchObj: MedicineBatch = {
+          id: `bat-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+          medicineId: ri.medicineId,
+          medicineName: ri.medicineName,
+          batchNumber: ri.batchNumber,
+          expiryDate: ri.expiryDate,
+          mrp: ri.mrp,
+          sellingPrice: ri.sellingPrice,
+          purchasePrice: ri.purchaseRate,
+          stock: addedQty,
+          unit: medFromSource?.unit || 'Strip (10 tabs)',
+          rackLocation: medFromSource?.rackLocation || 'Main Store',
+          receivedDate: baseReceipt.receivedDate,
+          branchId: targetBranchId,
+        };
+        createdBatches.push(batchObj);
+
+        if (addedQty > 0) {
+          createdMovements.push(
+            omitUndefined({
+              id: `mov-grn-${baseReceipt.id}-${batchObj.id}`,
+              medicineId: ri.medicineId,
+              medicineName: ri.medicineName,
+              batchId: batchObj.id,
+              batchNumber: batchObj.batchNumber,
+              expiryDate: batchObj.expiryDate,
+              type: 'INWARD_GRN',
+              quantityDelta: addedQty,
+              previousStock: prevStock,
+              newStock: nextStock,
+              referenceType: 'PurchaseReceipt',
+              referenceId: baseReceipt.id,
+              reason: `GRN ${baseReceipt.receiptNumber} from ${baseReceipt.supplierName}`,
+              performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+              performedByName: currentUser?.name || 'Pharmacy Staff',
+              performedByRole: currentUser?.role,
+              createdAt: nowIso,
+              branchId: targetBranchId,
+            })
+          );
+        }
+      });
+
+      const nextSupBalance = params.liveSup
+        ? fromPaise(toPaise(params.liveSup.balanceDue) + grandTotalPaise)
+        : undefined;
+
+      const syncedProcurementReq =
+        params.liveReq && poReceiptEval && currentUser
+          ? syncProcurementRequestFromPurchaseReceiptDomain({
+              request: params.liveReq,
+              updatedPo: {
+                ...poReceiptEval.updatedPo,
+                receiptRef: baseReceipt.receiptNumber,
+              },
+              receiptNumber: baseReceipt.receiptNumber,
+              actor: {
+                uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+                name: currentUser.name || 'Clinic Staff',
+                role: currentUser.role,
+                branchId: currentUser.branchId,
+                branchIds: currentUser.branchIds,
+              },
+            })
+          : null;
+
+      return {
+        poReceiptEval,
+        updatedPoItems,
+        nextPoStatus,
+        createdBatches,
+        createdMovements,
+        medUpdates,
+        nextSupBalance,
+        syncedProcurementReq,
+      };
     };
 
-    setPurchaseInvoices((prev) => [newInv, ...prev]);
+    let computedResult: ReturnType<typeof applyLocalComputation>;
+    const localPo = purchases.find((po) => po.id === poId);
 
-    const targetSup = suppliers.find((s) => s.id === receipt.supplierId);
-    const nextSupBalance = targetSup
-      ? fromPaise(toPaise(targetSup.balanceDue) + grandTotalPaise)
-      : undefined;
+    if (firebaseUser && !isDemoMode) {
+      try {
+        computedResult = await runTransaction(db, async (tx) => {
+          const poRef = doc(db, 'purchases', poId);
+          const supRef = doc(db, 'suppliers', baseReceipt.supplierId);
+          const uniqueMedIds = Array.from(new Set(baseReceipt.items.map((i) => i.medicineId)));
 
-    setSuppliers((prev) =>
-      prev.map((s) =>
-        s.id === receipt.supplierId && nextSupBalance !== undefined
-          ? { ...s, balanceDue: nextSupBalance, updatedAt: today }
-          : s
+          const [poSnap, supSnap, medSnaps] = await Promise.all([
+            tx.get(poRef),
+            tx.get(supRef),
+            Promise.all(uniqueMedIds.map((mId) => tx.get(doc(db, 'medicines', mId)))),
+          ]);
+
+          const livePo = poSnap.exists() ? (poSnap.data() as PurchaseOrder) : localPo;
+          const liveSup = supSnap.exists()
+            ? (supSnap.data() as Supplier)
+            : suppliers.find((s) => s.id === baseReceipt.supplierId);
+          const liveMeds = new Map<string, Medicine>();
+          medSnaps.forEach((snap, idx) => {
+            if (snap.exists()) {
+              liveMeds.set(uniqueMedIds[idx], snap.data() as Medicine);
+            } else {
+              const fallback = medicines.find((m) => m.id === uniqueMedIds[idx]);
+              if (fallback) liveMeds.set(uniqueMedIds[idx], fallback);
+            }
+          });
+
+          let liveReq: ProcurementRequestRecord | undefined;
+          if (livePo?.procurementRequestId) {
+            const reqSnap = await tx.get(
+              doc(db, 'procurementRequests', livePo.procurementRequestId)
+            );
+            liveReq = reqSnap.exists()
+              ? (reqSnap.data() as ProcurementRequestRecord)
+              : procurementRequestsRaw.find((r) => r.id === livePo.procurementRequestId);
+          }
+
+          const res = applyLocalComputation({ livePo, liveMeds, liveSup, liveReq });
+
+          tx.set(doc(db, 'purchaseReceipts', baseReceipt.id), baseReceipt);
+          tx.set(doc(db, 'purchaseInvoices', newInv.id), newInv);
+          if (poSnap.exists() && res.poReceiptEval) {
+            tx.update(
+              poRef,
+              omitUndefined({
+                status: res.nextPoStatus,
+                receiptRef: baseReceipt.receiptNumber,
+                items: res.updatedPoItems,
+              })
+            );
+          }
+          if (res.syncedProcurementReq) {
+            tx.set(
+              doc(db, 'procurementRequests', res.syncedProcurementReq.id),
+              omitUndefined(res.syncedProcurementReq)
+            );
+          }
+          for (const u of res.medUpdates) {
+            if (u.existsRemotely) {
+              tx.update(doc(db, 'medicines', u.id), omitUndefined(u.fields));
+            }
+          }
+          for (const b of res.createdBatches) {
+            tx.set(doc(db, 'medicineBatches', b.id), omitUndefined(b));
+          }
+          for (const mv of res.createdMovements) {
+            tx.set(doc(db, 'stockMovements', mv.id), mv);
+          }
+          if (supSnap.exists() && res.nextSupBalance !== undefined) {
+            tx.update(supRef, {
+              balanceDue: res.nextSupBalance,
+              updatedAt: today,
+            });
+          }
+
+          return res;
+        });
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to persist goods receipt: ${err.message}` : 'Failed to persist goods receipt.'
+        );
+      }
+    } else {
+      const liveMeds = new Map<string, Medicine>();
+      for (const m of medicines) liveMeds.set(m.id, m);
+      const liveReq = localPo?.procurementRequestId
+        ? procurementRequestsRaw.find((r) => r.id === localPo.procurementRequestId)
+        : undefined;
+      computedResult = applyLocalComputation({
+        livePo: localPo,
+        liveMeds,
+        liveSup: suppliers.find((s) => s.id === baseReceipt.supplierId),
+        liveReq,
+      });
+    }
+
+    setPurchaseReceipts((prev) => [baseReceipt, ...prev]);
+    setPurchases((prev) =>
+      prev.map((po) =>
+        po.id === poId
+          ? {
+              ...po,
+              status: computedResult.nextPoStatus,
+              receiptRef: baseReceipt.receiptNumber,
+              items: computedResult.updatedPoItems,
+            }
+          : po
       )
     );
+    setMedicines((prev) =>
+      prev.map((m) => {
+        const latestUpd = [...computedResult.medUpdates].reverse().find((u) => u.id === m.id);
+        return latestUpd ? { ...m, ...latestUpd.fields } : m;
+      })
+    );
+    if (computedResult.createdBatches.length > 0) {
+      setMedicineBatches((prev) => [...computedResult.createdBatches, ...prev]);
+    }
+    if (computedResult.createdMovements.length > 0) {
+      setStockMovements((prev) => [...computedResult.createdMovements, ...prev]);
+    }
+    setPurchaseInvoices((prev) => [newInv, ...prev]);
+    if (computedResult.nextSupBalance !== undefined) {
+      setSuppliers((prev) =>
+        prev.map((s) =>
+          s.id === baseReceipt.supplierId
+            ? { ...s, balanceDue: computedResult.nextSupBalance!, updatedAt: today }
+            : s
+        )
+      );
+    }
 
     const newLedger: SupplierLedgerEntry = {
       id: `led-${Date.now()}`,
-      supplierId: receipt.supplierId,
+      supplierId: baseReceipt.supplierId,
       date: today,
       type: 'Purchase Invoice',
       referenceNumber: newInv.invoiceNumber,
       debit: newInv.grandTotal,
       credit: 0,
-      balance: nextSupBalance ?? 0,
-      notes: `GRN Inward ${receipt.receiptNumber}`,
+      balance: computedResult.nextSupBalance ?? 0,
+      notes: `GRN Inward ${baseReceipt.receiptNumber}`,
     };
     setSupplierLedger((prev) => [newLedger, ...prev]);
+
+    if (computedResult.syncedProcurementReq) {
+      const updatedReq = computedResult.syncedProcurementReq;
+      setProcurementRequestsRaw((prev) =>
+        prev.map((r) => (r.id === updatedReq.id ? updatedReq : r))
+      );
+      if (
+        (updatedReq.status === 'Partially Received' || updatedReq.status === 'Completed') &&
+        localPo &&
+        currentUser
+      ) {
+        createNotification(
+          buildProcurementNotification({
+            type:
+              updatedReq.status === 'Completed'
+                ? 'procurement_completed'
+                : 'procurement_partial_delivery',
+            recordId: updatedReq.id,
+            referenceCode: updatedReq.requestCode,
+            branchId: updatedReq.branchId,
+            detailText: `${baseReceipt.receiptNumber} (${localPo.orderNumber})`,
+            recipientUid: updatedReq.requesterUid,
+            recipientRoles: ['Admin', 'Pharmacist', 'Accountant'],
+            createdByUid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+          })
+        ).catch(() => {});
+      }
+    }
 
     await logAction(
       'GOODS_RECEIVED',
       'Purchases',
-      `Confirmed GRN ${receipt.receiptNumber} from ${receipt.supplierName} (${receipt.items.length} SKUs)`,
+      `Confirmed GRN ${baseReceipt.receiptNumber} from ${baseReceipt.supplierName} (${baseReceipt.items.length} SKUs)`,
       currentUser?.name,
-      { targetId: receipt.receiptNumber }
+      { targetId: baseReceipt.receiptNumber }
     );
 
-    let syncedProcurementReq: ProcurementRequestRecord | null = null;
-    if (existingPo?.procurementRequestId && poReceiptEval && currentUser) {
-      const linkedReq = procurementRequestsRaw.find(
-        (r) => r.id === existingPo.procurementRequestId
-      );
-      if (linkedReq) {
-        const updatedReq = syncProcurementRequestFromPurchaseReceiptDomain({
-          request: linkedReq,
-          updatedPo: {
-            ...poReceiptEval.updatedPo,
-            receiptRef: receipt.receiptNumber,
-          },
-          receiptNumber: receipt.receiptNumber,
-          actor: {
-            uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
-            name: currentUser.name || 'Clinic Staff',
-            role: currentUser.role,
-            branchId: currentUser.branchId,
-            branchIds: currentUser.branchIds,
-          },
-        });
-        syncedProcurementReq = updatedReq;
-        setProcurementRequestsRaw((prev) =>
-          prev.map((r) => (r.id === updatedReq.id ? updatedReq : r))
-        );
-        if (updatedReq.status === 'Partially Received' || updatedReq.status === 'Completed') {
-          await createNotification(
-            buildProcurementNotification({
-              type:
-                updatedReq.status === 'Completed'
-                  ? 'procurement_completed'
-                  : 'procurement_partial_delivery',
-              recordId: updatedReq.id,
-              referenceCode: updatedReq.requestCode,
-              branchId: updatedReq.branchId,
-              detailText: `${receipt.receiptNumber} (${existingPo.orderNumber})`,
-              recipientUid: updatedReq.requesterUid,
-              recipientRoles: ['Admin', 'Pharmacist', 'Accountant'],
-              createdByUid: firebaseUser?.uid || currentUser.uid || currentUser.id,
-            })
-          );
-        }
-      }
-    }
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'purchaseReceipts', receipt.id), omitUndefined(receipt));
-        await setDoc(doc(db, 'purchaseInvoices', newInv.id), omitUndefined(newInv));
-        if (existingPo && poReceiptEval) {
-          await updateDoc(doc(db, 'purchases', poId), {
-            status: nextPoStatus,
-            receiptRef: receipt.receiptNumber,
-            items: updatedPoItems,
-          });
-        }
-        if (syncedProcurementReq) {
-          await saveProcurementRequestInFirestore(syncedProcurementReq);
-        }
-        for (const u of medUpdates) {
-          await updateDoc(doc(db, 'medicines', u.id), omitUndefined(u.fields));
-        }
-        for (const b of createdBatches) {
-          await setDoc(doc(db, 'medicineBatches', b.id), omitUndefined(b));
-        }
-        for (const mv of createdMovements) {
-          await setDoc(doc(db, 'stockMovements', mv.id), mv);
-        }
-        if (nextSupBalance !== undefined) {
-          await updateDoc(doc(db, 'suppliers', receipt.supplierId), {
-            balanceDue: nextSupBalance,
-            updatedAt: today,
-          });
-        }
-      } catch (e) {
-        console.warn('Receipt persist notice:', e);
-      }
-    }
-
-    return receipt;
+    return baseReceipt;
   };
 
   const addSupplierPayment = async (
     payData: Omit<SupplierPayment, 'id' | 'paymentId' | 'date'>
   ): Promise<SupplierPayment> => {
     assertOnlineForLiveWrite('record supplier payment');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Accountant') {
+      await logAccessDenied('suppliers', 'edit', payData.supplierId);
+      throw new Error('Access denied: only Admin or Accountant can record supplier payments.');
+    }
+
     const today = getClinicToday();
-    const pay: SupplierPayment = {
+    const pay: SupplierPayment = omitUndefined({
       ...payData,
       id: `pay-${Date.now()}`,
       paymentId: `PAY-${Math.floor(1000 + Math.random() * 9000)}`,
       date: today,
       verificationStatus: 'Recorded',
-    };
+      branchId: (payData as { branchId?: string }).branchId || activeBranchId || DEFAULT_BRANCH_ID,
+    });
 
-    const targetSup = suppliers.find((s) => s.id === pay.supplierId);
-    const nextSupBalance = targetSup
-      ? fromPaise(Math.max(0, toPaise(targetSup.balanceDue) - toPaise(pay.amount)))
-      : undefined;
+    const payPaise = toPaise(pay.amount);
+    let nextSupBalance: number | undefined;
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        nextSupBalance = await runTransaction(db, async (tx) => {
+          const supRef = doc(db, 'suppliers', pay.supplierId);
+          const supSnap = await tx.get(supRef);
+          const liveSup = supSnap.exists()
+            ? (supSnap.data() as Supplier)
+            : suppliers.find((s) => s.id === pay.supplierId);
+          const computedBalance = liveSup
+            ? fromPaise(Math.max(0, toPaise(liveSup.balanceDue) - payPaise))
+            : undefined;
+
+          tx.set(doc(db, 'supplierPayments', pay.id), pay);
+          if (supSnap.exists() && computedBalance !== undefined) {
+            tx.update(supRef, {
+              balanceDue: computedBalance,
+              updatedAt: today,
+            });
+          }
+          return computedBalance;
+        });
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to record supplier payment: ${err.message}` : 'Failed to record supplier payment.'
+        );
+      }
+    } else {
+      const targetSup = suppliers.find((s) => s.id === pay.supplierId);
+      nextSupBalance = targetSup
+        ? fromPaise(Math.max(0, toPaise(targetSup.balanceDue) - payPaise))
+        : undefined;
+    }
 
     setSupplierPayments((prev) => [pay, ...prev]);
 
-    setSuppliers((prev) =>
-      prev.map((s) =>
-        s.id === pay.supplierId && nextSupBalance !== undefined
-          ? { ...s, balanceDue: nextSupBalance, updatedAt: today }
-          : s
-      )
-    );
+    if (nextSupBalance !== undefined) {
+      setSuppliers((prev) =>
+        prev.map((s) =>
+          s.id === pay.supplierId
+            ? { ...s, balanceDue: nextSupBalance!, updatedAt: today }
+            : s
+        )
+      );
+    }
 
     const led: SupplierLedgerEntry = {
       id: `led-${Date.now()}`,
@@ -45854,20 +46580,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { targetId: pay.paymentId, metadata: { amount: pay.amount } }
     );
 
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'supplierPayments', pay.id), pay);
-        if (nextSupBalance !== undefined) {
-          await updateDoc(doc(db, 'suppliers', pay.supplierId), {
-            balanceDue: nextSupBalance,
-            updatedAt: today,
-          });
-        }
-      } catch (e) {
-        console.warn('Payment persist notice:', e);
-      }
-    }
-
     return pay;
   };
 
@@ -45875,90 +46587,189 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     retData: Omit<PurchaseReturn, 'id' | 'returnNumber' | 'date'>
   ): Promise<PurchaseReturn> => {
     assertOnlineForLiveWrite('record purchase return');
+    if (currentUser?.role !== 'Admin' && currentUser?.role !== 'Pharmacist') {
+      await logAccessDenied('purchases', 'edit', retData.supplierId);
+      throw new Error('Access denied: only Admin or Pharmacist can record purchase returns.');
+    }
+
     const today = getClinicToday();
-    const ret: PurchaseReturn = {
+    const ret: PurchaseReturn = omitUndefined({
       ...retData,
       id: `ret-${Date.now()}`,
       returnNumber: `RET-2026-${Math.floor(100 + Math.random() * 900)}`,
       date: today,
-    };
+    });
+
+    const retMedId = (retData as { medicineId?: string }).medicineId;
+    const normalizedMedName = ret.medicineName.trim().toLowerCase();
+    const matchedMedLocal =
+      ret.status === 'Approved'
+        ? medicines.find(
+            (m) =>
+              (retMedId && m.id === retMedId) ||
+              m.name.trim().toLowerCase() === normalizedMedName
+          )
+        : undefined;
+
+    const matchedBatchLocal =
+      matchedMedLocal && ret.status === 'Approved'
+        ? medicineBatches.find(
+            (b) =>
+              b.medicineId === matchedMedLocal.id &&
+              b.batchNumber.trim().toLowerCase() === (ret.batchNumber || '').trim().toLowerCase()
+          ) || medicineBatches.find((b) => b.medicineId === matchedMedLocal.id && b.stock > 0)
+        : undefined;
+
+    let finalMedStock: number | undefined;
+    let finalBatchStock: number | undefined;
+    let finalSupBalance: number | undefined;
+    let returnMovement: StockMovementRecord | null = null;
+
+    if (firebaseUser && !isDemoMode) {
+      try {
+        const txResult = await runTransaction(db, async (tx) => {
+          const medRef = matchedMedLocal ? doc(db, 'medicines', matchedMedLocal.id) : null;
+          const batchRef = matchedBatchLocal ? doc(db, 'medicineBatches', matchedBatchLocal.id) : null;
+          const supRef = ret.status === 'Approved' ? doc(db, 'suppliers', ret.supplierId) : null;
+
+          const [medSnap, batchSnap, supSnap] = await Promise.all([
+            medRef ? tx.get(medRef) : Promise.resolve(null),
+            batchRef ? tx.get(batchRef) : Promise.resolve(null),
+            supRef ? tx.get(supRef) : Promise.resolve(null),
+          ]);
+
+          const liveMed =
+            medSnap && medSnap.exists() ? (medSnap.data() as Medicine) : matchedMedLocal;
+          const liveBatch =
+            batchSnap && batchSnap.exists() ? (batchSnap.data() as MedicineBatch) : matchedBatchLocal;
+          const liveSup =
+            supSnap && supSnap.exists()
+              ? (supSnap.data() as Supplier)
+              : suppliers.find((s) => s.id === ret.supplierId);
+
+          const nextMedStock =
+            ret.status === 'Approved' && liveMed
+              ? Math.max(0, liveMed.stock - ret.returnQty)
+              : undefined;
+          const nextBatchStock =
+            ret.status === 'Approved' && liveBatch
+              ? Math.max(0, liveBatch.stock - ret.returnQty)
+              : undefined;
+          const nextSupBalance =
+            ret.status === 'Approved' && liveSup
+              ? fromPaise(Math.max(0, toPaise(liveSup.balanceDue) - toPaise(ret.creditAmount)))
+              : undefined;
+
+          const mov: StockMovementRecord | null =
+            ret.status === 'Approved' && liveMed && nextMedStock !== undefined
+              ? omitUndefined({
+                  id: `mov-pret-${ret.id}`,
+                  medicineId: liveMed.id,
+                  medicineName: liveMed.name,
+                  batchId: liveBatch?.id || `bat-${liveMed.id}-primary`,
+                  batchNumber: liveBatch?.batchNumber || ret.batchNumber || liveMed.batchNumber,
+                  expiryDate: liveBatch?.expiryDate || liveMed.expiryDate,
+                  type: 'PURCHASE_RETURN',
+                  quantityDelta: -ret.returnQty,
+                  previousStock: liveBatch ? liveBatch.stock : liveMed.stock,
+                  newStock: nextBatchStock ?? nextMedStock,
+                  referenceType: 'PurchaseReturn',
+                  referenceId: ret.id,
+                  reason: `Purchase return ${ret.returnNumber} to ${ret.supplierName}`,
+                  performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
+                  performedByName: currentUser?.name || 'Pharmacy Staff',
+                  performedByRole: currentUser?.role,
+                  createdAt: new Date().toISOString(),
+                  branchId: liveMed.branchId || activeBranchId || DEFAULT_BRANCH_ID,
+                })
+              : null;
+
+          tx.set(doc(db, 'purchaseReturns', ret.id), ret);
+          if (ret.status === 'Approved') {
+            if (medRef && medSnap?.exists() && nextMedStock !== undefined) {
+              tx.update(medRef, { stock: nextMedStock });
+            }
+            if (batchRef && batchSnap?.exists() && nextBatchStock !== undefined) {
+              tx.update(batchRef, { stock: nextBatchStock });
+            }
+            if (mov) {
+              tx.set(doc(db, 'stockMovements', mov.id), mov);
+            }
+            if (supRef && supSnap?.exists() && nextSupBalance !== undefined) {
+              tx.update(supRef, { balanceDue: nextSupBalance, updatedAt: today });
+            }
+          }
+
+          return { nextMedStock, nextBatchStock, nextSupBalance, mov };
+        });
+        finalMedStock = txResult.nextMedStock;
+        finalBatchStock = txResult.nextBatchStock;
+        finalSupBalance = txResult.nextSupBalance;
+        returnMovement = txResult.mov;
+        reportConnectivitySuccess();
+      } catch (err) {
+        reportConnectivityFailure(err);
+        throw new Error(
+          err instanceof Error ? `Failed to record purchase return: ${err.message}` : 'Failed to record purchase return.'
+        );
+      }
+    } else if (ret.status === 'Approved') {
+      finalMedStock = matchedMedLocal
+        ? Math.max(0, matchedMedLocal.stock - ret.returnQty)
+        : undefined;
+      finalBatchStock = matchedBatchLocal
+        ? Math.max(0, matchedBatchLocal.stock - ret.returnQty)
+        : undefined;
+      const targetSup = suppliers.find((s) => s.id === ret.supplierId);
+      finalSupBalance = targetSup
+        ? fromPaise(Math.max(0, toPaise(targetSup.balanceDue) - toPaise(ret.creditAmount)))
+        : undefined;
+      returnMovement =
+        matchedMedLocal && finalMedStock !== undefined
+          ? omitUndefined({
+              id: `mov-pret-${ret.id}`,
+              medicineId: matchedMedLocal.id,
+              medicineName: matchedMedLocal.name,
+              batchId: matchedBatchLocal?.id || `bat-${matchedMedLocal.id}-primary`,
+              batchNumber:
+                matchedBatchLocal?.batchNumber || ret.batchNumber || matchedMedLocal.batchNumber,
+              expiryDate: matchedBatchLocal?.expiryDate || matchedMedLocal.expiryDate,
+              type: 'PURCHASE_RETURN',
+              quantityDelta: -ret.returnQty,
+              previousStock: matchedBatchLocal ? matchedBatchLocal.stock : matchedMedLocal.stock,
+              newStock: finalBatchStock ?? finalMedStock,
+              referenceType: 'PurchaseReturn',
+              referenceId: ret.id,
+              reason: `Purchase return ${ret.returnNumber} to ${ret.supplierName}`,
+              performedByUid: currentUser?.uid || currentUser?.id,
+              performedByName: currentUser?.name || 'Pharmacy Staff',
+              performedByRole: currentUser?.role,
+              createdAt: new Date().toISOString(),
+            })
+          : null;
+    }
 
     setPurchaseReturns((prev) => [ret, ...prev]);
 
-    const matchedMed =
-      ret.status === 'Approved'
-        ? medicines.find((m) =>
-            m.name.toLowerCase().includes(ret.medicineName.toLowerCase())
-          )
-        : undefined;
-    const prevMedStock = matchedMed?.stock ?? 0;
-    const nextMedStock = matchedMed
-      ? Math.max(0, matchedMed.stock - ret.returnQty)
-      : undefined;
-
-    const matchedBatch =
-      matchedMed && ret.status === 'Approved'
-        ? medicineBatches.find(
-            (b) =>
-              b.medicineId === matchedMed.id &&
-              b.batchNumber.toLowerCase() === (ret.batchNumber || '').toLowerCase()
-          ) || medicineBatches.find((b) => b.medicineId === matchedMed.id && b.stock > 0)
-        : undefined;
-    const nextBatchStock = matchedBatch
-      ? Math.max(0, matchedBatch.stock - ret.returnQty)
-      : undefined;
-
-    const returnMovement: StockMovementRecord | null =
-      ret.status === 'Approved' && matchedMed && nextMedStock !== undefined
-        ? omitUndefined({
-            id: `mov-pret-${ret.id}`,
-            medicineId: matchedMed.id,
-            medicineName: matchedMed.name,
-            batchId: matchedBatch?.id || `bat-${matchedMed.id}-primary`,
-            batchNumber: matchedBatch?.batchNumber || ret.batchNumber || matchedMed.batchNumber,
-            expiryDate: matchedBatch?.expiryDate || matchedMed.expiryDate,
-            type: 'PURCHASE_RETURN',
-            quantityDelta: -ret.returnQty,
-            previousStock: matchedBatch ? matchedBatch.stock : prevMedStock,
-            newStock: nextBatchStock ?? nextMedStock,
-            referenceType: 'PurchaseReturn',
-            referenceId: ret.id,
-            reason: `Purchase return ${ret.returnNumber} to ${ret.supplierName}`,
-            performedByUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id,
-            performedByName: currentUser?.name || 'Pharmacy Staff',
-            performedByRole: currentUser?.role,
-            createdAt: new Date().toISOString(),
-          })
-        : null;
-
-    const targetSup =
-      ret.status === 'Approved'
-        ? suppliers.find((s) => s.id === ret.supplierId)
-        : undefined;
-    const nextSupBalance = targetSup
-      ? fromPaise(Math.max(0, toPaise(targetSup.balanceDue) - toPaise(ret.creditAmount)))
-      : undefined;
-
     if (ret.status === 'Approved') {
-      if (matchedMed && nextMedStock !== undefined) {
+      if (matchedMedLocal && finalMedStock !== undefined) {
         setMedicines((prev) =>
-          prev.map((m) => (m.id === matchedMed.id ? { ...m, stock: nextMedStock } : m))
+          prev.map((m) => (m.id === matchedMedLocal.id ? { ...m, stock: finalMedStock! } : m))
         );
       }
-      if (matchedBatch && nextBatchStock !== undefined) {
+      if (matchedBatchLocal && finalBatchStock !== undefined) {
         setMedicineBatches((prev) =>
-          prev.map((b) => (b.id === matchedBatch.id ? { ...b, stock: nextBatchStock } : b))
+          prev.map((b) => (b.id === matchedBatchLocal.id ? { ...b, stock: finalBatchStock! } : b))
         );
       }
       if (returnMovement) {
-        setStockMovements((prev) => [returnMovement, ...prev]);
+        setStockMovements((prev) => [returnMovement!, ...prev]);
       }
-
-      if (targetSup && nextSupBalance !== undefined) {
+      if (finalSupBalance !== undefined) {
         setSuppliers((prev) =>
           prev.map((s) =>
             s.id === ret.supplierId
-              ? { ...s, balanceDue: nextSupBalance, updatedAt: today }
+              ? { ...s, balanceDue: finalSupBalance!, updatedAt: today }
               : s
           )
         );
@@ -45972,33 +46783,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       currentUser?.name,
       { targetId: ret.returnNumber }
     );
-
-    if (firebaseUser && !isDemoMode) {
-      try {
-        await setDoc(doc(db, 'purchaseReturns', ret.id), omitUndefined(ret));
-        if (ret.status === 'Approved') {
-          if (matchedMed && nextMedStock !== undefined) {
-            await updateDoc(doc(db, 'medicines', matchedMed.id), { stock: nextMedStock });
-          }
-          if (matchedBatch && nextBatchStock !== undefined) {
-            await updateDoc(doc(db, 'medicineBatches', matchedBatch.id), {
-              stock: nextBatchStock,
-            }).catch(() => {});
-          }
-          if (returnMovement) {
-            await setDoc(doc(db, 'stockMovements', returnMovement.id), returnMovement);
-          }
-          if (targetSup && nextSupBalance !== undefined) {
-            await updateDoc(doc(db, 'suppliers', ret.supplierId), {
-              balanceDue: nextSupBalance,
-              updatedAt: today,
-            });
-          }
-        }
-      } catch (e) {
-        console.warn('Return persist notice:', e);
-      }
-    }
 
     return ret;
   };
@@ -46494,7 +47278,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const check = validatePermittedContactUpdate(updates as unknown as Record<string, unknown>);
     if (!check.valid) {
-      throw new Error(check.error);
+      throw new Error((check as { valid: false; error: string }).error);
     }
 
     if (firebaseUser && !isDemoPatient) {
@@ -48276,7 +49060,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           patientCode: myPatientRecord?.patientId || patientAccount?.linkedPatientId,
           doc: record,
         })
-      : canRoleDownloadDocument(currentUser?.role, record);
+      : canStaffDownloadPatientDocument(currentUser, record);
 
     if (!authorized) {
       await appendDocumentEventSafe(
@@ -52486,6 +53270,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updatedAt: new Date().toISOString(),
     };
 
+    if (firebaseUser && !isDemoMode) {
+      const ok = await updateVaccinationRecordInFirestore(updatedRecord.id, {
+        billingStatus: updatedRecord.billingStatus,
+        billedInvoiceId: updatedRecord.billedInvoiceId,
+        billedInvoiceNumber: updatedRecord.billedInvoiceNumber,
+        updatedAt: updatedRecord.updatedAt,
+      });
+      if (!ok) {
+        throw new Error('Failed to link generated invoice to vaccination record in Firestore.');
+      }
+    }
+
+    setVaccinationRecords((prev) =>
+      prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
+    );
+
     return { invoice, record: updatedRecord };
   };
 
@@ -52744,7 +53544,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const portalMatch = patientScopedComplaints.find((c) => c.id === params.linkedComplaintId);
       const staffMatch = patientComplaints.find((c) => c.id === params.linkedComplaintId);
       const baseComplaint: PatientComplaintRecord | undefined =
-        staffMatch || (portalMatch ? { ...portalMatch, internalNotes: [] } : undefined);
+        staffMatch ||
+        (portalMatch ? ({ ...portalMatch, internalNotes: [] } as PatientComplaintRecord) : undefined);
       if (!baseComplaint) {
         throw new Error('Linked grievance record was not found for post-resolution feedback.');
       }
@@ -58240,7 +59041,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             hasActivePaymentSupport: true,
           },
           { merge: true }
-        ).catch(() => {});
+        );
       }
       reportConnectivitySuccess();
     }
@@ -58374,7 +59175,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           doc(db, 'invoices', linkedInv.id),
           { hasActivePaymentSupport: false },
           { merge: true }
-        ).catch(() => {});
+        );
       }
       reportConnectivitySuccess();
     }
@@ -61964,6 +62765,267 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return csv;
     };
 
+  const buildEmergencyCartActor = (): EmergencyCartActorContext | null => {
+    if (!currentUser || isPatientSession) return null;
+    const matchedStaff = staff.find(
+      (s) => s.email && currentUser.email && s.email.toLowerCase() === currentUser.email.toLowerCase()
+    );
+    return {
+      uid: firebaseUser?.uid || currentUser.uid || currentUser.id,
+      name: currentUser.name,
+      role: currentUser.role,
+      status: currentUser.status,
+      branchId: currentUser.branchId,
+      branchIds: currentUser.branchIds,
+      department: matchedStaff?.department,
+      pharmacistAuthorized: Boolean(currentUser.pharmacistAuthorized || currentUser.role === 'Pharmacist'),
+      emergencyAuthorized: Boolean(
+        currentUser.emergencyAuthorized || matchedStaff?.emergencyAuthorized || currentUser.role === 'Doctor'
+      ),
+      safetyOfficerAuthorized: Boolean(
+        currentUser.safetyOfficerAuthorized || matchedStaff?.safetyOfficerAuthorized
+      ),
+      adminAuthorized: currentUser.role === 'Admin',
+    };
+  };
+
+  const registerEmergencyCartAction: DataContextType['registerEmergencyCartAction'] = async (params) => {
+    assertOnlineForLiveWrite('register emergency crash cart');
+    const actor = buildEmergencyCartActor();
+    if (!actor) throw new Error('Staff authentication required.');
+    const autoCode =
+      params.cartCode?.trim() ||
+      `CART-${String(emergencyCarts.length + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`;
+    const { cart, audit } = registerEmergencyCartRecord({
+      actor,
+      existingCarts: emergencyCarts,
+      cartCode: autoCode,
+      cartName: params.cartName,
+      cartType: params.cartType,
+      branchId: params.branchId,
+      department: params.department,
+      physicalLocation: params.physicalLocation,
+      assignedStaffUid: params.assignedStaffUid,
+      assignedStaffName: params.assignedStaffName,
+      notes: params.notes,
+    });
+    if (firebaseUser && !isDemoMode) {
+      await saveEmergencyCartToFirestore(cart);
+      await saveEmergencyAuditToFirestore(audit).catch(() => {});
+      reportConnectivitySuccess();
+    }
+    setEmergencyCarts((prev) => [cart, ...prev]);
+    setEmergencyAudits((prev) => [audit, ...prev]);
+    return cart;
+  };
+
+  const recordCartInspectionAction: DataContextType['recordCartInspectionAction'] = async (params) => {
+    assertOnlineForLiveWrite('record emergency cart inspection');
+    const actor = buildEmergencyCartActor();
+    if (!actor) throw new Error('Staff authentication required.');
+    const cart = emergencyCarts.find((c) => c.id === params.cartId);
+    if (!cart) throw new Error('Emergency crash cart not found.');
+    const { inspection, audit } = recordEmergencyCartInspection({
+      actor,
+      cart,
+      existingInspections: emergencyCartInspections,
+      inspectionType: params.inspectionType,
+      items: params.items,
+      findingsSummary: params.findingsSummary || `${params.inspectionType} inspection recorded.`,
+      supportingDocReference: params.supportingDocReference,
+    });
+    const nextCart: EmergencyCartRecord = {
+      ...cart,
+      status: 'Under Inspection',
+      updatedAt: new Date().toISOString(),
+    };
+    if (firebaseUser && !isDemoMode) {
+      await saveEmergencyInspectionToFirestore(inspection);
+      await saveEmergencyCartToFirestore(nextCart);
+      await saveEmergencyAuditToFirestore(audit).catch(() => {});
+      reportConnectivitySuccess();
+    }
+    setEmergencyCartInspections((prev) => [inspection, ...prev]);
+    setEmergencyCarts((prev) => prev.map((c) => (c.id === nextCart.id ? nextCart : c)));
+    setEmergencyAudits((prev) => [audit, ...prev]);
+    return inspection;
+  };
+
+  const approveCartInspectionAction: DataContextType['approveCartInspectionAction'] = async (
+    inspectionId,
+    approvalNotes,
+    decision = 'Approved'
+  ) => {
+    assertOnlineForLiveWrite('approve emergency cart inspection');
+    const actor = buildEmergencyCartActor();
+    if (!actor) throw new Error('Staff authentication required.');
+    const existing = emergencyCartInspections.find((i) => i.id === inspectionId);
+    if (!existing) throw new Error('Emergency cart inspection not found.');
+    const { approvedInspection, updatedCartStatus, audit } = approveEmergencyCartInspection({
+      actor,
+      inspection: existing,
+      decision,
+      approvalNotes,
+    });
+    const cart = emergencyCarts.find((c) => c.id === existing.cartId);
+    const updatedCart: EmergencyCartRecord | null = cart
+      ? {
+          ...cart,
+          status: updatedCartStatus,
+          lastInspectionDate: approvedInspection.inspectionDate,
+          nextInspectionDue: approvedInspection.nextInspectionDue,
+          updatedAt: new Date().toISOString(),
+        }
+      : null;
+    if (firebaseUser && !isDemoMode) {
+      await saveEmergencyInspectionToFirestore(approvedInspection);
+      if (updatedCart) await saveEmergencyCartToFirestore(updatedCart);
+      await saveEmergencyAuditToFirestore(audit).catch(() => {});
+      reportConnectivitySuccess();
+    }
+    setEmergencyCartInspections((prev) =>
+      prev.map((i) => (i.id === approvedInspection.id ? approvedInspection : i))
+    );
+    if (updatedCart) {
+      setEmergencyCarts((prev) => prev.map((c) => (c.id === updatedCart.id ? updatedCart : c)));
+    }
+    setEmergencyAudits((prev) => [audit, ...prev]);
+    return approvedInspection;
+  };
+
+  const requestReplenishmentAction: DataContextType['requestReplenishmentAction'] = async (params) => {
+    assertOnlineForLiveWrite('request emergency replenishment');
+    const actor = buildEmergencyCartActor();
+    if (!actor) throw new Error('Staff authentication required.');
+    const cart = emergencyCarts.find((c) => c.id === params.cartId);
+    if (!cart) throw new Error('Emergency crash cart not found.');
+    const { request, audit } = createEmergencyReplenishmentRequest({
+      actor,
+      cart,
+      existingRequests: emergencyReplenishments,
+      itemType: params.itemType || 'Medicine',
+      itemId:
+        params.itemId ||
+        `rep_item_${params.itemDescription.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 24)}`,
+      itemName: params.itemDescription,
+      requestedQuantity: params.requestedQuantity,
+      unit: params.unit || 'units',
+      reason: params.urgency ? `[${params.urgency}] ${params.itemDescription}` : params.itemDescription,
+    });
+    if (firebaseUser && !isDemoMode) {
+      await saveEmergencyReplenishmentToFirestore(request);
+      await saveEmergencyAuditToFirestore(audit).catch(() => {});
+      reportConnectivitySuccess();
+    }
+    setEmergencyReplenishments((prev) => [request, ...prev]);
+    setEmergencyAudits((prev) => [audit, ...prev]);
+    return request;
+  };
+
+  const approveReplenishmentAction: DataContextType['approveReplenishmentAction'] = async (
+    requestId,
+    approvalNotes
+  ) => {
+    assertOnlineForLiveWrite('approve emergency replenishment');
+    const actor = buildEmergencyCartActor();
+    if (!actor) throw new Error('Staff authentication required.');
+    const existing = emergencyReplenishments.find((r) => r.id === requestId);
+    if (!existing) throw new Error('Replenishment request not found.');
+    const { approvedRequest, audit } = approveEmergencyReplenishmentRequest({
+      actor,
+      request: existing,
+      approvalNotes,
+    });
+    if (firebaseUser && !isDemoMode) {
+      await saveEmergencyReplenishmentToFirestore(approvedRequest);
+      await saveEmergencyAuditToFirestore(audit).catch(() => {});
+      reportConnectivitySuccess();
+    }
+    setEmergencyReplenishments((prev) =>
+      prev.map((r) => (r.id === approvedRequest.id ? approvedRequest : r))
+    );
+    setEmergencyAudits((prev) => [audit, ...prev]);
+    return approvedRequest;
+  };
+
+  const fulfillReplenishmentAction: DataContextType['fulfillReplenishmentAction'] = async (
+    requestId,
+    fulfillmentNotes
+  ) => {
+    assertOnlineForLiveWrite('fulfill emergency replenishment');
+    const actor = buildEmergencyCartActor();
+    if (!actor) throw new Error('Staff authentication required.');
+    const existing = emergencyReplenishments.find((r) => r.id === requestId);
+    if (!existing) throw new Error('Replenishment request not found.');
+    const { fulfilledRequest, audit } = fulfillEmergencyReplenishmentRequest({
+      actor,
+      request: existing,
+      fulfillmentNotes,
+    });
+    if (firebaseUser && !isDemoMode) {
+      await saveEmergencyReplenishmentToFirestore(fulfilledRequest);
+      await saveEmergencyAuditToFirestore(audit).catch(() => {});
+      reportConnectivitySuccess();
+    }
+    setEmergencyReplenishments((prev) =>
+      prev.map((r) => (r.id === fulfilledRequest.id ? fulfilledRequest : r))
+    );
+    setEmergencyAudits((prev) => [audit, ...prev]);
+    return fulfilledRequest;
+  };
+
+  const sealCartAction: DataContextType['sealCartAction'] = async (cartId, sealNumber) => {
+    assertOnlineForLiveWrite('seal emergency cart');
+    const actor = buildEmergencyCartActor();
+    if (!actor) throw new Error('Staff authentication required.');
+    const cart = emergencyCarts.find((c) => c.id === cartId);
+    if (!cart) throw new Error('Emergency crash cart not found.');
+    const latestApproved = emergencyCartInspections
+      .filter((i) => i.cartId === cartId && i.approvalStatus === 'Approved')
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+    const { sealedCart, sealEvent, audit } = sealEmergencyCart({
+      actor,
+      cart,
+      latestApprovedInspection: latestApproved,
+      sealNumber,
+      existingSealEvents: emergencySealEvents,
+    });
+    if (firebaseUser && !isDemoMode) {
+      await saveEmergencyCartToFirestore(sealedCart);
+      await saveEmergencySealEventToFirestore(sealEvent);
+      await saveEmergencyAuditToFirestore(audit).catch(() => {});
+      reportConnectivitySuccess();
+    }
+    setEmergencyCarts((prev) => prev.map((c) => (c.id === sealedCart.id ? sealedCart : c)));
+    setEmergencySealEvents((prev) => [sealEvent, ...prev]);
+    setEmergencyAudits((prev) => [audit, ...prev]);
+    return sealedCart;
+  };
+
+  const breakCartSealAction: DataContextType['breakCartSealAction'] = async (cartId, breakReason) => {
+    assertOnlineForLiveWrite('break emergency cart seal');
+    const actor = buildEmergencyCartActor();
+    if (!actor) throw new Error('Staff authentication required.');
+    const cart = emergencyCarts.find((c) => c.id === cartId);
+    if (!cart) throw new Error('Emergency crash cart not found.');
+    const { brokenCart, breakEvent, audit } = breakEmergencyCartSeal({
+      actor,
+      cart,
+      breakReason,
+      existingSealEvents: emergencySealEvents,
+    });
+    if (firebaseUser && !isDemoMode) {
+      await saveEmergencyCartToFirestore(brokenCart);
+      await saveEmergencySealEventToFirestore(breakEvent);
+      await saveEmergencyAuditToFirestore(audit).catch(() => {});
+      reportConnectivitySuccess();
+    }
+    setEmergencyCarts((prev) => prev.map((c) => (c.id === brokenCart.id ? brokenCart : c)));
+    setEmergencySealEvents((prev) => [breakEvent, ...prev]);
+    setEmergencyAudits((prev) => [audit, ...prev]);
+    return brokenCart;
+  };
+
   return (
     <DataContext.Provider
       value={{
@@ -63047,6 +64109,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         registerPrivateEquipmentDocumentAction,
         logPrivateEquipmentDocumentAccessAction,
         exportBiomedicalZeroPiiCsvReport,
+        logAuditEvent,
+        emergencyCarts,
+        emergencyCartInspections,
+        emergencyReplenishments,
+        emergencySealEvents,
+        emergencyAudits,
+        registerEmergencyCartAction,
+        recordCartInspectionAction,
+        approveCartInspectionAction,
+        requestReplenishmentAction,
+        approveReplenishmentAction,
+        fulfillReplenishmentAction,
+        sealCartAction,
+        breakCartSealAction,
       }}
     >
       {children}

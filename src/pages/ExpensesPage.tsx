@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -72,6 +72,16 @@ export const ExpensesPage: React.FC = () => {
   const [allowPharm, setAllowPharm] = useState(expensePolicy.allowPharmacistSubmit);
   const [allowDoc, setAllowDoc] = useState(expensePolicy.allowDoctorSubmit);
   const [policySaved, setPolicySaved] = useState(false);
+  const [policyError, setPolicyError] = useState<string | null>(null);
+  const [isSavingPolicy, setIsSavingPolicy] = useState(false);
+
+  useEffect(() => {
+    setAutoLimitInput(expensePolicy.autoApproveLimit);
+    setAcctLimitInput(expensePolicy.accountantLimit);
+    setAllowRec(expensePolicy.allowReceptionistSubmit);
+    setAllowPharm(expensePolicy.allowPharmacistSubmit);
+    setAllowDoc(expensePolicy.allowDoctorSubmit);
+  }, [expensePolicy]);
 
   const role = currentUser?.role || 'Receptionist';
   const isAdmin = role === 'Admin';
@@ -195,7 +205,7 @@ export const ExpensesPage: React.FC = () => {
     exp: Expense,
     nextStatus: ExpenseStatus,
     reason?: string
-  ) => {
+  ): Promise<boolean> => {
     setActionError(null);
     try {
       await transitionExpenseStatus(
@@ -205,8 +215,10 @@ export const ExpensesPage: React.FC = () => {
         role,
         reason
       );
+      return true;
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'Status update failed.');
+      return false;
     }
   };
 
@@ -214,9 +226,11 @@ export const ExpensesPage: React.FC = () => {
     e.preventDefault();
     if (!rejectTarget) return;
     if (!rejectReason.trim()) return;
-    await handleTransition(rejectTarget, 'Rejected', rejectReason.trim());
-    setRejectTarget(null);
-    setRejectReason('');
+    const ok = await handleTransition(rejectTarget, 'Rejected', rejectReason.trim());
+    if (ok) {
+      setRejectTarget(null);
+      setRejectReason('');
+    }
   };
 
   const handleExportCSV = () => {
@@ -257,18 +271,28 @@ export const ExpensesPage: React.FC = () => {
 
   const handleSavePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updateExpensePolicy(
-      {
-        autoApproveLimit: Math.max(0, Number(autoLimitInput)),
-        accountantLimit: Math.max(0, Number(acctLimitInput)),
-        allowReceptionistSubmit: allowRec,
-        allowPharmacistSubmit: allowPharm,
-        allowDoctorSubmit: allowDoc,
-      },
-      currentUser?.name || 'Admin'
-    );
-    setPolicySaved(true);
-    setTimeout(() => setPolicySaved(false), 2500);
+    if (isSavingPolicy) return;
+    setPolicyError(null);
+    setPolicySaved(false);
+    setIsSavingPolicy(true);
+    try {
+      await updateExpensePolicy(
+        {
+          autoApproveLimit: Math.max(0, Number(autoLimitInput)),
+          accountantLimit: Math.max(0, Number(acctLimitInput)),
+          allowReceptionistSubmit: allowRec,
+          allowPharmacistSubmit: allowPharm,
+          allowDoctorSubmit: allowDoc,
+        },
+        currentUser?.name || 'Admin'
+      );
+      setPolicySaved(true);
+      setTimeout(() => setPolicySaved(false), 2500);
+    } catch (err: unknown) {
+      setPolicyError(err instanceof Error ? err.message : 'Failed to update expense policy.');
+    } finally {
+      setIsSavingPolicy(false);
+    }
   };
 
   const getStatusBadgeClass = (status: ExpenseStatus = 'Approved') => {
@@ -794,6 +818,12 @@ export const ExpensesPage: React.FC = () => {
               </div>
             )}
 
+            {policyError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {policyError}
+              </div>
+            )}
+
             <form onSubmit={handleSavePolicy} className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold mb-1">
@@ -866,9 +896,10 @@ export const ExpensesPage: React.FC = () => {
               {isAdmin && (
                 <button
                   type="submit"
-                  className="w-full py-2 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white font-semibold rounded-lg cursor-pointer"
+                  disabled={isSavingPolicy}
+                  className="w-full py-2 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 disabled:opacity-50 text-white font-semibold rounded-lg cursor-pointer"
                 >
-                  Save Approval Policy
+                  {isSavingPolicy ? 'Saving Policy...' : 'Save Approval Policy'}
                 </button>
               )}
             </form>

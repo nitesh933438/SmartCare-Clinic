@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -29,11 +29,13 @@ import {
 interface PatientsPageProps {
   onBookAppointment?: (patient: Patient) => void;
   onNewInvoice?: (patient: Patient) => void;
+  initialTab?: 'directory' | 'documents' | 'portalLinks' | 'corrections';
 }
 
 export const PatientsPage: React.FC<PatientsPageProps> = ({
   onBookAppointment,
   onNewInvoice,
+  initialTab,
 }) => {
   const { t } = useLanguage();
   const { currentUser } = useAuth();
@@ -52,7 +54,15 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({
     formatDateTime,
   } = useData();
 
-  const [activeTab, setActiveTab] = useState<'directory' | 'documents' | 'portalLinks' | 'corrections'>('directory');
+  const [activeTab, setActiveTab] = useState<'directory' | 'documents' | 'portalLinks' | 'corrections'>(
+    initialTab || 'directory'
+  );
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGender, setSelectedGender] = useState<string>('all');
   const [selectedBloodGroup, setSelectedBloodGroup] = useState<string>('all');

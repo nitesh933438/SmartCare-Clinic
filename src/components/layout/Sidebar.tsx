@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -20,6 +20,8 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Activity,
   FlaskConical,
   Scan,
@@ -27,7 +29,6 @@ import {
   Share2,
   Scissors,
   Syringe,
-  Award,
   GraduationCap,
   FileCheck,
   FolderInput,
@@ -53,11 +54,15 @@ import {
   ArrowLeftRight,
   BellRing,
   Gauge,
-  BadgeCheck,
   CalendarClock,
   Target,
   BookOpen,
   CircleDollarSign,
+  Zap,
+  Droplets,
+  Search,
+  Award,
+  BadgeCheck,
 } from 'lucide-react';
 
 export type NavModule =
@@ -66,6 +71,7 @@ export type NavModule =
   | 'appointments'
   | 'consultations'
   | 'prescriptions'
+  | 'patientPortal'
   | 'laboratory'
   | 'radiology'
   | 'telemedicine'
@@ -125,6 +131,7 @@ export type NavModule =
   | 'medicalGas'
   | 'medicalElectricalSafety'
   | 'waterSafety'
+  | 'pilotApproval'
   | 'settings';
 
 interface SidebarProps {
@@ -134,6 +141,18 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
+}
+
+interface NavGroupItem {
+  id: NavModule;
+  label: string;
+  icon: React.ElementType;
+  badge?: number;
+}
+
+interface NavGroup {
+  title: string;
+  modules: NavGroupItem[];
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -149,76 +168,117 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { lowStockMedicines, expiringMedicines, canPerform } = useData();
 
   const totalPharmacyAlerts = lowStockMedicines.length + expiringMedicines.length;
+  const [searchFilter, setSearchFilter] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
-  const navItems: { id: NavModule; label: string; icon: React.ElementType; badge?: number }[] = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-    { id: 'patients', label: t.nav.patients, icon: Users },
-    { id: 'appointments', label: t.nav.appointments, icon: Calendar },
-    { id: 'consultations', label: t.nav.consultations, icon: Stethoscope },
-    { id: 'prescriptions', label: t.nav.prescriptions, icon: FileText },
-    { id: 'laboratory', label: t.nav.laboratory, icon: FlaskConical },
-    { id: 'radiology', label: t.nav.radiology, icon: Scan },
-    { id: 'telemedicine', label: t.nav.telemedicine, icon: Video },
-    { id: 'referrals', label: t.nav.referrals, icon: Share2 },
-    { id: 'carePlans', label: t.nav.carePlans, icon: Activity },
-    { id: 'procedures', label: t.nav.procedures, icon: Scissors },
-    { id: 'vaccinations', label: t.nav.vaccinations, icon: Syringe },
-    { id: 'pharmacy', label: t.nav.pharmacy, icon: Pill, badge: totalPharmacyAlerts },
-    { id: 'medicineInventory', label: t.nav.medicineInventory, icon: Package },
-    { id: 'salesBilling', label: t.nav.salesBilling, icon: Receipt },
-    { id: 'purchases', label: t.nav.purchases, icon: ShoppingBag },
-    { id: 'suppliers', label: t.nav.suppliers, icon: Truck },
-    { id: 'expenses', label: t.nav.expenses, icon: Wallet },
-    { id: 'reports', label: t.nav.reports, icon: BarChart3 },
-    { id: 'businessIntelligence', label: t.nav.businessIntelligence, icon: TrendingUp },
-    { id: 'serviceQuality', label: t.nav.serviceQuality, icon: Award },
-    { id: 'medicalCertificates', label: t.nav.medicalCertificates, icon: FileCheck },
-    { id: 'externalRecords', label: t.nav.externalRecords, icon: FolderInput },
-    { id: 'allergiesAdr', label: t.nav.allergiesAdr, icon: ShieldAlert },
-    { id: 'chronicDisease', label: t.nav.chronicDisease, icon: HeartPulse },
-    { id: 'clinicalSafety', label: t.nav.clinicalSafety, icon: AlertOctagon },
-    { id: 'clinicalQa', label: t.nav.clinicalQa, icon: ClipboardCheck },
-    { id: 'tasks', label: t.nav.tasks, icon: ListTodo },
-    { id: 'maintenance', label: t.nav.maintenance, icon: Wrench },
-    { id: 'biomedicalWaste', label: t.nav.biomedicalWaste, icon: Recycle },
-    { id: 'emergencySafety', label: t.nav.emergencySafety, icon: Flame },
-    { id: 'infectionControl', label: t.nav.infectionControl, icon: ShieldPlus },
-    { id: 'qualityManagement', label: t.nav.qualityManagement, icon: ShieldCheck },
-    { id: 'legalDocuments', label: t.nav.legalDocuments, icon: Scale },
-    { id: 'procurement', label: t.nav.procurement, icon: ShoppingCart },
-    { id: 'financialOperations', label: t.nav.financialOperations, icon: Landmark },
-    { id: 'hrPayroll', label: t.nav.hrPayroll, icon: Briefcase },
-    { id: 'itInfrastructure', label: t.nav.itInfrastructure, icon: Server },
-    { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
-    { id: 'securityOperations', label: t.nav.securityOperations, icon: ShieldAlert },
-    { id: 'dataPrivacy', label: t.nav.dataPrivacy, icon: ShieldCheck },
-    { id: 'businessContinuity', label: t.nav.businessContinuity, icon: HardDriveDownload },
-    { id: 'crmEngagement', label: t.nav.crmEngagement, icon: HeartHandshake },
-    { id: 'clinicalKnowledgeBase', label: t.nav.clinicalKnowledgeBase, icon: BookOpenCheck },
-    { id: 'patientSafetyIncidents', label: t.nav.patientSafetyIncidents, icon: ShieldAlert },
-    { id: 'clinicalHandovers', label: t.nav.clinicalHandovers, icon: ArrowLeftRight },
-    { id: 'patientSafetyAlerts', label: t.nav.patientSafetyAlerts, icon: BellRing },
-    { id: 'clinicalQualityIndicators', label: t.nav.clinicalQualityIndicators, icon: Gauge },
-    { id: 'clinicalGovernance', label: t.nav.clinicalGovernance, icon: FileCheck },
-    { id: 'staffTraining', label: t.nav.staffTraining, icon: GraduationCap },
-    { id: 'staffCredentials', label: t.nav.staffCredentials, icon: BadgeCheck },
-    { id: 'staffScheduling', label: t.nav.staffScheduling, icon: CalendarClock },
-    { id: 'staffPerformance', label: t.nav.staffPerformance, icon: Target },
-    { id: 'staffWellness', label: t.nav.staffWellness, icon: HeartPulse },
-    { id: 'patientEducation', label: t.nav.patientEducation, icon: BookOpen },
-    { id: 'financialAssistance', label: t.nav.financialAssistance, icon: CircleDollarSign },
-    { id: 'insuranceClaims', label: t.nav.insuranceClaims, icon: ShieldCheck },
-    { id: 'patientTransport', label: t.nav.patientTransport, icon: Truck },
-    { id: 'emergencyCarts', label: 'Emergency Carts & Readiness', icon: Flame },
-    { id: 'emergencyCoordination', label: t.nav.emergencyCoordination || 'Emergency Coordination & Codes', icon: AlertOctagon },
-    { id: 'medicalGas', label: t.nav.medicalGas || 'Medical Gas & Cylinder Safety', icon: Flame },
-    { id: 'medicalElectricalSafety', label: t.nav.medicalElectricalSafety || 'Medical Electrical Safety & Testing', icon: Zap },
-    { id: 'waterSafety', label: t.nav.waterSafety || 'Water Quality & Sanitation Safety', icon: Droplets },
-    { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
-    { id: 'settings', label: t.nav.settings, icon: Settings },
+  const toggleGroup = (title: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [title]: !prev[title] }));
+  };
+
+  const navGroups: NavGroup[] = [
+    {
+      title: 'Overview',
+      modules: [
+        { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
+        { id: 'reports', label: t.nav.reports, icon: BarChart3 },
+      ],
+    },
+    {
+      title: 'Patient Care',
+      modules: [
+        { id: 'patients', label: t.nav.patients, icon: Users },
+        { id: 'appointments', label: t.nav.appointments, icon: Calendar },
+        { id: 'consultations', label: t.nav.consultations, icon: Stethoscope },
+        { id: 'prescriptions', label: t.nav.prescriptions, icon: FileText },
+        { id: 'patientPortal', label: t.nav.patientPortal || 'Patient Portal', icon: UserCheck },
+        { id: 'carePlans', label: t.nav.carePlans, icon: Activity },
+        { id: 'procedures', label: t.nav.procedures, icon: Scissors },
+        { id: 'vaccinations', label: t.nav.vaccinations, icon: Syringe },
+        { id: 'medicalCertificates', label: t.nav.medicalCertificates, icon: FileCheck },
+        { id: 'externalRecords', label: t.nav.externalRecords, icon: FolderInput },
+        { id: 'allergiesAdr', label: t.nav.allergiesAdr, icon: ShieldAlert },
+        { id: 'chronicDisease', label: t.nav.chronicDisease, icon: HeartPulse },
+        { id: 'tasks', label: t.nav.tasks, icon: ListTodo },
+        { id: 'crmEngagement', label: t.nav.crmEngagement, icon: HeartHandshake },
+        { id: 'patientEducation', label: t.nav.patientEducation, icon: BookOpen },
+        { id: 'clinicalHandovers', label: t.nav.clinicalHandovers, icon: ArrowLeftRight },
+        { id: 'patientSafetyAlerts', label: t.nav.patientSafetyAlerts, icon: BellRing },
+      ],
+    },
+    {
+      title: 'Diagnostics',
+      modules: [
+        { id: 'laboratory', label: t.nav.laboratory, icon: FlaskConical },
+        { id: 'radiology', label: t.nav.radiology, icon: Scan },
+        { id: 'telemedicine', label: t.nav.telemedicine, icon: Video },
+        { id: 'referrals', label: t.nav.referrals, icon: Share2 },
+        { id: 'clinicalKnowledgeBase', label: t.nav.clinicalKnowledgeBase, icon: BookOpenCheck },
+      ],
+    },
+    {
+      title: 'Pharmacy & Finance',
+      modules: [
+        { id: 'pharmacy', label: t.nav.pharmacy, icon: Pill, badge: totalPharmacyAlerts },
+        { id: 'medicineInventory', label: t.nav.medicineInventory, icon: Package },
+        { id: 'salesBilling', label: t.nav.salesBilling, icon: Receipt },
+        { id: 'purchases', label: t.nav.purchases, icon: ShoppingBag },
+        { id: 'suppliers', label: t.nav.suppliers, icon: Truck },
+        { id: 'expenses', label: t.nav.expenses, icon: Wallet },
+        { id: 'financialOperations', label: t.nav.financialOperations, icon: Landmark },
+        { id: 'financialAssistance', label: t.nav.financialAssistance, icon: CircleDollarSign },
+        { id: 'insuranceClaims', label: t.nav.insuranceClaims, icon: ShieldCheck },
+      ],
+    },
+    {
+      title: 'Clinic Operations',
+      modules: [
+        { id: 'staffRoles', label: t.nav.staffRoles, icon: UserCheck },
+        { id: 'maintenance', label: t.nav.maintenance, icon: Wrench },
+        { id: 'procurement', label: t.nav.procurement, icon: ShoppingCart },
+        { id: 'staffTraining', label: t.nav.staffTraining, icon: GraduationCap },
+        { id: 'staffCredentials', label: t.nav.staffCredentials, icon: BadgeCheck },
+        { id: 'staffScheduling', label: t.nav.staffScheduling, icon: CalendarClock },
+        { id: 'staffPerformance', label: t.nav.staffPerformance, icon: Target },
+        { id: 'staffWellness', label: t.nav.staffWellness, icon: HeartPulse },
+        { id: 'patientTransport', label: t.nav.patientTransport, icon: Truck },
+      ],
+    },
+    {
+      title: 'Safety & Emergency',
+      modules: [
+        { id: 'emergencySafety', label: t.nav.emergencySafety, icon: Flame },
+        { id: 'emergencyCoordination', label: t.nav.emergencyCoordination || 'Emergency Coordination', icon: AlertOctagon },
+        { id: 'emergencyCarts', label: 'Emergency Carts', icon: Flame },
+        { id: 'medicalGas', label: t.nav.medicalGas || 'Medical Gas', icon: Flame },
+        { id: 'medicalElectricalSafety', label: t.nav.medicalElectricalSafety || 'Electrical Safety', icon: Zap },
+        { id: 'waterSafety', label: t.nav.waterSafety || 'Water Safety', icon: Droplets },
+        { id: 'infectionControl', label: t.nav.infectionControl, icon: ShieldPlus },
+        { id: 'biomedicalWaste', label: t.nav.biomedicalWaste, icon: Recycle },
+        { id: 'patientSafetyIncidents', label: t.nav.patientSafetyIncidents, icon: ShieldAlert },
+      ],
+    },
+    {
+      title: 'Administration',
+      modules: [
+        { id: 'businessIntelligence', label: t.nav.businessIntelligence, icon: TrendingUp },
+        { id: 'serviceQuality', label: t.nav.serviceQuality, icon: Award },
+        { id: 'clinicalSafety', label: t.nav.clinicalSafety, icon: AlertOctagon },
+        { id: 'clinicalQa', label: t.nav.clinicalQa, icon: ClipboardCheck },
+        { id: 'qualityManagement', label: t.nav.qualityManagement, icon: ShieldCheck },
+        { id: 'legalDocuments', label: t.nav.legalDocuments, icon: Scale },
+        { id: 'hrPayroll', label: t.nav.hrPayroll, icon: Briefcase },
+        { id: 'itInfrastructure', label: t.nav.itInfrastructure, icon: Server },
+        { id: 'auditLogs', label: t.nav.auditLogs, icon: History },
+        { id: 'securityOperations', label: t.nav.securityOperations, icon: ShieldAlert },
+        { id: 'dataPrivacy', label: t.nav.dataPrivacy, icon: ShieldCheck },
+        { id: 'businessContinuity', label: t.nav.businessContinuity, icon: HardDriveDownload },
+        { id: 'clinicalQualityIndicators', label: t.nav.clinicalQualityIndicators, icon: Gauge },
+        { id: 'clinicalGovernance', label: t.nav.clinicalGovernance, icon: FileCheck },
+        { id: 'pilotApproval', label: t.nav.pilotApproval, icon: ClipboardCheck },
+        { id: 'settings', label: t.nav.settings, icon: Settings },
+      ],
+    },
   ];
-
-  const authorizedNavItems = navItems.filter((item) => canPerform(item.id, 'view'));
 
   const handleItemClick = (id: NavModule) => {
     onSelectModule(id);
@@ -238,7 +298,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Sidebar container */}
       <aside
         className={`fixed top-0 bottom-0 left-0 z-50 lg:z-30 flex flex-col bg-slate-900 text-slate-300 border-r border-slate-800 transition-all duration-300 ease-in-out ${
-          collapsed ? 'w-18' : 'w-64'
+          collapsed ? 'w-20' : 'w-72'
         } ${
           isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
@@ -255,7 +315,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {t.appName}
                 </span>
                 <span className="text-[10px] text-teal-400 font-medium tracking-wide uppercase">
-                  OPD & Pharmacy
+                  Stage 2 Enterprise
                 </span>
               </div>
             )}
@@ -270,44 +330,95 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Navigation list */}
-        <div className="flex-1 overflow-y-auto px-2 py-4 space-y-1">
-          {authorizedNavItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = currentModule === item.id;
+        {/* Sidebar module filter when expanded */}
+        {!collapsed && (
+          <div className="p-3 border-b border-slate-800/60 bg-slate-950/40">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-slate-500" />
+              <input
+                type="text"
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                placeholder="Filter modules..."
+                className="w-full pl-8 pr-3 py-1.5 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-teal-500 transition-colors"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Navigation list with groups */}
+        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
+          {navGroups.map((group) => {
+            const authorizedModules = group.modules.filter(
+              (item) =>
+                canPerform(item.id, 'view') &&
+                (!searchFilter ||
+                  item.label.toLowerCase().includes(searchFilter.toLowerCase()))
+            );
+
+            if (authorizedModules.length === 0) return null;
+
+            const isGroupCollapsed = collapsedGroups[group.title];
 
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleItemClick(item.id)}
-                title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group ${
-                  isActive
-                    ? 'bg-teal-600 text-white shadow-xs font-semibold'
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
-                }`}
-              >
-                <Icon
-                  className={`w-4 h-4 shrink-0 transition-colors ${
-                    isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
-                  }`}
-                />
+              <div key={group.title} className="space-y-1">
                 {!collapsed && (
-                  <span className="truncate flex-1 text-left">{item.label}</span>
-                )}
-                {!collapsed && item.badge && item.badge > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] tabular-nums font-mono font-medium ${
-                      isActive
-                        ? 'bg-teal-800 text-teal-100'
-                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                    }`}
+                  <button
+                    onClick={() => toggleGroup(group.title)}
+                    className="w-full flex items-center justify-between px-2 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider hover:text-slate-200 transition-colors"
                   >
-                    {item.badge}
-                  </span>
+                    <span>{group.title}</span>
+                    {isGroupCollapsed ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 )}
-              </button>
+
+                {(collapsed || !isGroupCollapsed) && (
+                  <div className="space-y-0.5">
+                    {authorizedModules.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = currentModule === item.id;
+
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleItemClick(item.id)}
+                          title={collapsed ? item.label : undefined}
+                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all group relative ${
+                            isActive
+                              ? 'bg-teal-600 text-white shadow-xs font-semibold'
+                              : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                          }`}
+                        >
+                          <Icon
+                            className={`w-4 h-4 shrink-0 transition-colors ${
+                              isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
+                            }`}
+                          />
+                          {!collapsed && (
+                            <span className="truncate flex-1 text-left">{item.label}</span>
+                          )}
+                          {!collapsed && item.badge && item.badge > 0 && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] tabular-nums font-mono font-medium ${
+                                isActive
+                                  ? 'bg-teal-800 text-teal-100'
+                                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
@@ -318,7 +429,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="flex items-center justify-between text-slate-400 mb-1">
               <span className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-teal-400 inline-block" />
-                Clinic Security Active
+                Enterprise Security
               </span>
               <span className="text-[10px] text-slate-500">{currentUser?.role || 'Staff'}</span>
             </div>

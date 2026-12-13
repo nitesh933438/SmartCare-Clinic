@@ -1811,7 +1811,6 @@ export function evaluateShiftHandoverChecklist(params: {
     }
     return true;
   });
-  console.log('EVAL CHECKLIST:', { visibleCount: visible.length, staffCount: params.staff.length, actor: params.actor?.role, handovers: params.handovers.map(h => ({ id: h.id, src: h.sourceStaffUid, status: h.status })) });
 
   const activeUnresolvedStatuses = new Set<ClinicalHandoverStatus>([
     'Draft',

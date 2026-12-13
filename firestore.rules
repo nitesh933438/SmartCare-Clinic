@@ -2,20 +2,2118 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    match /{document=**} {
-      allow read, write: if true;
+    // =========================================================================
+    // ZERO-TRUST AUTHENTICATION, ROLE & BRANCH HELPER PRIMITIVES
+    // =========================================================================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasStaffProfile() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function staffProfile() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isPrimaryAdminToken() {
+      return isSignedIn() &&
+        request.auth.token.email == 'nitesh933438@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isActiveStaff() {
+      return isSignedIn() && (
+        isPrimaryAdminToken() ||
+        (hasStaffProfile() && staffProfile().status == 'active')
+      );
+    }
+
+    function staffRole() {
+      return isPrimaryAdminToken()
+        ? 'Admin'
+        : (hasStaffProfile() ? staffProfile().role : '');
+    }
+
+    function isAdmin() {
+      return isActiveStaff() && staffRole() == 'Admin';
+    }
+
+    function isDoctorRoleOnly() {
+      return isActiveStaff() && staffRole() == 'Doctor';
+    }
+
+    function isDoctorOrAdmin() {
+      return isActiveStaff() && (staffRole() in ['Doctor', 'Admin']);
+    }
+
+    function isPharmacistOrAdmin() {
+      return isActiveStaff() && (staffRole() in ['Pharmacist', 'Admin']);
+    }
+
+    function isReceptionistOrAdmin() {
+      return isActiveStaff() && (staffRole() in ['Receptionist', 'Admin']);
+    }
+
+    function isAccountantOrAdmin() {
+      return isActiveStaff() && (staffRole() in ['Accountant', 'Admin']);
+    }
+
+    function isClinicalOrFrontDesk() {
+      return isActiveStaff() && (staffRole() in ['Admin', 'Doctor', 'Receptionist']);
+    }
+
+    function canStaffAccessBranch(branchId) {
+      return isAdmin() ||
+        branchId == null ||
+        branchId == 'all' ||
+        (hasStaffProfile() && (
+          staffProfile().branchId == branchId ||
+          (staffProfile().branchIds is list && branchId in staffProfile().branchIds)
+        ));
+    }
+
+    function patientAccountPath(uid) {
+      return /databases/$(database)/documents/patientAccounts/$(uid);
+    }
+
+    function isActivePatientAccount() {
+      return isSignedIn() &&
+        exists(patientAccountPath(request.auth.uid)) &&
+        get(patientAccountPath(request.auth.uid)).data.status == 'active';
+    }
+
+    function linkedPatientDocId() {
+      return get(patientAccountPath(request.auth.uid)).data.linkedPatientDocId;
+    }
+
+    function isOwnLinkedPatient(patientDocId) {
+      return isActivePatientAccount() &&
+        linkedPatientDocId() == patientDocId;
+    }
+
+    function isLabAuthorized() {
+      return isActiveStaff() && hasStaffProfile() &&
+        staffProfile().get('labAuthorized', false) == true;
+    }
+
+    function isSafetyOfficer() {
+      return isActiveStaff() && hasStaffProfile() &&
+        staffProfile().get('safetyOfficerAuthorized', false) == true;
+    }
+
+    function isOccupationalHealthPro() {
+      return isDoctorRoleOnly() && hasStaffProfile() &&
+        staffProfile().get('occupationalHealthAuthorized', false) == true;
+    }
+
+    function isClinicalAuditor() {
+      return isDoctorRoleOnly() || (
+        isActiveStaff() &&
+        staffRole() in ['Admin', 'Receptionist', 'Pharmacist'] &&
+        hasStaffProfile() &&
+        staffProfile().get('clinicalAuditorAuthorized', false) == true
+      );
+    }
+
+    function hasNoPublicUrl(val) {
+      return !(val is string) || (
+        !val.matches('(?i)^https?://.*') &&
+        !val.matches('(?i)^blob:.*') &&
+        !val.matches('(?i)^data:.*')
+      );
+    }
+
+    // =========================================================================
+    // CONNECTIVITY PROBE (READ-ONLY)
+    // =========================================================================
+    match /test/connection {
+      allow get: if true;
+      allow list, create, update, delete: if false;
+    }
+
+    // =========================================================================
+    // IDENTITY, STAFF PROFILES & ROLE GOVERNANCE
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isActiveStaff());
+      allow list: if isActiveStaff();
+      allow create: if isSignedIn() && isValidId(userId) && (
+        isAdmin() ||
+        (request.auth.uid == userId &&
+          incoming().uid == request.auth.uid &&
+          incoming().status == 'pending' &&
+          incoming().role in ['Receptionist', 'Doctor', 'Pharmacist'] &&
+          incoming().get('labAuthorized', false) == false &&
+          incoming().get('clinicalAuditorAuthorized', false) == false &&
+          incoming().get('safetyOfficerAuthorized', false) == false &&
+          incoming().get('occupationalHealthAuthorized', false) == false)
+      );
+      allow update: if isSignedIn() && isValidId(userId) && (
+        (isAdmin() &&
+          request.auth.uid != userId &&
+          (!(incoming().get('clinicalAuditorAuthorized', false) == true) || existing().role != 'Accountant')) ||
+        (request.auth.uid == userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastLogin', 'name', 'photoURL']) &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().get('labAuthorized', false) == existing().get('labAuthorized', false) &&
+          incoming().get('clinicalAuditorAuthorized', false) == existing().get('clinicalAuditorAuthorized', false) &&
+          incoming().get('safetyOfficerAuthorized', false) == existing().get('safetyOfficerAuthorized', false) &&
+          incoming().get('occupationalHealthAuthorized', false) == existing().get('occupationalHealthAuthorized', false))
+      );
+      allow delete: if false;
+    }
+
+    match /staff/{staffId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isAdmin() && isValidId(staffId);
+      allow delete: if false;
+    }
+
+    match /staffInvitations/{inviteId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(inviteId);
+      allow delete: if false;
+    }
+
+    match /rolePermissions/{roleId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(roleId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // PATIENT PORTAL ACCOUNTS, LINKING & PATIENT RECORDS
+    // =========================================================================
+    match /patientAccounts/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isClinicalOrFrontDesk());
+      allow list: if isClinicalOrFrontDesk();
+      allow create: if isSignedIn() && isValidId(uid) && request.auth.uid == uid &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending';
+      allow update: if isSignedIn() && isValidId(uid) && (
+        isClinicalOrFrontDesk() ||
+        (request.auth.uid == uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastLogin', 'name']) &&
+          incoming().status == existing().status &&
+          incoming().linkedPatientDocId == existing().linkedPatientDocId)
+      );
+      allow delete: if false;
+    }
+
+    match /patientLinkRequests/{requestId} {
+      allow read: if isSignedIn() && (isClinicalOrFrontDesk() || resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(requestId) && incoming().uid == request.auth.uid;
+      allow update: if isClinicalOrFrontDesk() && isValidId(requestId);
+      allow delete: if false;
+    }
+
+    match /patientLinkLocks/{patientDocId} {
+      allow read: if isClinicalOrFrontDesk();
+      allow create, update: if isClinicalOrFrontDesk() && isValidId(patientDocId);
+      allow delete: if isAdmin();
+    }
+
+    match /patientCorrectionRequests/{requestId} {
+      allow read: if isSignedIn() && (isClinicalOrFrontDesk() || resource.data.uid == request.auth.uid);
+      allow create: if isActivePatientAccount() && isValidId(requestId) && incoming().uid == request.auth.uid;
+      allow update: if isClinicalOrFrontDesk() && isValidId(requestId);
+      allow delete: if false;
+    }
+
+    match /patients/{patientId} {
+      allow get: if isValidId(patientId) && (
+        (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(patientId)
+      );
+      allow list: if isActiveStaff();
+      allow create, update: if isClinicalOrFrontDesk() && isValidId(patientId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+
+      match /visits/{visitId} {
+        allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) || isOwnLinkedPatient(patientId);
+        allow create, update: if isDoctorOrAdmin() && isValidId(visitId);
+        allow delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // CLINICAL CARE, CONSULTATIONS, PRESCRIPTIONS, ALLERGIES & FOLLOW-UPS
+    // =========================================================================
+    match /visits/{visitId} {
+      allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isDoctorOrAdmin() && isValidId(visitId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /consultations/{consultationId} {
+      allow read: if (isActiveStaff() && staffRole() in ['Admin', 'Doctor', 'Receptionist'] && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.prescriptionStatus == 'Approved');
+      allow create, update: if isDoctorOrAdmin() && isValidId(consultationId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /prescriptions/{prescriptionId} {
+      allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.prescriptionStatus == 'Approved');
+      allow create, update: if isDoctorOrAdmin() && isValidId(prescriptionId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /followUps/{followUpId} {
+      allow read: if (isClinicalOrFrontDesk() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.doctorApproved == true);
+      allow create: if isDoctorOrAdmin() && isValidId(followUpId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isClinicalOrFrontDesk() && isValidId(followUpId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /followUpRecalls/{recallId} {
+      allow read: if isClinicalOrFrontDesk() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isClinicalOrFrontDesk() && isValidId(recallId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update, delete: if false;
+    }
+
+    function isValidPatientAllergy(data) {
+      return data.keys().hasAll(['id', 'patientId', 'allergenName', 'category', 'severity', 'status', 'branchId']) &&
+        data.id is string &&
+        data.patientId is string &&
+        data.allergenName is string && data.allergenName.size() > 0 && data.allergenName.size() <= 160 &&
+        data.category in ['Drug', 'Food', 'Environmental', 'Contrast', 'Other'] &&
+        data.severity in ['Mild', 'Moderate', 'Severe', 'Life-Threatening'] &&
+        data.status in ['Unverified', 'Doctor Verified', 'Ruled Out'];
+    }
+
+    function isValidAdverseDrugReaction(data) {
+      return data.keys().hasAll(['id', 'patientId', 'medicineName', 'severity', 'resolutionStatus', 'branchId']) &&
+        data.id is string &&
+        data.patientId is string &&
+        data.medicineName is string && data.medicineName.size() > 0 && data.medicineName.size() <= 160 &&
+        data.severity in ['Mild', 'Moderate', 'Severe', 'Life-Threatening'] &&
+        data.resolutionStatus in ['Suspected', 'Under Investigation', 'Confirmed', 'Ruled Out'];
+    }
+
+    match /patientAllergies/{allergyId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.status == 'Doctor Verified');
+      allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(allergyId) &&
+        canStaffAccessBranch(incoming().get('branchId', null)) &&
+        isValidPatientAllergy(incoming()) &&
+        (!(incoming().status in ['Doctor Verified', 'Ruled Out']) || isDoctorRoleOnly());
+      allow update: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(allergyId) &&
+        canStaffAccessBranch(existing().get('branchId', null)) &&
+        isValidPatientAllergy(incoming()) &&
+        (!(incoming().status in ['Doctor Verified', 'Ruled Out']) || isDoctorRoleOnly());
+      allow delete: if false;
+    }
+
+    match /adverseDrugReactions/{adrId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.resolutionStatus == 'Confirmed');
+      allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(adrId) &&
+        canStaffAccessBranch(incoming().get('branchId', null)) &&
+        isValidAdverseDrugReaction(incoming()) &&
+        (!(incoming().convertedToVerifiedAllergy == true) || incoming().resolutionStatus == 'Confirmed');
+      allow update: if isDoctorRoleOnly() && isValidId(adrId) &&
+        canStaffAccessBranch(existing().get('branchId', null)) &&
+        isValidAdverseDrugReaction(incoming()) &&
+        (!(incoming().convertedToVerifiedAllergy == true) || incoming().resolutionStatus == 'Confirmed');
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // APPOINTMENTS & QUEUE CONCURRENCY LOCKS
+    // =========================================================================
+    match /appointments/{appointmentId} {
+      allow read: if (isClinicalOrFrontDesk() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isValidId(appointmentId) && (
+        (isClinicalOrFrontDesk() && canStaffAccessBranch(incoming().get('branchId', null))) ||
+        (isOwnLinkedPatient(incoming().patientId) && incoming().patientUid == request.auth.uid)
+      );
+      allow update: if isValidId(appointmentId) && (
+        (isClinicalOrFrontDesk() && canStaffAccessBranch(existing().get('branchId', null))) ||
+        (isOwnLinkedPatient(existing().patientId) && incoming().diff(existing()).affectedKeys().hasOnly(['rescheduleRequest', 'cancellationRequest', 'status']))
+      );
+      allow delete: if false;
+    }
+
+    match /appointmentSlots/{slotId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isValidId(slotId) && (isClinicalOrFrontDesk() || isActivePatientAccount());
+      allow delete: if isAdmin();
+    }
+
+    match /queueCounters/{counterId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isValidId(counterId) && (isClinicalOrFrontDesk() || isActivePatientAccount());
+      allow delete: if false;
+    }
+
+    match /doctorDaySchedules/{scheduleId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isValidId(scheduleId) && (isClinicalOrFrontDesk() || isActivePatientAccount());
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // PRIVATE DOCUMENT STORAGE METADATA & IMMUTABLE AUDIT EVENTS
+    // =========================================================================
+    match /patientDocuments/{docId} {
+      allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null)) && (
+          staffRole() in ['Admin', 'Doctor', 'Receptionist'] ||
+          (staffRole() == 'Accountant' && resource.data.category in [
+            'Insurance Policy Document', 'Insurance Member Card', 'Pre-Authorization Document',
+            'Insurance Claim Form', 'Supporting Invoice / Clinical Report',
+            'Insurer Query Document', 'Insurance Settlement Confirmation'
+          ])
+        )) ||
+        (isOwnLinkedPatient(resource.data.patientId) &&
+         resource.data.status == 'Active' &&
+         resource.data.patientApproved == true &&
+         resource.data.accessClassification == 'Patient Portal Approved');
+      allow create: if isValidId(docId) && (
+        (isActiveStaff() && staffRole() != 'Pharmacist' && canStaffAccessBranch(incoming().get('branchId', null))) ||
+        (isOwnLinkedPatient(incoming().patientId) &&
+          incoming().uploadedByRole == 'Patient' &&
+          !(incoming().category in ['Laboratory Report', 'Diagnostic Report', 'Medical Certificate']))
+      );
+      allow update: if isValidId(docId) && isActiveStaff() && staffRole() in ['Admin', 'Doctor'] && canStaffAccessBranch(existing().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /patientDocumentEvents/{eventId} {
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Doctor', 'Receptionist'];
+      allow create: if isSignedIn() && isValidId(eventId) && (isActiveStaff() || isActivePatientAccount());
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // PHARMACY, INVENTORY & SUPPLIERS
+    // =========================================================================
+    match /medicines/{medicineId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isPharmacistOrAdmin() && isValidId(medicineId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isValidId(medicineId) && (
+        (isPharmacistOrAdmin() && canStaffAccessBranch(incoming().get('branchId', null))) ||
+        (isDoctorRoleOnly() && canStaffAccessBranch(existing().get('branchId', null)) &&
+          incoming().get('stock', existing().get('stock', 0)) <= existing().get('stock', 0) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'currentStock', 'totalStock', 'updatedAt']))
+      );
+      allow delete: if false;
+    }
+
+    match /medicineBatches/{batchId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isPharmacistOrAdmin() && isValidId(batchId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isValidId(batchId) && (
+        (isPharmacistOrAdmin() && canStaffAccessBranch(incoming().get('branchId', null))) ||
+        (isDoctorRoleOnly() && canStaffAccessBranch(existing().get('branchId', null)) &&
+          incoming().get('stock', existing().get('stock', 0)) <= existing().get('stock', 0) &&
+          incoming().get('quantity', existing().get('quantity', 0)) <= existing().get('quantity', 0) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'quantity', 'updatedAt']))
+      );
+      allow delete: if false;
+    }
+
+    match /stockMovements/{movementId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isValidId(movementId) && canStaffAccessBranch(incoming().get('branchId', null)) && (
+        isPharmacistOrAdmin() ||
+        (isDoctorRoleOnly() &&
+          incoming().movementType == 'Vaccination' &&
+          incoming().referenceType == 'vaccination' &&
+          incoming().delta is number && incoming().delta < 0 &&
+          incoming().actorUid == request.auth.uid)
+      );
+      allow update, delete: if false;
+    }
+
+    match /dispensings/{dispensingId} {
+      allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isPharmacistOrAdmin() && isValidId(dispensingId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isPharmacistOrAdmin() && isValidId(dispensingId) && canStaffAccessBranch(existing().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /suppliers/{supplierId} {
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Pharmacist', 'Accountant'];
+      allow create: if isPharmacistOrAdmin() && isValidId(supplierId);
+      allow update: if isValidId(supplierId) && (
+        isPharmacistOrAdmin() ||
+        (isAccountantOrAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['balanceDue', 'updatedAt']))
+      );
+      allow delete: if false;
+    }
+
+    match /purchases/{purchaseId} {
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Pharmacist', 'Accountant'] && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if (isPharmacistOrAdmin() || isAccountantOrAdmin()) && isValidId(purchaseId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /purchaseReceipts/{receiptId} {
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Pharmacist', 'Accountant'] && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isPharmacistOrAdmin() && isValidId(receiptId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /purchaseInvoices/{invoiceId} {
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Pharmacist', 'Accountant'] && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if (isPharmacistOrAdmin() || isAccountantOrAdmin()) && isValidId(invoiceId);
+      allow delete: if false;
+    }
+
+    match /supplierPayments/{paymentId} {
+      allow read: if isAccountantOrAdmin() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isAccountantOrAdmin() && isValidId(paymentId);
+      allow delete: if false;
+    }
+
+    match /purchaseReturns/{returnId} {
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Pharmacist', 'Accountant'];
+      allow create, update: if isPharmacistOrAdmin() && isValidId(returnId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // BILLING, FINANCIAL OPERATIONS & RECONCILIATION
+    // =========================================================================
+    match /invoices/{invoiceId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Doctor' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isActiveStaff() && staffRole() in ['Admin', 'Receptionist', 'Pharmacist', 'Accountant'] &&
+        isValidId(invoiceId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /payments/{paymentId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Doctor' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isActiveStaff() && staffRole() in ['Admin', 'Receptionist', 'Pharmacist', 'Accountant'] && isValidId(paymentId);
+      allow update, delete: if false;
+    }
+
+    match /refunds/{refundId} {
+      allow read: if isAccountantOrAdmin() || isReceptionistOrAdmin();
+      allow create, update: if isAccountantOrAdmin() && isValidId(refundId);
+      allow delete: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isActiveStaff() && isValidId(expenseId);
+      allow update: if isAccountantOrAdmin() && isValidId(expenseId);
+      allow delete: if false;
+    }
+
+    match /expenseApprovals/{approvalId} {
+      allow read: if isAccountantOrAdmin();
+      allow create: if isActiveStaff() && isValidId(approvalId) && (
+        isAccountantOrAdmin() ||
+        (incoming().get('actorRole', '') == staffRole() &&
+          incoming().get('action', '') in ['Created Draft', 'Submitted', 'Edited Draft', 'Approved'])
+      );
+      allow update, delete: if false;
+    }
+
+    match /salaryPayments/{paymentId} {
+      allow read: if isAccountantOrAdmin();
+      allow create: if isAccountantOrAdmin() && isValidId(paymentId);
+      allow update, delete: if false;
+    }
+
+    match /cashRegisterSessions/{sessionId} {
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Accountant', 'Receptionist', 'Pharmacist'] && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isActiveStaff() && staffRole() in ['Admin', 'Accountant', 'Receptionist', 'Pharmacist'] && isValidId(sessionId);
+      allow update: if isActiveStaff() && staffRole() in ['Admin', 'Accountant', 'Receptionist', 'Pharmacist'] && isValidId(sessionId) &&
+        (existing().immutableClosed == false || (isAccountantOrAdmin() && incoming().varianceReviewedByUid != existing().closedByUid));
+      allow delete: if false;
+    }
+
+    match /paymentReconciliations/{reconciliationId} {
+      allow read: if isAccountantOrAdmin() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isAccountantOrAdmin() && isValidId(reconciliationId);
+      allow update: if isAccountantOrAdmin() && isValidId(reconciliationId) && existing().immutableFinalized == false;
+      allow delete: if false;
+    }
+
+    match /receivableFollowUps/{followUpId} {
+      allow read: if isAccountantOrAdmin() || isReceptionistOrAdmin();
+      allow create, update: if (isAccountantOrAdmin() || isReceptionistOrAdmin()) && isValidId(followUpId);
+      allow delete: if false;
+    }
+
+    match /financialAdjustments/{adjustmentId} {
+      allow read: if isAccountantOrAdmin() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isAccountantOrAdmin() && isValidId(adjustmentId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // HR, PAYROLL, PROCUREMENT & LEGAL COMPLIANCE
+    // =========================================================================
+    match /staffCompensationStructures/{structureId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(structureId);
+      allow delete: if false;
+    }
+
+    match /payrollPolicies/{policyId} {
+      allow read: if isAccountantOrAdmin();
+      allow create, update: if isAdmin() && isValidId(policyId);
+      allow delete: if false;
+    }
+
+    match /payrollPeriods/{periodId} {
+      allow read: if isAccountantOrAdmin();
+      allow create, update: if isAccountantOrAdmin() && isValidId(periodId);
+      allow delete: if false;
+    }
+
+    match /payrollRuns/{runId} {
+      allow read: if isAccountantOrAdmin() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isAccountantOrAdmin() && isValidId(runId) &&
+        (!(incoming().status == 'Approved') || isAdmin());
+      allow delete: if false;
+    }
+
+    match /payrollCorrections/{correctionId} {
+      allow read: if isAccountantOrAdmin();
+      allow create: if isAccountantOrAdmin() && isValidId(correctionId);
+      allow update, delete: if false;
+    }
+
+    match /employeePayslips/{payslipId} {
+      allow read: if isAccountantOrAdmin() || (isActiveStaff() && existing().employeeUid == request.auth.uid);
+      allow create: if isAccountantOrAdmin() && isValidId(payslipId) && incoming().digitalSignatureClaimed == false;
+      allow update: if isAccountantOrAdmin() && isValidId(payslipId) && incoming().digitalSignatureClaimed == false;
+      allow delete: if false;
+    }
+
+    // Phase 66: 'procurement' module governance
+    match /procurementRequests/{requestId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isActiveStaff() && isValidId(requestId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isActiveStaff() && isValidId(requestId) && canStaffAccessBranch(incoming().get('branchId', null)) &&
+        (!(incoming().status == 'Approved') || incoming().approvedByUid != existing().requesterUid);
+      allow delete: if false;
+    }
+
+    match /procurementQuotations/{quotationId} {
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Pharmacist', 'Accountant'];
+      allow create, update: if isActiveStaff() && staffRole() in ['Admin', 'Pharmacist', 'Accountant'] && isValidId(quotationId);
+      allow delete: if false;
+    }
+
+    match /procurementApprovalPolicies/{policyId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(policyId);
+      allow delete: if false;
+    }
+
+    match /procurementBudgets/{budgetId} {
+      allow read: if isAccountantOrAdmin();
+      allow create, update: if isAccountantOrAdmin() && isValidId(budgetId);
+      allow delete: if false;
+    }
+
+    match /vendorPerformanceObservations/{observationId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(observationId);
+      allow delete: if false;
+    }
+
+    match /legalDocumentCategories/{categoryId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(categoryId);
+      allow delete: if false;
+    }
+
+    match /legalDocuments/{docId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(docId) && canStaffAccessBranch(incoming().get('branchId', null)) &&
+        (isAdmin() || incoming().verified == false);
+      allow delete: if false;
+    }
+
+    match /legalRenewalTasks/{taskId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(taskId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /regulatoryRequirements/{reqId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(reqId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // SAFETY, EMERGENCY, MEDICAL GAS, ELECTRICAL & WATER (PHASES 95-99)
+    // =========================================================================
+    match /emergencyCarts/{cartId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(cartId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /emergencyCartTemplates/{templateId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(templateId);
+      allow delete: if false;
+    }
+
+    match /emergencyCartInspections/{inspectionId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(inspectionId);
+      allow delete: if false;
+    }
+
+    match /emergencyReplenishments/{replenishmentId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(replenishmentId);
+      allow delete: if false;
+    }
+
+    match /emergencySealEvents/{sealEventId} {
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff() && isValidId(sealEventId);
+      allow update, delete: if false;
+    }
+
+    match /emergencyAudits/{auditId} {
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff() && isValidId(auditId);
+      allow update, delete: if false;
     }
 
     match /emergencyEvents/{eventId} {
-      allow read, write: if true;
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(eventId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
     }
 
     match /emergencyTimelines/{timelineId} {
-      allow read, write: if true;
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff() && isValidId(timelineId);
+      allow update, delete: if false;
     }
 
     match /emergencyReviews/{reviewId} {
-      allow read, write: if true;
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(reviewId);
+      allow delete: if false;
+    }
+
+    match /medicalGasCylinders/{cylinderId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(cylinderId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /cylinderMovements/{movementId} {
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff() && isValidId(movementId);
+      allow update, delete: if false;
+    }
+
+    match /medicalGasInspections/{inspectionId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(inspectionId);
+      allow delete: if false;
+    }
+
+    match /medicalGasRefills/{refillId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(refillId);
+      allow delete: if false;
+    }
+
+    match /medicalElectricalAssets/{assetId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(assetId);
+      allow delete: if false;
+    }
+
+    match /medicalElectricalInspections/{inspectionId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(inspectionId);
+      allow delete: if false;
+    }
+
+    match /waterSources/{sourceId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(sourceId);
+      allow delete: if false;
+    }
+
+    match /waterQualityTests/{testId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(testId);
+      allow delete: if false;
+    }
+
+    match /waterSanitationInspections/{inspectionId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && isValidId(inspectionId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // SETTINGS, NOTIFICATIONS, BACKUPS & STAGE 7 PILOT APPROVAL GOVERNANCE
+    // =========================================================================
+    match /clinicSettings/{settingId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isAdmin() && isValidId(settingId);
+      allow delete: if false;
+    }
+
+    match /userPreferences/{uid} {
+      allow read, create, update: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isActiveStaff() || (isActivePatientAccount() && (
+        resource.data.recipientUid == request.auth.uid ||
+        resource.data.patientUid == request.auth.uid
+      ));
+      allow create: if isActiveStaff() && isValidId(notificationId);
+      allow update: if isSignedIn() && isValidId(notificationId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'read', 'readAt']);
+      allow delete: if false;
+    }
+
+    match /backupHistory/{backupId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidId(backupId);
+      allow update, delete: if false;
+    }
+
+    match /reportExports/{exportId} {
+      allow read: if isAdmin();
+      allow create: if isActiveStaff() && isValidId(exportId);
+      allow update, delete: if false;
+    }
+
+    match /pilotApprovals/{approvalId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(approvalId) && incoming().reviewerRole == staffRole();
+      allow delete: if false;
+    }
+
+    match /pilotIssueLogs/{issueId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(issueId);
+      allow delete: if false;
+    }
+
+    match /pilotControls/{controlId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(controlId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // DIAGNOSTICS, LABORATORY & RADIOLOGY / IMAGING (PHASES 34-36)
+    // =========================================================================
+    match /diagnosticTests/{testId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if (isAdmin() || isDoctorRoleOnly() || isLabAuthorized()) && isValidId(testId);
+      allow delete: if false;
+    }
+
+    match /diagnosticPackages/{packageId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if (isAdmin() || isDoctorRoleOnly() || isLabAuthorized()) && isValidId(packageId);
+      allow delete: if false;
+    }
+
+    match /diagnosticOrders/{orderId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('orderingBranchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isDoctorRoleOnly() && isValidId(orderId);
+      allow update: if isValidId(orderId) && (isDoctorOrAdmin() || isLabAuthorized() || isReceptionistOrAdmin());
+      allow delete: if false;
+    }
+
+    match /diagnosticSamples/{sampleId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(sampleId) &&
+        canStaffAccessBranch(incoming().get('branchId', null));
+      allow delete: if false;
+    }
+
+    match /diagnosticResults/{resultId} {
+      allow read: if (isActiveStaff() && (isDoctorRoleOnly() || isAdmin() || isLabAuthorized())) ||
+        (isOwnLinkedPatient(resource.data.patientId) &&
+         resource.data.verificationStatus == 'Verified' &&
+         resource.data.releasedToPatient == true);
+      allow create: if isValidId(resultId) &&
+        (isDoctorRoleOnly() || isLabAuthorized() || staffRole() == 'Pharmacist') &&
+        (!(incoming().verificationStatus == 'Verified' || incoming().releasedToPatient == true) || isDoctorRoleOnly());
+      allow update: if isValidId(resultId) && (
+        (isDoctorRoleOnly() && (
+          existing().verificationStatus != 'Verified' ||
+          (incoming().revisionNumber is number && incoming().revisionNumber > existing().revisionNumber)
+        )) ||
+        ((isLabAuthorized() || staffRole() == 'Pharmacist') &&
+          existing().verificationStatus != 'Verified' &&
+          incoming().verificationStatus != 'Verified' &&
+          incoming().releasedToPatient != true)
+      );
+      allow delete: if false;
+    }
+
+    match /diagnosticQcConfigs/{configId} {
+      allow read: if isAdmin() || isDoctorRoleOnly() || isLabAuthorized();
+      allow create, update: if (isAdmin() || isDoctorRoleOnly()) && isValidId(configId);
+      allow delete: if false;
+    }
+
+    match /diagnosticQcRecords/{recordId} {
+      allow read: if isAdmin() || isDoctorRoleOnly() || isLabAuthorized();
+      allow create: if (isLabAuthorized() || isDoctorRoleOnly() || staffRole() == 'Pharmacist') && isValidId(recordId);
+      allow update: if isValidId(recordId) && (
+        isDoctorRoleOnly() ||
+        (isAdmin() && existing().enteredByUid != request.auth.uid)
+      );
+      allow delete: if false;
+    }
+
+    match /diagnosticCriticalAlerts/{alertId} {
+      allow read: if isAdmin() || isDoctorRoleOnly() || isLabAuthorized();
+      allow create: if (isLabAuthorized() || isDoctorRoleOnly() || staffRole() == 'Pharmacist') && isValidId(alertId);
+      allow update: if isDoctorRoleOnly() && isValidId(alertId);
+      allow delete: if false;
+    }
+
+    match /imagingTests/{testId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if (isAdmin() || isDoctorRoleOnly() || isLabAuthorized()) && isValidId(testId);
+      allow delete: if false;
+    }
+
+    match /imagingOrders/{orderId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isDoctorRoleOnly() && isValidId(orderId);
+      allow update: if isValidId(orderId) && (isDoctorOrAdmin() || isLabAuthorized() || isReceptionistOrAdmin());
+      allow delete: if false;
+    }
+
+    match /imagingAppointments/{appointmentId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isValidId(appointmentId) && (
+        (isActiveStaff() && staffRole() != 'Accountant') ||
+        isOwnLinkedPatient(incoming().patientId)
+      );
+      allow delete: if false;
+    }
+
+    match /imagingReports/{reportId} {
+      allow read: if (isDoctorRoleOnly() || isAdmin() || isLabAuthorized()) ||
+        (isOwnLinkedPatient(resource.data.patientId) &&
+         resource.data.verificationStatus == 'Verified' &&
+         resource.data.releasedToPatient == true);
+      allow create: if isValidId(reportId) &&
+        (isDoctorRoleOnly() || isLabAuthorized() || staffRole() == 'Pharmacist') &&
+        (!(incoming().verificationStatus == 'Verified' || incoming().releasedToPatient == true) || isDoctorRoleOnly());
+      allow update: if isValidId(reportId) && isDoctorRoleOnly() && (
+        existing().verificationStatus != 'Verified' ||
+        (incoming().revisionNumber is number && incoming().revisionNumber > existing().revisionNumber)
+      );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // REFERRALS, VACCINATIONS, CERTIFICATES, CLINICAL QA & SAFETY (PHASES 38-56)
+    // =========================================================================
+    match /specialistDirectory/{specialistId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isAdmin() && isValidId(specialistId);
+      allow delete: if false;
+    }
+
+    match /clinicalReferrals/{referralId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.get('releasedToPatient', false) == true);
+      allow create, update: if isDoctorRoleOnly() && isValidId(referralId);
+      allow delete: if false;
+    }
+
+    match /vaccineCatalogue/{vaccineId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isDoctorOrAdmin() && isValidId(vaccineId);
+      allow delete: if false;
+    }
+
+    match /vaccinationRecords/{recordId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) &&
+         resource.data.status != 'Cancelled' &&
+         resource.data.get('releasedToPatient', false) == true);
+      allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(recordId) &&
+        canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isValidId(recordId) && canStaffAccessBranch(existing().get('branchId', null)) && (
+        isDoctorOrAdmin() ||
+        (staffRole() == 'Pharmacist' &&
+          !incoming().diff(existing()).affectedKeys().hasAny([
+            'nextDoseRecommended', 'nextDoseNumber', 'nextDoseRecommendedDate', 'nextDoseDoctorNotes', 'amendmentHistory'
+          ]) &&
+          (incoming().status != 'Administered' || (
+            incoming().get('authorizedByDoctorUid', '') is string &&
+            incoming().get('authorizedByDoctorUid', '').size() > 0 &&
+            incoming().get('consentObtained', false) == true
+          ))) ||
+        (staffRole() == 'Receptionist' &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'scheduledDateTime', 'doctorId', 'doctorName', 'status', 'cancellationReason', 'clinicalNotes',
+            'releasedToPatient', 'consentObtained', 'consentWithdrawn', 'consentObtainedAt', 'consentWithdrawnAt',
+            'consentId', 'consentAcknowledgedBy', 'consentRelationship', 'consentNotes', 'consentHistory',
+            'safetyChecklist', 'billingStatus', 'billedInvoiceId', 'billedInvoiceNumber', 'updatedAt'
+          ]) &&
+          incoming().get('status', existing().status) in ['Scheduled', 'Confirmed', 'Cancelled', 'Missed']) ||
+        (staffRole() == 'Accountant' &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'billingStatus', 'billedInvoiceId', 'billedInvoiceNumber', 'updatedAt'
+          ]))
+      );
+      allow delete: if false;
+    }
+
+    match /certificateTemplates/{templateId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(templateId);
+      allow delete: if false;
+    }
+
+    match /medicalCertificates/{certId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.status in ['Issued', 'Replaced', 'Revoked']);
+      allow create, update: if isDoctorRoleOnly() && isValidId(certId);
+      allow delete: if false;
+    }
+
+    match /certificateVerifications/{verificationCode} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isDoctorRoleOnly() && isValidId(verificationCode);
+      allow delete: if false;
+    }
+
+    match /clinicalSafetyObservations/{obsId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) &&
+         resource.data.get('patientPortalVisible', false) == true &&
+         resource.data.get('doctorConfirmed', false) == true);
+      allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(obsId) &&
+        incoming().get('reportedByUid', request.auth.uid) == request.auth.uid;
+      allow update: if isDoctorRoleOnly() && isValidId(obsId);
+      allow delete: if false;
+    }
+
+    match /patientSafetyIncidents/{incidentId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(incidentId);
+      allow update: if (isDoctorOrAdmin() || isSafetyOfficer()) && isValidId(incidentId);
+      allow delete: if false;
+    }
+
+    match /patientSafetyAlerts/{alertId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.get('doctorConfirmed', false) == true);
+      allow create, update: if isDoctorOrAdmin() && isValidId(alertId);
+      allow delete: if false;
+    }
+
+    match /patientSafetyCapas/{capaId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant';
+      allow create, update: if (isDoctorOrAdmin() || isSafetyOfficer()) && isValidId(capaId);
+      allow delete: if false;
+    }
+
+    match /safetyInvestigations/{invId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant';
+      allow create, update: if (isDoctorOrAdmin() || isSafetyOfficer()) && isValidId(invId);
+      allow delete: if false;
+    }
+
+    match /safetyCorrectiveActions/{actionId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant';
+      allow create, update: if (isDoctorOrAdmin() || isSafetyOfficer()) && isValidId(actionId);
+      allow delete: if false;
+    }
+
+    match /clinicalQaChecklistTemplates/{templateId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant';
+      allow create, update: if isDoctorRoleOnly() && isValidId(templateId);
+      allow delete: if false;
+    }
+
+    match /clinicalQaCases/{caseId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isClinicalAuditor() && isValidId(caseId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isValidId(caseId) && (
+        isDoctorRoleOnly() ||
+        (isClinicalAuditor() && incoming().status == existing().status)
+      );
+      allow delete: if false;
+    }
+
+    match /waitingRoomDisplay/{displayId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isClinicalOrFrontDesk() && isValidId(displayId) &&
+        !incoming().keys().hasAny(['patientName', 'phone', 'diagnosis', 'email', 'address']);
+      allow delete: if false;
+    }
+
+    match /waitingRoomDisplayConfigs/{configId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(configId);
+      allow delete: if false;
+    }
+
+    match /visitClosures/{closureId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isDoctorRoleOnly() && isValidId(closureId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isValidId(closureId) && (
+        isDoctorRoleOnly() ||
+        (isAccountantOrAdmin() &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['billingSummary', 'auditTrail', 'updatedAt']))
+      );
+      allow delete: if false;
+    }
+
+    match /dischargeSummaries/{summaryId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.status == 'Approved');
+      allow create: if isDoctorRoleOnly() && isValidId(summaryId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isDoctorRoleOnly() && isValidId(summaryId) && (
+        existing().status != 'Approved' ||
+        (incoming().versionNumber is number && incoming().versionNumber > existing().versionNumber)
+      );
+      allow delete: if false;
+    }
+
+    match /patientGuardians/{guardianId} {
+      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isClinicalOrFrontDesk() && isValidId(guardianId);
+      allow delete: if false;
+    }
+
+    match /possibleDuplicates/{dupId} {
+      allow read, create, update: if isClinicalOrFrontDesk() && isValidId(dupId);
+      allow delete: if false;
+    }
+
+    match /externalMedicalRecords/{recordId} {
+      allow read: if (isDoctorOrAdmin() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isValidId(recordId) && (
+        (isDoctorOrAdmin() && canStaffAccessBranch(incoming().get('branchId', null))) ||
+        isOwnLinkedPatient(incoming().patientId)
+      );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // SERVICE QUALITY, EDUCATION, ASSISTANCE, INSURANCE, TRANSPORT & ENGAGEMENT
+    // =========================================================================
+    match /feedbackConfig/{configId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isAdmin() && isValidId(configId);
+      allow delete: if false;
+    }
+
+    match /complaintCategories/{catId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isAdmin() && isValidId(catId);
+      allow delete: if false;
+    }
+
+    match /complaintEscalationPolicies/{policyId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isAdmin() && isValidId(policyId);
+      allow delete: if false;
+    }
+
+    match /patientFeedback/{feedbackId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') ||
+        (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
+      allow create: if isValidId(feedbackId) && (
+        (isActivePatientAccount() && incoming().patientUid == request.auth.uid) ||
+        isClinicalOrFrontDesk()
+      );
+      allow update: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(feedbackId);
+      allow delete: if false;
+    }
+
+    match /patientComplaints/{complaintId} {
+      allow read: if (isActiveStaff() && (staffRole() != 'Accountant' || resource.data.category == 'Billing & Invoices')) ||
+        (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
+      allow create: if isValidId(complaintId) && (
+        isActiveStaff() ||
+        (isActivePatientAccount() && incoming().patientUid == request.auth.uid)
+      );
+      allow update: if isActiveStaff() && isValidId(complaintId);
+      allow delete: if false;
+    }
+
+    match /complaintInternalNotes/{noteId} {
+      allow read, create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(noteId);
+      allow update, delete: if false;
+    }
+
+    match /surveyTemplates/{templateId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && (
+          staffRole() != 'Pharmacist' || resource.data.category == 'pharmacy_service'
+        )) ||
+        (isActivePatientAccount() && resource.data.status == 'Published');
+      allow create, update: if isClinicalOrFrontDesk() && isValidId(templateId);
+      allow delete: if false;
+    }
+
+    match /surveyResponses/{responseId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && (
+          staffRole() != 'Pharmacist' || resource.data.category == 'pharmacy_service'
+        )) ||
+        (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
+      allow create: if isActivePatientAccount() && isValidId(responseId) &&
+        incoming().patientUid == request.auth.uid &&
+        incoming().consentConfirmed == true;
+      allow update, delete: if false;
+    }
+
+    match /feedbackFollowUps/{followUpId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') ||
+        (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
+      allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(followUpId);
+      allow update: if isValidId(followUpId) && (
+        (isActiveStaff() && staffRole() != 'Accountant') ||
+        (isActivePatientAccount() &&
+         resource.data.patientUid == request.auth.uid &&
+         incoming().status == 'Patient Acknowledged')
+      );
+      allow delete: if false;
+    }
+
+    match /loyaltyProgramPolicies/{policyId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isAdmin() && isValidId(policyId) && incoming().nonCashOnly == true;
+      allow delete: if false;
+    }
+
+    match /loyaltyLedger/{entryId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(entryId) &&
+        (incoming().type != 'Adjusted' || isAdmin());
+      allow update, delete: if false;
+    }
+
+    match /outreachProgrammes/{progId} {
+      allow read: if (isActiveStaff() && !(staffRole() in ['Accountant', 'Pharmacist'])) ||
+        (isActivePatientAccount() && resource.data.status == 'Published');
+      allow create, update: if isClinicalOrFrontDesk() && isValidId(progId);
+      allow delete: if false;
+    }
+
+    match /outreachRegistrations/{regId} {
+      allow read: if (isActiveStaff() && !(staffRole() in ['Accountant', 'Pharmacist'])) ||
+        (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
+      allow create, update: if isValidId(regId) && incoming().consentConfirmedByPatient == true && (
+        isClinicalOrFrontDesk() ||
+        (isActivePatientAccount() && incoming().patientUid == request.auth.uid)
+      );
+      allow delete: if false;
+    }
+
+    match /engagementAudits/{auditId} {
+      allow read, create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(auditId);
+      allow update, delete: if false;
+    }
+
+    match /patientEducationResources/{resourceId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') ||
+        (isActivePatientAccount() &&
+         resource.data.status == 'Published' &&
+         resource.data.get('doctorApproved', false) == true);
+      allow create, update: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(resourceId) &&
+        ((!(incoming().status == 'Published' || incoming().get('doctorApproved', false) == true)) || isDoctorRoleOnly());
+      allow delete: if false;
+    }
+
+    match /patientEducationShares/{shareId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(shareId);
+      allow delete: if false;
+    }
+
+    match /patientEducationBookmarks/{bookmarkId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') ||
+        (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
+      allow create, update: if isValidId(bookmarkId) && (
+        (isActivePatientAccount() && incoming().patientUid == request.auth.uid) ||
+        (isActiveStaff() && staffRole() != 'Accountant')
+      );
+      allow delete: if false;
+    }
+
+    match /patientEducationFeedback/{fbId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') ||
+        (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
+      allow create, update: if isValidId(fbId) && (
+        (isActivePatientAccount() && incoming().patientUid == request.auth.uid) ||
+        (isActiveStaff() && staffRole() != 'Accountant')
+      );
+      allow delete: if false;
+    }
+
+    match /preventiveCareProgrammes/{progId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create: if isDoctorOrAdmin() && isValidId(progId) && (incoming().status != 'Active' || isDoctorRoleOnly());
+      allow update: if isValidId(progId) && (
+        isDoctorRoleOnly() ||
+        (isAdmin() && incoming().status != 'Active')
+      );
+      allow delete: if false;
+    }
+
+    match /preventiveCareParticipations/{partId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isValidId(partId) && (isClinicalOrFrontDesk() || isOwnLinkedPatient(incoming().patientId));
+      allow delete: if false;
+    }
+
+    match /preventiveCareReminders/{remId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isDoctorOrAdmin() && isValidId(remId);
+      allow delete: if false;
+    }
+
+    match /financialAssistancePrograms/{progId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isAdmin() && isValidId(progId);
+      allow delete: if false;
+    }
+
+    match /financialAssistanceApplications/{appId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isValidId(appId) && (
+        isReceptionistOrAdmin() || isAccountantOrAdmin() || isOwnLinkedPatient(incoming().patientId)
+      );
+      allow delete: if false;
+    }
+
+    match /paymentSupportRecords/{recId} {
+      allow read: if isAccountantOrAdmin() || isReceptionistOrAdmin() || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if (isAccountantOrAdmin() || isReceptionistOrAdmin()) && isValidId(recId);
+      allow delete: if false;
+    }
+
+    match /financialAssistanceAudits/{auditId} {
+      allow read, create: if (isAccountantOrAdmin() || isReceptionistOrAdmin()) && isValidId(auditId);
+      allow update, delete: if false;
+    }
+
+    match /insuranceProviders/{providerId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isActivePatientAccount();
+      allow create, update: if isAdmin() && isValidId(providerId);
+      allow delete: if false;
+    }
+
+    match /patientInsuranceProfiles/{profileId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isValidId(profileId) && (
+        (isActiveStaff() && staffRole() != 'Pharmacist') ||
+        isOwnLinkedPatient(incoming().patientId)
+      );
+      allow delete: if false;
+    }
+
+    match /insurancePreAuths/{preAuthId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isActiveStaff() && staffRole() != 'Pharmacist' && isValidId(preAuthId);
+      allow delete: if false;
+    }
+
+    match /insuranceClaims/{claimId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isActiveStaff() && staffRole() != 'Pharmacist' && isValidId(claimId);
+      allow delete: if false;
+    }
+
+    match /insuranceSettlements/{settlementId} {
+      allow read: if isAccountantOrAdmin() || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isAccountantOrAdmin() && isValidId(settlementId);
+      allow delete: if false;
+    }
+
+    match /insuranceAudits/{auditId} {
+      allow read, create: if isActiveStaff() && staffRole() != 'Pharmacist' && isValidId(auditId);
+      allow update, delete: if false;
+    }
+
+    match /transportProviders/{providerId} {
+      allow read: if isClinicalOrFrontDesk() || isAccountantOrAdmin();
+      allow create, update: if isAdmin() && isValidId(providerId);
+      allow delete: if false;
+    }
+
+    match /transportRequests/{requestId} {
+      allow read: if isClinicalOrFrontDesk() || isAccountantOrAdmin() || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isValidId(requestId) && (isClinicalOrFrontDesk() || isOwnLinkedPatient(incoming().patientId));
+      allow update: if isValidId(requestId) && (isClinicalOrFrontDesk() || isAccountantOrAdmin());
+      allow delete: if false;
+    }
+
+    match /medicalTransfers/{transferId} {
+      allow read: if isClinicalOrFrontDesk() || isAccountantOrAdmin() || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if (isClinicalOrFrontDesk() || isAccountantOrAdmin()) && isValidId(transferId);
+      allow delete: if false;
+    }
+
+    match /transportAudits/{auditId} {
+      allow read, create: if (isClinicalOrFrontDesk() || isAccountantOrAdmin()) && isValidId(auditId);
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // OCCUPATIONAL HEALTH, WELLNESS & WORKPLACE SAFETY (PHASE 88)
+    // =========================================================================
+    match /staffWellnessPrograms/{progId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(progId);
+      allow delete: if false;
+    }
+
+    match /staffWellnessParticipations/{partId} {
+      allow read: if isActiveStaff() && resource.data.staffUid == request.auth.uid;
+      allow create, update: if isActiveStaff() && isValidId(partId) && incoming().staffUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /staffWellnessSupportRequests/{reqId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.staffUid == request.auth.uid);
+      allow create: if isActiveStaff() && isValidId(reqId) && incoming().staffUid == request.auth.uid;
+      allow update: if isAdmin() && isValidId(reqId);
+      allow delete: if false;
+    }
+
+    match /occupationalHealthRecords/{ohId} {
+      allow read: if isAdmin() || isOccupationalHealthPro() || (isActiveStaff() && resource.data.staffUid == request.auth.uid);
+      allow create: if (isAdmin() || isOccupationalHealthPro()) && isValidId(ohId);
+      allow update: if isValidId(ohId) && (
+        isOccupationalHealthPro() ||
+        (isAdmin() &&
+         incoming().fitnessForDutyStatus == existing().fitnessForDutyStatus &&
+         !incoming().keys().hasAny(['approvedByOhUid']))
+      );
+      allow delete: if false;
+    }
+
+    match /occupationalHealthConfidential/{confId} {
+      allow read: if isOccupationalHealthPro();
+      allow create, update: if isOccupationalHealthPro() && isValidId(confId) &&
+        hasNoPublicUrl(incoming().get('supportingDocumentRef', ''));
+      allow delete: if false;
+    }
+
+    match /workplaceExposureIncidents/{expId} {
+      allow read: if isAdmin() || isSafetyOfficer() || isOccupationalHealthPro() ||
+        (isActiveStaff() && resource.data.reportedByUid == request.auth.uid);
+      allow create: if isActiveStaff() && isValidId(expId) && incoming().reportedByUid == request.auth.uid;
+      allow update: if (isAdmin() || isSafetyOfficer() || isOccupationalHealthPro()) && isValidId(expId);
+      allow delete: if false;
+    }
+
+    match /workplaceSafetyInspections/{inspId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if (isAdmin() || isSafetyOfficer()) && isValidId(inspId);
+      allow update: if (isAdmin() || isSafetyOfficer()) && isValidId(inspId) &&
+        existing().get('isFinalized', false) == false;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // CLINICAL CARE, CHRONIC CARE, QUALITY, GOVERNANCE & PROCEDURES
+    // =========================================================================
+    match /chronicConditions/{docId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /chronicReviews/{docId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalCarePlans/{docId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalDocumentationTemplates/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalGovernancePolicies/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalHandovers/{docId} {
+      allow read: if isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create, update: if isClinicalOrFrontDesk() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalKnowledgeDocs/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalProcedures/{docId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /procedureCatalogue/{docId} {
+      allow read: if isActiveStaff() || isActivePatientAccount();
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalQualityAudits/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if (isDoctorOrAdmin() || isClinicalAuditor()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalQualityImprovementPlans/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if (isDoctorOrAdmin() || isClinicalAuditor()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicalQualityIndicators/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /committeeMeetings/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /governanceActions/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /governanceCommittees/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /internalComplianceReviews/{docId} {
+      allow read: if isAdmin() || isClinicalAuditor();
+      allow create, update: if (isAdmin() || isClinicalAuditor()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /qualityCapaPlans/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /qualityImprovementProjects/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /qualityIndicatorResults/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /qualityIndicators/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /qualityManagementReviews/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // IPC, BIOMEDICAL WASTE, EQUIPMENT, FACILITIES, IT, PRIVACY & CONTINUITY
+    // =========================================================================
+    match /cleaningSchedules/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /cleaningTasks/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /handHygieneObservations/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /infectionControlAudits/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if (isDoctorOrAdmin() || isSafetyOfficer()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /infectionControlIncidents/{docId} {
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff() && isValidId(docId);
+      allow update: if (isDoctorOrAdmin() || isSafetyOfficer()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /infectionControlPolicies/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /ipcCorrectiveActions/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if (isDoctorOrAdmin() || isSafetyOfficer()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /wasteAgencies/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /wasteCategories/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /wasteCollections/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /wasteComplianceChecklists/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /wasteDisposals/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /wasteExceptions/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /wasteHandovers/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /wasteStorageLocations/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /clinicAssets/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /equipmentCalibrations/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /equipmentComplianceAudits/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /equipmentDisinfections/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /equipmentDocuments/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /equipmentPreventivePlans/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /equipmentVendorServices/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /maintenanceRequests/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /serviceVendors/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /workOrders/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /emergencyDrills/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /emergencyEquipment/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /emergencyIncidents/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /emergencyPreparednessProfiles/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /fireSafetyInspections/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /itDeviceAssignments/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('assignedToUid', '') == request.auth.uid);
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /itGovernancePolicies/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /itReminderDispatches/{docId} {
+      allow read, create: if isAdmin() && isValidId(docId);
+      allow update, delete: if false;
+    }
+
+    match /itSoftwareLicenses/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /itSupportRequests/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('requestedByUid', '') == request.auth.uid);
+      allow create: if isActiveStaff() && isValidId(docId);
+      allow update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /securityEvents/{docId} {
+      allow read: if isAdmin();
+      allow create: if isActiveStaff() && isValidId(docId);
+      allow update, delete: if false;
+    }
+
+    match /securityIncidents/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /suspiciousDetections/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /dataDisclosures/{docId} {
+      allow read: if isAdmin() || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isAdmin() && isValidId(docId);
+      allow update, delete: if false;
+    }
+
+    match /dataRetentionPolicies/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /patientCommunicationPreferences/{prefId} {
+      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(prefId) ||
+        (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
+      allow create, update: if isValidId(prefId) && (
+        isClinicalOrFrontDesk() ||
+        ((isOwnLinkedPatient(prefId) || (isActivePatientAccount() && incoming().patientUid == request.auth.uid)) &&
+          incoming().get('accountSecurityAlerts', true) == true &&
+          incoming().get('accountSecurity', true) == true)
+      );
+      allow delete: if false;
+    }
+
+    match /patientConsents/{consentId} {
+      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isOwnLinkedPatient(incoming().patientId) && isValidId(consentId);
+      allow delete: if false;
+    }
+
+    match /patientConsentHistory/{historyId} {
+      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isOwnLinkedPatient(incoming().patientId) && isValidId(historyId);
+      allow update, delete: if false;
+    }
+
+    match /communicationHistory/{historyId} {
+      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isActiveStaff() && isValidId(historyId);
+      allow update, delete: if false;
+    }
+
+    match /patientDataRequests/{docId} {
+      allow read: if isAdmin() || isClinicalOrFrontDesk() || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if (isActivePatientAccount() || isClinicalOrFrontDesk()) && isValidId(docId);
+      allow update: if (isAdmin() || isClinicalOrFrontDesk()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /patientPrivacyPreferences/{docId} {
+      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(docId) || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if (isOwnLinkedPatient(docId) || isOwnLinkedPatient(incoming().patientId)) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /patientSelfMeasurements/{docId} {
+      allow read: if (isDoctorOrAdmin()) || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isOwnLinkedPatient(incoming().patientId) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /patientVisitInstructions/{docId} {
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant') ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.get('releasedToPatient', true) == true);
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /monitoringPlans/{docId} {
+      allow read: if isDoctorOrAdmin() || isOwnLinkedPatient(resource.data.patientId);
+      allow create, update: if isDoctorOrAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /privacyIncidents/{docId} {
+      allow read: if isAdmin();
+      allow create: if isActiveStaff() && isValidId(docId);
+      allow update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /retentionHolds/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /retentionReviewDecisions/{docId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidId(docId);
+      allow update, delete: if false;
+    }
+
+    match /backupJobs/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /backupPolicies/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /continuityIncidents/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /drPlans/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /recoveryDrills/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // HR, SCHEDULING, TRAINING, WORKFLOW AUTOMATION & STAFF GOVERNANCE
+    // =========================================================================
+    match /appraisalCycles/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /branchTransfers/{docId} {
+      allow read: if isAdmin() || isClinicalOrFrontDesk();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /dutySchedules/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /shiftSwapRequests/{docId} {
+      allow read: if isActiveStaff();
+      allow create: if isActiveStaff() && isValidId(docId);
+      allow update: if (isAdmin() || (isActiveStaff() && resource.data.get('requestedByUid', '') == request.auth.uid)) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffAccessReviews/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffAppraisals/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffAttendance/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create, update: if (isAdmin() || isActiveStaff()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffCompetencyRecords/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffCredentialRenewals/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create, update: if (isAdmin() || isActiveStaff()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffCredentials/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffDevelopmentGoals/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create, update: if (isAdmin() || isActiveStaff()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffIpcTraining/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffLeaves/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create: if isActiveStaff() && isValidId(docId);
+      allow update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffPolicyAcknowledgements/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create: if isActiveStaff() && isValidId(docId) && incoming().get('staffUid', request.auth.uid) == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /staffRecognitionSupport/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffSafetyTraining/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffTrainingAssignments/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /staffTrainingRecords/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create, update: if (isAdmin() || isActiveStaff()) && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /internalTrainingCertificates/{docId} {
+      allow read: if isAdmin() || (isActiveStaff() && resource.data.get('staffUid', '') == request.auth.uid);
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /workforceCoverageTargets/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /workforceRosters/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /workforceShifts/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /workloadFatiguePolicies/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /workflowAutomationRules/{docId} {
+      allow read: if isActiveStaff();
+      allow create, update: if isAdmin() && isValidId(docId);
+      allow delete: if false;
+    }
+
+    match /workflowTasks/{docId} {
+      allow read: if isActiveStaff() && canStaffAccessBranch(resource.data.branchId);
+      allow create, update: if isActiveStaff() && isValidId(docId) && canStaffAccessBranch(incoming().branchId);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // IMMUTABLE APPEND-ONLY AUDIT LOGS
+    // =========================================================================
+    match /auditLogs/{logId} {
+      allow read: if isAdmin() || isAccountantOrAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && (isActiveStaff() || isActivePatientAccount());
+      allow update, delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && (isActiveStaff() || isActivePatientAccount());
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // STRICT DEFAULT-DENY CATCH-ALL FOR ALL UNMATCHED PATHS
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

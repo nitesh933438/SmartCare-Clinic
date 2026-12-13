@@ -75,12 +75,24 @@ export interface WaterSafetyContextType {
 const WaterSafetyContext = createContext<WaterSafetyContextType | undefined>(undefined);
 
 export const WaterSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, isPatientSession } = useAuth();
+  const {
+    currentUser,
+    firebaseUser,
+    isAuthenticated,
+    isAuthorized,
+    isPatientSession,
+    isDemoMode,
+    isAuthLoading,
+  } = useAuth();
   const { staff, activeBranchId, createNotification, logAuditEvent } = useData();
 
-  const [sources, setSources] = useState<WaterSourceRecord[]>(INITIAL_WATER_SOURCES);
-  const [tests, setTests] = useState<WaterQualityTestRecord[]>(INITIAL_WATER_TESTS);
-  const [inspections, setInspections] = useState<WaterSanitationInspectionRecord[]>(INITIAL_WATER_INSPECTIONS);
+  const [sources, setSources] = useState<WaterSourceRecord[]>([]);
+  const [tests, setTests] = useState<WaterQualityTestRecord[]>([]);
+  const [inspections, setInspections] = useState<WaterSanitationInspectionRecord[]>([]);
+
+  const canPersistToFirestore = Boolean(
+    firebaseUser && !isDemoMode && !isPatientSession && isAuthorized
+  );
 
   const activeActor: WaterSafetyActorContext | null = useMemo(() => {
     if (!currentUser || isPatientSession) return null;
@@ -99,19 +111,38 @@ export const WaterSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ c
     };
   }, [currentUser, isPatientSession, staff, activeBranchId]);
 
-  // Initial load from Firestore
+  // Auth-gated load from Firestore (never queries when unauthenticated, patient, or demo)
   useEffect(() => {
+    if (isAuthLoading) return;
+    if (!isAuthenticated || isPatientSession || !isAuthorized) {
+      setSources([]);
+      setTests([]);
+      setInspections([]);
+      return;
+    }
+    if (isDemoMode || !firebaseUser) {
+      setSources(INITIAL_WATER_SOURCES);
+      setTests(INITIAL_WATER_TESTS);
+      setInspections(INITIAL_WATER_INSPECTIONS);
+      return;
+    }
+
     let mounted = true;
+    const branchQueryArg =
+      activeActor && activeActor.role !== 'Admin' && activeActor.branchId
+        ? { branchId: activeActor.branchId }
+        : undefined;
+
     Promise.all([
-      fetchWaterSourcesFromFirestore(),
-      fetchWaterQualityTestsFromFirestore(),
-      fetchWaterSanitationInspectionsFromFirestore(),
+      fetchWaterSourcesFromFirestore(branchQueryArg).catch(() => []),
+      fetchWaterQualityTestsFromFirestore(branchQueryArg).catch(() => []),
+      fetchWaterSanitationInspectionsFromFirestore(branchQueryArg).catch(() => []),
     ])
       .then(([sList, tList, iList]) => {
         if (!mounted) return;
-        if (sList && sList.length > 0) setSources(sList);
-        if (tList && tList.length > 0) setTests(tList);
-        if (iList && iList.length > 0) setInspections(iList);
+        setSources(sList);
+        setTests(tList);
+        setInspections(iList);
       })
       .catch((err) => {
         console.warn('Water Safety Firestore fetch fallback:', err);
@@ -119,7 +150,16 @@ export const WaterSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [
+    isAuthLoading,
+    isAuthenticated,
+    isAuthorized,
+    isPatientSession,
+    isDemoMode,
+    firebaseUser,
+    activeActor?.role,
+    activeActor?.branchId,
+  ]);
 
   const permissions = useMemo(() => ({
     canView: canActorViewWaterSafety(activeActor),
@@ -150,10 +190,11 @@ export const WaterSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ c
       existingSources: sources,
     });
 
-    const nextSources = [newSource, ...sources];
-    setSources(nextSources);
+    if (canPersistToFirestore) {
+      await saveWaterSourceToFirestore(newSource);
+    }
 
-    await saveWaterSourceToFirestore(newSource);
+    setSources((prev) => [newSource, ...prev]);
     await logAuditEvent({
       action: 'REGISTER_WATER_SOURCE',
       details: `Registered water source ${newSource.sourceCode} (${newSource.sourceName}).`,
@@ -163,7 +204,7 @@ export const WaterSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ c
     });
 
     return newSource;
-  }, [activeActor, sources, logAuditEvent]);
+  }, [activeActor, sources, logAuditEvent, canPersistToFirestore]);
 
   const createTestRecordAction = useCallback(async (params: {
     sourceId: string;
@@ -185,14 +226,16 @@ export const WaterSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ c
       existingTests: tests,
     });
 
-    const nextTests = [testRecord, ...tests];
-    setTests(nextTests);
+    if (canPersistToFirestore) {
+      await saveWaterQualityTestToFirestore(testRecord);
+      if (testRecord.status === 'Failed') {
+        await saveWaterSourceToFirestore({ ...targetSource, operationalStatus: 'Restricted / Boiling Advisory' });
+      }
+    }
 
-    await saveWaterQualityTestToFirestore(testRecord);
+    setTests((prev) => [testRecord, ...prev]);
     if (testRecord.status === 'Failed') {
-      const nextSources = sources.map((s) => (s.id === targetSource.id ? { ...s, operationalStatus: 'Restricted / Boiling Advisory' } : s));
-      setSources(nextSources);
-      await saveWaterSourceToFirestore({ ...targetSource, operationalStatus: 'Restricted / Boiling Advisory' });
+      setSources((prev) => prev.map((s) => (s.id === targetSource.id ? { ...s, operationalStatus: 'Restricted / Boiling Advisory' } : s)));
 
       await createNotification({
         title: `Water Quality Failure: ${targetSource.sourceCode}`,
@@ -204,7 +247,7 @@ export const WaterSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
 
     return testRecord;
-  }, [activeActor, sources, tests, createNotification]);
+  }, [activeActor, sources, tests, createNotification, canPersistToFirestore]);
 
   const verifyTestRecordAction = useCallback(async (params: {
     testId: string;
@@ -225,17 +268,16 @@ export const WaterSafetyProvider: React.FC<{ children: React.ReactNode }> = ({ c
       verificationNotes: params.verificationNotes,
     });
 
-    const nextTests = tests.map((t) => (t.id === targetTest.id ? updatedTest : t));
-    setTests(nextTests);
+    if (canPersistToFirestore) {
+      await saveWaterQualityTestToFirestore(updatedTest);
+      await saveWaterSourceToFirestore(updatedSource);
+    }
 
-    const nextSources = sources.map((s) => (s.id === targetSource.id ? updatedSource : s));
-    setSources(nextSources);
-
-    await saveWaterQualityTestToFirestore(updatedTest);
-    await saveWaterSourceToFirestore(updatedSource);
+    setTests((prev) => prev.map((t) => (t.id === targetTest.id ? updatedTest : t)));
+    setSources((prev) => prev.map((s) => (s.id === targetSource.id ? updatedSource : s)));
 
     return updatedTest;
-  }, [activeActor, tests, sources]);
+  }, [activeActor, tests, sources, canPersistToFirestore]);
 
   const exportZeroPiiCsvAction = useCallback(async (branchFilter?: string) => {
     if (!activeActor || !canActorExportWaterSafety(activeActor)) {

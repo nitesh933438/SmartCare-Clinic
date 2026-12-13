@@ -12,6 +12,7 @@ export const en = {
     appointments: 'Appointments',
     consultations: 'Consultations',
     prescriptions: 'Prescriptions',
+    patientPortal: 'Patient Portal',
     laboratory: 'Laboratory & Diagnostics',
     radiology: 'Radiology & Imaging',
     telemedicine: 'Telemedicine & Virtual Care',
@@ -71,6 +72,7 @@ export const en = {
     medicalElectricalSafety: 'Medical Electrical Safety & Testing',
     waterSafety: 'Water Quality & Sanitation Safety',
     auditLogs: 'Audit Logs',
+    pilotApproval: 'Pilot Approval & Sign-Off',
     settings: 'Settings',
   },
 

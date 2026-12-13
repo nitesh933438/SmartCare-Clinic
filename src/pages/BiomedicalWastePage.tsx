@@ -331,12 +331,13 @@ export const BiomedicalWastePage: React.FC = () => {
     return activeBranchId || accessibleBranches[0]?.id || 'branch-main';
   }, [role, branchFilter, currentUser, activeBranchId, accessibleBranches]);
 
-  const branchScoped = <T extends { branchId: string }>(items: T[]): T[] => {
+  const branchScoped = <T extends { branchId?: string }>(items: T[]): T[] => {
     return items.filter((item) => {
-      if (role !== 'Admin' && !canStaffAccessBranch(currentUser, item.branchId)) {
+      const targetBranchId = item.branchId || 'branch-main';
+      if (role !== 'Admin' && !canStaffAccessBranch(currentUser, targetBranchId)) {
         return false;
       }
-      if (effectiveBranchFilter !== 'all' && item.branchId !== effectiveBranchFilter) {
+      if (effectiveBranchFilter !== 'all' && targetBranchId !== effectiveBranchFilter) {
         return false;
       }
       return true;

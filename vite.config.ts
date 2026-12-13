@@ -7,6 +7,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   const rootDir = import.meta.dirname;
+  const hmrEnabled = process.env.DISABLE_HMR !== 'true';
   return {
     plugins: [
       react(),
@@ -122,7 +123,8 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // vite-plugin-pwa dev registration sends over import.meta.hot, which fails when HMR is disabled
+          enabled: hmrEnabled,
           type: 'module',
         },
       }),
@@ -170,9 +172,9 @@ export default defineConfig(() => {
       allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: hmrEnabled,
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      watch: hmrEnabled ? {} : null,
     },
   };
 });

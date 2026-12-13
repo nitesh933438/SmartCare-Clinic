@@ -175,12 +175,24 @@ export interface EmergencyCoordinationContextType {
 const EmergencyCoordinationContext = createContext<EmergencyCoordinationContextType | undefined>(undefined);
 
 export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, isPatientSession } = useAuth();
+  const {
+    currentUser,
+    firebaseUser,
+    isAuthenticated,
+    isAuthorized,
+    isPatientSession,
+    isDemoMode,
+    isAuthLoading,
+  } = useAuth();
   const { staff, activeBranchId, createNotification, logAuditEvent } = useData();
 
-  const [emergencyEvents, setEmergencyEvents] = useState<EmergencyResponseEventRecord[]>(INITIAL_EMERGENCY_EVENTS);
-  const [emergencyTimelines, setEmergencyTimelines] = useState<EmergencyResponseTimelineEntry[]>(INITIAL_EMERGENCY_TIMELINES);
-  const [emergencyReviews, setEmergencyReviews] = useState<EmergencyPostIncidentReviewRecord[]>(INITIAL_EMERGENCY_REVIEWS);
+  const [emergencyEvents, setEmergencyEvents] = useState<EmergencyResponseEventRecord[]>([]);
+  const [emergencyTimelines, setEmergencyTimelines] = useState<EmergencyResponseTimelineEntry[]>([]);
+  const [emergencyReviews, setEmergencyReviews] = useState<EmergencyPostIncidentReviewRecord[]>([]);
+
+  const canPersistToFirestore = Boolean(
+    firebaseUser && !isDemoMode && !isPatientSession && isAuthorized
+  );
 
   // Build active actor
   const activeActor: EmergencyActorContext | null = useMemo(() => {
@@ -199,19 +211,38 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     };
   }, [currentUser, isPatientSession, staff, activeBranchId]);
 
-  // Initial load from Firestore
+  // Auth-gated load from Firestore (never queries when unauthenticated, patient, or demo)
   useEffect(() => {
+    if (isAuthLoading) return;
+    if (!isAuthenticated || isPatientSession || !isAuthorized) {
+      setEmergencyEvents([]);
+      setEmergencyTimelines([]);
+      setEmergencyReviews([]);
+      return;
+    }
+    if (isDemoMode || !firebaseUser) {
+      setEmergencyEvents(INITIAL_EMERGENCY_EVENTS);
+      setEmergencyTimelines(INITIAL_EMERGENCY_TIMELINES);
+      setEmergencyReviews(INITIAL_EMERGENCY_REVIEWS);
+      return;
+    }
+
     let mounted = true;
+    const branchQueryArg =
+      activeActor && activeActor.role !== 'Admin' && activeActor.branchId
+        ? { branchId: activeActor.branchId }
+        : undefined;
+
     Promise.all([
-      fetchEmergencyResponseEventsFromFirestore(),
-      fetchEmergencyTimelineEntriesFromFirestore(),
-      fetchEmergencyPostIncidentReviewsFromFirestore(),
+      fetchEmergencyResponseEventsFromFirestore(branchQueryArg).catch(() => []),
+      fetchEmergencyTimelineEntriesFromFirestore().catch(() => []),
+      fetchEmergencyPostIncidentReviewsFromFirestore().catch(() => []),
     ])
       .then(([events, timelines, reviews]) => {
         if (!mounted) return;
-        if (events && events.length > 0) setEmergencyEvents(events);
-        if (timelines && timelines.length > 0) setEmergencyTimelines(timelines);
-        if (reviews && reviews.length > 0) setEmergencyReviews(reviews);
+        setEmergencyEvents(events);
+        setEmergencyTimelines(timelines);
+        setEmergencyReviews(reviews);
       })
       .catch((err) => {
         console.warn('Initial emergency coordination Firestore fetch fallback:', err);
@@ -219,7 +250,16 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [
+    isAuthLoading,
+    isAuthenticated,
+    isAuthorized,
+    isPatientSession,
+    isDemoMode,
+    firebaseUser,
+    activeActor?.role,
+    activeActor?.branchId,
+  ]);
 
   const permissions = useMemo(() => ({
     canView: canActorViewEmergencyEvents(activeActor),
@@ -270,12 +310,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       existingEvents: emergencyEvents,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyResponseEventToFirestore(event);
+      await saveEmergencyTimelineEntryToFirestore(initialTimeline);
+    }
+
     setEmergencyEvents((prev) => [event, ...prev]);
     setEmergencyTimelines((prev) => [initialTimeline, ...prev]);
-
-    // Firestore async
-    saveEmergencyResponseEventToFirestore(event).catch(() => {});
-    saveEmergencyTimelineEntryToFirestore(initialTimeline).catch(() => {});
 
     // Notification
     if (createNotification) {
@@ -300,7 +341,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return event;
-  }, [activeActor, emergencyEvents, createNotification, logAuditEvent]);
+  }, [activeActor, emergencyEvents, createNotification, logAuditEvent, canPersistToFirestore]);
 
   const acknowledgeEmergencyEventAction = useCallback(async (params: {
     eventId: string;
@@ -316,11 +357,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       acknowledgmentNotes: params.acknowledgmentNotes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyResponseEventToFirestore(event);
+      await saveEmergencyTimelineEntryToFirestore(timelineEntry);
+    }
+
     setEmergencyEvents((prev) => prev.map((e) => (e.id === event.id ? event : e)));
     setEmergencyTimelines((prev) => [timelineEntry, ...prev]);
-
-    saveEmergencyResponseEventToFirestore(event).catch(() => {});
-    saveEmergencyTimelineEntryToFirestore(timelineEntry).catch(() => {});
 
     if (createNotification) {
       createNotification(
@@ -335,7 +378,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return event;
-  }, [activeActor, emergencyEvents, createNotification]);
+  }, [activeActor, emergencyEvents, createNotification, canPersistToFirestore]);
 
   const assignResponseTeamMemberAction = useCallback(async (params: {
     eventId: string;
@@ -359,11 +402,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       notes: params.notes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyResponseEventToFirestore(event);
+      await saveEmergencyTimelineEntryToFirestore(timelineEntry);
+    }
+
     setEmergencyEvents((prev) => prev.map((e) => (e.id === event.id ? event : e)));
     setEmergencyTimelines((prev) => [timelineEntry, ...prev]);
-
-    saveEmergencyResponseEventToFirestore(event).catch(() => {});
-    saveEmergencyTimelineEntryToFirestore(timelineEntry).catch(() => {});
 
     if (createNotification) {
       createNotification(
@@ -380,7 +425,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return event;
-  }, [activeActor, emergencyEvents, createNotification]);
+  }, [activeActor, emergencyEvents, createNotification, canPersistToFirestore]);
 
   const updateTeamMemberStatusAction = useCallback(async (params: {
     eventId: string;
@@ -400,14 +445,16 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       notes: params.notes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyResponseEventToFirestore(event);
+      await saveEmergencyTimelineEntryToFirestore(timelineEntry);
+    }
+
     setEmergencyEvents((prev) => prev.map((e) => (e.id === event.id ? event : e)));
     setEmergencyTimelines((prev) => [timelineEntry, ...prev]);
 
-    saveEmergencyResponseEventToFirestore(event).catch(() => {});
-    saveEmergencyTimelineEntryToFirestore(timelineEntry).catch(() => {});
-
     return event;
-  }, [activeActor, emergencyEvents]);
+  }, [activeActor, emergencyEvents, canPersistToFirestore]);
 
   const appendEmergencyTimelineEntryAction = useCallback(async (params: {
     eventId: string;
@@ -431,11 +478,14 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       refEntryId: params.refEntryId,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyTimelineEntryToFirestore(timelineEntry);
+    }
+
     setEmergencyTimelines((prev) => [timelineEntry, ...prev]);
-    saveEmergencyTimelineEntryToFirestore(timelineEntry).catch(() => {});
 
     return timelineEntry;
-  }, [activeActor, emergencyEvents]);
+  }, [activeActor, emergencyEvents, canPersistToFirestore]);
 
   const escalateEmergencyEventAction = useCallback(async (params: {
     eventId: string;
@@ -453,11 +503,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       reason: params.reason,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyResponseEventToFirestore(event);
+      await saveEmergencyTimelineEntryToFirestore(timelineEntry);
+    }
+
     setEmergencyEvents((prev) => prev.map((e) => (e.id === event.id ? event : e)));
     setEmergencyTimelines((prev) => [timelineEntry, ...prev]);
-
-    saveEmergencyResponseEventToFirestore(event).catch(() => {});
-    saveEmergencyTimelineEntryToFirestore(timelineEntry).catch(() => {});
 
     if (createNotification) {
       createNotification(
@@ -472,7 +524,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return event;
-  }, [activeActor, emergencyEvents, createNotification]);
+  }, [activeActor, emergencyEvents, createNotification, canPersistToFirestore]);
 
   const stabilizeEmergencyEventAction = useCallback(async (params: {
     eventId: string;
@@ -488,11 +540,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       notes: params.notes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyResponseEventToFirestore(event);
+      await saveEmergencyTimelineEntryToFirestore(timelineEntry);
+    }
+
     setEmergencyEvents((prev) => prev.map((e) => (e.id === event.id ? event : e)));
     setEmergencyTimelines((prev) => [timelineEntry, ...prev]);
-
-    saveEmergencyResponseEventToFirestore(event).catch(() => {});
-    saveEmergencyTimelineEntryToFirestore(timelineEntry).catch(() => {});
 
     if (createNotification) {
       createNotification(
@@ -507,7 +561,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return event;
-  }, [activeActor, emergencyEvents, createNotification]);
+  }, [activeActor, emergencyEvents, createNotification, canPersistToFirestore]);
 
   const transferEmergencyEventAction = useCallback(async (params: {
     eventId: string;
@@ -527,11 +581,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       transferNotes: params.transferNotes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyResponseEventToFirestore(event);
+      await saveEmergencyTimelineEntryToFirestore(timelineEntry);
+    }
+
     setEmergencyEvents((prev) => prev.map((e) => (e.id === event.id ? event : e)));
     setEmergencyTimelines((prev) => [timelineEntry, ...prev]);
-
-    saveEmergencyResponseEventToFirestore(event).catch(() => {});
-    saveEmergencyTimelineEntryToFirestore(timelineEntry).catch(() => {});
 
     if (createNotification) {
       createNotification(
@@ -546,7 +602,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return event;
-  }, [activeActor, emergencyEvents, createNotification]);
+  }, [activeActor, emergencyEvents, createNotification, canPersistToFirestore]);
 
   const closeEmergencyEventAction = useCallback(async (params: {
     eventId: string;
@@ -562,11 +618,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       closureNotes: params.closureNotes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyResponseEventToFirestore(event);
+      await saveEmergencyTimelineEntryToFirestore(timelineEntry);
+    }
+
     setEmergencyEvents((prev) => prev.map((e) => (e.id === event.id ? event : e)));
     setEmergencyTimelines((prev) => [timelineEntry, ...prev]);
-
-    saveEmergencyResponseEventToFirestore(event).catch(() => {});
-    saveEmergencyTimelineEntryToFirestore(timelineEntry).catch(() => {});
 
     if (createNotification) {
       createNotification(
@@ -581,7 +639,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return event;
-  }, [activeActor, emergencyEvents, createNotification]);
+  }, [activeActor, emergencyEvents, createNotification, canPersistToFirestore]);
 
   const createPostIncidentReviewAction = useCallback(async (params: {
     eventId: string;
@@ -613,14 +671,16 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       contributingOperationalFactors: params.contributingOperationalFactors,
       lessonsLearned: params.lessonsLearned,
       recommendations: params.recommendations,
-      existingReviews,
+      existingReviews: emergencyReviews,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyPostIncidentReviewToFirestore(review);
+    }
     setEmergencyReviews((prev) => [review, ...prev]);
-    saveEmergencyPostIncidentReviewToFirestore(review).catch(() => {});
 
     return review;
-  }, [activeActor, emergencyEvents, emergencyReviews]);
+  }, [activeActor, emergencyEvents, emergencyReviews, canPersistToFirestore]);
 
   const submitPostIncidentReviewAction = useCallback(async (params: { reviewId: string }) => {
     if (!activeActor) throw new Error('Authentication Required.');
@@ -632,8 +692,10 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       review: existing,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyPostIncidentReviewToFirestore(updated);
+    }
     setEmergencyReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    saveEmergencyPostIncidentReviewToFirestore(updated).catch(() => {});
 
     if (createNotification) {
       createNotification(
@@ -647,7 +709,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return updated;
-  }, [activeActor, emergencyReviews, createNotification]);
+  }, [activeActor, emergencyReviews, createNotification, canPersistToFirestore]);
 
   const approvePostIncidentReviewAction = useCallback(async (params: {
     reviewId: string;
@@ -663,8 +725,10 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       approvalNotes: params.approvalNotes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyPostIncidentReviewToFirestore(updated);
+    }
     setEmergencyReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    saveEmergencyPostIncidentReviewToFirestore(updated).catch(() => {});
 
     if (createNotification) {
       createNotification(
@@ -679,7 +743,7 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
     }
 
     return updated;
-  }, [activeActor, emergencyReviews, createNotification]);
+  }, [activeActor, emergencyReviews, createNotification, canPersistToFirestore]);
 
   const verifyAndClosePostIncidentReviewAction = useCallback(async (params: {
     reviewId: string;
@@ -695,11 +759,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       closureNotes: params.closureNotes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyPostIncidentReviewToFirestore(updated);
+    }
     setEmergencyReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    saveEmergencyPostIncidentReviewToFirestore(updated).catch(() => {});
 
     return updated;
-  }, [activeActor, emergencyReviews]);
+  }, [activeActor, emergencyReviews, canPersistToFirestore]);
 
   const updateReviewRecommendationStatusAction = useCallback(async (params: {
     reviewId: string;
@@ -719,11 +785,13 @@ export const EmergencyCoordinationProvider: React.FC<{ children: React.ReactNode
       notes: params.notes,
     });
 
+    if (canPersistToFirestore) {
+      await saveEmergencyPostIncidentReviewToFirestore(updated);
+    }
     setEmergencyReviews((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    saveEmergencyPostIncidentReviewToFirestore(updated).catch(() => {});
 
     return updated;
-  }, [activeActor, emergencyReviews]);
+  }, [activeActor, emergencyReviews, canPersistToFirestore]);
 
   const exportEmergencyCoordinationZeroPiiCsvAction = useCallback(async (branchFilter?: string) => {
     if (!activeActor) throw new Error('Authentication Required.');

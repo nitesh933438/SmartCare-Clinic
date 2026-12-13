@@ -23,7 +23,7 @@ import { OfflineScreen } from './components/pwa/OfflineScreen';
 import { ModuleLoadingSkeleton } from './components/pwa/ModuleLoadingSkeleton';
 
 import { Patient, Invoice } from './types/clinic';
-import { ShieldAlert, AlertTriangle, X, Loader2 } from 'lucide-react';
+import { ShieldAlert, AlertTriangle, X, Loader2, Home, Users, Calendar, Search, Menu } from 'lucide-react';
 
 // Lazy-loaded Route & Portal Views for Code Splitting
 const AccessPendingScreen = lazy(() =>
@@ -63,6 +63,9 @@ const RadiologyPage = lazy(() =>
 );
 const TelemedicinePage = lazy(() =>
   import('./pages/TelemedicinePage').then((m) => ({ default: m.TelemedicinePage }))
+);
+const ReferralsPage = lazy(() =>
+  import('./pages/ReferralsPage').then((m) => ({ default: m.ReferralsPage }))
 );
 const CarePlansPage = lazy(() =>
   import('./pages/CarePlansPage').then((m) => ({ default: m.CarePlansPage }))
@@ -149,6 +152,9 @@ const FinancialOperationsPage = lazy(() =>
 );
 const HrPayrollPage = lazy(() =>
   import('./pages/HrPayrollPage').then((m) => ({ default: m.HrPayrollPage }))
+);
+const ItInfrastructurePage = lazy(() =>
+  import('./pages/ItInfrastructurePage').then((m) => ({ default: m.ItInfrastructurePage }))
 );
 const StaffPage = lazy(() =>
   import('./pages/StaffPage').then((m) => ({ default: m.StaffPage }))
@@ -261,6 +267,9 @@ const ElectricalSafetyPage = lazy(() =>
 );
 const WaterSafetyPage = lazy(() =>
   import('./pages/WaterSafetyPage').then((m) => ({ default: m.WaterSafetyPage }))
+);
+const PilotApprovalPage = lazy(() =>
+  import('./pages/PilotApprovalPage').then((m) => ({ default: m.PilotApprovalPage }))
 );
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
@@ -492,6 +501,15 @@ const ClinicPortal: React.FC = () => {
       case 'patients':
         return (
           <PatientsPage
+            initialTab="directory"
+            onBookAppointment={() => handleNavigate('appointments')}
+            onNewInvoice={(pat) => handleOpenNewBill(pat)}
+          />
+        );
+      case 'patientPortal':
+        return (
+          <PatientsPage
+            initialTab="portalLinks"
             onBookAppointment={() => handleNavigate('appointments')}
             onNewInvoice={(pat) => handleOpenNewBill(pat)}
           />
@@ -516,6 +534,8 @@ const ClinicPortal: React.FC = () => {
         return <RadiologyPage />;
       case 'telemedicine':
         return <TelemedicinePage />;
+      case 'referrals':
+        return <ReferralsPage />;
       case 'carePlans':
         return <CarePlansPage />;
       case 'procedures':
@@ -572,6 +592,8 @@ const ClinicPortal: React.FC = () => {
         return <FinancialOperationsPage />;
       case 'hrPayroll':
         return <HrPayrollPage />;
+      case 'itInfrastructure':
+        return <ItInfrastructurePage />;
       case 'staffRoles':
         return <StaffPage />;
       case 'auditLogs':
@@ -624,6 +646,8 @@ const ClinicPortal: React.FC = () => {
         return <ElectricalSafetyPage />;
       case 'waterSafety':
         return <WaterSafetyPage />;
+      case 'pilotApproval':
+        return <PilotApprovalPage />;
       case 'settings':
         return <SettingsPage onNavigate={handleNavigate} />;
       default:
@@ -654,7 +678,7 @@ const ClinicPortal: React.FC = () => {
       {/* Main Workspace Frame */}
       <div
         className={`flex-1 flex flex-col min-h-screen transition-all duration-300 ease-in-out ${
-          sidebarCollapsed ? 'lg:pl-18' : 'lg:pl-64'
+          sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-72'
         }`}
       >
         {/* Topbar */}
@@ -777,6 +801,45 @@ const ClinicPortal: React.FC = () => {
           />
         )}
       </Suspense>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900 border-t border-slate-800 px-2 py-2 flex items-center justify-around text-slate-400">
+        <button
+          onClick={() => handleNavigate('dashboard')}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium ${currentModule === 'dashboard' ? 'text-teal-400' : 'hover:text-white'}`}
+        >
+          <Home className="w-5 h-5" />
+          <span>Home</span>
+        </button>
+        <button
+          onClick={() => handleNavigate('patients')}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium ${currentModule === 'patients' ? 'text-teal-400' : 'hover:text-white'}`}
+        >
+          <Users className="w-5 h-5" />
+          <span>Patients</span>
+        </button>
+        <button
+          onClick={() => handleNavigate('appointments')}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-medium ${currentModule === 'appointments' ? 'text-teal-400' : 'hover:text-white'}`}
+        >
+          <Calendar className="w-5 h-5" />
+          <span>Appts</span>
+        </button>
+        <button
+          onClick={() => setIsSearchOpen(true)}
+          className="flex flex-col items-center gap-0.5 text-[10px] font-medium hover:text-white"
+        >
+          <Search className="w-5 h-5" />
+          <span>Search</span>
+        </button>
+        <button
+          onClick={() => setIsMobileMenuOpen(true)}
+          className="flex flex-col items-center gap-0.5 text-[10px] font-medium hover:text-white"
+        >
+          <Menu className="w-5 h-5" />
+          <span>More</span>
+        </button>
+      </div>
     </div>
   );
 };

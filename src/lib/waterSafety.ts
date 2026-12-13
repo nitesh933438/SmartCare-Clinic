@@ -45,7 +45,7 @@ export function canActorAccessWaterBranch(actor?: WaterSafetyActorContext | null
 // RBAC Permissions
 export function canActorViewWaterSafety(actor?: WaterSafetyActorContext | null): boolean {
   if (!actor || !isWaterActorActive(actor)) return false;
-  return ['Admin', 'Doctor', 'Pharmacist', 'Engineer', 'Technician', string].includes(actor.role) || Boolean(actor.isSanitationAuthorized);
+  return ['Admin', 'Doctor', 'Pharmacist', 'Engineer', 'Technician', 'Safety Officer'].includes(actor.role) || Boolean(actor.isSanitationAuthorized);
 }
 
 export function canActorManageWaterSources(actor?: WaterSafetyActorContext | null): boolean {

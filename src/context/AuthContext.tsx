@@ -37,9 +37,14 @@ import {
   sanitizePublicRequestedRole,
   appendAuditLogInFirestore,
   PRIMARY_ADMIN_EMAIL,
+  isVerifiedPrimaryAdminUser,
 } from '../lib/firestore';
 import { createAuditLogRecord } from '../lib/auditLogger';
 import { purgeNonShellCachesOnLogout } from '../lib/connectivity';
+
+export function isDemoSandboxEnabled(): boolean {
+  return import.meta.env.VITE_DISABLE_DEMO_SANDBOX !== 'true';
+}
 
 export type SessionStatus = 'active' | 'expired' | 'reauth_required' | 'signed_out';
 const PORTAL_INTENT_KEY = 'smartcare_portal_intent';
@@ -219,7 +224,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return profile;
     } catch (err) {
       console.warn('Failed to load staff profile:', err);
-      const isPrimary = fbUser.email?.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase();
+      const isPrimary = isVerifiedPrimaryAdminUser(fbUser);
       const fallback: AuthUser = {
         id: fbUser.uid,
         name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Clinic Staff',
@@ -249,7 +254,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (
           intent === 'patient' ||
-          (existingPatientAcct && !existingStaffAcct && fbUser.email?.toLowerCase() !== PRIMARY_ADMIN_EMAIL.toLowerCase())
+          (existingPatientAcct && !existingStaffAcct && !isVerifiedPrimaryAdminUser(fbUser))
         ) {
           await loadPatientPortalAccount(fbUser);
         } else {
@@ -656,6 +661,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginAsDemoPatient = async (): Promise<boolean> => {
+    if (!isDemoSandboxEnabled()) {
+      throw new Error('Local demo sandbox is disabled in this environment.');
+    }
     isDemoPatientRef.current = true;
     isDemoStaffRef.current = false;
     if (auth.currentUser) {
@@ -686,6 +694,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginAsDemo = async (email: string, role?: StaffRole): Promise<boolean> => {
+    if (!isDemoSandboxEnabled()) {
+      throw new Error('Local demo sandbox is disabled in this environment.');
+    }
     // Live Firebase users cannot bypass into demo accounts without signing out first
     isDemoStaffRef.current = true;
     isDemoPatientRef.current = false;
@@ -700,7 +711,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsDemoPatient(false);
     setPatientAccount(null);
 
-    const foundUser =
+    const foundUser: AuthUser =
       DEMO_USERS.find(
         (u) => u.email.toLowerCase() === email.toLowerCase() || (role && u.role === role)
       ) || {

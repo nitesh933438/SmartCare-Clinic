@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const capturedWhereArgs: Array<[string, string, unknown]> = [];
+const capturedLimits: number[] = [];
+
+vi.mock('firebase/firestore', () => ({
+  arrayUnion: vi.fn((...args: unknown[]) => args),
+  collection: vi.fn((_db: unknown, name: string) => ({ collectionName: name })),
+  doc: vi.fn((_db: unknown, col: string, id: string) => ({ col, id })),
+  getDoc: vi.fn(async () => ({ exists: () => false, data: () => null })),
+  getDocs: vi.fn(async () => ({ docs: [] })),
+  limit: vi.fn((n: number) => {
+    capturedLimits.push(n);
+    return { type: 'limit', n };
+  }),
+  query: vi.fn((colRef: unknown, ...constraints: unknown[]) => ({ colRef, constraints })),
+  runTransaction: vi.fn(),
+  setDoc: vi.fn(),
+  startAfter: vi.fn(),
+  updateDoc: vi.fn(),
+  where: vi.fn((field: string, op: string, value: unknown) => {
+    capturedWhereArgs.push([field, op, value]);
+    return { type: 'where', field, op, value };
+  }),
+  writeBatch: vi.fn(),
+}));
+
+vi.mock('../../src/lib/firebase', () => ({
+  db: { __mockDb: true },
+  auth: { currentUser: { uid: 'uid-staff-1' } },
+  googleProvider: null,
+  testConnection: async () => true,
+}));
+
+import {
+  fetchEmergencyResponseEventsFromFirestore,
+  fetchMedicalElectricalInspectionsFromFirestore,
+  fetchMedicalGasCylindersFromFirestore,
+  fetchWaterSourcesFromFirestore,
+} from '../../src/lib/firestore';
+
+describe('Auth & Branch Firestore Query Gates', () => {
+  it('1. Enforces auth, active staff, non-patient, and non-demo gates in all top-level Phase 96-99 providers', () => {
+    const gatedFiles = [
+      'src/context/EmergencyCoordinationContext.tsx',
+      'src/context/MedicalGasContext.tsx',
+      'src/context/MedicalElectricalSafetyContext.tsx',
+      'src/context/WaterSafetyContext.tsx',
+    ];
+
+    for (const relPath of gatedFiles) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+      expect(source).toContain('if (isAuthLoading) return;');
+      expect(source).toContain('if (!isAuthenticated || isPatientSession || !isAuthorized)');
+      expect(source).toContain('if (isDemoMode || !firebaseUser)');
+      expect(source).toContain('canPersistToFirestore');
+    }
+
+    const pilotApprovalSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/PilotApprovalPage.tsx'),
+      'utf8'
+    );
+    expect(pilotApprovalSource).toContain(
+      'if (isDemoMode || !firebaseUser || !isAuthorized || isPatientSession) return;'
+    );
+  });
+
+  it('2. Passes branchId where-clause via makeListReader for non-Admin branch-scoped queries', async () => {
+    capturedWhereArgs.length = 0;
+    capturedLimits.length = 0;
+
+    await fetchEmergencyResponseEventsFromFirestore({ branchId: 'branch-main' });
+    await fetchMedicalGasCylindersFromFirestore({ branchId: 'branch-north' });
+    await fetchMedicalElectricalInspectionsFromFirestore({ branchId: 'branch-main' });
+    await fetchWaterSourcesFromFirestore({ branchId: 'all' });
+
+    expect(capturedWhereArgs).toEqual([
+      ['branchId', '==', 'branch-main'],
+      ['branchId', '==', 'branch-north'],
+      ['branchId', '==', 'branch-main'],
+    ]);
+    expect(capturedLimits.length).toBe(4);
+  });
+});
