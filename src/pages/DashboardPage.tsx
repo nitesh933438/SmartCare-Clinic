@@ -82,6 +82,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     formatDate,
     isSyncing,
     syncBoundedAnalyticsWindow,
+    automationSettings,
   } = useData();
 
   const todayStr = getClinicToday();
@@ -274,9 +275,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     () =>
       medicines.filter((m) => {
         const d = daysBetweenIso(todayStr, m.expiryDate);
-        return d >= 0 && d <= 90;
+        return d >= 0 && d <= (automationSettings.expiryAlertLeadDays || 90);
       }),
-    [medicines, todayStr]
+    [medicines, todayStr, automationSettings.expiryAlertLeadDays]
   );
 
   const expiredMedicines = useMemo(
@@ -389,7 +390,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <span className="font-mono text-slate-900 dark:text-white">{resolvedRange.label}</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto lg:flex-wrap pb-1 lg:pb-0">
           {(
             [
               { id: 'today', label: t.bi?.presetToday || 'Today' },

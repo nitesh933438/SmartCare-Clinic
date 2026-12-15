@@ -57,6 +57,9 @@ import {
   PermissionAction,
   AuditLog,
   AuditResult,
+  ClinicAutomationControlSettings,
+  AutomationEngineRunSummary,
+  AutomationModuleRunStatus,
   ClinicSettings,
   ClinicBranch,
   BranchStockTransfer,
@@ -1129,6 +1132,7 @@ import {
   listNotificationsFromFirestore,
   listStaffInvitationsFromFirestore,
   listStaffMembersFromFirestore,
+  loadAutomationControlSettingsFromFirestore,
   loadClinicalConfigFromFirestore,
   loadClinicDefaultPreferencesFromFirestore,
   loadClinicSettingsFromFirestore,
@@ -1136,6 +1140,7 @@ import {
   loadUserPreferencesFromFirestore,
   markNotificationReadInFirestore,
   queryAnalyticsWindowFromFirestore,
+  saveAutomationControlSettingsInFirestore,
   saveClinicalConfigInFirestore,
   saveClinicDefaultPreferencesInFirestore,
   saveClinicSettingsInFirestore,
@@ -2297,6 +2302,18 @@ import {
   updateWorkflowTaskMeta as updateWorkflowTaskMetaHelper,
 } from '../lib/workflowTasks';
 import {
+  DEFAULT_CLINIC_AUTOMATION_SETTINGS,
+  canRunAutomationCooldown,
+  evaluateBackupOverdueStatus,
+  evaluateOpenComplaintsForSlaAlert,
+  evaluateOverdueFollowUpsForAlerts,
+  evaluateStockAndExpiryAlerts,
+  normalizeClinicAutomationSettings,
+  readAutomationLastRunTimestamp,
+  selectSuggestedConsultationRoom,
+  writeAutomationLastRunTimestamp,
+} from '../lib/clinicAutomation';
+import {
   assertCanTransitionFollowUpStatus,
   buildFollowUpReminderNotification,
   canRoleAccessFollowUpModule,
@@ -3200,6 +3217,9 @@ interface DataContextType {
   expiringMedicines: Medicine[];
   unreadAlertsCount: number;
   clinicSettings: ClinicSettings;
+  automationSettings: ClinicAutomationControlSettings;
+  automationLastRunSummary: AutomationEngineRunSummary | null;
+  isAutomationRunning: boolean;
   branches: ClinicBranch[];
   activeBranchId: string;
   activeBranch: ClinicBranch | undefined;
@@ -3213,6 +3233,8 @@ interface DataContextType {
   unreadNotificationsCount: number;
   backupHistory: BackupRecord[];
   updateClinicSettings: (updates: ClinicSettings) => Promise<void>;
+  updateAutomationSettings: (updates: Partial<ClinicAutomationControlSettings>) => Promise<ClinicAutomationControlSettings>;
+  runMasterAutomationCycle: (mode?: 'auto' | 'manual') => Promise<AutomationEngineRunSummary | null>;
   saveDepartmentsAndDoctors: (
     nextDepts: DepartmentSetting[],
     nextDoctors: DoctorSetting[]
@@ -8371,6 +8393,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Phase 11 & 32 States
   const [clinicSettings, setClinicSettings] = useState<ClinicSettings>(DEFAULT_CLINIC_SETTINGS);
+  const [automationSettings, setAutomationSettings] = useState<ClinicAutomationControlSettings>(
+    DEFAULT_CLINIC_AUTOMATION_SETTINGS
+  );
+  const [automationLastRunSummary, setAutomationLastRunSummary] =
+    useState<AutomationEngineRunSummary | null>(null);
+  const [isAutomationRunning, setIsAutomationRunning] = useState<boolean>(false);
+  const automationRunningRef = useRef<boolean>(false);
   const [branches, setBranches] = useState<ClinicBranch[]>(INITIAL_BRANCHES);
   const [activeBranchId, setActiveBranchIdState] = useState<string>('branch-main');
   const activeBranch = useMemo(
@@ -14193,6 +14222,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const [
           remoteClinicSettings,
+          remoteAutomationSettings,
           remoteClinicalConfig,
           remoteClinicPrefs,
           remoteExpensePolicySnap,
@@ -14201,6 +14231,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteLeaves,
         ] = await Promise.all([
           loadClinicSettingsFromFirestore(),
+          loadAutomationControlSettingsFromFirestore().catch(() => null),
           loadClinicalConfigFromFirestore(),
           loadClinicDefaultPreferencesFromFirestore(),
           getDoc(doc(db, 'clinicSettings', 'expensePolicy')).catch(() => null),
@@ -14240,6 +14271,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ...prev,
               ...(remoteExpensePolicySnap.data() as Partial<ExpenseApprovalPolicy>),
             }));
+          }
+          if (remoteAutomationSettings) {
+            setAutomationSettings(normalizeClinicAutomationSettings(remoteAutomationSettings));
           }
         }
 
@@ -15088,8 +15122,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const expiringMedicines = useMemo(() => {
     const todayStr = getTodayInTimezone(clinicSettings.timezone);
-    return medicines.filter((m) => daysBetweenIso(todayStr, m.expiryDate) <= 90);
-  }, [medicines, clinicSettings.timezone]);
+    const leadDays = automationSettings.expiryAlertLeadDays || 90;
+    return medicines.filter((m) => daysBetweenIso(todayStr, m.expiryDate) <= leadDays);
+  }, [medicines, clinicSettings.timezone, automationSettings.expiryAlertLeadDays]);
 
   const visibleNotifications = useMemo(
     () =>
@@ -17850,6 +17885,44 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
+  const updateAutomationSettings: DataContextType['updateAutomationSettings'] = async (
+    updates
+  ) => {
+    assertOnlineForLiveWrite('update clinic automation controls');
+    if (!canPerform('settings', 'edit') && currentUser?.role !== 'Admin') {
+      await logAccessDenied('settings', 'edit', 'clinicSettings/automation');
+      throw new Error('Access denied: only Clinic Admins can modify automation controls.');
+    }
+
+    const next = normalizeClinicAutomationSettings({
+      ...automationSettings,
+      ...updates,
+      updatedAt: new Date().toISOString(),
+      updatedByUid: currentUser?.uid || currentUser?.id,
+      updatedByName: currentUser?.name || 'Admin',
+    });
+
+    setAutomationSettings(next);
+
+    if (firebaseUser && !isDemoMode) {
+      const ok = await saveAutomationControlSettingsInFirestore(next);
+      if (!ok) {
+        throw new Error('Failed to persist clinic automation controls to Firestore.');
+      }
+      reportConnectivitySuccess();
+    }
+
+    await logAction(
+      'AUTOMATION_CONTROLS_UPDATED',
+      'Settings',
+      `Updated clinic automation controls (Master=${next.masterAutomationEnabled ? 'ON' : 'OFF'}, Cooldown=${next.backgroundCheckCooldownMinutes}m, ExpiryLead=${next.expiryAlertLeadDays}d, QueueAutoRoom=${next.queueAutoAssignAvailableRoom ? 'ON' : 'OFF'}).`,
+      currentUser?.name,
+      { targetId: 'clinicSettings/automation' }
+    );
+
+    return next;
+  };
+
   const saveDepartmentsAndDoctors = async (
     nextDepts: DepartmentSetting[],
     nextDoctors: DoctorSetting[]
@@ -18899,6 +18972,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else if (sRow.id === 'clinicSettings-preferences' || sRow._docId === 'preferences') {
         const { id: _i, _sourceCollection: _s, _docId: _d, ...rest } = sRow;
         setClinicDefaultPreferences((prev) => ({ ...prev, ...(rest as Partial<AppPreferences>) }));
+      } else if (sRow.id === 'clinicSettings-automation' || sRow._docId === 'automation') {
+        const { id: _i, _sourceCollection: _s, _docId: _d, ...rest } = sRow;
+        setAutomationSettings(
+          normalizeClinicAutomationSettings(rest as Partial<ClinicAutomationControlSettings>)
+        );
       }
     }
 
@@ -25230,15 +25308,47 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       skipReason,
     });
 
-    return transitionQueueEntry({
-      appointmentId: target.id,
-      nextStatus: 'Called',
-      reason: wasOutOfOrder
-        ? `${skipReason?.trim()} (Skipped waiting token(s): ${skippedTokens.map((t) => `#${t}`).join(', ')})`
-        : skipReason,
-      isManualAdjustment: wasOutOfOrder,
-      roomId,
-    });
+    let effectiveRoomId = roomId;
+    if (
+      !effectiveRoomId &&
+      !target.assignedRoomId &&
+      automationSettings.masterAutomationEnabled &&
+      automationSettings.queueAutoAssignAvailableRoom
+    ) {
+      const suggested = selectSuggestedConsultationRoom({
+        rooms: consultationRooms,
+        branchId: resolveRecordBranchId(target.branchId || branchId),
+        department: target.department,
+      });
+      if (suggested) {
+        effectiveRoomId = suggested.id;
+      }
+    }
+
+    const callReason = wasOutOfOrder
+      ? `${skipReason?.trim()} (Skipped waiting token(s): ${skippedTokens.map((t) => `#${t}`).join(', ')})`
+      : skipReason;
+
+    try {
+      return await transitionQueueEntry({
+        appointmentId: target.id,
+        nextStatus: 'Called',
+        reason: callReason,
+        isManualAdjustment: wasOutOfOrder,
+        roomId: effectiveRoomId,
+      });
+    } catch (err) {
+      // If auto-suggested room had a schedule conflict, still call patient cleanly without blocking queue
+      if (!roomId && effectiveRoomId) {
+        return transitionQueueEntry({
+          appointmentId: target.id,
+          nextStatus: 'Called',
+          reason: callReason,
+          isManualAdjustment: wasOutOfOrder,
+        });
+      }
+      throw err;
+    }
   };
 
   const getWaitingRoomDisplay: DataContextType['getWaitingRoomDisplay'] = (params) => {
@@ -63267,6 +63377,375 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return brokenCart;
   };
 
+  const runMasterAutomationCycle: DataContextType['runMasterAutomationCycle'] = useCallback(
+    async (mode: 'auto' | 'manual' = 'manual') => {
+      if (!currentUser || isPatientSession) return null;
+      if (isOffline && !isDemoMode) return null;
+      if (mode === 'auto' && !automationSettings.masterAutomationEnabled) return null;
+      if (automationRunningRef.current) return null;
+
+      automationRunningRef.current = true;
+      setIsAutomationRunning(true);
+      const actorUid = currentUser.uid || currentUser.id;
+      const actorName = currentUser.name || 'Clinic Staff';
+      const todayStr = getTodayInTimezone(clinicSettings.timezone);
+      const effectiveBranch = activeBranchId && activeBranchId !== 'all' ? activeBranchId : (branches[0]?.id || DEFAULT_BRANCH_ID);
+      const modules: AutomationModuleRunStatus[] = [];
+
+      try {
+        // 1. Workflow Automation Trigger Sweep
+        if (!automationSettings.workflowAutoSweepEnabled) {
+          modules.push({ moduleId: 'workflowSweep', label: 'Workflow Task Triggers', status: 'disabled', triggeredCount: 0, detail: 'Paused by admin automation setting.' });
+        } else if (currentUser.role === 'Accountant' || !canPerform('tasks', 'view')) {
+          modules.push({ moduleId: 'workflowSweep', label: 'Workflow Task Triggers', status: 'skipped', triggeredCount: 0, detail: 'Role does not operate clinical/ops tasks.' });
+        } else {
+          try {
+            const sweepRes = await runWorkflowAutomationSweep({
+              targetBranchId: activeBranchId && activeBranchId !== 'all' ? activeBranchId : undefined,
+            });
+            modules.push({
+              moduleId: 'workflowSweep',
+              label: 'Workflow Task Triggers',
+              status: 'executed',
+              triggeredCount: sweepRes.createdTasks.length,
+              detail: `Created ${sweepRes.createdTasks.length} new task(s), skipped ${sweepRes.skippedDuplicates} already-tracked.`,
+            });
+          } catch (err: any) {
+            modules.push({ moduleId: 'workflowSweep', label: 'Workflow Task Triggers', status: 'error', triggeredCount: 0, detail: err?.message || 'Sweep failed.' });
+          }
+        }
+
+        // 2. Workflow Due & Escalation Notifications
+        if (!automationSettings.workflowDueAlertsEnabled) {
+          modules.push({ moduleId: 'workflowDueAlerts', label: 'Task Due & Escalation Alerts', status: 'disabled', triggeredCount: 0, detail: 'Disabled in automation controls.' });
+        } else if (!canPerform('tasks', 'view')) {
+          modules.push({ moduleId: 'workflowDueAlerts', label: 'Task Due & Escalation Alerts', status: 'skipped', triggeredCount: 0, detail: 'No tasks module access.' });
+        } else {
+          try {
+            checkWorkflowTaskDueAndEscalationNotifications();
+            modules.push({ moduleId: 'workflowDueAlerts', label: 'Task Due & Escalation Alerts', status: 'executed', triggeredCount: 0, detail: 'Checked due and overdue tasks (deduped).' });
+          } catch (err: any) {
+            modules.push({ moduleId: 'workflowDueAlerts', label: 'Task Due & Escalation Alerts', status: 'error', triggeredCount: 0, detail: err?.message || 'Alert check failed.' });
+          }
+        }
+
+        // 3. Pharmacy Low-Stock & Expiry Alerts
+        if (!automationSettings.stockAutoAlertsEnabled) {
+          modules.push({ moduleId: 'pharmacyStock', label: 'Pharmacy Stock & Expiry', status: 'disabled', triggeredCount: 0, detail: 'Disabled in automation controls.' });
+        } else if (currentUser.role !== 'Admin' && currentUser.role !== 'Pharmacist') {
+          modules.push({ moduleId: 'pharmacyStock', label: 'Pharmacy Stock & Expiry', status: 'skipped', triggeredCount: 0, detail: 'Scoped to Admin / Pharmacist roles.' });
+        } else {
+          try {
+            const stockEval = evaluateStockAndExpiryAlerts({
+              medicines,
+              todayIso: todayStr,
+              expiryAlertLeadDays: automationSettings.expiryAlertLeadDays,
+              branchId: activeBranchId,
+            });
+            let sent = 0;
+            if (stockEval.lowStockCount > 0) {
+              await createNotification({
+                type: 'low_stock',
+                category: 'inventory',
+                title: `Low-Stock Alert (${stockEval.lowStockCount} item${stockEval.lowStockCount === 1 ? '' : 's'})`,
+                message: `${stockEval.lowStockCount} medicine(s) at/below reorder point (${stockEval.sampleLowStockNames.join(', ')}).`,
+                recipientRoles: ['Admin', 'Pharmacist'],
+                actionModule: 'medicineInventory',
+                priority: 'high',
+                dedupKey: `auto-low-stock-${todayStr}-${effectiveBranch}`,
+              });
+              sent += 1;
+            }
+            if (stockEval.nearExpiryCount > 0 || stockEval.expiredCount > 0) {
+              await createNotification({
+                type: 'medicine_expiry',
+                category: 'inventory',
+                title: `Medicine Expiry Watch (${stockEval.nearExpiryCount + stockEval.expiredCount})`,
+                message: `${stockEval.expiredCount} expired (blocked from dispensing) and ${stockEval.nearExpiryCount} expiring within ${automationSettings.expiryAlertLeadDays} days.`,
+                recipientRoles: ['Admin', 'Pharmacist'],
+                actionModule: 'medicineInventory',
+                priority: stockEval.expiredCount > 0 ? 'high' : 'normal',
+                dedupKey: `auto-med-expiry-${todayStr}-${effectiveBranch}`,
+              });
+              sent += 1;
+            }
+            modules.push({
+              moduleId: 'pharmacyStock',
+              label: 'Pharmacy Stock & Expiry',
+              status: 'executed',
+              triggeredCount: sent,
+              detail: `${stockEval.lowStockCount} low-stock · ${stockEval.nearExpiryCount} expiring <= ${automationSettings.expiryAlertLeadDays}d.`,
+            });
+          } catch (err: any) {
+            modules.push({ moduleId: 'pharmacyStock', label: 'Pharmacy Stock & Expiry', status: 'error', triggeredCount: 0, detail: err?.message || 'Stock check failed.' });
+          }
+        }
+
+        // 4. Follow-Up Recall Alerts
+        if (!automationSettings.followUpAutoAlertsEnabled) {
+          modules.push({ moduleId: 'followUps', label: 'Follow-Up & Recall Alerts', status: 'disabled', triggeredCount: 0, detail: 'Disabled in automation controls.' });
+        } else if (!['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)) {
+          modules.push({ moduleId: 'followUps', label: 'Follow-Up & Recall Alerts', status: 'skipped', triggeredCount: 0, detail: 'Scoped to Reception / Doctor / Admin.' });
+        } else {
+          try {
+            const fuEval = evaluateOverdueFollowUpsForAlerts({
+              followUps,
+              todayIso: todayStr,
+              graceDays: automationSettings.followUpOverdueGraceDays,
+              branchId: activeBranchId,
+            });
+            let sent = 0;
+            if (fuEval.overdueCount > 0 || fuEval.dueTodayCount > 0) {
+              await createNotification({
+                type: 'scheduled_followup_due',
+                category: 'appointments',
+                title: `Follow-Up Recall Queue (${fuEval.overdueCount} overdue · ${fuEval.dueTodayCount} due today)`,
+                message: `Pending patient follow-ups require recall confirmation at reception/OPD.`,
+                recipientRoles: ['Admin', 'Receptionist', 'Doctor'],
+                actionModule: 'appointments',
+                priority: fuEval.overdueCount > 0 ? 'high' : 'normal',
+                dedupKey: `auto-followup-${todayStr}-${effectiveBranch}`,
+              });
+              sent = 1;
+            }
+            modules.push({
+              moduleId: 'followUps',
+              label: 'Follow-Up & Recall Alerts',
+              status: 'executed',
+              triggeredCount: sent,
+              detail: `${fuEval.overdueCount} overdue (> ${automationSettings.followUpOverdueGraceDays}d grace), ${fuEval.dueTodayCount} due today.`,
+            });
+          } catch (err: any) {
+            modules.push({ moduleId: 'followUps', label: 'Follow-Up & Recall Alerts', status: 'error', triggeredCount: 0, detail: err?.message || 'Follow-up check failed.' });
+          }
+        }
+
+        // 5. IT Warranty & License Expiry Reminders
+        if (!automationSettings.itAutoExpiryRemindersEnabled) {
+          modules.push({ moduleId: 'itExpiry', label: 'IT Warranty & License Expiry', status: 'disabled', triggeredCount: 0, detail: 'Disabled in automation controls.' });
+        } else if (currentUser.role !== 'Admin' && !currentUser.itAuthorized) {
+          modules.push({ moduleId: 'itExpiry', label: 'IT Warranty & License Expiry', status: 'skipped', triggeredCount: 0, detail: 'Requires Admin or IT Authorization.' });
+        } else {
+          try {
+            const itCount = await runItExpiryReminders(effectiveBranch);
+            modules.push({
+              moduleId: 'itExpiry',
+              label: 'IT Warranty & License Expiry',
+              status: 'executed',
+              triggeredCount: itCount,
+              detail: `${itCount} new IT warranty/license dispatch(es) for ${effectiveBranch}.`,
+            });
+          } catch (err: any) {
+            modules.push({ moduleId: 'itExpiry', label: 'IT Warranty & License Expiry', status: 'error', triggeredCount: 0, detail: err?.message || 'IT check failed.' });
+          }
+        }
+
+        // 6. Service Quality / Complaint SLA Watch
+        if (!automationSettings.complaintSlaAutoAlertEnabled) {
+          modules.push({ moduleId: 'complaintsSla', label: 'Service Quality SLA Watch', status: 'disabled', triggeredCount: 0, detail: 'Disabled in automation controls.' });
+        } else if (!['Admin', 'Doctor', 'Receptionist'].includes(currentUser.role)) {
+          modules.push({ moduleId: 'complaintsSla', label: 'Service Quality SLA Watch', status: 'skipped', triggeredCount: 0, detail: 'Scoped to complaint managers.' });
+        } else {
+          try {
+            const slaEval = evaluateOpenComplaintsForSlaAlert({
+              complaints: patientComplaints,
+              todayIso: todayStr,
+              branchId: activeBranchId,
+            });
+            let sent = 0;
+            if (slaEval.overdueSlaCount > 0) {
+              await createNotification({
+                type: 'grievance_overdue_reminder',
+                category: 'admin',
+                title: `Complaint SLA Attention (${slaEval.overdueSlaCount} overdue)`,
+                message: `${slaEval.overdueSlaCount} open complaint(s) crossed SLA window (${slaEval.urgentOpenCount} High/Urgent).`,
+                recipientRoles: ['Admin', 'Receptionist', 'Doctor'],
+                actionModule: 'serviceQuality',
+                priority: 'high',
+                dedupKey: `auto-complaint-sla-${todayStr}-${effectiveBranch}`,
+              });
+              sent = 1;
+            }
+            modules.push({
+              moduleId: 'complaintsSla',
+              label: 'Service Quality SLA Watch',
+              status: 'executed',
+              triggeredCount: sent,
+              detail: `${slaEval.overdueSlaCount} SLA-overdue · ${slaEval.urgentOpenCount} high/urgent open.`,
+            });
+          } catch (err: any) {
+            modules.push({ moduleId: 'complaintsSla', label: 'Service Quality SLA Watch', status: 'error', triggeredCount: 0, detail: err?.message || 'SLA check failed.' });
+          }
+        }
+
+        // 7. Workforce Shift Coverage Alerts
+        if (!automationSettings.workforceAutoShiftAlertEnabled) {
+          modules.push({ moduleId: 'workforceShifts', label: 'Workforce Shift Alerts', status: 'disabled', triggeredCount: 0, detail: 'Disabled in automation controls.' });
+        } else if (!canPerform('staffScheduling', 'approve')) {
+          modules.push({ moduleId: 'workforceShifts', label: 'Workforce Shift Alerts', status: 'skipped', triggeredCount: 0, detail: 'Requires scheduling approval permission.' });
+        } else {
+          try {
+            const shiftCount = await dispatchWorkforceSchedulingAlerts(todayStr);
+            modules.push({
+              moduleId: 'workforceShifts',
+              label: 'Workforce Shift Alerts',
+              status: 'executed',
+              triggeredCount: shiftCount,
+              detail: `Dispatched ${shiftCount} unfilled/upcoming shift alert(s).`,
+            });
+          } catch (err: any) {
+            modules.push({ moduleId: 'workforceShifts', label: 'Workforce Shift Alerts', status: 'error', triggeredCount: 0, detail: err?.message || 'Shift alert failed.' });
+          }
+        }
+
+        // 8. Verified Backup Overdue Reminder
+        if (!automationSettings.backupReminderEnabled) {
+          modules.push({ moduleId: 'backupReminder', label: 'Backup Schedule Reminder', status: 'disabled', triggeredCount: 0, detail: 'Disabled in automation controls.' });
+        } else if (currentUser.role !== 'Admin') {
+          modules.push({ moduleId: 'backupReminder', label: 'Backup Schedule Reminder', status: 'skipped', triggeredCount: 0, detail: 'Admin-only check.' });
+        } else {
+          try {
+            const bkEval = evaluateBackupOverdueStatus({
+              backupHistory,
+              intervalDays: automationSettings.backupReminderIntervalDays,
+            });
+            let sent = 0;
+            if (bkEval.isOverdue) {
+              await createNotification({
+                type: 'backup_retention_review_due',
+                category: 'admin',
+                title: 'Clinic Backup Export Recommended',
+                message:
+                  bkEval.daysSinceLastBackup === null
+                    ? 'No verified clinic backup export found yet. Open Settings -> Backup & Recovery to export.'
+                    : `Last verified backup was ${bkEval.daysSinceLastBackup} day(s) ago (reminder set to ${automationSettings.backupReminderIntervalDays}d).`,
+                recipientRoles: ['Admin'],
+                actionModule: 'settings',
+                priority: 'normal',
+                dedupKey: `auto-backup-due-${todayStr}`,
+              });
+              sent = 1;
+            }
+            modules.push({
+              moduleId: 'backupReminder',
+              label: 'Backup Schedule Reminder',
+              status: 'executed',
+              triggeredCount: sent,
+              detail: bkEval.isOverdue
+                ? bkEval.daysSinceLastBackup === null
+                  ? 'No backup recorded yet (reminder sent).'
+                  : `${bkEval.daysSinceLastBackup}d since last backup (overdue).`
+                : `Healthy (${bkEval.daysSinceLastBackup}d old, limit ${automationSettings.backupReminderIntervalDays}d).`,
+            });
+          } catch (err: any) {
+            modules.push({ moduleId: 'backupReminder', label: 'Backup Schedule Reminder', status: 'error', triggeredCount: 0, detail: err?.message || 'Backup check failed.' });
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        writeAutomationLastRunTimestamp(actorUid, nowIso);
+        const totalTriggeredCount = modules.reduce((s, m) => s + m.triggeredCount, 0);
+        const summary: AutomationEngineRunSummary = {
+          mode,
+          executedAt: nowIso,
+          actorName,
+          totalTriggeredCount,
+          modules,
+        };
+        setAutomationLastRunSummary(summary);
+        return summary;
+      } finally {
+        automationRunningRef.current = false;
+        setIsAutomationRunning(false);
+      }
+    },
+    [
+      currentUser,
+      isPatientSession,
+      isOffline,
+      isDemoMode,
+      automationSettings,
+      clinicSettings.timezone,
+      activeBranchId,
+      branches,
+      canPerform,
+      runWorkflowAutomationSweep,
+      checkWorkflowTaskDueAndEscalationNotifications,
+      medicines,
+      createNotification,
+      followUps,
+      runItExpiryReminders,
+      patientComplaints,
+      dispatchWorkforceSchedulingAlerts,
+      backupHistory,
+    ]
+  );
+
+  const runMasterCycleRef = useRef(runMasterAutomationCycle);
+  runMasterCycleRef.current = runMasterAutomationCycle;
+
+  // Automatic session-start & cooldown-guarded background runner (quota-safe)
+  useEffect(() => {
+    if (
+      !currentUser ||
+      isPatientSession ||
+      isSyncing ||
+      (!isFirebaseLive && !isDemoMode) ||
+      !automationSettings.masterAutomationEnabled
+    ) {
+      return;
+    }
+
+    const actorUid = currentUser.uid || currentUser.id;
+    let bootTimer: ReturnType<typeof setTimeout> | null = null;
+
+    if (automationSettings.autoRunOnSessionStart) {
+      const lastIso = readAutomationLastRunTimestamp(actorUid);
+      if (
+        canRunAutomationCooldown({
+          lastRunIso: lastIso,
+          cooldownMinutes: automationSettings.backgroundCheckCooldownMinutes,
+        })
+      ) {
+        bootTimer = setTimeout(() => {
+          if (!isOffline) {
+            void runMasterCycleRef.current('auto');
+          }
+        }, 1600);
+      }
+    }
+
+    const intervalId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (isOffline) return;
+      const lastIso = readAutomationLastRunTimestamp(actorUid);
+      if (
+        canRunAutomationCooldown({
+          lastRunIso: lastIso,
+          cooldownMinutes: automationSettings.backgroundCheckCooldownMinutes,
+        })
+      ) {
+        void runMasterCycleRef.current('auto');
+      }
+    }, 60_000);
+
+    return () => {
+      if (bootTimer) clearTimeout(bootTimer);
+      clearInterval(intervalId);
+    };
+  }, [
+    currentUser?.id,
+    currentUser?.uid,
+    isPatientSession,
+    isSyncing,
+    isFirebaseLive,
+    isDemoMode,
+    isOffline,
+    automationSettings.masterAutomationEnabled,
+    automationSettings.autoRunOnSessionStart,
+    automationSettings.backgroundCheckCooldownMinutes,
+  ]);
+
   return (
     <DataContext.Provider
       value={{
@@ -63344,6 +63823,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         expiringMedicines,
         unreadAlertsCount,
         clinicSettings,
+        automationSettings,
+        automationLastRunSummary,
+        isAutomationRunning,
         branches,
         activeBranchId,
         activeBranch,
@@ -63357,6 +63839,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         unreadNotificationsCount,
         backupHistory,
         updateClinicSettings,
+        updateAutomationSettings,
+        runMasterAutomationCycle,
         saveDepartmentsAndDoctors,
         saveBranches,
         stockTransfers,

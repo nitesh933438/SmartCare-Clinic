@@ -396,6 +396,7 @@ interface WaitingRoomDisplayModalProps {
   displayConfig?: WaitingRoomDisplayConfig;
   onToggleDisplayMode?: (nextMode: WaitingRoomDisplayMode) => Promise<void>;
   onSaveAnnouncement?: (params: { title: string; message: string; active: boolean }) => Promise<void>;
+  autoRefreshSeconds?: number;
 }
 
 /**
@@ -414,6 +415,7 @@ export const WaitingRoomDisplayModal: React.FC<WaitingRoomDisplayModalProps> = (
   displayConfig,
   onToggleDisplayMode,
   onSaveAnnouncement,
+  autoRefreshSeconds = 30,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showAnnouncementForm, setShowAnnouncementForm] = useState(false);
@@ -421,6 +423,20 @@ export const WaitingRoomDisplayModal: React.FC<WaitingRoomDisplayModalProps> = (
   const [annMessage, setAnnMessage] = useState('');
   const [configError, setConfigError] = useState<string | null>(null);
   const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() =>
+    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const intervalMs = Math.max(10, Math.min(300, Number(autoRefreshSeconds) || 30)) * 1000;
+    const id = setInterval(() => {
+      setLastRefreshedAt(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      );
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [isOpen, autoRefreshSeconds]);
 
   if (!isOpen) return null;
 
@@ -476,7 +492,7 @@ export const WaitingRoomDisplayModal: React.FC<WaitingRoomDisplayModalProps> = (
               </h3>
               <p className="text-xs text-slate-300 font-mono">
                 Date: {projection.date} · Mode:{' '}
-                {activeMode === 'token_and_masked_name' ? 'Token + Masked Label' : 'Token-Only (Zero PII)'}
+                {activeMode === 'token_and_masked_name' ? 'Token + Masked Label' : 'Token-Only (Zero PII)'} · Auto {autoRefreshSeconds}s ({lastRefreshedAt})
               </p>
             </div>
           </div>

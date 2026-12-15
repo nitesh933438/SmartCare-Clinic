@@ -41,6 +41,7 @@ import type {
   AuditLog,
   BackupCategory,
   BackupRecord,
+  ClinicAutomationControlSettings,
   ClinicBranch,
   ClinicSettings,
   DepartmentSetting,
@@ -577,6 +578,22 @@ export async function saveClinicDefaultPreferencesInFirestore(
     'clinicSettings',
     'preferences',
     { ...prefs, id: 'preferences', ...(updatedBy ? { updatedBy } : {}), updatedAt: new Date().toISOString() },
+    OperationType.WRITE,
+    true
+  );
+}
+
+export async function loadAutomationControlSettingsFromFirestore(): Promise<ClinicAutomationControlSettings | null> {
+  return readSingleDoc<ClinicAutomationControlSettings>('clinicSettings', 'automation');
+}
+
+export async function saveAutomationControlSettingsInFirestore(
+  payload: ClinicAutomationControlSettings
+): Promise<boolean> {
+  return writeSingleDoc(
+    'clinicSettings',
+    'automation',
+    { ...payload, id: 'automation', updatedAt: new Date().toISOString() },
     OperationType.WRITE,
     true
   );
@@ -1541,6 +1558,8 @@ export async function exportClinicCollectionsPaginatedFromFirestore(params: {
       if (pref) settingsRows.push({ ...pref, id: 'clinicSettings-preferences' });
       const clinCfg = await readSingleDoc<any>('clinicSettings', 'clinicalConfig').catch(() => null);
       if (clinCfg) settingsRows.push({ ...clinCfg, id: 'clinicSettings-clinicalConfig' });
+      const autoCfg = await readSingleDoc<any>('clinicSettings', 'automation').catch(() => null);
+      if (autoCfg) settingsRows.push({ ...autoCfg, id: 'clinicSettings-automation' });
       const userPref = await readSingleDoc<any>('userPreferences', params.adminUid).catch(() => null);
       if (userPref) settingsRows.push({ ...userPref, id: `userPreferences-${params.adminUid}` });
       datasets.settings = settingsRows;
@@ -1625,6 +1644,8 @@ export async function executeStagedRestoreBatchesInFirestore(params: {
           ops.push({ collection: 'clinicSettings', id: 'preferences', data: { ...row, id: 'preferences' }, isUpdate: false });
         } else if (rawId === 'clinicSettings-clinicalConfig' || rawId === 'clinicalConfig') {
           ops.push({ collection: 'clinicSettings', id: 'clinicalConfig', data: { ...row, id: 'clinicalConfig' }, isUpdate: false });
+        } else if (rawId === 'clinicSettings-automation' || rawId === 'automation') {
+          ops.push({ collection: 'clinicSettings', id: 'automation', data: { ...row, id: 'automation' }, isUpdate: false });
         } else if (rawId.startsWith('userPreferences-')) {
           ops.push({ collection: 'userPreferences', id: params.adminUid, data: { ...row, uid: params.adminUid }, isUpdate: false });
         }
@@ -1654,6 +1675,13 @@ export async function executeStagedRestoreBatchesInFirestore(params: {
           collection: 'clinicSettings',
           id: 'clinicalConfig',
           data: { ...row, id: 'clinicalConfig' },
+          isUpdate: true,
+        });
+      } else if (rawId === 'clinicSettings-automation' || rawId === 'automation') {
+        ops.push({
+          collection: 'clinicSettings',
+          id: 'automation',
+          data: { ...row, id: 'automation' },
           isUpdate: true,
         });
       } else if (rawId.startsWith('userPreferences-')) {

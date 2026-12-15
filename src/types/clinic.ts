@@ -4849,3 +4849,51 @@ export interface WorkplaceExposureHistoryEntry {
   [key: string]: any;
 }
 
+export interface ClinicAutomationControlSettings {
+  id?: string;
+  masterAutomationEnabled: boolean;
+  autoRunOnSessionStart: boolean;
+  backgroundCheckCooldownMinutes: number;
+  workflowAutoSweepEnabled: boolean;
+  workflowDueAlertsEnabled: boolean;
+  stockAutoAlertsEnabled: boolean;
+  expiryAlertLeadDays: number;
+  autoBlockExpiredDispense: boolean;
+  queueAutoTokenAssign: boolean;
+  queueAutoAssignAvailableRoom: boolean;
+  waitingDisplayRefreshSeconds: number;
+  followUpAutoAlertsEnabled: boolean;
+  followUpOverdueGraceDays: number;
+  itAutoExpiryRemindersEnabled: boolean;
+  complaintSlaAutoAlertEnabled: boolean;
+  workforceAutoShiftAlertEnabled: boolean;
+  backupReminderEnabled: boolean;
+  backupReminderIntervalDays: number;
+  updatedAt?: string;
+  updatedByUid?: string;
+  updatedByName?: string;
+}
+
+export interface AutomationModuleRunStatus {
+  moduleId:
+    | 'workflowSweep'
+    | 'workflowDueAlerts'
+    | 'pharmacyStock'
+    | 'followUps'
+    | 'itExpiry'
+    | 'complaintsSla'
+    | 'workforceShifts'
+    | 'backupReminder';
+  label: string;
+  status: 'executed' | 'skipped' | 'disabled' | 'error';
+  triggeredCount: number;
+  detail: string;
+}
+
+export interface AutomationEngineRunSummary {
+  mode: 'auto' | 'manual';
+  executedAt: string;
+  actorName: string;
+  totalTriggeredCount: number;
+  modules: AutomationModuleRunStatus[];
+}

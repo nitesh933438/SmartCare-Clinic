@@ -89,6 +89,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
     branches,
     activeBranchId,
     clinicSettings,
+    automationSettings,
     departments,
     consultationRooms,
     resourceBookings,
@@ -2627,6 +2628,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         selectedBranchId={waitingDisplayBranchId}
         onBranchChange={(nextBid) => setWaitingDisplayBranchId(nextBid)}
         onClose={() => setIsWaitingDisplayOpen(false)}
+        autoRefreshSeconds={automationSettings.waitingDisplayRefreshSeconds}
         canConfigureDisplay={currentUser?.role === 'Admin'}
         displayConfig={getWaitingRoomDisplayConfigForBranch(waitingDisplayBranchId)}
         onToggleDisplayMode={async (nextMode) => {

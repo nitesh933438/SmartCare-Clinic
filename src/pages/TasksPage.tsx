@@ -101,6 +101,7 @@ export const TasksPage: React.FC = () => {
     escalateWorkflowTask,
     runWorkflowAutomationSweep,
     checkWorkflowTaskDueAndEscalationNotifications,
+    automationSettings,
   } = useData();
 
   const todayIso = getClinicToday();
@@ -1466,14 +1467,22 @@ export const TasksPage: React.FC = () => {
       {/* Automation & Triggers View */}
       {activeTab === 'automation' && (
         <div className="space-y-3">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300">
-            <Info className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-            <div>
-              <strong className="font-semibold text-slate-900 dark:text-white">
-                Explicit In-Session Automation (Zero Paid Cloud Schedulers):
-              </strong>{' '}
-              Enabled rules execute automatically when staff trigger in-session clinic actions (completing an appointment or requesting a QA correction) and on demand when running{' '}
-              <span className="font-medium">Run Automation Evaluation</span>. Every automated trigger uses deterministic idempotency keys so duplicate runs never create duplicate tasks.
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+            <div className="flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+              <div>
+                <strong className="font-semibold text-slate-900 dark:text-white">
+                  Automatic Session &amp; In-Action Triggers:
+                </strong>{' '}
+                Enabled rules run automatically on appointment/QA actions and every{' '}
+                <span className="font-mono font-semibold">{automationSettings.backgroundCheckCooldownMinutes}m</span>{' '}
+                cooldown cycle when{' '}
+                <span className="font-medium">
+                  {automationSettings.masterAutomationEnabled && automationSettings.workflowAutoSweepEnabled
+                    ? 'Active (Controlled in Settings -> Automation & Controls)'
+                    : 'Paused by Clinic Admin'}
+                </span>.
+              </div>
             </div>
           </div>
 
@@ -1484,7 +1493,7 @@ export const TasksPage: React.FC = () => {
                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-[11px] font-mono text-slate-500">
                       {rule.triggerType}
                     </div>
@@ -1492,15 +1501,49 @@ export const TasksPage: React.FC = () => {
                       {rule.name}
                     </h3>
                   </div>
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      rule.enabled
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {rule.enabled ? 'Enabled' : 'Disabled'}
-                  </span>
+                  {canConfigureAutomation ? (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={rule.enabled}
+                      aria-label={`Toggle ${rule.name}`}
+                      onClick={async () => {
+                        try {
+                          await saveWorkflowAutomationRule({ ...rule, enabled: !rule.enabled });
+                          setNotice({
+                            type: 'ok',
+                            text: `${rule.name} ${!rule.enabled ? 'enabled' : 'paused'}.`,
+                          });
+                        } catch (err: any) {
+                          setNotice({
+                            type: 'err',
+                            text: err?.message || 'Unable to toggle rule.',
+                          });
+                        }
+                      }}
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                        rule.enabled
+                          ? 'bg-teal-600 border-teal-600'
+                          : 'bg-slate-200 border-slate-300 dark:bg-slate-700 dark:border-slate-600'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                          rule.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  ) : (
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        rule.enabled
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {rule.enabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                  )}
                 </div>
 
                 <p className="text-xs text-slate-600 dark:text-slate-300">{rule.description}</p>
