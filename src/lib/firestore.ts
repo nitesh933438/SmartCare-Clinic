@@ -412,12 +412,33 @@ export async function syncPatientAccountOnLogin(
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const existing = snap.data() as PatientAccount;
+      // Suspended/rejected patient accounts are intentionally blocked from updating
+      // their own patientAccounts doc by Firestore rules; return the authoritative
+      // record without attempting a doomed lastLogin write so the gate UI renders cleanly.
+      if (existing.status === 'suspended' || existing.status === 'rejected') {
+        return existing;
+      }
       const updates: Record<string, any> = { lastLogin: nowIso };
       if (displayNameOverride && !existing.name) {
         updates.name = displayNameOverride;
       }
-      await setDoc(ref, updates, { merge: true });
-      return { ...existing, ...updates } as PatientAccount;
+      try {
+        await setDoc(ref, updates, { merge: true });
+        return { ...existing, ...updates } as PatientAccount;
+      } catch (writeErr: any) {
+        const code = String(writeErr?.code || '').toLowerCase();
+        const msg = String(writeErr?.message || '').toLowerCase();
+        if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+          const latestSnap = await getDoc(ref).catch(() => null);
+          if (latestSnap?.exists()) {
+            const latest = latestSnap.data() as PatientAccount;
+            if (latest.status === 'suspended' || latest.status === 'rejected') {
+              return latest;
+            }
+          }
+        }
+        throw writeErr;
+      }
     }
 
     const newAcct: PatientAccount = {
@@ -665,16 +686,12 @@ export async function listNotificationsFromFirestore(
   maxResults: number = 150
 ): Promise<any[]> {
   assertDbReady('notifications', OperationType.LIST);
-  try {
-    const all = await fetchBoundedCollection<any>('notifications', maxResults);
-    return all.filter((n) => {
-      if (n.recipientUid && n.recipientUid === uid) return true;
-      if (role && Array.isArray(n.recipientRoles) && n.recipientRoles.includes(role)) return true;
-      return !n.recipientUid && (!n.recipientRoles || n.recipientRoles.length === 0);
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'notifications');
-  }
+  const all = await fetchBoundedCollection<any>('notifications', maxResults);
+  return all.filter((n) => {
+    if (n.recipientUid && n.recipientUid === uid) return true;
+    if (role && Array.isArray(n.recipientRoles) && n.recipientRoles.includes(role)) return true;
+    return !n.recipientUid && (!n.recipientRoles || n.recipientRoles.length === 0);
+  });
 }
 
 export async function markNotificationReadInFirestore(

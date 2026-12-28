@@ -1,0 +1,204 @@
+name: Firestore Emulator Verification (Java 21)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'firestore.rules'
+      - 'firestore.indexes.json'
+      - 'firebase.json'
+      - 'tests/firestore/**'
+      - 'src/lib/patientPortal.ts'
+      - 'src/lib/firestore.ts'
+      - 'src/context/DataContext.tsx'
+      - 'src/context/AuthContext.tsx'
+      - 'src/types/clinic.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - 'vitest.config.ts'
+      - '.github/workflows/firestore-emulator.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'firestore.rules'
+      - 'firestore.indexes.json'
+      - 'firebase.json'
+      - 'tests/firestore/**'
+      - 'src/lib/patientPortal.ts'
+      - 'src/lib/firestore.ts'
+      - 'src/context/DataContext.tsx'
+      - 'src/context/AuthContext.tsx'
+      - 'src/types/clinic.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - 'vitest.config.ts'
+      - '.github/workflows/firestore-emulator.yml'
+
+# Strict least privilege: read-only repository access; no deploy or token-minting rights.
+permissions:
+  contents: read
+
+concurrency:
+  group: firestore-emulator-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  firestore-emulator:
+    name: Firestore Rules & Emulator Suites (Java 21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Local demo-* project only: zero secrets, zero production Firebase access.
+    env:
+      CI: 'true'
+      FIREBASE_PROJECT_ID: demo-smartcare-clinic
+      GCLOUD_PROJECT: demo-smartcare-clinic
+      GOOGLE_CLOUD_PROJECT: demo-smartcare-clinic
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      FIREBASE_CLI_EXPERIMENTS: ''
+      NO_UPDATE_NOTIFIER: '1'
+      DO_NOT_TRACK: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Bun 1.4.5
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Verify Java 21 and runtime toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            echo "=== Toolchain ==="
+            java -version 2>&1
+            echo "JAVA_HOME=${JAVA_HOME:-unset}"
+            echo "node=$(node -v)"
+            echo "npm=$(npm -v)"
+            echo "bun=$(bun -v)"
+          } | tee ci-logs/environment.txt
+          JAVA_MAJOR="$(java -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | head -n 1)"
+          if [[ "${JAVA_MAJOR}" != "21" ]]; then
+            echo "::error::Expected Java 21 for Firestore Emulator CI, found: ${JAVA_MAJOR:-unknown}"
+            exit 1
+          fi
+
+      - name: Install dependencies using repository lockfile (bun.lock)
+        run: bun install --frozen-lockfile
+
+      - name: Cache Firebase Emulator binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{ runner.os }}-firebase-emulators-${{ hashFiles('firebase.json') }}-v15.40.0
+
+      - name: Install pinned Firebase CLI (CI runner only, no repo dependency change)
+        run: |
+          set -euo pipefail
+          npm install --global firebase-tools@15.40.0
+          echo "firebase-tools=$(firebase --version)" | tee -a ci-logs/environment.txt
+
+      - name: Verify production-isolation safeguards
+        run: |
+          set -euo pipefail
+          for var in GOOGLE_APPLICATION_CREDENTIALS FIREBASE_TOKEN VITE_FIREBASE_API_KEY VITE_FIREBASE_PROJECT_ID; do
+            if [[ -n "${!var:-}" ]]; then
+              echo "::error::Refusing to run emulator CI with credential/config variable set: ${var}"
+              exit 1
+            fi
+          done
+          node -e "
+            const fs = require('node:fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const fb = JSON.parse(fs.readFileSync('firebase.json', 'utf8'));
+            const script = pkg.scripts && pkg.scripts['test:emulator'] || '';
+            if (!script.includes('--only firestore') || !script.includes('--project demo-smartcare-clinic')) {
+              console.error('Expected test:emulator script to target --only firestore and --project demo-smartcare-clinic');
+              process.exit(1);
+            }
+            if (!fb.emulators || !fb.emulators.firestore) {
+              console.error('Missing emulators.firestore configuration in firebase.json');
+              process.exit(1);
+            }
+          "
+
+      - name: Verify all 4 Firestore test suites and legacy Cancelled regression test exist
+        run: |
+          set -euo pipefail
+          REQUIRED_SUITES=(
+            "tests/firestore/securityRules.test.ts"
+            "tests/firestore/concurrency.test.ts"
+            "tests/firestore/medicalRecordsSecurity.test.ts"
+            "tests/firestore/persistenceIntegration.test.ts"
+          )
+          for suite in "${REQUIRED_SUITES[@]}"; do
+            if [[ ! -f "${suite}" ]]; then
+              echo "::error::Missing required Firestore emulator test suite: ${suite}"
+              exit 1
+            fi
+          done
+          grep -Fq "handles legacy doctorDaySchedules containing Cancelled intervals without weakening non-shrinking protection" tests/firestore/securityRules.test.ts || {
+            echo "::error::Missing legacy Cancelled bookedIntervals regression test in tests/firestore/securityRules.test.ts"
+            exit 1
+          }
+
+      - name: Typecheck Firestore emulator test suites
+        run: |
+          set -euo pipefail
+          npm run typecheck:firestore 2>&1 | tee ci-logs/typecheck-firestore.log
+
+      - name: Run Firestore Emulator and all 4 test suites
+        run: |
+          set -euo pipefail
+          env \
+            -u GOOGLE_APPLICATION_CREDENTIALS \
+            -u FIREBASE_TOKEN \
+            -u VITE_FIREBASE_API_KEY \
+            -u VITE_FIREBASE_PROJECT_ID \
+            npm run test:emulator 2>&1 | tee ci-logs/firestore-emulator.log
+
+      - name: Verify all 4 suites executed in emulator output
+        run: |
+          set -euo pipefail
+          for name in \
+            "securityRules.test.ts" \
+            "concurrency.test.ts" \
+            "medicalRecordsSecurity.test.ts" \
+            "persistenceIntegration.test.ts"; do
+            if ! grep -Fq "${name}" ci-logs/firestore-emulator.log; then
+              echo "::error::Expected suite not observed in emulator log: ${name}"
+              exit 1
+            fi
+          done
+
+      - name: Upload test logs and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firestore-emulator-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            ci-logs/
+            firestore-debug.log
+            firebase-debug.log
+            ui-debug.log

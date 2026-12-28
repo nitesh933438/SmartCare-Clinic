@@ -2041,7 +2041,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 <span className="font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider text-[10px] block">
                   Latest Vitals Measurement
                 </span>
-                <div className="grid grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                   <div>
                     <label className="block text-[10px] text-slate-500 mb-0.5">BP</label>
                     <input
@@ -2483,7 +2483,7 @@ export const ConsultationsPage: React.FC<ConsultationsPageProps> = ({ onPrescrib
                 />
               </div>
 
-              <div className="grid grid-cols-5 gap-2 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-700">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-700">
                 <div>
                   <label className="block text-[10px] text-slate-500 mb-0.5">BP</label>
                   <input

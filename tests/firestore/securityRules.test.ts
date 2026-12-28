@@ -2498,12 +2498,42 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
     });
 
     it('SECTION L: Clinical Referral & Specialist Coordination Security Rules', async () => {
-      const admin = testEnv.authenticatedContext(TEST_USERS.admin.uid).firestore();
-      const doctor = testEnv.authenticatedContext(TEST_USERS.doctor.uid).firestore();
-      const recep = testEnv.authenticatedContext(TEST_USERS.receptionist.uid).firestore();
-      const acct = testEnv.authenticatedContext(TEST_USERS.accountant.uid).firestore();
-      const pat1 = testEnv.authenticatedContext(TEST_USERS.patient1.uid).firestore();
-      const pat2 = testEnv.authenticatedContext(TEST_USERS.patient2.uid).firestore();
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const recep = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.receptionist.uid, {
+          email: TEST_USERS.receptionist.email,
+          email_verified: true,
+        })
+      );
+      const acct = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient1.uid, {
+          email: TEST_USERS.patient1.email,
+          email_verified: true,
+        })
+      );
+      const pat2 = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.patient2.uid, {
+          email: TEST_USERS.patient2.email,
+          email_verified: true,
+        })
+      );
 
       const specialistDoc = {
         id: 'spec-cardio-1',
@@ -4172,6 +4202,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
 
       const validCorrection = {
         id: 'corr_pat-1_1',
+        uid: TEST_USERS.patient1.uid,
         patientId: TEST_USERS.patient1.patientDocId,
         fieldName: 'address',
         previousValueSummary: '12 MG Road',
@@ -5568,6 +5599,474 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
           status: 'Active',
         })
       );
+    });
+  });
+
+  describe('Batch 1 Regression Tests: patientAccounts, Financial Approvals, Insurance Verification & Booking Integrity', () => {
+    const newPatientUid = 'patient-uid-new-b1';
+    const suspendedPatientUid = 'patient-uid-susp-b1';
+    const rejectedPatientUid = 'patient-uid-rej-b1';
+
+    it('locks patientAccounts status/email/createdAt/link fields and blocks suspended or rejected self-reactivation', async () => {
+      const newPat = asModularFirestore(
+        testEnv.authenticatedContext(newPatientUid, {
+          email: 'newpat@smartcare.test',
+          email_verified: true,
+        })
+      );
+      const suspendedPat = asModularFirestore(
+        testEnv.authenticatedContext(suspendedPatientUid, {
+          email: 'suspended@smartcare.test',
+          email_verified: true,
+        })
+      );
+      const rejectedPat = asModularFirestore(
+        testEnv.authenticatedContext(rejectedPatientUid, {
+          email: 'rejected@smartcare.test',
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+      const recep = staffCtx();
+
+      // Cannot self-create as active or pre-linked
+      await assertFails(
+        setDoc(doc(newPat, 'patientAccounts', newPatientUid), {
+          uid: newPatientUid,
+          email: 'newpat@smartcare.test',
+          name: 'New Patient',
+          status: 'active',
+          createdAt: '2026-12-27T10:00:00Z',
+          lastLogin: '2026-12-27T10:00:00Z',
+        })
+      );
+      await assertFails(
+        setDoc(doc(newPat, 'patientAccounts', newPatientUid), {
+          uid: newPatientUid,
+          email: 'newpat@smartcare.test',
+          name: 'New Patient',
+          status: 'pending',
+          linkedPatientDocId: TEST_USERS.patient1.patientDocId,
+          createdAt: '2026-12-27T10:00:00Z',
+          lastLogin: '2026-12-27T10:00:00Z',
+        })
+      );
+
+      // Legitimate pending self-registration succeeds
+      await assertSucceeds(
+        setDoc(doc(newPat, 'patientAccounts', newPatientUid), {
+          uid: newPatientUid,
+          email: 'newpat@smartcare.test',
+          name: 'New Patient',
+          status: 'pending',
+          createdAt: '2026-12-27T10:00:00Z',
+          lastLogin: '2026-12-27T10:00:00Z',
+        })
+      );
+
+      // Safe profile fields (lastLogin, name) update succeeds; status/email/createdAt/link denied
+      await assertSucceeds(
+        updateDoc(doc(newPat, 'patientAccounts', newPatientUid), {
+          lastLogin: '2026-12-27T11:00:00Z',
+          name: 'Updated Name',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(newPat, 'patientAccounts', newPatientUid), { status: 'active' })
+      );
+      await assertFails(
+        updateDoc(doc(newPat, 'patientAccounts', newPatientUid), { email: 'spoof@smartcare.test' })
+      );
+      await assertFails(
+        updateDoc(doc(newPat, 'patientAccounts', newPatientUid), { createdAt: '2020-01-01T00:00:00Z' })
+      );
+      await assertFails(
+        updateDoc(doc(newPat, 'patientAccounts', newPatientUid), {
+          linkedPatientDocId: TEST_USERS.patient1.patientDocId,
+        })
+      );
+      // Cross-patient read/write denied
+      await assertFails(getDoc(doc(pat1, 'patientAccounts', newPatientUid)));
+      await assertFails(
+        updateDoc(doc(pat1, 'patientAccounts', newPatientUid), { name: 'Hijack' })
+      );
+
+      // Seed suspended & rejected accounts and verify self-reactivation is strictly blocked
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'patientAccounts', suspendedPatientUid), {
+          uid: suspendedPatientUid,
+          email: 'suspended@smartcare.test',
+          name: 'Suspended User',
+          status: 'suspended',
+          createdAt: '2026-01-01T00:00:00Z',
+          lastLogin: '2026-01-02T00:00:00Z',
+        });
+        await setDoc(doc(db, 'patientAccounts', rejectedPatientUid), {
+          uid: rejectedPatientUid,
+          email: 'rejected@smartcare.test',
+          name: 'Rejected User',
+          status: 'rejected',
+          createdAt: '2026-01-01T00:00:00Z',
+          lastLogin: '2026-01-02T00:00:00Z',
+        });
+      });
+
+      await assertFails(
+        updateDoc(doc(suspendedPat, 'patientAccounts', suspendedPatientUid), {
+          status: 'active',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(suspendedPat, 'patientAccounts', suspendedPatientUid), {
+          lastLogin: '2026-12-27T12:00:00Z',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(rejectedPat, 'patientAccounts', rejectedPatientUid), {
+          status: 'pending',
+        })
+      );
+
+      // Front-desk staff can still link/activate legitimate accounts
+      await assertSucceeds(
+        updateDoc(doc(recep, 'patientAccounts', newPatientUid), {
+          status: 'active',
+          linkedPatientDocId: TEST_USERS.patient1.patientDocId,
+        })
+      );
+    });
+
+    it('blocks patient self-approval, Receptionist approval, invalid transitions, and over-limit amounts on financialAssistanceApplications', async () => {
+      const admin = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+      const acct = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const recep = staffCtx();
+      const pat1 = patient1Ctx();
+
+      const baseApp = {
+        id: 'faa_b1_1',
+        applicationNumber: 'FAA-2026-B101',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        programId: 'fap_90_1',
+        branchId: 'branch-main',
+        category: 'Senior Citizen Care',
+        requestedAmountPaise: 200000,
+        status: 'Submitted',
+        submittedByUid: TEST_USERS.patient1.uid,
+        approvedAmountPaise: 0,
+        remainingApprovedAmountPaise: 0,
+        utilizedAmountPaise: 0,
+        updatedAt: '2026-12-27T10:00:00Z',
+      };
+
+      // Patient cannot create pre-approved or non-zero approvedAmountPaise
+      await assertFails(
+        setDoc(doc(pat1, 'financialAssistanceApplications', 'faa_b1_pat_bad'), {
+          ...baseApp,
+          id: 'faa_b1_pat_bad',
+          status: 'Approved',
+          approvedAmountPaise: 200000,
+        })
+      );
+      await assertSucceeds(setDoc(doc(pat1, 'financialAssistanceApplications', 'faa_b1_1'), baseApp));
+
+      // Patient cannot self-approve or edit amounts; can withdraw own unfinalized request
+      await assertFails(
+        updateDoc(doc(pat1, 'financialAssistanceApplications', 'faa_b1_1'), {
+          status: 'Approved',
+          approvedAmountPaise: 200000,
+        })
+      );
+      // Receptionist cannot approve or alter approved amounts
+      await assertFails(
+        updateDoc(doc(recep, 'financialAssistanceApplications', 'faa_b1_1'), {
+          status: 'Approved',
+          approvedAmountPaise: 200000,
+        })
+      );
+      // Accountant cannot approve above requestedAmountPaise or set amount on Rejected
+      await assertFails(
+        updateDoc(doc(acct, 'financialAssistanceApplications', 'faa_b1_1'), {
+          status: 'Approved',
+          approvedAmountPaise: 300000,
+          remainingApprovedAmountPaise: 300000,
+        })
+      );
+      await assertFails(
+        updateDoc(doc(acct, 'financialAssistanceApplications', 'faa_b1_1'), {
+          status: 'Rejected',
+          approvedAmountPaise: 50000,
+        })
+      );
+      // Admin cannot approve own submitted Draft
+      await assertSucceeds(
+        setDoc(doc(admin, 'financialAssistanceApplications', 'faa_b1_admin_self'), {
+          ...baseApp,
+          id: 'faa_b1_admin_self',
+          status: 'Draft',
+          submittedByUid: TEST_USERS.admin.uid,
+        })
+      );
+      await assertFails(
+        updateDoc(doc(admin, 'financialAssistanceApplications', 'faa_b1_admin_self'), {
+          status: 'Approved',
+          approvedAmountPaise: 100000,
+        })
+      );
+      // Patient can withdraw own application
+      await assertSucceeds(
+        updateDoc(doc(pat1, 'financialAssistanceApplications', 'faa_b1_1'), {
+          status: 'Withdrawn',
+        })
+      );
+    });
+
+    it('blocks patients and unauthorized staff from verifying patientInsuranceProfiles while preserving Doctor/submission flows', async () => {
+      const doctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+      const acct = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.accountant.uid, {
+          email: TEST_USERS.accountant.email,
+          email_verified: true,
+        })
+      );
+      const pat1 = patient1Ctx();
+
+      const profile = {
+        id: 'pip_b1_1',
+        profileCode: 'PIP-2026-B101',
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientUid: TEST_USERS.patient1.uid,
+        branchId: 'branch-main',
+        providerId: 'ins_prov_91',
+        verificationStatus: 'Submitted',
+        submittedByUid: TEST_USERS.patient1.uid,
+        updatedAt: '2026-12-27T10:00:00Z',
+      };
+
+      // Patient cannot create pre-Verified profile
+      await assertFails(
+        setDoc(doc(pat1, 'patientInsuranceProfiles', 'pip_b1_bad'), {
+          ...profile,
+          id: 'pip_b1_bad',
+          verificationStatus: 'Verified',
+        })
+      );
+      await assertSucceeds(setDoc(doc(pat1, 'patientInsuranceProfiles', 'pip_b1_1'), profile));
+
+      // Patient and Doctor cannot set Verified
+      await assertFails(
+        updateDoc(doc(pat1, 'patientInsuranceProfiles', 'pip_b1_1'), {
+          verificationStatus: 'Verified',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(doctor, 'patientInsuranceProfiles', 'pip_b1_1'), {
+          verificationStatus: 'Verified',
+        })
+      );
+
+      // Doctor CAN update clinical info while keeping verificationStatus unchanged
+      await assertSucceeds(
+        updateDoc(doc(doctor, 'patientInsuranceProfiles', 'pip_b1_1'), {
+          clinicalNotes: 'Chronic cardiac coverage relevant',
+        })
+      );
+
+      // Accountant CAN verify
+      await assertSucceeds(
+        updateDoc(doc(acct, 'patientInsuranceProfiles', 'pip_b1_1'), {
+          verificationStatus: 'Verified',
+          verifiedByUid: TEST_USERS.accountant.uid,
+        })
+      );
+    });
+
+    it('blocks spoofed bookingSource, cross-branch appointment reassignment, and patient schedule shrinking', async () => {
+      await seedScheduledAppointment({
+        appointmentId: 'apt-b1-sched',
+        patientUid: TEST_USERS.patient1.uid,
+        tokenNumber: 1,
+      });
+
+      const pat1 = patient1Ctx();
+      const recep = staffCtx();
+      const scheduleId = buildDoctorDayScheduleId(TEST_DOCTORS.sharma.id, DATE_A);
+
+      // Patient cannot forge Reception bookingSource on create
+      const counterId = buildQueueCounterId(TEST_DOCTORS.sharma.id, DATE_A);
+      const spoofBatch = writeBatch(pat1);
+      spoofBatch.update(doc(pat1, 'queueCounters', counterId), {
+        nextSequence: 3,
+        lastAppointmentId: 'apt-b1-spoof',
+        updatedAt: '2026-12-27T10:05:00Z',
+      });
+      spoofBatch.set(doc(pat1, 'appointments', 'apt-b1-spoof'), {
+        id: 'apt-b1-spoof',
+        tokenNumber: 2,
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        patientUid: TEST_USERS.patient1.uid,
+        bookingSource: 'Reception',
+        doctorId: TEST_DOCTORS.sharma.id,
+        doctorName: TEST_DOCTORS.sharma.name,
+        date: DATE_A,
+        time: TIME_1100,
+        status: 'Scheduled',
+        cancellationRequested: false,
+      });
+      await assertFails(spoofBatch.commit());
+
+      // Staff cannot reassign a branch-main appointment into branch-north
+      await assertFails(
+        updateDoc(doc(recep, 'appointments', 'apt-b1-sched'), {
+          branchId: 'branch-north',
+        })
+      );
+
+      // Patient cannot shrink existing doctorDaySchedules.bookedIntervals
+      await assertFails(
+        updateDoc(doc(pat1, 'doctorDaySchedules', scheduleId), {
+          bookedIntervals: [],
+          lastAppointmentId: 'apt-b1-sched',
+          updatedAt: '2026-12-27T10:10:00Z',
+        })
+      );
+    });
+
+    it('handles legacy doctorDaySchedules containing Cancelled intervals without weakening non-shrinking protection', async () => {
+      const scheduleId = buildDoctorDayScheduleId(TEST_DOCTORS.sharma.id, DATE_A);
+      const counterId = buildQueueCounterId(TEST_DOCTORS.sharma.id, DATE_A);
+      const freedSlotId = buildAppointmentSlotId(TEST_DOCTORS.sharma.name, DATE_A, TIME_1100);
+
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'queueCounters', counterId), {
+          id: counterId,
+          doctorId: TEST_DOCTORS.sharma.id,
+          doctorName: TEST_DOCTORS.sharma.name,
+          date: DATE_A,
+          nextSequence: 2,
+          lastAppointmentId: 'apt-b1-active',
+          updatedAt: '2026-12-27T09:00:00Z',
+        });
+        await setDoc(doc(db, 'doctorDaySchedules', scheduleId), {
+          id: scheduleId,
+          doctorId: TEST_DOCTORS.sharma.id,
+          doctorName: TEST_DOCTORS.sharma.name,
+          date: DATE_A,
+          bookedIntervals: [
+            { appointmentId: 'apt-b1-active', startMinutes: 600, endMinutes: 615, time: '10:00 AM', status: 'Booked' },
+            { appointmentId: 'apt-b1-old-c1', startMinutes: 660, endMinutes: 675, time: TIME_1100, status: 'Cancelled' },
+            { appointmentId: 'apt-b1-old-c2', startMinutes: 690, endMinutes: 705, time: '11:30 AM', status: 'Cancelled' },
+          ],
+          lastAppointmentId: 'apt-b1-active',
+          updatedAt: '2026-12-27T09:00:00Z',
+        });
+      });
+
+      const pat1 = patient1Ctx();
+
+      // Stripping legacy Cancelled entries shrinks bookedIntervals (2 < 3) -> MUST FAIL
+      const shrinkBatch = writeBatch(pat1);
+      shrinkBatch.update(doc(pat1, 'queueCounters', counterId), {
+        nextSequence: 3,
+        lastAppointmentId: 'apt-b1-legacy-shrink',
+        updatedAt: '2026-12-27T10:15:00Z',
+      });
+      shrinkBatch.update(doc(pat1, 'doctorDaySchedules', scheduleId), {
+        date: DATE_A,
+        bookedIntervals: [
+          { appointmentId: 'apt-b1-active', startMinutes: 600, endMinutes: 615, time: '10:00 AM', status: 'Booked' },
+          { appointmentId: 'apt-b1-legacy-shrink', startMinutes: 660, endMinutes: 675, time: TIME_1100, status: 'Booked' },
+        ],
+        lastAppointmentId: 'apt-b1-legacy-shrink',
+        updatedAt: '2026-12-27T10:15:00Z',
+      });
+      shrinkBatch.set(doc(pat1, 'appointmentSlots', freedSlotId), {
+        id: freedSlotId,
+        doctorName: TEST_DOCTORS.sharma.name,
+        date: DATE_A,
+        time: TIME_1100,
+        status: 'Booked',
+        bookedByUid: TEST_USERS.patient1.uid,
+        appointmentId: 'apt-b1-legacy-shrink',
+        updatedAt: '2026-12-27T10:15:00Z',
+      });
+      shrinkBatch.set(doc(pat1, 'appointments', 'apt-b1-legacy-shrink'), {
+        id: 'apt-b1-legacy-shrink',
+        tokenNumber: 2,
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        patientUid: TEST_USERS.patient1.uid,
+        bookingSource: 'Patient Portal',
+        doctorId: TEST_DOCTORS.sharma.id,
+        doctorName: TEST_DOCTORS.sharma.name,
+        date: DATE_A,
+        time: TIME_1100,
+        status: 'Scheduled',
+        cancellationRequested: false,
+      });
+      await assertFails(shrinkBatch.commit());
+
+      // Preserving legacy Cancelled entries grows bookedIntervals (4 >= 3) -> SUCCEEDS
+      const preserveBatch = writeBatch(pat1);
+      preserveBatch.update(doc(pat1, 'queueCounters', counterId), {
+        nextSequence: 3,
+        lastAppointmentId: 'apt-b1-legacy-ok',
+        updatedAt: '2026-12-27T10:16:00Z',
+      });
+      preserveBatch.update(doc(pat1, 'doctorDaySchedules', scheduleId), {
+        date: DATE_A,
+        bookedIntervals: [
+          { appointmentId: 'apt-b1-active', startMinutes: 600, endMinutes: 615, time: '10:00 AM', status: 'Booked' },
+          { appointmentId: 'apt-b1-old-c1', startMinutes: 660, endMinutes: 675, time: TIME_1100, status: 'Cancelled' },
+          { appointmentId: 'apt-b1-old-c2', startMinutes: 690, endMinutes: 705, time: '11:30 AM', status: 'Cancelled' },
+          { appointmentId: 'apt-b1-legacy-ok', startMinutes: 660, endMinutes: 675, time: TIME_1100, status: 'Booked' },
+        ],
+        lastAppointmentId: 'apt-b1-legacy-ok',
+        updatedAt: '2026-12-27T10:16:00Z',
+      });
+      preserveBatch.set(doc(pat1, 'appointmentSlots', freedSlotId), {
+        id: freedSlotId,
+        doctorName: TEST_DOCTORS.sharma.name,
+        date: DATE_A,
+        time: TIME_1100,
+        status: 'Booked',
+        bookedByUid: TEST_USERS.patient1.uid,
+        appointmentId: 'apt-b1-legacy-ok',
+        updatedAt: '2026-12-27T10:16:00Z',
+      });
+      preserveBatch.set(doc(pat1, 'appointments', 'apt-b1-legacy-ok'), {
+        id: 'apt-b1-legacy-ok',
+        tokenNumber: 2,
+        patientId: TEST_USERS.patient1.patientDocId,
+        patientName: TEST_USERS.patient1.name,
+        patientUid: TEST_USERS.patient1.uid,
+        bookingSource: 'Patient Portal',
+        doctorId: TEST_DOCTORS.sharma.id,
+        doctorName: TEST_DOCTORS.sharma.name,
+        date: DATE_A,
+        time: TIME_1100,
+        status: 'Scheduled',
+        cancellationRequested: false,
+      });
+      await assertSucceeds(preserveBatch.commit());
     });
   });
 });

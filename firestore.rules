@@ -207,12 +207,24 @@ service cloud.firestore {
     match /patientAccounts/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isClinicalOrFrontDesk());
       allow list: if isClinicalOrFrontDesk();
-      allow create: if isSignedIn() && isValidId(uid) && request.auth.uid == uid &&
-        (incoming().uid == request.auth.uid || !incoming().keys().hasAny(['uid']));
+      allow create: if isSignedIn() && isValidId(uid) && (
+        isClinicalOrFrontDesk() ||
+        (request.auth.uid == uid &&
+          incoming().get('uid', request.auth.uid) == request.auth.uid &&
+          incoming().status == 'pending' &&
+          !incoming().keys().hasAny(['linkedPatientDocId', 'linkedPatientId']))
+      );
       allow update: if isSignedIn() && isValidId(uid) && (
         isClinicalOrFrontDesk() ||
         (request.auth.uid == uid &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['lastLogin', 'name', 'status', 'email', 'createdAt']))
+          !(existing().get('status', '') in ['suspended', 'rejected']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastLogin', 'name']) &&
+          incoming().status == existing().status &&
+          incoming().get('email', '') == existing().get('email', '') &&
+          incoming().get('createdAt', '') == existing().get('createdAt', '') &&
+          incoming().get('uid', uid) == existing().get('uid', uid) &&
+          incoming().get('linkedPatientDocId', '') == existing().get('linkedPatientDocId', '') &&
+          incoming().get('linkedPatientId', '') == existing().get('linkedPatientId', ''))
       );
       allow delete: if false;
     }
@@ -341,35 +353,236 @@ service cloud.firestore {
     // =========================================================================
     // APPOINTMENTS & QUEUE CONCURRENCY LOCKS
     // =========================================================================
+    function isValidAppointmentStatus(status) {
+      return status in [
+        'Scheduled', 'Confirmed', 'Checked In', 'Waiting',
+        'Paused', 'In Consultation', 'Completed', 'Cancelled',
+        'No-Show', 'No Show'
+      ];
+    }
+
+    function appointmentDoctorKey(data) {
+      return data.get('doctorId', '') is string && data.get('doctorId', '') != ''
+        ? data.doctorId
+        : (data.get('doctorName', '') is string ? data.get('doctorName', '') : '');
+    }
+
+    function truncate120(val) {
+      return val.size() > 120 ? val[0:120] : val;
+    }
+
+    // Mirrors buildQueueCounterId() in src/lib/patientPortal.ts:
+    //   cleanDoc  = doctorKey.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+    //   cleanDate = date.replace(/[^0-9-]+/g, '')
+    //   return `qcnt_${cleanDoc}_${cleanDate}`.slice(0, 120)
+    // Uses chained RE2 .replace() calls for compatibility without alternation-anchor quirks.
+    function queueCounterIdFor(doctorKey, dateStr) {
+      return truncate120(
+        'qcnt_' +
+        doctorKey.lower().replace('[^a-z0-9]+', '_').replace('^_+', '').replace('_+$', '') +
+        '_' +
+        dateStr.replace('[^0-9-]+', '')
+      );
+    }
+
+    function isValidScheduleIntervalHead(intervals) {
+      return intervals is list && (
+        intervals.size() == 0 || (
+          intervals[0].startMinutes is number &&
+          intervals[0].endMinutes is number &&
+          intervals[0].startMinutes >= 0 &&
+          intervals[0].endMinutes <= 1440 &&
+          intervals[0].endMinutes > intervals[0].startMinutes
+        )
+      );
+    }
+
     match /appointments/{appointmentId} {
       allow read: if (isClinicalOrFrontDesk() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
         isOwnLinkedPatient(resource.data.patientId);
       allow create: if isValidId(appointmentId) && (
-        (isClinicalOrFrontDesk() && canStaffAccessBranch(incoming().get('branchId', null))) ||
-        (isOwnLinkedPatient(incoming().patientId) && incoming().patientUid == request.auth.uid)
+        (isClinicalOrFrontDesk() &&
+          canStaffAccessBranch(incoming().get('branchId', null)) &&
+          isValidAppointmentStatus(incoming().status)) ||
+        (isOwnLinkedPatient(incoming().patientId) &&
+          incoming().patientUid == request.auth.uid &&
+          incoming().get('bookingSource', '') == 'Patient Portal' &&
+          incoming().status == 'Scheduled' &&
+          incoming().get('cancellationRequested', false) == false &&
+          incoming().tokenNumber is int &&
+          incoming().tokenNumber >= 1 &&
+          incoming().date is string &&
+          incoming().date.size() > 0 &&
+          appointmentDoctorKey(incoming()) != '' &&
+          existsAfter(/databases/$(database)/documents/queueCounters/$(queueCounterIdFor(appointmentDoctorKey(incoming()), incoming().date))) &&
+          getAfter(/databases/$(database)/documents/queueCounters/$(queueCounterIdFor(appointmentDoctorKey(incoming()), incoming().date))).data.lastAppointmentId == appointmentId &&
+          getAfter(/databases/$(database)/documents/queueCounters/$(queueCounterIdFor(appointmentDoctorKey(incoming()), incoming().date))).data.nextSequence == incoming().tokenNumber + 1)
       );
       allow update: if isValidId(appointmentId) && (
-        (isClinicalOrFrontDesk() && canStaffAccessBranch(existing().get('branchId', null))) ||
-        (isOwnLinkedPatient(existing().patientId) && incoming().diff(existing()).affectedKeys().hasOnly(['rescheduleRequest', 'cancellationRequest', 'status']))
+        (isClinicalOrFrontDesk() &&
+          canStaffAccessBranch(existing().get('branchId', null)) &&
+          canStaffAccessBranch(incoming().get('branchId', null)) &&
+          isValidAppointmentStatus(incoming().status) &&
+          (!(existing().status in ['Completed', 'Cancelled']) || incoming().status == existing().status) &&
+          (incoming().status == 'Cancelled' ||
+            (
+              !(incoming().get('doctorId', '') != existing().get('doctorId', '') ||
+                incoming().get('doctorName', '') != existing().get('doctorName', '') ||
+                incoming().date != existing().date) &&
+              incoming().get('tokenNumber', 0) == existing().get('tokenNumber', 0)
+            ) ||
+            (incoming().tokenNumber is int &&
+              incoming().tokenNumber >= 1 &&
+              incoming().date is string &&
+              incoming().date.size() > 0 &&
+              appointmentDoctorKey(incoming()) != '' &&
+              existsAfter(/databases/$(database)/documents/queueCounters/$(queueCounterIdFor(appointmentDoctorKey(incoming()), incoming().date))) &&
+              getAfter(/databases/$(database)/documents/queueCounters/$(queueCounterIdFor(appointmentDoctorKey(incoming()), incoming().date))).data.lastAppointmentId == appointmentId &&
+              getAfter(/databases/$(database)/documents/queueCounters/$(queueCounterIdFor(appointmentDoctorKey(incoming()), incoming().date))).data.nextSequence == incoming().tokenNumber + 1))) ||
+        (isOwnLinkedPatient(existing().patientId) &&
+          !(existing().status in ['Completed', 'Cancelled']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'rescheduleRequest', 'cancellationRequest',
+            'cancellationRequested', 'cancellationReason', 'cancellationRequestedAt',
+            'rescheduleRequested', 'rescheduleReason', 'rescheduleRequestedAt'
+          ]) &&
+          incoming().status == existing().status)
       );
       allow delete: if false;
     }
 
     match /appointmentSlots/{slotId} {
       allow read: if isActiveStaff() || isActivePatientAccount();
-      allow create, update: if isValidId(slotId) && (isClinicalOrFrontDesk() || isActivePatientAccount());
+      allow create: if isValidId(slotId) &&
+        incoming().status == 'Booked' &&
+        incoming().appointmentId is string &&
+        incoming().appointmentId.size() > 0 &&
+        existsAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)) && (
+          (isClinicalOrFrontDesk() &&
+            canStaffAccessBranch(getAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('branchId', null))) ||
+          (isActivePatientAccount() &&
+            incoming().get('bookedByUid', '') == request.auth.uid &&
+            incoming().get('date', '') == getAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('date', '') &&
+            incoming().get('doctorName', '') == getAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('doctorName', '') &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('patientUid', '') == request.auth.uid)
+        );
+      allow update: if isValidId(slotId) && (
+        // Release booked slot ONLY by staff atomically with cancelling or moving owning appointment
+        (incoming().status == 'Cancelled' &&
+          isClinicalOrFrontDesk() && (
+            existing().get('appointmentId', '') == '' ||
+            (exists(/databases/$(database)/documents/appointments/$(existing().appointmentId)) &&
+              canStaffAccessBranch(get(/databases/$(database)/documents/appointments/$(existing().appointmentId)).data.get('branchId', null)) &&
+              (getAfter(/databases/$(database)/documents/appointments/$(existing().appointmentId)).data.status == 'Cancelled' ||
+                getAfter(/databases/$(database)/documents/appointments/$(existing().appointmentId)).data.date != existing().date ||
+                getAfter(/databases/$(database)/documents/appointments/$(existing().appointmentId)).data.time != existing().time ||
+                getAfter(/databases/$(database)/documents/appointments/$(existing().appointmentId)).data.doctorName != existing().doctorName))
+          )) ||
+        // Book an available/cancelled slot OR idempotently update same appointment's slot (blocks hijacking)
+        (incoming().status == 'Booked' &&
+          incoming().appointmentId is string &&
+          incoming().appointmentId.size() > 0 &&
+          (existing().status != 'Booked' || incoming().appointmentId == existing().appointmentId) &&
+          existsAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)) && (
+            (isClinicalOrFrontDesk() &&
+              canStaffAccessBranch(getAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('branchId', null))) ||
+            (isActivePatientAccount() &&
+              incoming().get('bookedByUid', '') == request.auth.uid &&
+              incoming().get('date', '') == getAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('date', '') &&
+              incoming().get('doctorName', '') == getAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('doctorName', '') &&
+              getAfter(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('patientUid', '') == request.auth.uid)
+          ))
+      );
       allow delete: if isAdmin();
     }
 
     match /queueCounters/{counterId} {
       allow read: if isActiveStaff() || isActivePatientAccount();
-      allow create, update: if isValidId(counterId) && (isClinicalOrFrontDesk() || isActivePatientAccount());
+      allow create: if isValidId(counterId) &&
+        incoming().nextSequence is int &&
+        incoming().date is string &&
+        incoming().date.size() > 0 &&
+        incoming().lastAppointmentId is string &&
+        incoming().lastAppointmentId.size() > 0 &&
+        existsAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)) &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.tokenNumber is int &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.tokenNumber >= 1 &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.tokenNumber + 1 == incoming().nextSequence &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.date == incoming().date &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('doctorId', '') == incoming().get('doctorId', '') &&
+        appointmentDoctorKey(getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data) != '' &&
+        counterId == queueCounterIdFor(
+          appointmentDoctorKey(getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data),
+          incoming().date
+        ) && (
+          (isClinicalOrFrontDesk() &&
+            incoming().nextSequence >= 2 &&
+            canStaffAccessBranch(getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('branchId', null))) ||
+          (isActivePatientAccount() &&
+            incoming().nextSequence == 2 &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.tokenNumber == 1 &&
+            !exists(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)) &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('patientUid', '') == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('bookingSource', '') == 'Patient Portal')
+        );
+      allow update: if isValidId(counterId) &&
+        existing().nextSequence is int &&
+        incoming().nextSequence is int &&
+        incoming().nextSequence == existing().nextSequence + 1 &&
+        incoming().date is string &&
+        incoming().date == existing().date &&
+        incoming().get('doctorId', '') == existing().get('doctorId', '') &&
+        incoming().lastAppointmentId is string &&
+        incoming().lastAppointmentId.size() > 0 &&
+        existsAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)) &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.tokenNumber is int &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.tokenNumber + 1 == incoming().nextSequence &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.date == incoming().date &&
+        getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('doctorId', '') == incoming().get('doctorId', '') &&
+        appointmentDoctorKey(getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data) != '' &&
+        counterId == queueCounterIdFor(
+          appointmentDoctorKey(getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data),
+          incoming().date
+        ) && (
+          (isClinicalOrFrontDesk() &&
+            canStaffAccessBranch(getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('branchId', null))) ||
+          (isActivePatientAccount() &&
+            !exists(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)) &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('patientUid', '') == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('bookingSource', '') == 'Patient Portal')
+        );
       allow delete: if false;
     }
 
     match /doctorDaySchedules/{scheduleId} {
+      // Note: Firestore CEL cannot iterate arbitrary list elements, so full overlap detection across
+      // bookedIntervals is enforced by client transactions (not guaranteed by Spark Rules alone).
       allow read: if isActiveStaff() || isActivePatientAccount();
-      allow create, update: if isValidId(scheduleId) && (isClinicalOrFrontDesk() || isActivePatientAccount());
+      allow create: if isValidId(scheduleId) &&
+        isValidScheduleIntervalHead(incoming().bookedIntervals) &&
+        incoming().lastAppointmentId is string &&
+        incoming().lastAppointmentId.size() > 0 &&
+        existsAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)) && (
+          (isClinicalOrFrontDesk() &&
+            canStaffAccessBranch(getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('branchId', null))) ||
+          (isActivePatientAccount() &&
+            !exists(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)) &&
+            incoming().get('date', '') == getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('date', '') &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('patientUid', '') == request.auth.uid)
+        );
+      allow update: if isValidId(scheduleId) &&
+        isValidScheduleIntervalHead(incoming().bookedIntervals) &&
+        incoming().lastAppointmentId is string &&
+        incoming().lastAppointmentId.size() > 0 &&
+        existsAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)) && (
+          (isClinicalOrFrontDesk() &&
+            canStaffAccessBranch(getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('branchId', null))) ||
+          (isActivePatientAccount() &&
+            !exists(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)) &&
+            incoming().get('date', '') == getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('date', '') &&
+            incoming().bookedIntervals.size() >= existing().bookedIntervals.size() &&
+            getAfter(/databases/$(database)/documents/appointments/$(incoming().lastAppointmentId)).data.get('patientUid', '') == request.auth.uid)
+        );
       allow delete: if false;
     }
 
@@ -1323,10 +1536,62 @@ service cloud.firestore {
     }
 
     match /financialAssistanceApplications/{appId} {
-      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isOwnLinkedPatient(resource.data.patientId);
-      allow create, update: if isValidId(appId) && (
-        isReceptionistOrAdmin() || isAccountantOrAdmin() || isOwnLinkedPatient(incoming().patientId)
-      );
+      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isValidId(appId) &&
+        incoming().status in ['Draft', 'Submitted'] &&
+        incoming().get('approvedAmountPaise', 0) == 0 &&
+        incoming().get('remainingApprovedAmountPaise', 0) == 0 &&
+        incoming().get('utilizedAmountPaise', 0) == 0 &&
+        incoming().get('requestedAmountPaise', 0) >= 0 && (
+          ((isReceptionistOrAdmin() || isAccountantOrAdmin()) &&
+            canStaffAccessBranch(incoming().get('branchId', null))) ||
+          (isOwnLinkedPatient(incoming().patientId) &&
+            incoming().get('patientUid', request.auth.uid) == request.auth.uid &&
+            incoming().get('submittedByUid', request.auth.uid) == request.auth.uid)
+        );
+      allow update: if isValidId(appId) &&
+        incoming().patientId == existing().patientId &&
+        incoming().get('submittedByUid', '') == existing().get('submittedByUid', '') && (
+          // Authorized approvers: Admin/Accountant (never self-approve/reject own submission)
+          (isAccountantOrAdmin() &&
+            canStaffAccessBranch(existing().get('branchId', null)) &&
+            canStaffAccessBranch(incoming().get('branchId', null)) &&
+            incoming().status in ['Draft', 'Submitted', 'Under Review', 'Approved', 'Partially Approved', 'Rejected', 'Withdrawn', 'Closed'] &&
+            incoming().get('approvedAmountPaise', 0) >= 0 &&
+            incoming().get('remainingApprovedAmountPaise', 0) >= 0 &&
+            incoming().get('utilizedAmountPaise', 0) >= 0 &&
+            incoming().get('remainingApprovedAmountPaise', 0) <= incoming().get('approvedAmountPaise', 0) &&
+            incoming().get('utilizedAmountPaise', 0) <= incoming().get('approvedAmountPaise', 0) &&
+            (
+              !(incoming().status in ['Approved', 'Partially Approved', 'Rejected']) ||
+              incoming().status == existing().status || (
+                existing().status in ['Submitted', 'Under Review'] &&
+                existing().get('submittedByUid', '') != request.auth.uid && (
+                  (incoming().status == 'Rejected' && incoming().get('approvedAmountPaise', 0) == 0) ||
+                  (incoming().status in ['Approved', 'Partially Approved'] &&
+                    incoming().get('approvedAmountPaise', 0) > 0 &&
+                    incoming().get('approvedAmountPaise', 0) <= incoming().get('requestedAmountPaise', incoming().get('approvedAmountPaise', 0)))
+                )
+              )
+            )) ||
+          // Front desk Receptionist: intake/review prep only, no approval/rejection or amount edits
+          (isReceptionistOrAdmin() &&
+            canStaffAccessBranch(existing().get('branchId', null)) &&
+            canStaffAccessBranch(incoming().get('branchId', null)) &&
+            incoming().status in ['Draft', 'Submitted', 'Under Review', 'Withdrawn'] &&
+            !incoming().diff(existing()).affectedKeys().hasAny([
+              'approvedAmountPaise', 'remainingApprovedAmountPaise', 'utilizedAmountPaise', 'decision'
+            ])) ||
+          // Linked patient: draft/withdraw own unfinalized application only, never self-approve or edit amounts
+          (isOwnLinkedPatient(existing().patientId) &&
+            existing().status in ['Draft', 'Submitted', 'Under Review'] &&
+            incoming().status in ['Draft', 'Submitted', 'Withdrawn'] &&
+            !incoming().diff(existing()).affectedKeys().hasAny([
+              'approvedAmountPaise', 'remainingApprovedAmountPaise', 'utilizedAmountPaise',
+              'decision', 'branchId', 'requiresSecondApproval'
+            ]))
+        );
       allow delete: if false;
     }
 
@@ -1350,11 +1615,38 @@ service cloud.firestore {
     }
 
     match /patientInsuranceProfiles/{profileId} {
-      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isOwnLinkedPatient(resource.data.patientId);
-      allow create, update: if isValidId(profileId) && (
-        (isActiveStaff() && staffRole() != 'Pharmacist') ||
-        isOwnLinkedPatient(incoming().patientId)
-      );
+      allow read: if (isActiveStaff() && staffRole() != 'Pharmacist' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+        isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isValidId(profileId) &&
+        incoming().get('verificationStatus', 'Submitted') in ['Draft', 'Submitted'] && (
+          (isActiveStaff() && staffRole() != 'Pharmacist' && canStaffAccessBranch(incoming().get('branchId', null))) ||
+          (isOwnLinkedPatient(incoming().patientId) && incoming().get('patientUid', request.auth.uid) == request.auth.uid)
+        );
+      allow update: if isValidId(profileId) &&
+        incoming().patientId == existing().patientId && (
+          // Authorized verifiers: Admin/Accountant
+          (isAccountantOrAdmin() &&
+            canStaffAccessBranch(existing().get('branchId', null)) &&
+            canStaffAccessBranch(incoming().get('branchId', null)) &&
+            incoming().get('verificationStatus', 'Submitted') in ['Draft', 'Submitted', 'Under Review', 'Verified', 'Rejected', 'Expired']) ||
+          // Doctor / Receptionist: update submission/clinical info, cannot set or override Verified status
+          (isActiveStaff() &&
+            staffRole() in ['Doctor', 'Receptionist'] &&
+            canStaffAccessBranch(existing().get('branchId', null)) &&
+            canStaffAccessBranch(incoming().get('branchId', null)) && (
+              incoming().get('verificationStatus', existing().get('verificationStatus', 'Submitted')) == existing().get('verificationStatus', 'Submitted') ||
+              (existing().get('verificationStatus', 'Submitted') in ['Draft', 'Submitted', 'Under Review'] &&
+                incoming().verificationStatus in ['Draft', 'Submitted', 'Under Review'])
+            ) &&
+            !incoming().diff(existing()).affectedKeys().hasAny(['verifiedByUid', 'verifiedAt', 'verifiedByName'])) ||
+          // Linked patient: update own unverified submission details only, never set Verified/Rejected/Expired
+          (isOwnLinkedPatient(existing().patientId) &&
+            existing().get('verificationStatus', 'Submitted') in ['Draft', 'Submitted', 'Under Review'] &&
+            incoming().get('verificationStatus', existing().get('verificationStatus', 'Submitted')) in ['Draft', 'Submitted'] &&
+            !incoming().diff(existing()).affectedKeys().hasAny([
+              'patientUid', 'branchId', 'verifiedByUid', 'verifiedAt', 'verifiedByName', 'rejectionReason'
+            ]))
+        );
       allow delete: if false;
     }
 

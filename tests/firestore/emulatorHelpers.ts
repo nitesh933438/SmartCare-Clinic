@@ -132,6 +132,8 @@ export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promi
       status: 'active',
       department: 'Administration',
       clinicId: 'smartcare-main',
+      branchId: 'branch-main',
+      branchIds: ['branch-main'],
       createdAt: '2026-01-01T00:00:00Z',
     });
 
@@ -143,6 +145,8 @@ export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promi
       status: 'active',
       department: 'General Internal Medicine',
       clinicId: 'smartcare-main',
+      branchId: 'branch-main',
+      branchIds: ['branch-main'],
       createdAt: '2026-01-01T00:00:00Z',
     });
 
@@ -154,6 +158,8 @@ export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promi
       status: 'active',
       department: 'Front Desk',
       clinicId: 'smartcare-main',
+      branchId: 'branch-main',
+      branchIds: ['branch-main'],
       createdAt: '2026-01-01T00:00:00Z',
     });
 
@@ -165,6 +171,8 @@ export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promi
       status: 'active',
       department: 'Pharmacy',
       clinicId: 'smartcare-main',
+      branchId: 'branch-main',
+      branchIds: ['branch-main'],
       createdAt: '2026-01-01T00:00:00Z',
     });
 
@@ -176,6 +184,8 @@ export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promi
       status: 'active',
       department: 'Finance',
       clinicId: 'smartcare-main',
+      branchId: 'branch-main',
+      branchIds: ['branch-main'],
       createdAt: '2026-01-01T00:00:00Z',
     });
 
@@ -206,6 +216,7 @@ export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promi
       phone: TEST_USERS.patient1.phone,
       age: 34,
       gender: 'Male',
+      branchId: 'branch-main',
       portalUid: TEST_USERS.patient1.uid,
     });
 
@@ -216,6 +227,7 @@ export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promi
       phone: TEST_USERS.patient2.phone,
       age: 29,
       gender: 'Female',
+      branchId: 'branch-main',
       portalUid: TEST_USERS.patient2.uid,
     });
   });

@@ -16,10 +16,10 @@ export const NetworkStatusPill: React.FC<NetworkStatusPillProps> = ({
   if (isDemoMode) {
     return (
       <div
-        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300"
+        className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-[11px] font-medium bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 whitespace-nowrap shrink-0"
         title="Local Demo Sandbox — No access to live Firestore records"
       >
-        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block shrink-0" />
         <span>{compact ? 'Demo' : 'Demo Sandbox (Local Only)'}</span>
       </div>
     );
@@ -30,7 +30,7 @@ export const NetworkStatusPill: React.FC<NetworkStatusPillProps> = ({
       <button
         type="button"
         onClick={() => void recheckConnection()}
-        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 cursor-pointer"
+        className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-[11px] font-semibold bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0 cursor-pointer"
         title="Offline — Click to retry Firebase connection"
         role="status"
         aria-live="polite"
@@ -44,11 +44,11 @@ export const NetworkStatusPill: React.FC<NetworkStatusPillProps> = ({
   if (firebaseStatus === 'checking') {
     return (
       <div
-        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+        className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0"
         role="status"
         aria-live="polite"
       >
-        <RefreshCw className="w-3 h-3 animate-spin" />
+        <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
         <span>Checking...</span>
       </div>
     );
@@ -56,7 +56,7 @@ export const NetworkStatusPill: React.FC<NetworkStatusPillProps> = ({
 
   return (
     <div
-      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-800 dark:text-teal-300"
+      className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-[11px] font-medium bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-800 dark:text-teal-300 whitespace-nowrap shrink-0"
       title="Online — Live Firebase connection verified"
       role="status"
       aria-live="polite"
@@ -120,7 +120,7 @@ export const NetworkStatusBanner: React.FC<NetworkStatusBannerProps> = ({ isDemo
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 max-w-sm bg-slate-900 dark:bg-teal-700 text-white border border-teal-500/40 rounded-xl px-4 py-3 shadow-xl flex items-center gap-3 text-xs animate-in fade-in slide-in-from-bottom-2"
+          className="fixed bottom-20 lg:bottom-4 left-4 sm:left-auto right-4 z-50 sm:max-w-sm bg-slate-900 dark:bg-teal-700 text-white border border-teal-500/40 rounded-xl px-4 py-3 shadow-xl flex items-center gap-3 text-xs animate-in fade-in slide-in-from-bottom-2"
         >
           <CheckCircle2 className="w-4 h-4 text-teal-400 dark:text-white shrink-0" />
           <div className="flex-1">

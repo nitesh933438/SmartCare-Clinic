@@ -442,7 +442,7 @@ export const SecurityOperationsPage: React.FC = () => {
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Activity className="w-5 h-5 text-rose-600" /> Events by Severity & Recent Denials
               </h2>
-              <div className="grid grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl text-center">
                   <div className="text-xs text-slate-500 uppercase">Info</div>
                   <div className="text-xl font-bold text-slate-800 dark:text-slate-200">{dashboardSummary.eventsBySeverity.info}</div>
@@ -465,7 +465,7 @@ export const SecurityOperationsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-4 text-sm">
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 rounded-xl">
                   <span className="text-slate-600 dark:text-slate-300">Failed / Denied Actions</span>
                   <span className="font-bold text-rose-600">{dashboardSummary.recentFailedOrDeniedCount}</span>

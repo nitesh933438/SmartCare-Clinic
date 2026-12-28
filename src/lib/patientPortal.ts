@@ -3,6 +3,7 @@ import {
   AppointmentSlotRecord,
   ClinicSettings,
   Consultation,
+  DoctorDayScheduleInterval,
   DoctorSetting,
   Patient,
   PrescriptionApprovalStatus,
@@ -193,6 +194,32 @@ export function buildDoctorDayScheduleId(doctorKey: string, date: string): strin
     .replace(/^_+|_+$/g, '');
   const cleanDate = date.replace(/[^0-9-]+/g, '');
   return `sched_${cleanDoc}_${cleanDate}`.slice(0, 120);
+}
+
+/**
+ * Prepares a patient doctorDaySchedules interval append without stripping legacy Cancelled entries.
+ * - activeIntervals: only Booked entries (excluding the target appointment) for overlap checks.
+ * - nextIntervals: preserves all prior entries (including legacy Cancelled) so bookedIntervals.size()
+ *   never shrinks under Firestore Security Rules (CEL cannot filter arbitrary list elements).
+ */
+export function prepareScheduleIntervalAppend(
+  rawIntervals: unknown,
+  newInterval: DoctorDayScheduleInterval
+): {
+  activeIntervals: DoctorDayScheduleInterval[];
+  nextIntervals: DoctorDayScheduleInterval[];
+} {
+  const safeRaw: DoctorDayScheduleInterval[] = Array.isArray(rawIntervals)
+    ? (rawIntervals as DoctorDayScheduleInterval[])
+    : [];
+  const activeIntervals = safeRaw.filter(
+    (iv) => iv?.status === 'Booked' && iv.appointmentId !== newInterval.appointmentId
+  );
+  const preservedPrior = safeRaw.filter((iv) => iv?.appointmentId !== newInterval.appointmentId);
+  return {
+    activeIntervals,
+    nextIntervals: [...preservedPrior, newInterval],
+  };
 }
 
 /**

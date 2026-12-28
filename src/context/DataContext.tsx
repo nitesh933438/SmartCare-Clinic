@@ -12,7 +12,7 @@ import {
   runTransaction,
   writeBatch,
 } from 'firebase/firestore';
-import { db, testConnection } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { useAuth } from './AuthContext';
 import { useNetwork } from './NetworkContext';
 import {
@@ -2222,6 +2222,7 @@ import {
   validatePermittedContactUpdate,
   parseTimeToMinutes,
   buildQueueCounterId,
+  prepareScheduleIntervalAppend,
   isAppointmentTimeOverlapping,
   getAppointmentCoveredSlots,
   getAppointmentCoveredSlotIds,
@@ -12091,11 +12092,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canAccessPayroll =
     !isPatientSession &&
     isAuthenticated &&
+    currentUser?.status === 'active' &&
     (currentUser?.role === 'Admin' || currentUser?.role === 'Accountant');
-  const isAdminActor = !isPatientSession && isAuthenticated && currentUser?.role === 'Admin';
+  const isAdminActor =
+    !isPatientSession &&
+    isAuthenticated &&
+    currentUser?.status === 'active' &&
+    currentUser?.role === 'Admin';
   const canReadAuditLogs =
     !isPatientSession &&
     isAuthenticated &&
+    currentUser?.status === 'active' &&
     (currentUser?.role === 'Admin' || currentUser?.role === 'Accountant');
 
   // Consume authentication audit events emitted by AuthContext
@@ -13291,6 +13298,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Live Firebase Staff Session — Hydrate solely from Firestore without seeding mock data
     async function initFirestore() {
+      if (currentUser?.status !== 'active') {
+        if (isMounted) {
+          setIsFirebaseLive(false);
+          setIsSyncing(false);
+        }
+        return;
+      }
       setIsSyncing(true);
       setPatients([]);
       setMedicines([]);
@@ -13415,7 +13429,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setContinuityIncidentsRaw([]);
 
       try {
-        await testConnection();
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          throw new Error('the client is offline');
+        }
 
         const role = currentUser?.role;
         const canReadClinicalNotes = role === 'Admin' || role === 'Doctor';
@@ -13447,6 +13463,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           pinvSnap,
           spaySnap,
           pretSnap,
+          remoteStaff,
+          remotePerms,
+          remoteClinicSettings,
+          remoteAutomationSettings,
+          remoteClinicalConfig,
+          remoteClinicPrefs,
+          remoteExpensePolicySnap,
         ] = await Promise.all([
           getDocs(query(collection(db, 'patients'), limit(100))),
           getDocs(query(collection(db, 'medicines'), limit(100))),
@@ -13498,6 +13521,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           canReadProcurement
             ? getDocs(query(collection(db, 'purchaseReturns'), limit(100)))
             : Promise.resolve(null),
+          listStaffMembersFromFirestore(100).catch(() => []),
+          loadRolePermissionsFromFirestore().catch(() => null),
+          loadClinicSettingsFromFirestore().catch(() => null),
+          loadAutomationControlSettingsFromFirestore().catch(() => null),
+          loadClinicalConfigFromFirestore().catch(() => null),
+          loadClinicDefaultPreferencesFromFirestore().catch(() => null),
+          getDoc(doc(db, 'clinicSettings', 'expensePolicy')).catch(() => null),
         ]);
 
         if (isMounted) {
@@ -13549,14 +13579,73 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPurchaseReturns(
             pretSnap ? pretSnap.docs.map((d) => d.data() as PurchaseReturn) : []
           );
+          setStaff(remoteStaff);
+          if (remotePerms) {
+            setRolePermissions((prev) => ({
+              Admin: normalizeRolePermissions('Admin', remotePerms.Admin || prev.Admin),
+              Doctor: normalizeRolePermissions('Doctor', remotePerms.Doctor || prev.Doctor),
+              Receptionist: normalizeRolePermissions(
+                'Receptionist',
+                remotePerms.Receptionist || prev.Receptionist
+              ),
+              Pharmacist: normalizeRolePermissions(
+                'Pharmacist',
+                remotePerms.Pharmacist || prev.Pharmacist
+              ),
+              Accountant: normalizeRolePermissions(
+                'Accountant',
+                remotePerms.Accountant || prev.Accountant
+              ),
+            }));
+          }
+          if (remoteExpensePolicySnap && remoteExpensePolicySnap.exists()) {
+            setExpensePolicy((prev) => ({
+              ...prev,
+              ...(remoteExpensePolicySnap.data() as Partial<ExpenseApprovalPolicy>),
+            }));
+          }
+          if (remoteAutomationSettings) {
+            setAutomationSettings(normalizeClinicAutomationSettings(remoteAutomationSettings));
+          }
+          if (remoteClinicSettings) {
+            setClinicSettings((prev) => ({ ...prev, ...remoteClinicSettings }));
+          }
+          if (remoteClinicalConfig) {
+            if (Array.isArray(remoteClinicalConfig.departments) && remoteClinicalConfig.departments.length > 0) {
+              setDepartments(remoteClinicalConfig.departments);
+            }
+            if (Array.isArray(remoteClinicalConfig.doctors) && remoteClinicalConfig.doctors.length > 0) {
+              setDoctors(remoteClinicalConfig.doctors);
+            }
+            if (Array.isArray(remoteClinicalConfig.branches) && remoteClinicalConfig.branches.length > 0) {
+              setBranches(remoteClinicalConfig.branches);
+            }
+          }
+          if (remoteClinicPrefs) {
+            setClinicDefaultPreferences((prev) => ({
+              ...prev,
+              ...remoteClinicPrefs,
+              notificationPreferences: {
+                ...prev.notificationPreferences,
+                ...(remoteClinicPrefs.notificationPreferences || {}),
+              },
+            }));
+          }
+          setIsFirebaseLive(true);
+          setIsSyncing(false);
         }
+        reportConnectivitySuccess();
 
-        // Phase 13 & Phase 22: Patient portal linking, slots, batches, dispensings & stock movements
-        const canReadDispensings =
-          role === 'Admin' || role === 'Pharmacist' || role === 'Doctor' || role === 'Receptionist';
-        const canReadStockMovements =
-          role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
-        const canReadFollowUps = canRoleAccessFollowUpModule(role);
+        // Hydrate secondary & extended clinic modules in the background so core UI is interactive immediately
+        const actorUid = firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system';
+        const hydrateSecondaryModules = async () => {
+          try {
+            // Phase 13 & Phase 22: Patient portal linking, slots, batches, dispensings & stock movements
+            const canReadDispensings =
+              role === 'Admin' || role === 'Pharmacist' || role === 'Doctor' || role === 'Receptionist';
+            const canReadStockMovements =
+              role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
+            const canReadFollowUps = canRoleAccessFollowUpModule(role);
 
         const [
           remotePatAccts,
@@ -14189,123 +14278,59 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setClinicalQualityPlansRaw(remoteCqiPlans);
         }
 
-        await hydrateExtendedClinicModulesFromFirestore({
-          role,
-          actorUid: firebaseUser?.uid || currentUser?.uid || currentUser?.id || 'system',
-          shouldApply: () => isMounted,
-        });
+          } catch (bgErr) {
+            console.warn('Background clinic modules hydration notice:', bgErr);
+          }
+        };
 
-        const remoteStaff = await listStaffMembersFromFirestore(100);
-        if (isMounted) {
-          setStaff(remoteStaff);
-        }
+        const hydrateWorkforceSchedule = async () => {
+          try {
+            const [remoteDutySchedules, remoteAttendance, remoteLeaves] = await Promise.all([
+              getDocs(query(collection(db, 'dutySchedules'), limit(200)))
+                .then((s) => s.docs.map((d) => d.data() as StaffDutySchedule))
+                .catch(() => []),
+              getDocs(
+                role === 'Admin'
+                  ? query(collection(db, 'staffAttendance'), limit(200))
+                  : query(
+                      collection(db, 'staffAttendance'),
+                      where('staffUid', '==', firebaseUser.uid),
+                      limit(100)
+                    )
+              )
+                .then((s) => s.docs.map((d) => d.data() as StaffAttendanceRecord))
+                .catch(() => []),
+              getDocs(
+                role === 'Admin'
+                  ? query(collection(db, 'staffLeaves'), limit(150))
+                  : query(
+                      collection(db, 'staffLeaves'),
+                      where('staffUid', '==', firebaseUser.uid),
+                      limit(100)
+                    )
+              )
+                .then((s) => s.docs.map((d) => d.data() as StaffLeaveRequest))
+                .catch(() => []),
+            ]);
+            if (isMounted) {
+              setDutySchedules(remoteDutySchedules);
+              setAttendanceRecords(remoteAttendance);
+              setLeaveRequests(remoteLeaves);
+            }
+          } catch (bgErr) {
+            console.warn('Background workforce schedule hydration notice:', bgErr);
+          }
+        };
 
-        const remotePerms = await loadRolePermissionsFromFirestore();
-        if (remotePerms && isMounted) {
-          setRolePermissions((prev) => ({
-            Admin: normalizeRolePermissions('Admin', remotePerms.Admin || prev.Admin),
-            Doctor: normalizeRolePermissions('Doctor', remotePerms.Doctor || prev.Doctor),
-            Receptionist: normalizeRolePermissions(
-              'Receptionist',
-              remotePerms.Receptionist || prev.Receptionist
-            ),
-            Pharmacist: normalizeRolePermissions(
-              'Pharmacist',
-              remotePerms.Pharmacist || prev.Pharmacist
-            ),
-            Accountant: normalizeRolePermissions(
-              'Accountant',
-              remotePerms.Accountant || prev.Accountant
-            ),
-          }));
-        }
-
-        const [
-          remoteClinicSettings,
-          remoteAutomationSettings,
-          remoteClinicalConfig,
-          remoteClinicPrefs,
-          remoteExpensePolicySnap,
-          remoteDutySchedules,
-          remoteAttendance,
-          remoteLeaves,
-        ] = await Promise.all([
-          loadClinicSettingsFromFirestore(),
-          loadAutomationControlSettingsFromFirestore().catch(() => null),
-          loadClinicalConfigFromFirestore(),
-          loadClinicDefaultPreferencesFromFirestore(),
-          getDoc(doc(db, 'clinicSettings', 'expensePolicy')).catch(() => null),
-          getDocs(query(collection(db, 'dutySchedules'), limit(200)))
-            .then((s) => s.docs.map((d) => d.data() as StaffDutySchedule))
-            .catch(() => []),
-          getDocs(
-            role === 'Admin'
-              ? query(collection(db, 'staffAttendance'), limit(200))
-              : query(
-                  collection(db, 'staffAttendance'),
-                  where('staffUid', '==', firebaseUser.uid),
-                  limit(100)
-                )
-          )
-            .then((s) => s.docs.map((d) => d.data() as StaffAttendanceRecord))
-            .catch(() => []),
-          getDocs(
-            role === 'Admin'
-              ? query(collection(db, 'staffLeaves'), limit(150))
-              : query(
-                  collection(db, 'staffLeaves'),
-                  where('staffUid', '==', firebaseUser.uid),
-                  limit(100)
-                )
-          )
-            .then((s) => s.docs.map((d) => d.data() as StaffLeaveRequest))
-            .catch(() => []),
+        void Promise.allSettled([
+          hydrateSecondaryModules(),
+          hydrateExtendedClinicModulesFromFirestore({
+            role,
+            actorUid,
+            shouldApply: () => isMounted,
+          }),
+          hydrateWorkforceSchedule(),
         ]);
-
-        if (isMounted) {
-          setDutySchedules(remoteDutySchedules);
-          setAttendanceRecords(remoteAttendance);
-          setLeaveRequests(remoteLeaves);
-          if (remoteExpensePolicySnap && remoteExpensePolicySnap.exists()) {
-            setExpensePolicy((prev) => ({
-              ...prev,
-              ...(remoteExpensePolicySnap.data() as Partial<ExpenseApprovalPolicy>),
-            }));
-          }
-          if (remoteAutomationSettings) {
-            setAutomationSettings(normalizeClinicAutomationSettings(remoteAutomationSettings));
-          }
-        }
-
-        if (isMounted && remoteClinicSettings) {
-          setClinicSettings((prev) => ({ ...prev, ...remoteClinicSettings }));
-        }
-        if (isMounted && remoteClinicalConfig) {
-          if (Array.isArray(remoteClinicalConfig.departments) && remoteClinicalConfig.departments.length > 0) {
-            setDepartments(remoteClinicalConfig.departments);
-          }
-          if (Array.isArray(remoteClinicalConfig.doctors) && remoteClinicalConfig.doctors.length > 0) {
-            setDoctors(remoteClinicalConfig.doctors);
-          }
-          if (Array.isArray(remoteClinicalConfig.branches) && remoteClinicalConfig.branches.length > 0) {
-            setBranches(remoteClinicalConfig.branches);
-          }
-        }
-        if (isMounted && remoteClinicPrefs) {
-          setClinicDefaultPreferences((prev) => ({
-            ...prev,
-            ...remoteClinicPrefs,
-            notificationPreferences: {
-              ...prev.notificationPreferences,
-              ...(remoteClinicPrefs.notificationPreferences || {}),
-            },
-          }));
-        }
-
-        if (isMounted) {
-          setIsFirebaseLive(true);
-        }
-        reportConnectivitySuccess();
       } catch (err) {
         reportConnectivityFailure(err);
         console.warn('Firestore initial sync error in live mode:', err);
@@ -14328,6 +14353,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isPatientActiveLinked,
     patientAccount?.linkedPatientDocId,
     patientAccount?.linkedPatientId,
+    currentUser?.status,
     firebaseUser,
   ]);
 
@@ -14412,7 +14438,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Phase 11: Sync userPreferences/{uid}, role-scoped /notifications, and Admin /backupHistory
   useEffect(() => {
     let isMounted = true;
-    if (!isAuthenticated || !currentUser || isPatientSession) return;
+    if (!isAuthenticated || !currentUser || isPatientSession || currentUser.status !== 'active') return;
 
     async function syncUserScopedPhase11() {
       const uid = currentUser!.id;
@@ -14421,7 +14447,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (firebaseUser && !isDemoMode) {
         try {
-          const remotePrefs = await loadUserPreferencesFromFirestore(uid);
+          const [remotePrefs, remoteNotifs, remoteBackups] = await Promise.all([
+            loadUserPreferencesFromFirestore(uid).catch((err) => {
+              console.warn('[SmartCare] Unable to load user preferences from Firestore:', err);
+              return null;
+            }),
+            listNotificationsFromFirestore(uid, role).catch((err) => {
+              console.warn('[SmartCare] Unable to sync notifications:', err);
+              return null;
+            }),
+            role === 'Admin'
+              ? listBackupHistoryFromFirestore(100).catch((err) => {
+                  console.warn('[SmartCare] Unable to sync backup history:', err);
+                  return null;
+                })
+              : Promise.resolve(null),
+          ]);
+
           if (remotePrefs) {
             resolvedPrefs = {
               ...clinicDefaultPreferences,
@@ -14432,8 +14474,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               },
             };
           }
+
+          if (isMounted && remoteNotifs) {
+            setNotifications((prev) => {
+              const map = new Map<string, AppNotification>();
+              for (const n of remoteNotifs) map.set(n.id, n);
+              for (const p of prev) {
+                if (!map.has(p.id)) map.set(p.id, p);
+              }
+              return Array.from(map.values()).sort((a, b) =>
+                b.createdAt.localeCompare(a.createdAt)
+              );
+            });
+          }
+
+          if (isMounted && remoteBackups) {
+            setBackupHistory(remoteBackups);
+          }
         } catch (err) {
-          console.warn('[SmartCare] Unable to load user preferences from Firestore:', err);
+          console.warn('[SmartCare] Unable to sync user preferences or notifications:', err);
         }
       }
 
@@ -14460,33 +14519,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (isMounted) {
         setUserPreferences(finalPrefs);
         setLanguage(finalPrefs.defaultLanguage);
-        setTheme(finalPrefs.defaultTheme);
-      }
-
-      if (firebaseUser && !isDemoMode) {
+        let hasLocalTheme = false;
         try {
-          const remoteNotifs = await listNotificationsFromFirestore(uid, role);
-          if (isMounted) {
-            setNotifications((prev) => {
-              const map = new Map<string, AppNotification>();
-              for (const n of remoteNotifs) map.set(n.id, n);
-              for (const p of prev) {
-                if (!map.has(p.id)) map.set(p.id, p);
-              }
-              return Array.from(map.values()).sort((a, b) =>
-                b.createdAt.localeCompare(a.createdAt)
-              );
-            });
-          }
-
-          if (role === 'Admin') {
-            const remoteBackups = await listBackupHistoryFromFirestore(100);
-            if (isMounted) {
-              setBackupHistory(remoteBackups);
-            }
-          }
-        } catch (err) {
-          console.warn('[SmartCare] Unable to sync notifications or backup history:', err);
+          const localTheme = localStorage.getItem('smartcare_theme');
+          hasLocalTheme =
+            localTheme === 'light' || localTheme === 'dark' || localTheme === 'system';
+        } catch {
+          hasLocalTheme = false;
+        }
+        const explicitPrefTheme =
+          resolvedPrefs?.defaultTheme === 'light' ||
+          resolvedPrefs?.defaultTheme === 'dark' ||
+          resolvedPrefs?.defaultTheme === 'system'
+            ? resolvedPrefs.defaultTheme
+            : null;
+        if (explicitPrefTheme) {
+          setTheme(explicitPrefTheme);
+        } else if (!hasLocalTheme) {
+          setTheme(finalPrefs.defaultTheme);
         }
       }
     }
@@ -14495,10 +14545,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, isPatientSession, currentUser?.id, currentUser?.role, firebaseUser, isDemoMode, clinicDefaultPreferences]);
+  }, [isAuthenticated, isPatientSession, currentUser?.id, currentUser?.role, currentUser?.status, firebaseUser, isDemoMode, clinicDefaultPreferences]);
 
   const refreshFromFirestore = async () => {
-    if (!firebaseUser || isDemoMode || isPatientSession) return;
+    if (!firebaseUser || isDemoMode || isPatientSession || currentUser?.status !== 'active') return;
     setIsSyncing(true);
     try {
       const role = currentUser?.role;
@@ -15071,41 +15121,43 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       setClinicalQualityAuditsRaw(remoteCqiAudits);
       setClinicalQualityPlansRaw(remoteCqiPlans);
-      await hydrateExtendedClinicModulesFromFirestore({
-        role,
-        actorUid: firebaseUser.uid,
-      });
-
-      if (canAccessPayroll) {
-        const salSnap = await getDocs(query(collection(db, 'salaryPayments'), limit(100)));
-        setSalaryPayments(salSnap.docs.map((d) => d.data() as SalaryPayment));
-      }
-
-      if (isAdminActor) {
-        const [usersList, invitesList] = await Promise.all([
-          listAllStaff(100),
-          listStaffInvitationsFromFirestore(100),
-        ]);
-        setStaffUsers(usersList);
-        setStaffInvitations(invitesList);
-      }
-
-      if (canReadAuditLogs) {
-        const logs = await listAuditLogsFromFirestore(250);
-        setAuditLogs(logs);
-      }
-
-      if (currentUser?.role) {
-        const scopedNotifs = await listNotificationsFromFirestore(
-          currentUser.id,
-          currentUser.role
-        );
-        setNotifications(scopedNotifs);
-        if (isAdminActor) {
-          const hist = await listBackupHistoryFromFirestore(40);
-          setBackupHistory(hist);
-        }
-      }
+      await Promise.allSettled([
+        hydrateExtendedClinicModulesFromFirestore({
+          role,
+          actorUid: firebaseUser.uid,
+        }),
+        canAccessPayroll
+          ? getDocs(query(collection(db, 'salaryPayments'), limit(100))).then((salSnap) => {
+              setSalaryPayments(salSnap.docs.map((d) => d.data() as SalaryPayment));
+            })
+          : Promise.resolve(),
+        isAdminActor
+          ? Promise.all([
+              listAllStaff(100),
+              listStaffInvitationsFromFirestore(100),
+            ]).then(([usersList, invitesList]) => {
+              setStaffUsers(usersList);
+              setStaffInvitations(invitesList);
+            })
+          : Promise.resolve(),
+        canReadAuditLogs
+          ? listAuditLogsFromFirestore(250).then((logs) => {
+              setAuditLogs(logs);
+            })
+          : Promise.resolve(),
+        currentUser?.role
+          ? listNotificationsFromFirestore(currentUser.id, currentUser.role).then(
+              (scopedNotifs) => {
+                setNotifications(scopedNotifs);
+              }
+            )
+          : Promise.resolve(),
+        currentUser?.role && isAdminActor
+          ? listBackupHistoryFromFirestore(40).then((hist) => {
+              setBackupHistory(hist);
+            })
+          : Promise.resolve(),
+      ]);
       reportConnectivitySuccess();
     } catch (e) {
       reportConnectivityFailure(e);
@@ -47874,11 +47926,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const counterSnap = await transaction.get(counterRef);
 
           // --- 2. VALIDATIONS ---
-          const existingIntervals: DoctorDayScheduleInterval[] = scheduleSnap.exists()
-            ? ((scheduleSnap.data()?.bookedIntervals || []) as DoctorDayScheduleInterval[]).filter(
-                (iv) => iv.status === 'Booked' && iv.appointmentId !== recordId
-              )
-            : [];
+          const newInterval: DoctorDayScheduleInterval = {
+            appointmentId: recordId,
+            startMinutes: startMins,
+            endMinutes: endMins,
+            time: chosenSlot.time,
+            status: 'Booked' as const,
+          };
+          const { activeIntervals: existingIntervals, nextIntervals } =
+            prepareScheduleIntervalAppend(
+              scheduleSnap.exists() ? scheduleSnap.data()?.bookedIntervals : [],
+              newInterval
+            );
           const overlap = existingIntervals.find(
             (iv) => Math.max(startMins, iv.startMinutes) < Math.min(endMins, iv.endMinutes)
           );
@@ -47917,16 +47976,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               doctorId,
               doctorName: canonicalDoctorName,
               date: params.date,
-              bookedIntervals: [
-                ...existingIntervals,
-                {
-                  appointmentId: recordId,
-                  startMinutes: startMins,
-                  endMinutes: endMins,
-                  time: chosenSlot.time,
-                  status: 'Booked' as const,
-                },
-              ],
+              bookedIntervals: nextIntervals,
               lastAppointmentId: recordId,
               updatedAt: nowIso,
             })
@@ -48200,11 +48250,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             throw new Error('Duplicate booking request ID detected.');
           }
 
-          const existingIntervals: DoctorDayScheduleInterval[] = scheduleSnap.exists()
-            ? ((scheduleSnap.data()?.bookedIntervals || []) as DoctorDayScheduleInterval[]).filter(
-                (iv) => iv.status === 'Booked' && iv.appointmentId !== recordId
-              )
-            : [];
+          const newInterval: DoctorDayScheduleInterval = {
+            appointmentId: recordId,
+            startMinutes: startMins,
+            endMinutes: endMins,
+            time: chosenSlot.time,
+            status: 'Booked' as const,
+          };
+          const { activeIntervals: existingIntervals, nextIntervals } =
+            prepareScheduleIntervalAppend(
+              scheduleSnap.exists() ? scheduleSnap.data()?.bookedIntervals : [],
+              newInterval
+            );
           const overlap = existingIntervals.find(
             (iv) => Math.max(startMins, iv.startMinutes) < Math.min(endMins, iv.endMinutes)
           );
@@ -48242,16 +48299,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               doctorId,
               doctorName: canonicalDoctorName,
               date: params.date,
-              bookedIntervals: [
-                ...existingIntervals,
-                {
-                  appointmentId: recordId,
-                  startMinutes: startMins,
-                  endMinutes: endMins,
-                  time: chosenSlot.time,
-                  status: 'Booked' as const,
-                },
-              ],
+              bookedIntervals: nextIntervals,
               lastAppointmentId: recordId,
               updatedAt: nowIso,
             })
@@ -63688,6 +63736,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (
       !currentUser ||
+      currentUser.status !== 'active' ||
       isPatientSession ||
       isSyncing ||
       (!isFirebaseLive && !isDemoMode) ||
@@ -63736,6 +63785,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [
     currentUser?.id,
     currentUser?.uid,
+    currentUser?.status,
     isPatientSession,
     isSyncing,
     isFirebaseLive,

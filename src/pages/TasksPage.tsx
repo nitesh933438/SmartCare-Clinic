@@ -643,7 +643,7 @@ export const TasksPage: React.FC = () => {
       </div>
 
       {/* View Switcher Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2">
+      <div className="flex items-center gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto md:flex-wrap">
         {(
           [
             { id: 'my', label: 'My Tasks' },
@@ -661,7 +661,7 @@ export const TasksPage: React.FC = () => {
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+            className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               activeTab === tab.id
                 ? 'bg-slate-900 text-white dark:bg-teal-600 dark:text-white'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'

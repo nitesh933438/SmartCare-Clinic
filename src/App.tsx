@@ -326,12 +326,67 @@ const ClinicPortal: React.FC = () => {
 
   const [currentModule, setCurrentModule] = useState<NavModule>('dashboard');
   const [hasAppliedDefaultDashboard, setHasAppliedDefaultDashboard] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const saved = window.localStorage.getItem('smartcare_sidebar_collapsed');
+      if (saved === 'true' || saved === 'false') {
+        return saved === 'true';
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
+    // Auto-compact sidebar on small laptops / landscape tablets (1024px–1279px)
+    return window.innerWidth >= 1024 && window.innerWidth < 1280;
+  });
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
   const [accessDeniedNotice, setAccessDeniedNotice] = useState<string | null>(null);
+
+  const handleToggleSidebarCollapse = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('smartcare_sidebar_collapsed', String(next));
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  };
+
+  // Auto-close mobile drawer when resizing up to desktop and auto-adjust when no user preference is saved
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleResize = () => {
+      const w = window.innerWidth;
+      if (w >= 1024) {
+        setIsMobileMenuOpen(false);
+        try {
+          const saved = window.localStorage.getItem('smartcare_sidebar_collapsed');
+          if (saved !== 'true' && saved !== 'false') {
+            setSidebarCollapsed(w < 1280);
+          }
+        } catch {
+          setSidebarCollapsed(w < 1280);
+        }
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Lock background page scroll while mobile sidebar drawer is open
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isMobileMenuOpen]);
 
   // Global modals
   const [isAddPatientOpen, setIsAddPatientOpen] = useState(false);
@@ -352,11 +407,14 @@ const ClinicPortal: React.FC = () => {
 
   const isLiveOffline = !isDemoMode && isOffline;
 
-  // Apply user's preferred default dashboard once upon authentication
+  // Apply user's preferred default dashboard once upon authentication & warm DashboardPage chunk
   useEffect(() => {
     if (!isAuthenticated || isPatientSession) {
       setHasAppliedDefaultDashboard(false);
       return;
+    }
+    if (!isPending && !isSuspended && !isStaffDeactivated) {
+      void import('./pages/DashboardPage');
     }
     if (!hasAppliedDefaultDashboard) {
       const target = userPreferences.defaultDashboard;
@@ -368,6 +426,9 @@ const ClinicPortal: React.FC = () => {
   }, [
     isAuthenticated,
     isPatientSession,
+    isPending,
+    isSuspended,
+    isStaffDeactivated,
     hasAppliedDefaultDashboard,
     userPreferences.defaultDashboard,
     canPerform,
@@ -441,6 +502,9 @@ const ClinicPortal: React.FC = () => {
     }
     setAccessDeniedNotice(null);
     setCurrentModule(mod);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   };
 
   const handleOpenAddPatient = () => {
@@ -686,7 +750,7 @@ const ClinicPortal: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex overflow-x-hidden transition-colors">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex overflow-x-clip transition-colors">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-teal-600 focus:text-white focus:text-xs focus:font-semibold shadow-lg"
@@ -699,14 +763,14 @@ const ClinicPortal: React.FC = () => {
         currentModule={currentModule}
         onSelectModule={handleNavigate}
         collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+        onToggleCollapse={handleToggleSidebarCollapse}
         isMobileOpen={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
       />
 
       {/* Main Workspace Frame */}
       <div
-        className={`flex-1 flex flex-col min-w-0 min-h-screen transition-all duration-300 ease-in-out print:pl-0 ${
+        className={`flex-1 flex flex-col min-w-0 min-h-screen transition-[padding-left] duration-300 ease-in-out print:pl-0 ${
           sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-72'
         }`}
       >
@@ -718,13 +782,14 @@ const ClinicPortal: React.FC = () => {
           onOpenSearch={() => setIsSearchOpen(true)}
           onOpenProfile={() => setIsProfileOpen(true)}
           onOpenNotificationCenter={() => setIsNotificationCenterOpen(true)}
+          sidebarCollapsed={sidebarCollapsed}
         />
 
         {/* Page Content Viewport */}
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 p-3 sm:p-5 lg:p-6 pb-24 lg:pb-6 max-w-7xl w-full mx-auto min-w-0 space-y-4 focus:outline-hidden"
+          className="flex-1 pt-[76px] sm:pt-[84px] lg:pt-[88px] px-3 sm:px-5 lg:px-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto min-w-0 space-y-4 focus:outline-hidden print:pt-4"
         >
           <NetworkStatusBanner isDemoMode={isDemoMode} />
 
@@ -848,7 +913,7 @@ const ClinicPortal: React.FC = () => {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label={t.shell.mobileNavigation}
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900 border-t border-slate-800 px-2 py-1.5 flex items-center justify-around text-slate-300 print:hidden"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-900 border-t border-slate-800 px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around text-slate-300 print:hidden"
       >
         <button
           type="button"

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { isDemoSandboxEnabled, useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { useTheme } from '../../context/ThemeContext';
 import { useNetwork } from '../../context/NetworkContext';
 import { NetworkStatusBanner, NetworkStatusPill } from '../pwa/NetworkStatusIndicator';
+import { ThemeModeButton } from '../common/ThemeModeButton';
 import {
   Activity,
   Clock,
@@ -11,8 +11,6 @@ import {
   ShieldCheck,
   RefreshCw,
   LogOut,
-  Sun,
-  Moon,
   Globe,
   UserCheck,
   AlertTriangle,
@@ -23,7 +21,6 @@ export const AccessPendingScreen: React.FC = () => {
   const { currentUser, staffProfile, firebaseUser, refreshProfile, logout, loginAsDemo, demoUsers } =
     useAuth();
   const { t, language, setLanguage } = useLanguage();
-  const { theme, toggleTheme } = useTheme();
   const { isOffline } = useNetwork();
 
   const [checking, setChecking] = useState(false);
@@ -53,44 +50,39 @@ export const AccessPendingScreen: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-between text-slate-800 dark:text-slate-100 transition-colors">
       {/* Top utility bar */}
-      <header className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-slate-900 dark:bg-teal-600 flex items-center justify-center text-white shadow-xs">
+      <header className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-slate-900 dark:bg-teal-600 flex items-center justify-center text-white shadow-xs shrink-0">
             <Activity className="w-5 h-5" />
           </div>
-          <div>
-            <span className="font-bold text-lg text-slate-900 dark:text-white tracking-tight">
+          <div className="min-w-0">
+            <span className="font-bold text-base sm:text-lg text-slate-900 dark:text-white tracking-tight truncate block">
               {t.appName}
             </span>
-            <span className="hidden sm:inline-block ml-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="hidden sm:inline-block text-xs text-slate-500 dark:text-slate-400">
               {t.appTagline}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <NetworkStatusPill />
-          <div className="relative inline-flex items-center">
-            <Globe className="w-4 h-4 text-slate-500 mr-1.5" />
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden sm:inline-flex shrink-0">
+            <NetworkStatusPill compact />
+          </div>
+          <div className="relative inline-flex items-center h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2 gap-1.5 shrink-0">
+            <Globe className="w-3.5 h-3.5 text-slate-500 hidden sm:block shrink-0" />
             <select
               aria-label="Language selector"
               value={language}
               onChange={(e) => setLanguage(e.target.value as 'en' | 'hi')}
-              className="text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-2 py-1 text-slate-700 dark:text-slate-300 focus:outline-hidden focus:ring-1 focus:ring-teal-500 cursor-pointer"
+              className="text-xs bg-transparent text-slate-700 dark:text-slate-300 focus:outline-hidden cursor-pointer"
             >
-              <option value="en">English (EN)</option>
-              <option value="hi">हिंदी (HI)</option>
+              <option value="en" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">EN</option>
+              <option value="hi" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">हिंदी</option>
             </select>
           </div>
 
-          <button
-            onClick={toggleTheme}
-            className="p-1.5 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 transition-colors cursor-pointer"
-            title={theme === 'dark' ? t.topbar.lightMode : t.topbar.darkMode}
-            aria-label="Toggle theme"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
-          </button>
+          <ThemeModeButton align="right" />
         </div>
       </header>
 

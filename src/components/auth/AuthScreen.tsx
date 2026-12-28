@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { isDemoSandboxEnabled, useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { useTheme } from '../../context/ThemeContext';
 import {
   Activity,
   Lock,
@@ -12,8 +11,6 @@ import {
   ShieldCheck,
   Stethoscope,
   ArrowRight,
-  Sun,
-  Moon,
   Globe,
   AlertCircle,
   CheckCircle2,
@@ -33,6 +30,7 @@ import { PortalAccountType, StaffRole } from '../../types/clinic';
 import { useNetwork } from '../../context/NetworkContext';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { NetworkStatusBanner, NetworkStatusPill } from '../pwa/NetworkStatusIndicator';
+import { ThemeModeButton } from '../common/ThemeModeButton';
 
 interface AuthScreenProps {
   onSuccess?: () => void;
@@ -177,7 +175,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess }) => {
     demoUsers,
   } = useAuth();
   const { t, language, setLanguage } = useLanguage();
-  const { theme, toggleTheme } = useTheme();
   const { isOffline } = useNetwork();
 
   // Top-level portal selector: 'staff' | 'patient'
@@ -403,7 +400,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess }) => {
               <span className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white tracking-tight truncate">
                 {t.appName}
               </span>
-              <span className="hidden sm:inline-flex text-[10px] font-semibold px-1.5 py-0.2 rounded-md bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 shrink-0">
+              <span className="hidden sm:inline-flex text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 shrink-0">
                 v1.0
               </span>
             </div>
@@ -411,39 +408,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess }) => {
 
           {/* Controls Area */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <NetworkStatusPill compact={true} />
+            <div className="hidden sm:inline-flex shrink-0">
+              <NetworkStatusPill compact={true} />
+            </div>
 
             <div className="hidden md:inline-flex">
               <PWAInstallButton />
             </div>
 
             {/* Compact Language Selector */}
-            <div className="relative inline-flex items-center">
-              <Globe className="w-3.5 h-3.5 text-slate-400 mr-1 hidden sm:inline shrink-0" />
+            <div className="relative inline-flex items-center h-9 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-2 gap-1 shadow-2xs shrink-0">
+              <Globe className="w-3.5 h-3.5 text-slate-400 hidden sm:inline shrink-0" />
               <select
                 aria-label="Language selector"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value as 'en' | 'hi')}
-                className="text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-teal-500 cursor-pointer shadow-2xs"
+                className="text-xs font-semibold bg-transparent text-slate-800 dark:text-slate-200 focus:outline-hidden cursor-pointer"
               >
-                <option value="en">EN</option>
-                <option value="hi">हिंदी</option>
+                <option value="en" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">EN</option>
+                <option value="hi" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">हिंदी</option>
               </select>
             </div>
 
-            {/* Theme Toggle Button */}
-            <button
-              onClick={toggleTheme}
-              className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 border border-slate-200 dark:border-slate-800 transition-colors cursor-pointer shrink-0"
-              title={theme === 'dark' ? t.topbar.lightMode : t.topbar.darkMode}
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4 text-cyan-600" />
-              )}
-            </button>
+            {/* Theme Mode Selector (Light / Dark / System) */}
+            <ThemeModeButton align="right" />
           </div>
         </div>
       </header>
@@ -521,7 +509,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess }) => {
                 <span>Role Info</span>
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2 sm:truncate">
               {portalMode === 'patient'
                 ? 'Doctor appointments, verified prescriptions & receipts.'
                 : authMode === 'signin'
@@ -879,7 +867,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess }) => {
                 <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Select Clinic Role *
                 </label>
-                <div className="grid grid-cols-5 gap-1">
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
                   {[
                     { role: 'Doctor', icon: Stethoscope, label: 'Doctor' },
                     { role: 'Receptionist', icon: UserPlus, label: 'Reception' },

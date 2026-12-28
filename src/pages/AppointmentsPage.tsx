@@ -583,95 +583,103 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
+            type="button"
             onClick={() => {
               setNewPatientIntent('book');
               setIsNewPatientModalOpen(true);
             }}
-            className="px-3 py-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="min-h-[38px] px-3 py-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
-            <UserPlus className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <UserPlus className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>Register Patient</span>
           </button>
           <button
+            type="button"
             onClick={handleOpenBookModal}
-            className="px-4 py-2 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+            className="min-h-[38px] px-4 py-2 bg-slate-900 dark:bg-teal-600 hover:bg-slate-800 dark:hover:bg-teal-500 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 shadow-xs transition-colors cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>{t.dashboard.bookAppointment}</span>
           </button>
         </div>
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/70 rounded-xl max-w-4xl">
+      <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/70 rounded-xl overflow-x-auto md:flex-wrap max-w-5xl">
         <button
+          type="button"
           onClick={() => setActiveTab('queue')}
-          className={`flex-1 min-w-[140px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`min-h-[38px] py-2 px-3 text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'queue'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <ListOrdered className="w-3.5 h-3.5" />
+          <ListOrdered className="w-3.5 h-3.5 shrink-0" />
           <span>Live Queue Dashboard</span>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('journey')}
-          className={`flex-1 min-w-[150px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`min-h-[38px] py-2 px-3 text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'journey'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <Route className="w-3.5 h-3.5" />
+          <Route className="w-3.5 h-3.5 shrink-0" />
           <span>{t.patientJourney?.tabTitle || 'Journey & Instructions'}</span>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('calendar')}
-          className={`flex-1 min-w-[140px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`min-h-[38px] py-2 px-3 text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'calendar'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <CalendarDays className="w-3.5 h-3.5" />
+          <CalendarDays className="w-3.5 h-3.5 shrink-0" />
           <span>Calendar & Schedule</span>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab('availability')}
-          className={`flex-1 min-w-[125px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`min-h-[38px] py-2 px-3 text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'availability'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <Stethoscope className="w-3.5 h-3.5" />
+          <Stethoscope className="w-3.5 h-3.5 shrink-0" />
           <span>Doctor Rosters</span>
         </button>
         {canAccessFollowUps && (
           <>
             <button
+              type="button"
               onClick={() => setActiveTab('followups')}
-              className={`flex-1 min-w-[120px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`min-h-[38px] py-2 px-3 text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'followups'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <CalendarCheck2 className="w-3.5 h-3.5" />
+              <CalendarCheck2 className="w-3.5 h-3.5 shrink-0" />
               <span>Follow-ups</span>
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab('recalls')}
-              className={`flex-1 min-w-[120px] py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`min-h-[38px] py-2 px-3 text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'recalls'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <PhoneCall className="w-3.5 h-3.5" />
+              <PhoneCall className="w-3.5 h-3.5 shrink-0" />
               <span>Patient Recall</span>
             </button>
           </>

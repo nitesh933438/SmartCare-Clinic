@@ -175,10 +175,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsDemoStaff(false);
       setCurrentUser(null);
       setStaffProfile(null);
-      const acct = await syncPatientAccountOnLogin(fbUser, displayNameOverride);
-      setPatientAccount(acct);
-      setSessionStatus('active');
-      return acct;
+      try {
+        const acct = await syncPatientAccountOnLogin(fbUser, displayNameOverride);
+        setPatientAccount(acct);
+        setSessionStatus('active');
+        return acct;
+      } catch (err) {
+        setPatientAccount(null);
+        setSessionStatus('signed_out');
+        throw err;
+      }
     },
     []
   );
@@ -249,16 +255,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsDemoPatient(false);
         setIsDemoStaff(false);
         const intent = getPortalIntent();
-        const existingPatientAcct = await getPatientAccountFromFirestore(fbUser.uid).catch(() => null);
-        const existingStaffAcct = await getStaffProfile(fbUser.uid).catch(() => null);
+        const [existingPatientAcct, existingStaffAcct] = await Promise.all([
+          getPatientAccountFromFirestore(fbUser.uid).catch(() => null),
+          getStaffProfile(fbUser.uid).catch(() => null),
+        ]);
 
-        if (
-          intent === 'patient' ||
-          (existingPatientAcct && !existingStaffAcct && !isVerifiedPrimaryAdminUser(fbUser))
-        ) {
-          await loadPatientPortalAccount(fbUser);
-        } else {
-          await loadProfile(fbUser);
+        try {
+          if (
+            intent === 'patient' ||
+            (existingPatientAcct && !existingStaffAcct && !isVerifiedPrimaryAdminUser(fbUser))
+          ) {
+            await loadPatientPortalAccount(fbUser);
+          } else {
+            await loadProfile(fbUser);
+          }
+        } catch (authLoadErr: any) {
+          console.warn('Failed to synchronize authenticated session profile:', authLoadErr);
+          setAuthError('Unable to verify your account status right now. Please sign in again.');
         }
       } else if (!isDemoStaffRef.current && !isDemoPatientRef.current) {
         setCurrentUser(null);
@@ -344,7 +357,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             metadata: { provider: 'google.com', accountStatus: profile?.status || 'pending' },
             details: `Google sign-in for ${result.user.email} (status: ${profile?.status || 'pending'}).`,
           },
-          true
+          profile?.status === 'active'
         );
         return true;
       }
@@ -399,7 +412,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             metadata: { provider: 'password', accountStatus: profile?.status || 'pending' },
             details: `Email sign-in for ${trimmedEmail} (status: ${profile?.status || 'pending'}).`,
           },
-          true
+          profile?.status === 'active'
         );
         return true;
       }
@@ -468,7 +481,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             metadata: { requestedRole: safeRole, status: 'pending' },
             details: `New staff access request submitted for ${trimmedEmail} (requested: ${safeRole}, status: pending).`,
           },
-          true
+          false
         );
         return true;
       }
@@ -558,7 +571,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             reason: 'Patient portal account registered; email verification & staff link pending',
             details: `Registered patient portal login for ${trimmedEmail}.`,
           },
-          true
+          false
         );
         return true;
       }
@@ -775,7 +788,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           result: 'Success',
           details: `${currentUser.name} (${currentUser.role}) signed out of clinic session.`,
         },
-        Boolean(auth.currentUser)
+        Boolean(auth.currentUser) && currentUser.status === 'active'
       );
     }
     isDemoStaffRef.current = false;
@@ -900,7 +913,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           result: 'Success',
           details: 'Re-authenticated active Firebase session for sensitive security operation.',
         },
-        true
+        currentUser?.status === 'active'
       );
       return true;
     } catch (err: any) {
@@ -920,7 +933,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           reason: code || 'reauth_failed',
           details: 'Reauthentication verification failed before sensitive security change.',
         },
-        true
+        currentUser?.status === 'active'
       );
       throw new Error(err?.message || 'Reauthentication failed. Please sign in again.');
     }

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { ThemeModeButton } from '../common/ThemeModeButton';
 import { PatientOutreachLoyaltyPanel } from './PatientOutreachLoyaltyPanel';
 import {
   Appointment,
@@ -308,7 +308,6 @@ export const PatientPortalShell: React.FC = () => {
     formatCurrency,
     getClinicToday,
   } = useData();
-  const { theme, toggleTheme } = useTheme();
   const { t, language, setLanguage } = useLanguage();
   const { isOffline } = useNetwork();
   const isLiveOffline = !(isDemoPatient || !firebaseUser) && isOffline;
@@ -317,6 +316,40 @@ export const PatientPortalShell: React.FC = () => {
   const [selectedLabResult, setSelectedLabResult] = useState<DiagnosticResultRecord | null>(null);
   const [selectedImagingReport, setSelectedImagingReport] = useState<ImagingReportRecord | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const activePatientTabRef = useRef<HTMLButtonElement>(null);
+
+  // Lock background page scroll while mobile drawer is open + close on Escape
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileNavOpen]);
+
+  // Auto-close mobile drawer on resize to desktop
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      if (window.innerWidth >= 1024) setMobileNavOpen(false);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Scroll active tab into view inside sidebar nav
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      activePatientTabRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, mobileNavOpen]);
 
   // Modals
   const [selectedRxConsultation, setSelectedRxConsultation] = useState<Consultation | null>(null);
@@ -956,7 +989,7 @@ export const PatientPortalShell: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row transition-colors">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row overflow-x-clip transition-colors">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-teal-600 focus:text-white focus:text-xs focus:font-semibold shadow-lg"
@@ -967,8 +1000,8 @@ export const PatientPortalShell: React.FC = () => {
       {/* Patient-Only Sidebar Navigation */}
       <aside
         aria-label="Patient portal navigation"
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-transform lg:static lg:translate-x-0 print:hidden ${
-          mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed top-0 left-0 h-[100dvh] max-h-[100dvh] z-50 lg:z-30 w-[min(16rem,85vw)] lg:w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ease-in-out lg:translate-x-0 print:hidden ${
+          mobileNavOpen ? 'translate-x-0 shadow-2xl lg:shadow-none' : '-translate-x-full'
         }`}
       >
         <div className="h-16 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
@@ -1004,32 +1037,36 @@ export const PatientPortalShell: React.FC = () => {
           </div>
         </div>
 
-        <nav aria-label="Patient portal navigation" className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav aria-label="Patient portal navigation" className="flex-1 min-h-0 p-3 space-y-1 overflow-y-auto overflow-x-hidden sidebar-scroll overscroll-contain">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
               <button
                 key={item.id}
+                ref={isActive ? activePatientTabRef : undefined}
                 type="button"
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => {
                   setActiveTab(item.id);
                   setMobileNavOpen(false);
+                  if (typeof window !== 'undefined') {
+                    window.scrollTo({ top: 0, behavior: 'auto' });
+                  }
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2 min-h-[38px] rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between px-3 py-2 min-h-[40px] lg:min-h-[38px] rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-teal-600 text-white shadow-xs'
                     : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
+                <span className="flex items-center gap-2.5 min-w-0">
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </span>
                 {item.id === 'notifications' && unreadNotifsCount > 0 && (
                   <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums shrink-0 ${
                       isActive ? 'bg-white text-teal-700' : 'bg-rose-500 text-white'
                     }`}
                   >
@@ -1041,7 +1078,7 @@ export const PatientPortalShell: React.FC = () => {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
           <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800/70 text-[10px] text-slate-500 dark:text-slate-400">
             {isDemoPatient || !firebaseUser
               ? 'Demo Patient Sandbox (Local Only)'
@@ -1050,9 +1087,9 @@ export const PatientPortalShell: React.FC = () => {
           <button
             type="button"
             onClick={() => logout()}
-            className="w-full px-3 py-2 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4 shrink-0" />
             <span>Sign Out</span>
           </button>
         </div>
@@ -1061,77 +1098,64 @@ export const PatientPortalShell: React.FC = () => {
       {mobileNavOpen && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden print:hidden"
+          className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs lg:hidden print:hidden"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
 
       {/* Main Content Shell */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 print:hidden">
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-64 print:pl-0">
+        <header className="fixed top-0 right-0 left-0 lg:left-64 z-30 h-16 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 print:hidden">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+            <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate leading-none">
               {NAV_ITEMS.find((i) => i.id === activeTab)?.label || 'Patient Portal'}
             </h1>
-            {isDemoPatient || !firebaseUser ? (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
-                Demo Sandbox (Local Only)
-              </span>
-            ) : (
-              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300">
-                Own-Record Protected
-              </span>
-            )}
-            <NetworkStatusPill isDemoMode={isDemoPatient || !firebaseUser} />
+            <div className="hidden sm:inline-flex shrink-0">
+              <NetworkStatusPill isDemoMode={isDemoPatient || !firebaseUser} compact />
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <PWAInstallButton />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden md:inline-flex shrink-0">
+              <PWAInstallButton />
+            </div>
             <button
               type="button"
               onClick={() => refreshPatientWorkspace()}
               disabled={patientLoading || isLiveOffline}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+              className="inline-flex items-center justify-center h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               title="Refresh records"
+              aria-label="Refresh records"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${patientLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${patientLoading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
-            <select
-              aria-label="Language selector"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value as 'en' | 'hi')}
-              className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2 py-1 text-slate-700 dark:text-slate-300 cursor-pointer"
-            >
-              <option value="en">EN</option>
-              <option value="hi">हिंदी</option>
-            </select>
+            <div className="relative inline-flex items-center h-9 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-1.5 sm:px-2 shrink-0">
+              <select
+                aria-label="Language selector"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as 'en' | 'hi')}
+                className="text-xs font-medium bg-transparent text-slate-700 dark:text-slate-200 focus:outline-hidden cursor-pointer"
+              >
+                <option value="en" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">EN</option>
+                <option value="hi" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">हिंदी</option>
+              </select>
+            </div>
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
+            <ThemeModeButton align="right" />
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-5 focus:outline-hidden">
+        <main id="main-content" tabIndex={-1} className="flex-1 pt-[76px] sm:pt-[84px] px-3 sm:px-5 lg:px-6 pb-8 max-w-6xl w-full mx-auto min-w-0 space-y-5 focus:outline-hidden print:pt-4">
           <NetworkStatusBanner isDemoMode={isDemoPatient || !firebaseUser} />
 
           {isLiveOffline && !myPatientRecord && !patientLoading && (

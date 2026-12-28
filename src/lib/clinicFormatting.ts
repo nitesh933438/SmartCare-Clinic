@@ -56,7 +56,7 @@ export const DEFAULT_CLINIC_SETTINGS: ClinicSettings = {
 
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   defaultLanguage: 'en',
-  defaultTheme: 'light',
+  defaultTheme: 'system',
   dateFormat: 'DD MMM YYYY',
   timeFormat: '12h',
   currencyDisplay: 'symbol',

@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useNetwork } from '../../context/NetworkContext';
 import { NetworkStatusBanner, NetworkStatusPill } from '../pwa/NetworkStatusIndicator';
+import { ThemeModeButton } from '../common/ThemeModeButton';
 import {
   Activity,
   MailCheck,
@@ -16,8 +16,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Sun,
-  Moon,
   Send,
   UserCheck,
   XCircle,
@@ -39,7 +37,6 @@ export const PatientAccessGateScreen: React.FC = () => {
     refreshPatientWorkspace,
     formatDateTime,
   } = useData();
-  const { theme, toggleTheme } = useTheme();
   const { language, setLanguage } = useLanguage();
   const { isOffline } = useNetwork();
   const isLiveOffline = !isDemoPatient && isOffline;
@@ -160,35 +157,26 @@ export const PatientAccessGateScreen: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <NetworkStatusPill isDemoMode={isDemoPatient} />
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="hidden sm:inline-flex shrink-0">
+            <NetworkStatusPill isDemoMode={isDemoPatient} />
+          </div>
           <select
             aria-label="Language selector"
             value={language}
             onChange={(e) => setLanguage(e.target.value as 'en' | 'hi')}
-            className="text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md px-2 py-1 text-slate-700 dark:text-slate-300 cursor-pointer"
+            className="h-9 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 text-slate-700 dark:text-slate-300 cursor-pointer shrink-0"
           >
             <option value="en">EN</option>
             <option value="hi">हिंदी</option>
           </select>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400" />
-            ) : (
-              <Moon className="w-4 h-4" />
-            )}
-          </button>
+          <ThemeModeButton align="right" />
           <button
             type="button"
             onClick={() => logout()}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
             <span>Sign Out</span>
           </button>
         </div>

@@ -120,6 +120,7 @@ export const en = {
     signOut: 'Sign Out',
     lightMode: 'Light Mode',
     darkMode: 'Dark Mode',
+    systemMode: 'System Mode',
     language: 'Language',
     notificationsTitle: 'Clinical & Stock Alerts',
     noNotifications: 'All alerts resolved',

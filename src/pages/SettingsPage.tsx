@@ -131,7 +131,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <NetworkStatusPill />
           <PWAInstallButton variant="card" />
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
+          <div className="inline-flex items-center gap-2 h-8 px-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
             <Cloud className="w-3.5 h-3.5 text-teal-600 shrink-0" />
             <span className="font-mono">{clinicSettings.timezone}</span>
             <span className="text-slate-300 dark:text-slate-700">|</span>

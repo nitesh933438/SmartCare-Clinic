@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -171,6 +171,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const totalPharmacyAlerts = lowStockMedicines.length + expiringMedicines.length;
   const [searchFilter, setSearchFilter] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const navRef = useRef<HTMLElement>(null);
+  const activeItemRef = useRef<HTMLButtonElement>(null);
+
+  // Mobile drawer always displays full expanded labels even if desktop rail is collapsed
+  const isCollapsedView = collapsed && !isMobileOpen;
 
   const toggleGroup = (key: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -185,7 +190,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isMobileOpen, onCloseMobile]);
 
-  const navGroups: Array<NavGroup & { key: string }> = [
+  const navGroups: Array<NavGroup & { key: string }> = useMemo(() => [
     {
       key: 'overview',
       title: t.shell.sidebarGroups.overview,
@@ -295,7 +300,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'settings', label: t.nav.settings, icon: Settings },
       ],
     },
-  ];
+  ], [t, totalPharmacyAlerts]);
+
+  // Auto-expand the group containing the active module when navigation changes
+  const activeGroupKey = useMemo(
+    () => navGroups.find((g) => g.modules.some((m) => m.id === currentModule))?.key,
+    [navGroups, currentModule]
+  );
+  useEffect(() => {
+    if (activeGroupKey) {
+      setCollapsedGroups((prev) => (prev[activeGroupKey] ? { ...prev, [activeGroupKey]: false } : prev));
+    }
+    const timer = window.setTimeout(() => {
+      activeItemRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [currentModule, activeGroupKey, isMobileOpen]);
 
   const handleItemClick = (id: NavModule) => {
     onSelectModule(id);
@@ -316,72 +336,102 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Sidebar container */}
       <aside
         aria-label={t.shell.primaryNavigation}
-        className={`fixed top-0 bottom-0 left-0 z-50 lg:z-30 flex flex-col bg-slate-900 text-slate-300 border-r border-slate-800 transition-all duration-300 ease-in-out print:hidden ${
-          collapsed ? 'w-20' : 'w-72'
+        className={`fixed top-0 left-0 h-[100dvh] max-h-[100dvh] z-50 lg:z-30 flex flex-col bg-slate-900 text-slate-300 border-r border-slate-800 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[width,transform] duration-300 ease-in-out print:hidden ${
+          isCollapsedView ? 'w-[min(18rem,85vw)] lg:w-20' : 'w-[min(18rem,85vw)] lg:w-72'
         } ${
-          isMobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          isMobileOpen ? 'translate-x-0 shadow-2xl lg:shadow-none' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        {/* Brand header */}
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800/80 shrink-0">
-          <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-9 h-9 rounded-lg bg-teal-500/20 border border-teal-500/40 flex items-center justify-center text-teal-400 shrink-0">
+        {/* Brand header (locked h-16 to align cleanly with Topbar bottom border) */}
+        <div
+          className={`h-16 flex items-center border-b border-slate-800/80 shrink-0 ${
+            isCollapsedView ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
+        >
+          <div className="flex items-center gap-3 overflow-hidden min-w-0">
+            <button
+              type="button"
+              onClick={isCollapsedView ? onToggleCollapse : undefined}
+              title={isCollapsedView ? t.shell.expandSidebar : t.appName}
+              aria-label={isCollapsedView ? t.shell.expandSidebar : t.appName}
+              className={`w-9 h-9 rounded-lg bg-teal-500/20 border border-teal-500/40 flex items-center justify-center text-teal-400 shrink-0 ${
+                isCollapsedView ? 'cursor-pointer hover:bg-teal-500/30 transition-colors' : 'cursor-default'
+              }`}
+            >
               <Activity className="w-5 h-5" />
-            </div>
-            {!collapsed && (
-              <div className="truncate">
-                <span className="font-bold text-base text-white tracking-tight block truncate">
+            </button>
+            {!isCollapsedView && (
+              <div className="truncate min-w-0">
+                <span className="font-bold text-base text-white tracking-tight block truncate leading-tight">
                   {t.appName}
                 </span>
-                <span className="text-[10px] text-teal-400 font-medium tracking-wide uppercase">
+                <span className="text-[10px] text-teal-400 font-medium tracking-wide uppercase block truncate">
                   {t.shell.enterpriseClinic}
                 </span>
               </div>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? t.shell.expandSidebar : t.shell.collapseSidebar}
-            title={collapsed ? t.shell.expandSidebar : t.shell.collapseSidebar}
-            className="hidden lg:flex p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-          >
-            {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-          </button>
+          {!isCollapsedView && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-expanded={!collapsed}
+              aria-label={t.shell.collapseSidebar}
+              title={t.shell.collapseSidebar}
+              className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )}
 
           {onCloseMobile && (
             <button
               type="button"
               onClick={onCloseMobile}
               aria-label={t.shell.closeMenu}
-              className="lg:hidden p-2 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
 
+        {/* Dedicated expand button row on collapsed desktop rail */}
+        {isCollapsedView && (
+          <div className="hidden lg:flex justify-center py-2 border-b border-slate-800/60 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-expanded={!collapsed}
+              aria-label={t.shell.expandSidebar}
+              title={t.shell.expandSidebar}
+              className="inline-flex items-center justify-center w-10 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {/* Sidebar module filter when expanded */}
-        {!collapsed && (
-          <div className="p-3 border-b border-slate-800/60 bg-slate-950/40">
+        {!isCollapsedView && (
+          <div className="p-3 border-b border-slate-800/60 bg-slate-950/40 shrink-0">
             <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
               <input
                 type="text"
                 aria-label={t.shell.filterModulesLabel}
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder={t.shell.filterModulesPlaceholder}
-                className="w-full pl-8 pr-7 py-1.5 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-teal-500 transition-colors"
+                className="w-full h-9 pl-8 pr-8 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-hidden focus:border-teal-500 transition-colors"
               />
               {searchFilter && (
                 <button
                   type="button"
                   onClick={() => setSearchFilter('')}
                   aria-label={t.shell.clearFilter}
-                  className="absolute right-1.5 top-1.5 p-0.5 rounded text-slate-400 hover:text-white cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -390,39 +440,47 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* Navigation list with groups */}
-        <nav aria-label={t.shell.primaryNavigation} className="flex-1 overflow-y-auto px-3 py-4 space-y-4">
+        {/* Navigation list with groups (independent contained scrolling) */}
+        <nav
+          ref={navRef}
+          aria-label={t.shell.primaryNavigation}
+          className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden sidebar-scroll overscroll-contain py-3 space-y-4 ${
+            isCollapsedView ? 'px-2' : 'px-3'
+          }`}
+        >
           {navGroups.map((group) => {
+            const trimmedFilter = searchFilter.trim().toLowerCase();
             const authorizedModules = group.modules.filter(
               (item) =>
                 canPerform(item.id, 'view') &&
-                (!searchFilter ||
-                  item.label.toLowerCase().includes(searchFilter.toLowerCase()))
+                (!trimmedFilter ||
+                  item.label.toLowerCase().includes(trimmedFilter))
             );
 
             if (authorizedModules.length === 0) return null;
 
-            const isGroupCollapsed = collapsedGroups[group.key];
+            // Always show matching groups when searching
+            const isGroupCollapsed = !trimmedFilter && Boolean(collapsedGroups[group.key]);
 
             return (
               <div key={group.key} className="space-y-1">
-                {!collapsed && (
+                {!isCollapsedView && (
                   <button
                     type="button"
                     aria-expanded={!isGroupCollapsed}
                     onClick={() => toggleGroup(group.key)}
                     className="w-full flex items-center justify-between px-2 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider hover:text-slate-200 transition-colors cursor-pointer"
                   >
-                    <span>{group.title}</span>
+                    <span className="truncate">{group.title}</span>
                     {isGroupCollapsed ? (
-                      <ChevronDown className="w-3.5 h-3.5" />
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                     ) : (
-                      <ChevronUp className="w-3.5 h-3.5" />
+                      <ChevronUp className="w-3.5 h-3.5 shrink-0" />
                     )}
                   </button>
                 )}
 
-                {(collapsed || !isGroupCollapsed) && (
+                {(isCollapsedView || !isGroupCollapsed) && (
                   <div className="space-y-0.5">
                     {authorizedModules.map((item) => {
                       const Icon = item.icon;
@@ -431,12 +489,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       return (
                         <button
                           key={item.id}
+                          ref={isActive ? activeItemRef : undefined}
                           type="button"
                           onClick={() => handleItemClick(item.id)}
                           aria-current={isActive ? 'page' : undefined}
-                          title={collapsed ? item.label : undefined}
-                          aria-label={collapsed ? item.label : undefined}
-                          className={`w-full flex items-center gap-3 px-3 py-2 min-h-[38px] rounded-lg text-xs font-medium transition-all group relative cursor-pointer ${
+                          title={isCollapsedView ? item.label : undefined}
+                          aria-label={isCollapsedView ? item.label : undefined}
+                          className={`w-full flex items-center min-h-[40px] lg:min-h-[38px] rounded-lg text-xs font-medium transition-colors group relative cursor-pointer ${
+                            isCollapsedView ? 'justify-center px-0' : 'gap-3 px-3 py-2'
+                          } ${
                             isActive
                               ? 'bg-teal-600 text-white shadow-xs font-semibold'
                               : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
@@ -447,12 +508,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-200'
                             }`}
                           />
-                          {!collapsed && (
+                          {!isCollapsedView && (
                             <span className="truncate flex-1 text-left">{item.label}</span>
                           )}
-                          {!collapsed && item.badge && item.badge > 0 && (
+                          {!isCollapsedView && item.badge && item.badge > 0 ? (
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] tabular-nums font-mono font-medium ${
+                              className={`px-1.5 py-0.5 rounded text-[10px] tabular-nums font-mono font-medium shrink-0 ${
                                 isActive
                                   ? 'bg-teal-800 text-teal-100'
                                   : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
@@ -460,7 +521,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             >
                               {item.badge}
                             </span>
-                          )}
+                          ) : null}
+                          {isCollapsedView && item.badge && item.badge > 0 ? (
+                            <span
+                              className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-slate-950 text-[9px] font-bold font-mono tabular-nums flex items-center justify-center"
+                              aria-hidden="true"
+                            >
+                              {item.badge > 9 ? '9+' : item.badge}
+                            </span>
+                          ) : null}
                         </button>
                       );
                     })}
@@ -472,14 +541,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
 
         {/* Clinic badge footer */}
-        {!collapsed && (
+        {!isCollapsedView && (
           <div className="p-3 m-2 rounded-lg bg-slate-950/60 border border-slate-800/80 text-[11px] shrink-0">
             <div className="flex items-center justify-between text-slate-400 mb-1">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-teal-400 inline-block" />
-                {t.shell.enterpriseSecurity}
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-teal-400 inline-block shrink-0" />
+                <span className="truncate">{t.shell.enterpriseSecurity}</span>
               </span>
-              <span className="text-[10px] text-slate-400">{currentUser?.role || 'Staff'}</span>
+              <span className="text-[10px] text-slate-400 shrink-0 ml-2">{currentUser?.role || 'Staff'}</span>
             </div>
             <div className="text-[10px] text-slate-400 truncate">
               {currentUser?.name || 'Clinic Staff'}

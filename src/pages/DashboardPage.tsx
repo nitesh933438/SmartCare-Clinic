@@ -406,7 +406,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               key={btn.id}
               type="button"
               onClick={() => handleApplyPreset(btn.id)}
-              className={`px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap transition-colors cursor-pointer ${
+              className={`min-h-[32px] px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 preset === btn.id
                   ? 'bg-slate-900 dark:bg-teal-600 text-white'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -417,7 +417,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           ))}
 
           {preset === 'custom' && (
-            <div className="flex items-center gap-1.5 ml-1">
+            <div className="flex items-center gap-1.5 ml-1 shrink-0">
               <input
                 type="date"
                 aria-label="Dashboard custom start date"
@@ -439,10 +439,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <button
             type="button"
             onClick={() => syncBoundedAnalyticsWindow(resolvedRange.startDate, resolvedRange.endDate)}
-            className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1 cursor-pointer"
+            className="min-h-[32px] px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             title="Sync bounded date window from Firestore"
           >
-            <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3 h-3 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>{t.bi?.syncWindow || 'Sync'}</span>
           </button>
         </div>

@@ -122,6 +122,7 @@ export const hi: TranslationKey = {
     signOut: 'लॉग आउट',
     lightMode: 'लाइट मोड',
     darkMode: 'डार्क मोड',
+    systemMode: 'सिस्टम मोड',
     language: 'भाषा',
     notificationsTitle: 'क्लिनिकल और स्टॉक अलर्ट्स',
     noNotifications: 'सभी अलर्ट्स सुलझा लिए गए हैं',
