@@ -28,16 +28,18 @@ The four designated Firestore emulator test suites located in `tests/firestore/`
 
 ## 3. Execution Results & Metrics
 
-- **Unit & Integration Tests (`npm run test:unit`):** **88 test files / 714 tests passed** (0 failures). These tests run via Vitest in Node.js without requiring Java or the emulator.
+- **Unit & Integration Tests (`npm run test:unit`):** **93 test files / 750 tests passed** (0 failures). These tests run via Vitest in Node.js without requiring Java or the emulator.
 - **TypeScript Type Check (`tsc --noEmit`):** **Passed** (0 errors).
+- **Firestore Test Suite Typecheck (`npm run typecheck:firestore`):** **Passed** (0 errors across all 4 suites).
 - **Production Vite Build (`npm run build`):** **Passed** (successful production bundle generation).
-- **Firestore Emulator Tests (`tests/firestore/`):** **Skipped / Unreachable in Container** due to missing Java runtime for the Firestore Emulator. (To execute these 52 tests, run `npm run test:emulator` on a local Windows/macOS workstation with Java JDK 17+ installed).
+- **Firestore Emulator Tests (`tests/firestore/`):** **Prepared (4 suites / 63 tests)** targeting named database `ai-studio-smartcareclinic-37bbef72-970c-4e26-a5be-fbc4eb582a4f` on demo project `demo-smartcare-clinic`. Unexecuted in container due to missing Java runtime; automated execution configured via Java 21 GitHub Actions (`.github/workflows/firestore-emulator.yml`) and local Windows script (`SMARTCARE_WINDOWS_FINAL_VERIFICATION.ps1`). Unexecuted tests are not marked as passed.
 
 ---
 
 ## 4. Security Rules Verification
 
 - **Integrity Check:** `firestore.rules` enforces strict least-privilege access, role-based validation (Admin, Doctor, Receptionist, Pharmacist, Accountant, Patient Portal), PII isolation, total array guarding, path variable hardening, and master-gate default-deny.
+- **Priority 1 Patient Remediation:** Patient collection listing strictly requires staff branch authorization via `canStaffAccessBranch()`. Missing, null, and `'all'` branch IDs are strictly prevented from bypassing branch isolation. Portal patients are restricted to own linked record.
 - **No Rule Weakening:** No security rules have been weakened, relaxed, or bypassed to accommodate test execution.
 
 ---
@@ -53,4 +55,4 @@ The four designated Firestore emulator test suites located in `tests/firestore/`
 ## 6. Final Conclusion & Status
 
 **FINAL LAUNCH REVIEW PREPARED — EXTERNAL VERIFICATION REQUIRED.**  
-All automated Node.js unit tests (714 tests) and TypeScript type checks pass cleanly. The Firestore emulator test suite (52 tests) is fully prepared and structured for execution on a Java-equipped local Windows/macOS test workstation via `SMARTCARE_WINDOWS_FINAL_VERIFICATION.ps1`.
+All automated Node.js unit tests (93 test files / 750 tests) and TypeScript type checks pass cleanly. The Firestore emulator test suite (4 suites / 63 tests) is fully prepared and structured for execution on a Java 21-equipped runner or local workstation.

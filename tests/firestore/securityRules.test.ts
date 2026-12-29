@@ -112,6 +112,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
         fee: 500,
         bookingSource: params.patientUid ? 'Patient Portal' : 'Reception',
         durationMinutes: endMinutes - startMinutes,
+        branchId: 'branch-main',
       });
 
       if (status === 'Scheduled' || status === 'In Consultation') {
@@ -247,6 +248,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
         date: DATE_A,
         time: TIME_1000,
         status: 'Scheduled',
+        branchId: 'branch-main',
       });
 
       await assertSucceeds(batch.commit());
@@ -935,6 +937,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
         status: 'Active',
         patientApproved: false,
         updatedAt: '2026-03-22T10:00:00Z',
+        branchId: 'branch-main',
       };
 
       // Doctor creates clinical lab report
@@ -1018,6 +1021,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
           status: 'Active',
           patientApproved: false,
           updatedAt: '2026-03-22T11:00:00Z',
+          branchId: 'branch-main',
         })
       );
 
@@ -1311,6 +1315,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
           date: '2026-06-15',
           diagnosis: 'Fever workup',
           prescriptionStatus: 'Approved',
+          branchId: 'branch-main',
         });
       });
 
@@ -4933,6 +4938,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
         accessClassification: 'Patient Portal Approved',
         status: 'Active',
         patientApproved: true,
+        branchId: 'branch-main',
         updatedAt: '2026-12-12T10:02:00Z',
       };
       await assertSucceeds(setDoc(doc(pat1, 'patientDocuments', 'doc_ins_91_pat1'), patDocUpload));
@@ -6067,6 +6073,132 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
         cancellationRequested: false,
       });
       await assertSucceeds(preserveBatch.commit());
+    });
+  });
+
+  describe('Z. Priority 1 Remediation: Patient Data Security & Strict Branch Isolation', () => {
+    const adminCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.admin.uid, {
+          email: TEST_USERS.admin.email,
+          email_verified: true,
+        })
+      );
+
+    const doctorMainCtx = () =>
+      asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.doctor.uid, {
+          email: TEST_USERS.doctor.email,
+          email_verified: true,
+        })
+      );
+
+    const PAT_WEST_ID = 'pat-west-001';
+    const PAT_NOBRANCH_ID = 'pat-nobranch-002';
+    const PAT_ALLBRANCH_ID = 'pat-allbranch-003';
+
+    beforeEach(async () => {
+      // Seed test patients across branches and branch-less records with security rules disabled
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        // Cross-branch patient in branch-west
+        await setDoc(doc(db, 'patients', PAT_WEST_ID), {
+          id: PAT_WEST_ID,
+          patientId: 'SC-2026-WEST-1',
+          name: 'Sunita Sharma (West)',
+          phone: '9876543299',
+          age: 42,
+          gender: 'Female',
+          branchId: 'branch-west',
+        });
+        // Branch-less patient document (missing branchId)
+        await setDoc(doc(db, 'patients', PAT_NOBRANCH_ID), {
+          id: PAT_NOBRANCH_ID,
+          patientId: 'SC-2026-NOB-1',
+          name: 'Anonymous Branchless',
+          phone: '9876543288',
+          age: 38,
+          gender: 'Male',
+        });
+        // Patient document with branchId: 'all'
+        await setDoc(doc(db, 'patients', PAT_ALLBRANCH_ID), {
+          id: PAT_ALLBRANCH_ID,
+          patientId: 'SC-2026-ALL-1',
+          name: 'Shared Global Patient',
+          phone: '9876543277',
+          age: 28,
+          gender: 'Other',
+          branchId: 'all',
+        });
+      });
+    });
+
+    it('1. Cross-branch patient get denial: non-admin staff cannot get patients from unauthorized branch', async () => {
+      const doctor = doctorMainCtx(); // Doctor belongs to branch-main
+      await assertFails(getDoc(doc(doctor, 'patients', PAT_WEST_ID)));
+    });
+
+    it('2. Cross-branch patient list denial: non-admin staff cannot list patients belonging to other branches or unfiltered', async () => {
+      const doctor = doctorMainCtx(); // Doctor belongs to branch-main
+      // Querying for unauthorized branch-west must be denied
+      await assertFails(getDocs(query(collection(doctor, 'patients'), where('branchId', '==', 'branch-west'))));
+      // Blanket query across all branches without branchId filter must be denied for non-admin staff
+      await assertFails(getDocs(query(collection(doctor, 'patients'), limit(10))));
+    });
+
+    it('3. Branch-less patient document denial: non-admin staff cannot read patient documents with missing or all branchId', async () => {
+      const doctor = doctorMainCtx();
+      await assertFails(getDoc(doc(doctor, 'patients', PAT_NOBRANCH_ID)));
+      await assertFails(getDoc(doc(doctor, 'patients', PAT_ALLBRANCH_ID)));
+    });
+
+    it('4. Authorized same-branch access: non-admin staff can get and list patients belonging to their own branch', async () => {
+      const doctor = doctorMainCtx(); // Doctor belongs to branch-main
+      // Get same-branch patient
+      const snap = await assertSucceeds(getDoc(doc(doctor, 'patients', TEST_USERS.patient1.patientDocId)));
+      expect(snap.exists()).toBe(true);
+
+      // List same-branch patients
+      const listSnap = await assertSucceeds(
+        getDocs(query(collection(doctor, 'patients'), where('branchId', '==', 'branch-main'), limit(10)))
+      );
+      expect(listSnap.docs.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('5. Admin-authorized global access: admin can read cross-branch and branchless patients and list globally', async () => {
+      const admin = adminCtx();
+      // Admin gets cross-branch patient
+      const westSnap = await assertSucceeds(getDoc(doc(admin, 'patients', PAT_WEST_ID)));
+      expect(westSnap.exists()).toBe(true);
+
+      // Admin gets branch-less patient
+      const nobSnap = await assertSucceeds(getDoc(doc(admin, 'patients', PAT_NOBRANCH_ID)));
+      expect(nobSnap.exists()).toBe(true);
+
+      // Admin gets 'all' branch patient
+      const allSnap = await assertSucceeds(getDoc(doc(admin, 'patients', PAT_ALLBRANCH_ID)));
+      expect(allSnap.exists()).toBe(true);
+
+      // Admin lists patients globally without branch constraint
+      const globalSnap = await assertSucceeds(getDocs(query(collection(admin, 'patients'), limit(10))));
+      expect(globalSnap.docs.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it('6. Patient A cannot access Patient B records: portal patient accounts are strictly isolated to own linked document', async () => {
+      const pat1 = patient1Ctx(); // linked to TEST_USERS.patient1.patientDocId ('pat-1')
+      const pat2 = patient2Ctx(); // linked to TEST_USERS.patient2.patientDocId ('pat-2')
+
+      // Patient 1 cannot get Patient 2's document
+      await assertFails(getDoc(doc(pat1, 'patients', TEST_USERS.patient2.patientDocId)));
+      // Patient 2 cannot get Patient 1's document
+      await assertFails(getDoc(doc(pat2, 'patients', TEST_USERS.patient1.patientDocId)));
+
+      // Patient 1 can get their own document
+      const ownSnap = await assertSucceeds(getDoc(doc(pat1, 'patients', TEST_USERS.patient1.patientDocId)));
+      expect(ownSnap.exists()).toBe(true);
+
+      // Patients cannot list the patients collection
+      await assertFails(getDocs(query(collection(pat1, 'patients'), limit(10))));
     });
   });
 });

@@ -333,7 +333,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      {/* Sidebar container */}
+      {/* Sidebar container (desktop workspace width contract: collapsed ? 'w-20' : 'w-72') */}
       <aside
         aria-label={t.shell.primaryNavigation}
         className={`fixed top-0 left-0 h-[100dvh] max-h-[100dvh] z-50 lg:z-30 flex flex-col bg-slate-900 text-slate-300 border-r border-slate-800 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transition-[width,transform] duration-300 ease-in-out print:hidden ${

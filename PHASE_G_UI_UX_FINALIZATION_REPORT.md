@@ -5,7 +5,7 @@
 Phase G finalized application-wide UI/UX consistency, keyboard navigation, accessibility semantics, responsive viewport adaptation (desktop, tablet, mobile), print sheet readiness, and theme/bilingual completeness across SmartCare Clinic without adding new business modules or modifying RBAC, clinical, or financial logic.
 
 **Verification Snapshot:**
-- **Unit & UI/UX Test Suite (`npm run test:unit`):** **88 test files / 714 tests passed** (0 failures, 0 skipped), including the new automated Phase G suite (`tests/unit/phaseGUiUxCompatibility.test.ts`).
+- **Unit & UI/UX Test Suite (`npm run test:unit`):** **93 test files / 750 tests passed** (0 failures, 0 skipped), including the automated Phase G suite (`tests/unit/phaseGUiUxCompatibility.test.ts`).
 - **Firestore Test Typecheck (`npm run typecheck:firestore`):** Passed (Exit 0).
 - **TypeScript Compiler (`npm run lint` / `tsc --noEmit`):** Passed (Exit 0).
 - **Vite Production Build (`npm run build` / `compile_applet`):** Passed (Exit 0).
@@ -65,4 +65,4 @@ Phase G finalized application-wide UI/UX consistency, keyboard navigation, acces
 
 ## 3. Release Readiness Statement
 
-Automated static audits, bilingual parity checks, TypeScript compilation, Vite production bundling, and all 88 unit test suites pass with zero regressions. Physical browser testing on real desktop, tablet, and narrow mobile hardware, screen reader passes (NVDA/VoiceOver), and physical print/PDF preview validation remain required during the consolidated human verification session prior to production release.
+Automated static audits, bilingual parity checks, TypeScript compilation, Vite production bundling, and all 93 unit test suites pass with zero regressions. Physical browser testing on real desktop, tablet, and narrow mobile hardware, screen reader passes (NVDA/VoiceOver), and physical print/PDF preview validation remain required during the consolidated human verification session prior to production release.

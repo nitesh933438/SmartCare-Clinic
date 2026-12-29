@@ -6,8 +6,12 @@ import {
   RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import { doc, Firestore, setDoc } from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 export const TEST_PROJECT_ID = 'demo-smartcare-clinic';
+export const TEST_DATABASE_ID =
+  firebaseConfig.firestoreDatabaseId ||
+  'ai-studio-smartcareclinic-37bbef72-970c-4e26-a5be-fbc4eb582a4f';
 
 export interface EmulatorHostPort {
   host: string;
@@ -59,7 +63,7 @@ export async function createClinicTestEnvironment(): Promise<RulesTestEnvironmen
   }
 
   try {
-    return await initializeTestEnvironment({
+    const testEnv = await initializeTestEnvironment({
       projectId: TEST_PROJECT_ID,
       firestore: {
         rules,
@@ -67,6 +71,26 @@ export async function createClinicTestEnvironment(): Promise<RulesTestEnvironmen
         port,
       },
     });
+
+    // Best-effort named database rules sync on local emulator when multi-database endpoint is active
+    try {
+      await fetch(
+        `http://${host}:${port}/emulator/v1/projects/${TEST_PROJECT_ID}/databases/${TEST_DATABASE_ID}:securityRules`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rules: {
+              files: [{ content: rules }],
+            },
+          }),
+        }
+      );
+    } catch {
+      // Single-project mode: project-level rules apply to all databases via match /databases/{database}/documents
+    }
+
+    return testEnv;
   } catch (err) {
     const detail = err instanceof Error && err.message ? err.message : 'Unable to load firestore.rules into emulator';
     throw new Error(

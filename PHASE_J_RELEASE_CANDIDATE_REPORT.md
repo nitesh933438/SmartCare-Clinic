@@ -9,7 +9,7 @@ Phase J establishes the formal development freeze and compiles the reproducible 
 
 **Validation Summary:**
 - **Feature Development:** Frozen (0 new business modules, 0 feature requests).
-- **Unit Test Suites (`npm run test:unit`):** **88 test files / 714 tests passed** (0 failures, 0 skipped).
+- **Unit Test Suites (`npm run test:unit`):** **93 test files / 750 tests passed** (0 failures, 0 skipped).
 - **TypeScript Typecheck (`npm run lint` / `tsc --noEmit`):** Passed (Exit 0).
 - **Production Build (`compile_applet` / `npm run build`):** Passed (Exit 0).
 

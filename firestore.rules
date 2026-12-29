@@ -81,14 +81,21 @@ service cloud.firestore {
       return isActiveStaff() && (staffRole() in ['Admin', 'Doctor', 'Receptionist']);
     }
 
+    function isValidBranchId(branchId) {
+      return branchId is string &&
+        branchId.size() > 0 &&
+        branchId.size() <= 64 &&
+        branchId != 'all';
+    }
+
     function canStaffAccessBranch(branchId) {
-      return isAdmin() ||
-        branchId == null ||
-        branchId == 'all' ||
-        (hasStaffProfile() && (
+      return isAdmin() || (
+        isValidBranchId(branchId) &&
+        hasStaffProfile() && (
           staffProfile().branchId == branchId ||
           (staffProfile().branchIds is list && branchId in staffProfile().branchIds)
-        ));
+        )
+      );
     }
 
     function patientAccountPath(uid) {
@@ -254,8 +261,11 @@ service cloud.firestore {
         (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
         isOwnLinkedPatient(patientId)
       );
-      allow list: if isActiveStaff();
-      allow create, update: if isClinicalOrFrontDesk() && isValidId(patientId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow list: if isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null));
+      allow create: if isClinicalOrFrontDesk() && isValidId(patientId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow update: if isClinicalOrFrontDesk() && isValidId(patientId) &&
+        canStaffAccessBranch(existing().get('branchId', null)) &&
+        canStaffAccessBranch(incoming().get('branchId', null));
       allow delete: if false;
 
       match /visits/{visitId} {
@@ -1169,9 +1179,14 @@ service cloud.firestore {
     }
 
     match /clinicalReferrals/{referralId} {
-      allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+      allow read: if (isActiveStaff() && staffRole() != 'Accountant' &&
+          canStaffAccessBranch(resource.data.get('branchId', resource.data.get('referringBranchId', null)))) ||
         (isOwnLinkedPatient(resource.data.patientId) && resource.data.get('releasedToPatient', false) == true);
-      allow create, update: if isDoctorRoleOnly() && isValidId(referralId);
+      allow create: if isDoctorRoleOnly() && isValidId(referralId) &&
+        canStaffAccessBranch(incoming().get('branchId', incoming().get('referringBranchId', null)));
+      allow update: if isDoctorRoleOnly() && isValidId(referralId) &&
+        canStaffAccessBranch(existing().get('branchId', existing().get('referringBranchId', null))) &&
+        canStaffAccessBranch(incoming().get('branchId', incoming().get('referringBranchId', null)));
       allow delete: if false;
     }
 

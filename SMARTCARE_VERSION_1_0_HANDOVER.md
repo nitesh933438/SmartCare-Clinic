@@ -64,9 +64,9 @@ Enforced via application logic and Firestore security rules (`firestore.rules`):
 
 ---
 
-## 6. Automated Test Results: 714 Unit Tests Passed
+## 6. Automated Test Results: 750 Unit Tests Passed
 
-- **Unit & Integration Test Suite (`npm run test:unit`):** **88 test files / 714 unit tests passed** (0 failures).
+- **Unit & Integration Test Suite (`npm run test:unit`):** **93 test files / 750 unit tests passed** (0 failures).
 - **Scope Covered:** Clinical safety, data privacy, authentication gating, role permissions, inventory tracking, financial math, emergency coordination, biomedical compliance, and accessibility.
 
 ---
@@ -126,7 +126,7 @@ Pursuant to `/SMARTCARE_FINAL_APPROVAL_RECORD.md`, production deployment require
 ## 13. Exact Production Deployment Prerequisites
 
 To deploy SmartCare Clinic v1.0 to production:
-1. Complete local Windows verification using `SMARTCARE_WINDOWS_FINAL_VERIFICATION.ps1` (passing all 52 emulator tests).
+1. Complete local Windows verification or Java 21 CI verification (passing all 63 emulator tests across 4 suites).
 2. Obtain the 5 mandatory human sign-off approvals in `/SMARTCARE_FINAL_APPROVAL_RECORD.md`.
 3. Configure production environment variables in `.env.production`:
    - `VITE_FIREBASE_API_KEY`

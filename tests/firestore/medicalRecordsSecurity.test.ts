@@ -102,6 +102,7 @@ describe('Phase 21 Medical Records & Clinical Privacy Firestore Rules (Emulator)
         gender: 'Male',
         status: 'Archived',
         registrationDate: '2026-01-05',
+        branchId: 'branch-main',
       });
 
       await setDoc(doc(db, 'consultations', 'con-approved-p1'), {
@@ -128,6 +129,7 @@ describe('Phase 21 Medical Records & Clinical Privacy Firestore Rules (Emulator)
         approvedByName: TEST_DOCTORS.sharma.name,
         revisionNumber: 1,
         createdByUid: TEST_USERS.doctor.uid,
+        branchId: 'branch-main',
       });
 
       await setDoc(doc(db, 'consultations', 'con-draft-p1'), {
@@ -144,6 +146,7 @@ describe('Phase 21 Medical Records & Clinical Privacy Firestore Rules (Emulator)
         prescriptionStatus: 'Draft',
         revisionNumber: 1,
         createdByUid: TEST_USERS.doctor.uid,
+        branchId: 'branch-main',
       });
 
       await setDoc(doc(db, 'patients', TEST_USERS.patient1.patientDocId, 'visits', 'con-approved-p1'), {
@@ -157,6 +160,7 @@ describe('Phase 21 Medical Records & Clinical Privacy Firestore Rules (Emulator)
         prescriptionStatus: 'Approved',
         revisionNumber: 1,
         createdByUid: TEST_USERS.doctor.uid,
+        branchId: 'branch-main',
       });
 
       await setDoc(doc(db, 'prescriptions', 'con-approved-p1'), {
@@ -169,6 +173,7 @@ describe('Phase 21 Medical Records & Clinical Privacy Firestore Rules (Emulator)
         diagnosis: 'Acute Pharyngitis',
         items: [],
         prescriptionStatus: 'Approved',
+        branchId: 'branch-main',
       });
 
       await setDoc(doc(db, 'prescriptions', 'con-draft-p1'), {
@@ -181,6 +186,7 @@ describe('Phase 21 Medical Records & Clinical Privacy Firestore Rules (Emulator)
         diagnosis: 'Draft Clinical Impression',
         items: [],
         prescriptionStatus: 'Draft',
+        branchId: 'branch-main',
       });
     });
   }

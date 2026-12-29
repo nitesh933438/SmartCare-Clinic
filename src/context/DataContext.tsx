@@ -13445,6 +13445,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const canReadFinancialApprovals = role === 'Admin' || role === 'Accountant';
         const canReadProcurement =
           role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
+        const isStaffAdmin = role === 'Admin';
+        const staffBranchId = currentUser?.branchId;
+        const patientQuery = isStaffAdmin
+          ? query(collection(db, 'patients'), limit(100))
+          : staffBranchId
+            ? query(collection(db, 'patients'), where('branchId', '==', staffBranchId), limit(100))
+            : null;
 
         const [
           patSnap,
@@ -13471,7 +13478,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteClinicPrefs,
           remoteExpensePolicySnap,
         ] = await Promise.all([
-          getDocs(query(collection(db, 'patients'), limit(100))),
+          patientQuery ? getDocs(patientQuery) : Promise.resolve(null),
           getDocs(query(collection(db, 'medicines'), limit(100))),
           canReadBilling
             ? getDocs(query(collection(db, 'invoices'), limit(100)))
@@ -13531,7 +13538,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ]);
 
         if (isMounted) {
-          setPatients(patSnap.docs.map((d) => d.data() as Patient));
+          setPatients(patSnap ? patSnap.docs.map((d) => d.data() as Patient) : []);
           setMedicines(medSnap.docs.map((d) => d.data() as Medicine));
           setInvoices(invSnap ? invSnap.docs.map((d) => d.data() as Invoice) : []);
           setPayments(paySnap ? paySnap.docs.map((d) => d.data() as PaymentRecord) : []);
@@ -14563,6 +14570,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const canReadFinancialApprovals = role === 'Admin' || role === 'Accountant';
       const canReadProcurement =
         role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
+      const isStaffAdmin = role === 'Admin';
+      const staffBranchId = currentUser?.branchId;
+      const patientQuery = isStaffAdmin
+        ? query(collection(db, 'patients'), limit(100))
+        : staffBranchId
+          ? query(collection(db, 'patients'), where('branchId', '==', staffBranchId), limit(100))
+          : null;
 
       const [
         pSnap,
@@ -14583,7 +14597,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pretSnap,
         expensePolicySnap,
       ] = await Promise.all([
-        getDocs(query(collection(db, 'patients'), limit(100))),
+        patientQuery ? getDocs(patientQuery) : Promise.resolve(null),
         getDocs(query(collection(db, 'medicines'), limit(100))),
         canReadBilling
           ? getDocs(query(collection(db, 'invoices'), limit(100)))
@@ -14636,7 +14650,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getDoc(doc(db, 'clinicSettings', 'expensePolicy')).catch(() => null),
       ]);
 
-      setPatients(pSnap.docs.map((d) => d.data() as Patient));
+      setPatients(pSnap ? pSnap.docs.map((d) => d.data() as Patient) : []);
       setMedicines(mSnap.docs.map((d) => d.data() as Medicine));
       setInvoices(iSnap ? iSnap.docs.map((d) => d.data() as Invoice) : []);
       setPayments(paySnap ? paySnap.docs.map((d) => d.data() as PaymentRecord) : []);

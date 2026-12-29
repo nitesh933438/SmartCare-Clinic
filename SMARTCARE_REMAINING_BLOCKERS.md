@@ -10,21 +10,21 @@
 
 The SmartCare Clinic & Pharmacy Management Suite v1.0.0 codebase has successfully completed all development phases, UI/UX refinements, accessibility enhancements, and automated verification suites:
 - **TypeScript Type Checking (`npx tsc --noEmit`):** Passed (0 errors).
-- **Unit & Integration Test Suite (`npm run test:unit`):** Passed (88 test files, **714 tests passed**, 0 failures).
+- **Unit & Integration Test Suite (`npm run test:unit`):** Passed (93 test files, **750 tests passed**, 0 failures).
 - **Production Vite Build (`npm run build`):** Passed (optimized production bundle generated with PWA support).
 
 ---
 
 ## 2. Environment Constraints & Emulator Status
 
-- **Unit Tests (`714 tests passing`):** Fully executed and passing in the container environment.
-- **Firestore Emulator Tests (`36 emulator tests requiring Java/port 8080`):** These tests require a local Java runtime and the Firebase Emulator Suite (`firebase emulators:start`), which are not active in this cloud container environment. The unit test suite covering application logic, security contract models, data privacy, and clinical workflows passes completely.
+- **Unit Tests (`750 tests passing`):** Fully executed and passing in the container environment (93 test files).
+- **Firestore Emulator Tests (`4 suites / 63 tests prepared`):** All 4 Firestore test suites (`securityRules.test.ts` [52 tests], `concurrency.test.ts` [6 tests], `medicalRecordsSecurity.test.ts` [3 tests], `persistenceIntegration.test.ts` [2 tests]) typecheck cleanly with zero errors (`npm run typecheck:firestore`). These suites target the isolated `demo-smartcare-clinic` project and the application's named database (`ai-studio-smartcareclinic-37bbef72-970c-4e26-a5be-fbc4eb582a4f`). Because the cloud container lacks a Java runtime, emulator execution is orchestrated via the Java 21 GitHub Actions workflow (`.github/workflows/firestore-emulator.yml`) or local workstation with Java JDK 17+/21+. Unexecuted tests are not marked as passed.
 
 ---
 
 ## 3. Remaining External Verification & Approval Gates
 
-1. **Firestore Emulator Security & Concurrency Tests:** Execution of the 52 emulator tests in a local Windows/macOS environment with Java JDK 17+ and Firebase Emulator Suite active.
+1. **Firestore Emulator Security & Concurrency Tests:** Execution of all 63 emulator tests in a Java 21 environment (via GitHub Actions CI or local workstation with Firebase Emulator active).
 2. **Authorized Rules Deployment:** Deployment of `firestore.rules` to Firebase project `smartcare-clinic-eabc0` upon explicit admin authorization.
 3. **Backup & Restore Drill:** Execution of admin backup export and staged JSON restore on a staging database instance.
 4. **Browser E2E User Journeys:** Execution of the 11 multi-role end-to-end browser scenarios.

@@ -1,5 +1,6 @@
 {
   "firestore": {
+    "database": "ai-studio-smartcareclinic-37bbef72-970c-4e26-a5be-fbc4eb582a4f",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
