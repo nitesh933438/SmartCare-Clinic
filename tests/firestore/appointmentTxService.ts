@@ -211,6 +211,7 @@ export async function txBookAppointment(
       status: 'Scheduled',
       symptoms: 'Clinic checkup',
       fee: params.fee ?? 500,
+      branchId: 'branch-main',
       durationMinutes: duration,
       idempotencyKey: params.idempotencyKey,
       ...(params.bookingSource === 'Patient Portal' ? { cancellationRequested: false } : {}),

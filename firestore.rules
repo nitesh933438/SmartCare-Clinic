@@ -265,11 +265,12 @@ service cloud.firestore {
       allow create: if isClinicalOrFrontDesk() && isValidId(patientId) && canStaffAccessBranch(incoming().get('branchId', null));
       allow update: if isClinicalOrFrontDesk() && isValidId(patientId) &&
         canStaffAccessBranch(existing().get('branchId', null)) &&
-        canStaffAccessBranch(incoming().get('branchId', null));
+        canStaffAccessBranch(incoming().get('branchId', null)) &&
+        incoming().get('patientId', existing().get('patientId', '')) == existing().get('patientId', '');
       allow delete: if false;
 
       match /visits/{visitId} {
-        allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) || isOwnLinkedPatient(patientId);
+        allow read: if (isDoctorOrAdmin() && canStaffAccessBranch(resource.data.get('branchId', null))) || isOwnLinkedPatient(patientId);
         allow create, update: if isDoctorOrAdmin() && isValidId(visitId);
         allow delete: if false;
       }
@@ -286,14 +287,36 @@ service cloud.firestore {
     }
 
     match /consultations/{consultationId} {
-      allow read: if (isActiveStaff() && staffRole() in ['Admin', 'Doctor', 'Receptionist'] && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+      allow read: if (isDoctorOrAdmin() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
         (isOwnLinkedPatient(resource.data.patientId) && resource.data.prescriptionStatus == 'Approved');
-      allow create, update: if isDoctorOrAdmin() && isValidId(consultationId) && canStaffAccessBranch(incoming().get('branchId', null));
+      allow create: if isDoctorOrAdmin() && isValidId(consultationId) &&
+        canStaffAccessBranch(incoming().get('branchId', null)) &&
+        (isDoctorRoleOnly() || incoming().get('prescriptionStatus', 'Draft') != 'Approved') &&
+        (!exists(/databases/$(database)/documents/patients/$(incoming().patientId)) ||
+          get(/databases/$(database)/documents/patients/$(incoming().patientId)).data.get('status', 'Active') != 'Archived');
+      allow update: if isDoctorOrAdmin() && isValidId(consultationId) &&
+        canStaffAccessBranch(existing().get('branchId', null)) &&
+        canStaffAccessBranch(incoming().get('branchId', null)) &&
+        (
+          (isDoctorRoleOnly() && (
+            existing().get('prescriptionStatus', 'Draft') != 'Approved' ||
+            !incoming().diff(existing()).affectedKeys().hasAny(['diagnosis', 'chiefComplaints', 'clinicalNotes', 'prescriptions']) ||
+            (incoming().get('revisionNumber', 0) is number &&
+              incoming().get('revisionNumber', 0) > existing().get('revisionNumber', 0) &&
+              incoming().get('revisionHistory', []) is list &&
+              incoming().get('revisionHistory', []).size() > existing().get('revisionHistory', []).size())
+          )) ||
+          (staffRole() == 'Admin' &&
+            incoming().get('prescriptionStatus', existing().get('prescriptionStatus', 'Draft')) != 'Approved')
+        );
       allow delete: if false;
     }
 
     match /prescriptions/{prescriptionId} {
-      allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+      allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null)) && (
+          staffRole() in ['Admin', 'Doctor'] ||
+          (staffRole() in ['Pharmacist', 'Receptionist'] && resource.data.prescriptionStatus == 'Approved')
+        )) ||
         (isOwnLinkedPatient(resource.data.patientId) && resource.data.prescriptionStatus == 'Approved');
       allow create, update: if isDoctorOrAdmin() && isValidId(prescriptionId) && canStaffAccessBranch(incoming().get('branchId', null));
       allow delete: if false;
@@ -408,7 +431,11 @@ service cloud.firestore {
     }
 
     match /appointments/{appointmentId} {
-      allow read: if (isClinicalOrFrontDesk() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
+      allow get: if isValidId(appointmentId) && (
+        (isClinicalOrFrontDesk() && (resource == null || canStaffAccessBranch(resource.data.get('branchId', null)))) ||
+        (resource != null && isOwnLinkedPatient(resource.data.patientId))
+      );
+      allow list: if (isClinicalOrFrontDesk() && canStaffAccessBranch(resource.data.get('branchId', null))) ||
         isOwnLinkedPatient(resource.data.patientId);
       allow create: if isValidId(appointmentId) && (
         (isClinicalOrFrontDesk() &&
@@ -600,8 +627,11 @@ service cloud.firestore {
     // PRIVATE DOCUMENT STORAGE METADATA & IMMUTABLE AUDIT EVENTS
     // =========================================================================
     match /patientDocuments/{docId} {
-      allow read: if (isActiveStaff() && canStaffAccessBranch(resource.data.get('branchId', null)) && (
-          staffRole() in ['Admin', 'Doctor', 'Receptionist'] ||
+      allow read: if (isActiveStaff() &&
+          resource.data.get('status', 'Active') != 'Deleted' &&
+          canStaffAccessBranch(resource.data.get('branchId', null)) && (
+          staffRole() in ['Admin', 'Doctor'] ||
+          (staffRole() == 'Receptionist' && resource.data.get('accessClassification', '') == 'Reception Administrative') ||
           (staffRole() == 'Accountant' && resource.data.category in [
             'Insurance Policy Document', 'Insurance Member Card', 'Pre-Authorization Document',
             'Insurance Claim Form', 'Supporting Invoice / Clinical Report',
@@ -613,17 +643,36 @@ service cloud.firestore {
          resource.data.patientApproved == true &&
          resource.data.accessClassification == 'Patient Portal Approved');
       allow create: if isValidId(docId) && (
-        (isActiveStaff() && staffRole() != 'Pharmacist' && canStaffAccessBranch(incoming().get('branchId', null))) ||
+        (isActiveStaff() &&
+          staffRole() != 'Pharmacist' &&
+          canStaffAccessBranch(incoming().get('branchId', null)) &&
+          (staffRole() != 'Receptionist' ||
+            !(incoming().category in ['Laboratory Report', 'Diagnostic Report', 'Medical Certificate', 'Prescription Copy'])) &&
+          (isDoctorRoleOnly() ||
+            (incoming().get('patientApproved', false) == false &&
+              incoming().get('accessClassification', '') != 'Patient Portal Approved'))) ||
         (isOwnLinkedPatient(incoming().patientId) &&
           incoming().uploadedByRole == 'Patient' &&
           !(incoming().category in ['Laboratory Report', 'Diagnostic Report', 'Medical Certificate']))
       );
-      allow update: if isValidId(docId) && isActiveStaff() && staffRole() in ['Admin', 'Doctor'] && canStaffAccessBranch(existing().get('branchId', null));
+      allow update: if isValidId(docId) &&
+        isActiveStaff() &&
+        staffRole() in ['Admin', 'Doctor'] &&
+        existing().get('status', 'Active') != 'Deleted' &&
+        canStaffAccessBranch(existing().get('branchId', null)) &&
+        !incoming().diff(existing()).affectedKeys().hasAny(['storageObjectKey', 'sha256Checksum']) &&
+        (isDoctorRoleOnly() || (
+          (incoming().get('status', existing().get('status', 'Active')) != 'Deleted' ||
+            (existing().get('status', '') == 'Archived' && incoming().get('patientApproved', false) == false)) &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['patientApproved', 'accessClassification']) ||
+            (incoming().get('patientApproved', false) == false &&
+              incoming().get('accessClassification', '') != 'Patient Portal Approved'))
+        ));
       allow delete: if false;
     }
 
     match /patientDocumentEvents/{eventId} {
-      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Doctor', 'Receptionist'];
+      allow read: if isActiveStaff() && staffRole() in ['Admin', 'Doctor'];
       allow create: if isSignedIn() && isValidId(eventId) && (isActiveStaff() || isActivePatientAccount());
       allow update, delete: if false;
     }
@@ -1022,7 +1071,13 @@ service cloud.firestore {
         resource.data.recipientUid == request.auth.uid ||
         resource.data.patientUid == request.auth.uid
       ));
-      allow create: if isActiveStaff() && isValidId(notificationId);
+      allow create: if isValidId(notificationId) && (
+        isActiveStaff() ||
+        (isActivePatientAccount() &&
+          incoming().get('category', '') == 'service_quality' &&
+          incoming().get('recipientUid', '') == request.auth.uid &&
+          incoming().get('createdByUid', '') == request.auth.uid)
+      );
       allow update: if isSignedIn() && isValidId(notificationId) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'read', 'readAt']);
       allow delete: if false;
@@ -1030,7 +1085,7 @@ service cloud.firestore {
 
     match /backupHistory/{backupId} {
       allow read: if isAdmin();
-      allow create: if isAdmin() && isValidId(backupId);
+      allow create: if isAdmin() && isValidId(backupId) && incoming().initiatedByUid == request.auth.uid;
       allow update, delete: if false;
     }
 
@@ -1095,7 +1150,16 @@ service cloud.firestore {
          resource.data.releasedToPatient == true);
       allow create: if isValidId(resultId) &&
         (isDoctorRoleOnly() || isLabAuthorized() || staffRole() == 'Pharmacist') &&
-        (!(incoming().verificationStatus == 'Verified' || incoming().releasedToPatient == true) || isDoctorRoleOnly());
+        (!(incoming().verificationStatus == 'Verified' || incoming().releasedToPatient == true) || isDoctorRoleOnly()) &&
+        (!(incoming().get('orderId', '') is string && incoming().get('orderId', '').size() > 0 &&
+           incoming().get('sampleId', '') is string && incoming().get('sampleId', '').size() > 0) || (
+          exists(/databases/$(database)/documents/diagnosticOrders/$(incoming().orderId)) &&
+          exists(/databases/$(database)/documents/diagnosticSamples/$(incoming().sampleId)) &&
+          get(/databases/$(database)/documents/diagnosticOrders/$(incoming().orderId)).data.patientId == incoming().patientId &&
+          get(/databases/$(database)/documents/diagnosticSamples/$(incoming().sampleId)).data.orderId == incoming().orderId &&
+          get(/databases/$(database)/documents/diagnosticSamples/$(incoming().sampleId)).data.patientId == incoming().patientId &&
+          get(/databases/$(database)/documents/diagnosticSamples/$(incoming().sampleId)).data.get('collectionStatus', '') != 'Rejected'
+        ));
       allow update: if isValidId(resultId) && (
         (isDoctorRoleOnly() && (
           existing().verificationStatus != 'Verified' ||
@@ -1120,7 +1184,7 @@ service cloud.firestore {
       allow create: if (isLabAuthorized() || isDoctorRoleOnly() || staffRole() == 'Pharmacist') && isValidId(recordId);
       allow update: if isValidId(recordId) && (
         isDoctorRoleOnly() ||
-        (isAdmin() && existing().enteredByUid != request.auth.uid)
+        (isAdmin() && existing().get('recordedByUid', existing().get('enteredByUid', '')) != request.auth.uid)
       );
       allow delete: if false;
     }
@@ -1141,7 +1205,9 @@ service cloud.firestore {
     match /imagingOrders/{orderId} {
       allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
       allow create: if isDoctorRoleOnly() && isValidId(orderId);
-      allow update: if isValidId(orderId) && (isDoctorOrAdmin() || isLabAuthorized() || isReceptionistOrAdmin());
+      allow update: if isValidId(orderId) &&
+        (isDoctorOrAdmin() || isLabAuthorized() || isReceptionistOrAdmin()) &&
+        (isDoctorRoleOnly() || !(incoming().get('status', '') in ['Report Verified', 'Released to Patient']));
       allow delete: if false;
     }
 
@@ -1205,7 +1271,8 @@ service cloud.firestore {
          resource.data.status != 'Cancelled' &&
          resource.data.get('releasedToPatient', false) == true);
       allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(recordId) &&
-        canStaffAccessBranch(incoming().get('branchId', null));
+        canStaffAccessBranch(incoming().get('branchId', null)) &&
+        (staffRole() != 'Receptionist' || incoming().get('status', 'Scheduled') != 'Administered');
       allow update: if isValidId(recordId) && canStaffAccessBranch(existing().get('branchId', null)) && (
         isDoctorOrAdmin() ||
         (staffRole() == 'Pharmacist' &&
@@ -1254,11 +1321,17 @@ service cloud.firestore {
 
     match /clinicalSafetyObservations/{obsId} {
       allow read: if (isActiveStaff() && staffRole() != 'Accountant' && canStaffAccessBranch(resource.data.get('branchId', null))) ||
-        (isOwnLinkedPatient(resource.data.patientId) &&
-         resource.data.get('patientPortalVisible', false) == true &&
-         resource.data.get('doctorConfirmed', false) == true);
+        (isOwnLinkedPatient(resource.data.get('patientId', '')) &&
+         resource.data.get('doctorConfirmed', false) == true &&
+         (resource.data.get('patientPortalVisible', false) == true ||
+           (resource.data.get('releasedToPatient', false) == true &&
+             resource.data.get('patientInstructionsApproved', false) == true)));
       allow create: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(obsId) &&
-        incoming().get('reportedByUid', request.auth.uid) == request.auth.uid;
+        incoming().get('reportedByUid', request.auth.uid) == request.auth.uid &&
+        (isDoctorRoleOnly() || (
+          incoming().get('doctorConfirmed', false) == false &&
+          incoming().get('concernOnly', true) == true
+        ));
       allow update: if isDoctorRoleOnly() && isValidId(obsId);
       allow delete: if false;
     }
@@ -1306,7 +1379,9 @@ service cloud.firestore {
       allow create: if isClinicalAuditor() && isValidId(caseId) && canStaffAccessBranch(incoming().get('branchId', null));
       allow update: if isValidId(caseId) && (
         isDoctorRoleOnly() ||
-        (isClinicalAuditor() && incoming().status == existing().status)
+        (isClinicalAuditor() &&
+          incoming().status == existing().status &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['correctionReferences']))
       );
       allow delete: if false;
     }
@@ -1394,21 +1469,56 @@ service cloud.firestore {
       allow read: if (isActiveStaff() && staffRole() != 'Accountant') ||
         (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
       allow create: if isValidId(feedbackId) && (
-        (isActivePatientAccount() && incoming().patientUid == request.auth.uid) ||
+        (isActivePatientAccount() &&
+          incoming().patientUid == request.auth.uid &&
+          incoming().get('correctionEnabled', false) == false &&
+          (!(incoming().get('appointmentId', '') is string && incoming().get('appointmentId', '').size() > 0) || (
+            exists(/databases/$(database)/documents/appointments/$(incoming().appointmentId)) &&
+            (get(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.get('patientUid', '') == request.auth.uid ||
+              get(/databases/$(database)/documents/appointments/$(incoming().appointmentId)).data.patientId == incoming().get('patientId', ''))
+          ))) ||
         isClinicalOrFrontDesk()
       );
-      allow update: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(feedbackId);
+      allow update: if isValidId(feedbackId) && (
+        isAdmin() ||
+        (isActiveStaff() && staffRole() in ['Doctor', 'Receptionist', 'Pharmacist'] &&
+          incoming().get('correctionEnabled', existing().get('correctionEnabled', false)) == existing().get('correctionEnabled', false) &&
+          incoming().get('status', existing().get('status', '')) != 'Correction Enabled') ||
+        (isActivePatientAccount() &&
+          existing().patientUid == request.auth.uid &&
+          existing().get('correctionEnabled', false) == true &&
+          incoming().get('correctionEnabled', true) == false &&
+          incoming().patientUid == existing().patientUid)
+      );
       allow delete: if false;
     }
 
     match /patientComplaints/{complaintId} {
-      allow read: if (isActiveStaff() && (staffRole() != 'Accountant' || resource.data.category == 'Billing & Invoices')) ||
+      allow read: if (isActiveStaff() && (
+          staffRole() != 'Accountant' ||
+          resource.data.get('category', '') == 'Billing & Invoices' ||
+          resource.data.get('relatedServiceType', '') == 'Billing'
+        )) ||
         (isActivePatientAccount() && resource.data.patientUid == request.auth.uid);
       allow create: if isValidId(complaintId) && (
         isActiveStaff() ||
-        (isActivePatientAccount() && incoming().patientUid == request.auth.uid)
+        (isActivePatientAccount() &&
+          incoming().patientUid == request.auth.uid &&
+          incoming().get('internalNotes', []).size() == 0)
       );
-      allow update: if isActiveStaff() && isValidId(complaintId);
+      allow update: if isValidId(complaintId) &&
+        (incoming().get('status', existing().get('status', '')) != 'Resolved' ||
+          (incoming().get('resolutionSummary', '') is string && incoming().get('resolutionSummary', '').size() >= 5)) && (
+        isClinicalOrFrontDesk() ||
+        (isActiveStaff() && staffRole() == 'Pharmacist' &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['assignedToUid', 'assignedToName', 'assignedToRole', 'assignedAt'])) ||
+        (isActivePatientAccount() &&
+          existing().patientUid == request.auth.uid &&
+          incoming().get('priority', existing().get('priority', '')) == existing().get('priority', '') &&
+          incoming().get('internalNotes', []).size() == 0 &&
+          (incoming().get('status', existing().get('status', '')) != 'Reopened' ||
+            incoming().get('reopenCount', 0) > existing().get('reopenCount', 0)))
+      );
       allow delete: if false;
     }
 
@@ -1494,14 +1604,25 @@ service cloud.firestore {
         (isActivePatientAccount() &&
          resource.data.status == 'Published' &&
          resource.data.get('doctorApproved', false) == true);
-      allow create, update: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(resourceId) &&
+      allow create, update: if isValidId(resourceId) &&
+        isActiveStaff() &&
+        (staffRole() in ['Doctor', 'Admin'] ||
+          (staffRole() == 'Pharmacist' && incoming().get('category', '') == 'Medicine Safety Education')) &&
         ((!(incoming().status == 'Published' || incoming().get('doctorApproved', false) == true)) || isDoctorRoleOnly());
       allow delete: if false;
     }
 
     match /patientEducationShares/{shareId} {
       allow read: if (isActiveStaff() && staffRole() != 'Accountant') || isOwnLinkedPatient(resource.data.patientId);
-      allow create, update: if isActiveStaff() && staffRole() != 'Accountant' && isValidId(shareId);
+      allow create: if isValidId(shareId) && isActiveStaff() && staffRole() != 'Accountant' &&
+        (staffRole() != 'Receptionist' || incoming().get('resourceCategory', '') != 'Medicine Safety Education');
+      allow update: if isValidId(shareId) && (
+        (isActiveStaff() && staffRole() != 'Accountant' &&
+          (staffRole() != 'Receptionist' || incoming().get('resourceCategory', existing().get('resourceCategory', '')) != 'Medicine Safety Education')) ||
+        (isOwnLinkedPatient(existing().patientId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acknowledgedAt', 'acknowledgedByUid', 'history', 'updatedAt']) &&
+          incoming().status == 'Acknowledged')
+      );
       allow delete: if false;
     }
 
@@ -1549,7 +1670,13 @@ service cloud.firestore {
 
     match /financialAssistancePrograms/{progId} {
       allow read: if isActiveStaff() || isActivePatientAccount();
-      allow create, update: if isAdmin() && isValidId(progId);
+      allow create: if isAdmin() && isValidId(progId);
+      allow update: if isValidId(progId) && (
+        isAdmin() ||
+        (isAccountantOrAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalUtilizedPaise', 'updatedAt']) &&
+          incoming().get('totalUtilizedPaise', 0) >= 0)
+      );
       allow delete: if false;
     }
 
@@ -1615,7 +1742,14 @@ service cloud.firestore {
 
     match /paymentSupportRecords/{recId} {
       allow read: if isAccountantOrAdmin() || isReceptionistOrAdmin() || isOwnLinkedPatient(resource.data.patientId);
-      allow create, update: if (isAccountantOrAdmin() || isReceptionistOrAdmin()) && isValidId(recId);
+      allow create: if isValidId(recId) && (
+        isAccountantOrAdmin() ||
+        isReceptionistOrAdmin() ||
+        (isOwnLinkedPatient(incoming().patientId) &&
+          incoming().get('status', '') == 'Requested' &&
+          incoming().get('requestedByUid', '') == request.auth.uid)
+      );
+      allow update: if (isAccountantOrAdmin() || isReceptionistOrAdmin()) && isValidId(recId);
       allow delete: if false;
     }
 
@@ -1670,13 +1804,29 @@ service cloud.firestore {
 
     match /insurancePreAuths/{preAuthId} {
       allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isOwnLinkedPatient(resource.data.patientId);
-      allow create, update: if isActiveStaff() && staffRole() != 'Pharmacist' && isValidId(preAuthId);
+      allow create: if isActiveStaff() && staffRole() != 'Pharmacist' && isValidId(preAuthId);
+      allow update: if isValidId(preAuthId) && (
+        isAccountantOrAdmin() ||
+        (isDoctorRoleOnly() &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'clinicalJustificationNote', 'clinicalSupportingUpdatedByUid', 'clinicalNotes', 'supportingDocumentIds', 'updatedAt'
+          ])) ||
+        (staffRole() == 'Receptionist' &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['authorizedAmountPaise']) &&
+          incoming().get('status', existing().get('status', '')) == existing().get('status', ''))
+      );
       allow delete: if false;
     }
 
     match /insuranceClaims/{claimId} {
       allow read: if (isActiveStaff() && staffRole() != 'Pharmacist') || isOwnLinkedPatient(resource.data.patientId);
-      allow create, update: if isActiveStaff() && staffRole() != 'Pharmacist' && isValidId(claimId);
+      allow create: if isActiveStaff() && staffRole() != 'Pharmacist' && isValidId(claimId);
+      allow update: if isValidId(claimId) && (
+        isAccountantOrAdmin() ||
+        (isActiveStaff() && staffRole() in ['Doctor', 'Receptionist'] &&
+          !(incoming().get('status', existing().get('status', '')) in ['Approved', 'Partially Approved', 'Settled']) &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['approvedAmountPaise', 'settledAmountPaise', 'settlementReconciled']))
+      );
       allow delete: if false;
     }
 
@@ -1702,13 +1852,24 @@ service cloud.firestore {
     match /transportRequests/{requestId} {
       allow read: if isClinicalOrFrontDesk() || isAccountantOrAdmin() || isOwnLinkedPatient(resource.data.patientId);
       allow create: if isValidId(requestId) && (isClinicalOrFrontDesk() || isOwnLinkedPatient(incoming().patientId));
-      allow update: if isValidId(requestId) && (isClinicalOrFrontDesk() || isAccountantOrAdmin());
+      allow update: if isValidId(requestId) &&
+        existing().get('completedLocked', false) == false && (
+          isClinicalOrFrontDesk() ||
+          (isAccountantOrAdmin() &&
+            existing().get('billingLocked', false) == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'finalCostPaise', 'billingStatus', 'invoiceId', 'invoiceNumber', 'billingLocked', 'updatedAt'
+            ]))
+        );
       allow delete: if false;
     }
 
     match /medicalTransfers/{transferId} {
-      allow read: if isClinicalOrFrontDesk() || isAccountantOrAdmin() || isOwnLinkedPatient(resource.data.patientId);
-      allow create, update: if (isClinicalOrFrontDesk() || isAccountantOrAdmin()) && isValidId(transferId);
+      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(resource.data.patientId);
+      allow create: if isDoctorOrAdmin() && isValidId(transferId);
+      allow update: if isValidId(transferId) &&
+        existing().get('completedLocked', false) == false &&
+        isClinicalOrFrontDesk();
       allow delete: if false;
     }
 
@@ -1729,7 +1890,7 @@ service cloud.firestore {
     }
 
     match /staffWellnessParticipations/{partId} {
-      allow read, list: if isActiveStaff() && (isAdmin() || resource.data.staffUid == request.auth.uid);
+      allow read, list: if isActiveStaff() && resource.data.staffUid == request.auth.uid;
       allow create, update: if isActiveStaff() && isValidId(partId) && incoming().staffUid == request.auth.uid;
       allow delete: if false;
     }
@@ -2164,14 +2325,30 @@ service cloud.firestore {
     }
 
     match /patientConsents/{consentId} {
-      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(resource.data.patientId);
-      allow create, update: if isOwnLinkedPatient(incoming().patientId) && isValidId(consentId);
+      allow read: if isClinicalOrFrontDesk() ||
+        (isActivePatientAccount() && resource.data.get('patientUid', '') == request.auth.uid) ||
+        isOwnLinkedPatient(resource.data.get('patientId', resource.data.get('patientDocId', '')));
+      allow create: if isValidId(consentId) && (
+        (isActivePatientAccount() && incoming().get('patientUid', '') == request.auth.uid) ||
+        isOwnLinkedPatient(incoming().get('patientId', incoming().get('patientDocId', '')))
+      );
+      allow update: if isValidId(consentId) && (
+        (isActivePatientAccount() && existing().get('patientUid', '') == request.auth.uid && incoming().get('patientUid', '') == existing().get('patientUid', '')) ||
+        isOwnLinkedPatient(existing().get('patientId', existing().get('patientDocId', ''))) ||
+        (isClinicalOrFrontDesk() && incoming().status == 'Withdrawn' && existing().status == 'Granted')
+      );
       allow delete: if false;
     }
 
     match /patientConsentHistory/{historyId} {
-      allow read: if isClinicalOrFrontDesk() || isOwnLinkedPatient(resource.data.patientId);
-      allow create: if isOwnLinkedPatient(incoming().patientId) && isValidId(historyId);
+      allow read: if isClinicalOrFrontDesk() ||
+        (isActivePatientAccount() && resource.data.get('patientUid', '') == request.auth.uid) ||
+        isOwnLinkedPatient(resource.data.get('patientId', resource.data.get('patientDocId', '')));
+      allow create: if isValidId(historyId) && (
+        (isActivePatientAccount() && incoming().get('patientUid', '') == request.auth.uid) ||
+        isOwnLinkedPatient(incoming().get('patientId', incoming().get('patientDocId', ''))) ||
+        (isClinicalOrFrontDesk() && incoming().get('action', '') == 'Withdrawn' && incoming().get('newStatus', '') == 'Withdrawn')
+      );
       allow update, delete: if false;
     }
 

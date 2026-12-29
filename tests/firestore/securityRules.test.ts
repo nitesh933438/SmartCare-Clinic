@@ -667,6 +667,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
         date: DATE_A,
         time: TIME_1000,
         status: 'Scheduled',
+        branchId: 'branch-main',
       });
       await assertFails(exactCollisionBatch.commit());
 
@@ -715,6 +716,7 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
         date: DATE_A,
         time: TIME_1015,
         status: 'Scheduled',
+        branchId: 'branch-main',
       });
       await assertSucceeds(directOverlapBypassBatch.commit());
     });

@@ -96,21 +96,28 @@ export function assertDatabaseTargetsNamedId(
 export async function isFirestoreEmulatorReachable(
   { host, port }: EmulatorHostPort = getEmulatorHostPort()
 ): Promise<boolean> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1000);
-  try {
-    const res = await fetch(`http://${host}:${port}/`, {
-      method: 'GET',
-      signal: controller.signal,
-    });
-    const body = (await res.text()).trim();
-    // Firebase Firestore Emulator responds with "Ok" on GET /; ignore HTML proxies (e.g. Nginx on port 8080).
-    return res.ok && body === 'Ok';
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(`http://${host}:${port}/`, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      const body = (await res.text()).trim();
+      // Firebase Firestore Emulator responds with "Ok" on GET /; ignore HTML proxies (e.g. Nginx on port 8080).
+      if (res.ok && body === 'Ok') return true;
+    } catch {
+      // Retry on transient GC/teardown pause between suites
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
   }
+  return false;
 }
 
 async function installRulesOnNamedEmulatorDatabase(params: {

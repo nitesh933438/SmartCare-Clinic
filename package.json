@@ -18,7 +18,7 @@
                     "test:concurrency":  "vitest run tests/firestore/concurrency.test.ts",
                     "test:medical-records":  "vitest run tests/firestore/medicalRecordsSecurity.test.ts",
                     "test:persistence":  "vitest run tests/firestore/persistenceIntegration.test.ts",
-                    "test:emulator":  "firebase emulators:exec --only firestore --project demo-smartcare-clinic \"vitest run tests/firestore\""
+                    "test:emulator":  "firebase emulators:exec --only firestore --project demo-smartcare-clinic \"vitest run tests/firestore --no-file-parallelism\""
                 },
     "dependencies":  {
                          "@google/genai":  "^2.4.0",

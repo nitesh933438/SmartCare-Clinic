@@ -109,8 +109,10 @@ describe('Batch 1 Firestore Security Rules Contract (No-Java Static Verification
     expect(secTests).toContain('blocks spoofed bookingSource, cross-branch appointment reassignment');
   });
 
-  it('preserves default-deny catch-all and leaves Batch 2+ collections unchanged in this batch', () => {
+  it('preserves default-deny catch-all and enforces append-only initiatedByUid on backupHistory', () => {
     expect(rules).toMatch(/match \/\{document=\*\*\}[\s\S]*?allow read, write: if false;/);
-    expect(rules).toMatch(/match \/backupHistory\/\{backupId\}[\s\S]*?allow create: if isAdmin\(\) && isValidId\(backupId\);/);
+    expect(rules).toMatch(
+      /match \/backupHistory\/\{backupId\}[\s\S]*?allow create: if isAdmin\(\) && isValidId\(backupId\) && incoming\(\)\.initiatedByUid == request\.auth\.uid;/
+    );
   });
 });
