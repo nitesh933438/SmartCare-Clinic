@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import {
   collection,
   doc,
@@ -1646,6 +1646,8 @@ import {
   listCrmEngagementTasksFromFirestore,
   saveCrmEngagementTaskInFirestore,
   executeCrmCampaignAtomicInFirestore,
+  fetchBranchScopedCollection,
+  setActiveFirestoreBranchScope,
   CLINIC_ID,
 } from '../lib/firestore';
 import {
@@ -2384,6 +2386,7 @@ import {
 import {
   DEFAULT_BRANCH_ID,
   resolveRecordBranchId,
+  resolveStaffAuthorizedBranchIds,
   canStaffAccessBranch,
   canDoctorAccessPatientCrossBranch,
   filterPatientVisitsForStaff,
@@ -13446,29 +13449,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const canReadProcurement =
           role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
         const isStaffAdmin = role === 'Admin';
-        const staffBranchId = currentUser?.branchId;
-        const patientQuery = isStaffAdmin
-          ? query(collection(db, 'patients'), limit(100))
-          : staffBranchId
-            ? query(collection(db, 'patients'), where('branchId', '==', staffBranchId), limit(100))
-            : null;
+        const staffBranchScope = setActiveFirestoreBranchScope(currentUser);
+        void isStaffAdmin;
 
         const [
-          patSnap,
-          medSnap,
-          invSnap,
-          paySnap,
+          remotePatients,
+          remoteMedicines,
+          remoteInvoices,
+          remotePayments,
           refSnap,
-          aptSnap,
-          consSnap,
-          rxSnap,
-          expSnap,
+          remoteAppointments,
+          remoteConsultations,
+          remotePrescriptions,
+          remoteExpenses,
           eappSnap,
           supSnap,
-          poSnap,
-          rcptSnap,
-          pinvSnap,
-          spaySnap,
+          remotePurchases,
+          remotePurchaseReceipts,
+          remotePurchaseInvoices,
+          remoteSupplierPayments,
           pretSnap,
           remoteStaff,
           remotePerms,
@@ -13478,35 +13477,38 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           remoteClinicPrefs,
           remoteExpensePolicySnap,
         ] = await Promise.all([
-          patientQuery ? getDocs(patientQuery) : Promise.resolve(null),
-          getDocs(query(collection(db, 'medicines'), limit(100))),
+          fetchBranchScopedCollection<Patient>('patients', 100, [], { scope: staffBranchScope }),
+          fetchBranchScopedCollection<Medicine>('medicines', 100, [], { scope: staffBranchScope }),
           canReadBilling
-            ? getDocs(query(collection(db, 'invoices'), limit(100)))
-            : Promise.resolve(null),
+            ? fetchBranchScopedCollection<Invoice>('invoices', 100, [], { scope: staffBranchScope })
+            : Promise.resolve([]),
           canReadBilling
-            ? getDocs(query(collection(db, 'payments'), limit(100)))
-            : Promise.resolve(null),
+            ? fetchBranchScopedCollection<PaymentRecord>('payments', 100, [], {
+                scope: staffBranchScope,
+              })
+            : Promise.resolve([]),
           canReadRefunds
             ? getDocs(query(collection(db, 'refunds'), limit(100)))
             : Promise.resolve(null),
           canReadAppointments
-            ? getDocs(query(collection(db, 'appointments'), limit(100)))
-            : Promise.resolve(null),
+            ? fetchBranchScopedCollection<Appointment>('appointments', 100, [], {
+                scope: staffBranchScope,
+              })
+            : Promise.resolve([]),
           canReadClinicalNotes
-            ? getDocs(query(collection(db, 'consultations'), limit(100)))
-            : Promise.resolve(null),
+            ? fetchBranchScopedCollection<Consultation>('consultations', 100, [], {
+                scope: staffBranchScope,
+              })
+            : Promise.resolve([]),
           canReadApprovedRx
-            ? getDocs(
-                canReadClinicalNotes
-                  ? query(collection(db, 'prescriptions'), limit(100))
-                  : query(
-                      collection(db, 'prescriptions'),
-                      where('prescriptionStatus', '==', 'Approved'),
-                      limit(100)
-                    )
-              ).catch(() => null)
-            : Promise.resolve(null),
-          getDocs(query(collection(db, 'expenses'), limit(100))),
+            ? fetchBranchScopedCollection<PrescriptionRecord>(
+                'prescriptions',
+                100,
+                canReadClinicalNotes ? [] : [where('prescriptionStatus', '==', 'Approved')],
+                { scope: staffBranchScope }
+              ).catch(() => [])
+            : Promise.resolve([]),
+          fetchBranchScopedCollection<Expense>('expenses', 100, [], { scope: staffBranchScope }),
           canReadFinancialApprovals
             ? getDocs(query(collection(db, 'expenseApprovals'), limit(100)))
             : Promise.resolve(null),
@@ -13514,17 +13516,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? getDocs(query(collection(db, 'suppliers'), limit(100)))
             : Promise.resolve(null),
           canReadProcurement
-            ? getDocs(query(collection(db, 'purchases'), limit(100)))
-            : Promise.resolve(null),
+            ? fetchBranchScopedCollection<PurchaseOrder>('purchases', 100, [], {
+                scope: staffBranchScope,
+              })
+            : Promise.resolve([]),
           canReadProcurement
-            ? getDocs(query(collection(db, 'purchaseReceipts'), limit(100)))
-            : Promise.resolve(null),
+            ? fetchBranchScopedCollection<PurchaseReceipt>('purchaseReceipts', 100, [], {
+                scope: staffBranchScope,
+              })
+            : Promise.resolve([]),
           canReadProcurement
-            ? getDocs(query(collection(db, 'purchaseInvoices'), limit(100)))
-            : Promise.resolve(null),
+            ? fetchBranchScopedCollection<PurchaseInvoice>('purchaseInvoices', 100, [], {
+                scope: staffBranchScope,
+              })
+            : Promise.resolve([]),
           canReadFinancialApprovals
-            ? getDocs(query(collection(db, 'supplierPayments'), limit(100)))
-            : Promise.resolve(null),
+            ? fetchBranchScopedCollection<SupplierPayment>('supplierPayments', 100, [], {
+                scope: staffBranchScope,
+              })
+            : Promise.resolve([]),
           canReadProcurement
             ? getDocs(query(collection(db, 'purchaseReturns'), limit(100)))
             : Promise.resolve(null),
@@ -13538,28 +13548,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ]);
 
         if (isMounted) {
-          setPatients(patSnap ? patSnap.docs.map((d) => d.data() as Patient) : []);
-          setMedicines(medSnap.docs.map((d) => d.data() as Medicine));
-          setInvoices(invSnap ? invSnap.docs.map((d) => d.data() as Invoice) : []);
-          setPayments(paySnap ? paySnap.docs.map((d) => d.data() as PaymentRecord) : []);
+          setPatients(remotePatients);
+          setMedicines(remoteMedicines);
+          setInvoices(remoteInvoices);
+          setPayments(remotePayments);
           setRefunds(refSnap ? refSnap.docs.map((d) => d.data() as BillingRefund) : []);
-          setAppointments(aptSnap ? aptSnap.docs.map((d) => d.data() as Appointment) : []);
-          const hydratedConsultations = consSnap
-            ? consSnap.docs.map((d) => {
-                const raw = d.data() as Consultation;
-                return {
-                  ...raw,
-                  prescriptionStatus: raw.prescriptionStatus || 'Draft',
-                };
-              })
-            : [];
+          setAppointments(remoteAppointments);
+          const hydratedConsultations = remoteConsultations.map((raw) => ({
+            ...raw,
+            prescriptionStatus: raw.prescriptionStatus || 'Draft',
+          }));
           setConsultations(hydratedConsultations);
 
-          const rxFromStore = rxSnap
-            ? rxSnap.docs.map((d) => d.data() as PrescriptionRecord)
-            : [];
-          if (rxFromStore.length > 0) {
-            setPrescriptions(rxFromStore);
+          if (remotePrescriptions.length > 0) {
+            setPrescriptions(remotePrescriptions);
           } else if (canReadClinicalNotes && hydratedConsultations.length > 0) {
             setPrescriptions(
               hydratedConsultations.map((c) => buildPrescriptionRecordFromConsultation(c))
@@ -13568,21 +13570,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setPrescriptions([]);
           }
 
-          setExpenses(expSnap.docs.map((d) => d.data() as Expense));
+          setExpenses(remoteExpenses);
           setExpenseApprovals(
             eappSnap ? eappSnap.docs.map((d) => d.data() as ExpenseApproval) : []
           );
           setSuppliers(supSnap ? supSnap.docs.map((d) => d.data() as Supplier) : []);
-          setPurchases(poSnap ? poSnap.docs.map((d) => d.data() as PurchaseOrder) : []);
-          setPurchaseReceipts(
-            rcptSnap ? rcptSnap.docs.map((d) => d.data() as PurchaseReceipt) : []
-          );
-          setPurchaseInvoices(
-            pinvSnap ? pinvSnap.docs.map((d) => d.data() as PurchaseInvoice) : []
-          );
-          setSupplierPayments(
-            spaySnap ? spaySnap.docs.map((d) => d.data() as SupplierPayment) : []
-          );
+          setPurchases(remotePurchases);
+          setPurchaseReceipts(remotePurchaseReceipts);
+          setPurchaseInvoices(remotePurchaseInvoices);
+          setSupplierPayments(remoteSupplierPayments);
           setPurchaseReturns(
             pretSnap ? pretSnap.docs.map((d) => d.data() as PurchaseReturn) : []
           );
@@ -13678,28 +13674,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           getDocs(query(collection(db, 'appointmentSlots'), limit(200)))
             .then((s) => s.docs.map((d) => d.data() as AppointmentSlotRecord))
             .catch(() => []),
-          getDocs(query(collection(db, 'medicineBatches'), limit(200)))
-            .then((s) => s.docs.map((d) => d.data() as MedicineBatch))
-            .catch(() => []),
+          fetchBranchScopedCollection<MedicineBatch>('medicineBatches', 200, [], {
+            scope: staffBranchScope,
+          }).catch(() => []),
           canReadDispensings
-            ? getDocs(query(collection(db, 'dispensings'), limit(150)))
-                .then((s) => s.docs.map((d) => d.data() as DispensingRecord))
-                .catch(() => [])
+            ? fetchBranchScopedCollection<DispensingRecord>('dispensings', 150, [], {
+                scope: staffBranchScope,
+              }).catch(() => [])
             : Promise.resolve([]),
           canReadStockMovements
-            ? getDocs(query(collection(db, 'stockMovements'), limit(200)))
-                .then((s) => s.docs.map((d) => d.data() as StockMovementRecord))
-                .catch(() => [])
+            ? fetchBranchScopedCollection<StockMovementRecord>('stockMovements', 200, [], {
+                scope: staffBranchScope,
+              }).catch(() => [])
             : Promise.resolve([]),
           canReadFollowUps
-            ? getDocs(query(collection(db, 'followUps'), limit(150)))
-                .then((s) => s.docs.map((d) => d.data() as FollowUpRecommendation))
-                .catch(() => [])
+            ? fetchBranchScopedCollection<FollowUpRecommendation>('followUps', 150, [], {
+                scope: staffBranchScope,
+              }).catch(() => [])
             : Promise.resolve([]),
           canReadFollowUps
-            ? getDocs(query(collection(db, 'followUpRecalls'), limit(150)))
-                .then((s) => s.docs.map((d) => d.data() as FollowUpRecallAttempt))
-                .catch(() => [])
+            ? fetchBranchScopedCollection<FollowUpRecallAttempt>('followUpRecalls', 150, [], {
+                scope: staffBranchScope,
+              }).catch(() => [])
             : Promise.resolve([]),
           canRoleViewConsentStatus(role)
             ? listPatientCommPreferencesForStaffFromFirestore(150).catch(() => [])
@@ -14350,6 +14346,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     initFirestore();
     return () => {
       isMounted = false;
+      setActiveFirestoreBranchScope(null);
     };
   }, [
     isAuthLoading,
@@ -14361,7 +14358,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     patientAccount?.linkedPatientDocId,
     patientAccount?.linkedPatientId,
     currentUser?.status,
+    currentUser?.role,
+    currentUser?.branchId,
+    currentUser?.branchIds,
     firebaseUser,
+  ]);
+
+  // Ensure active Firestore branch scope is installed before child provider useEffects
+  // (e.g., EmergencyCoordinationContext, MedicalGasContext, MedicalElectricalSafetyContext, WaterSafetyContext) run.
+  const staffBranchIdsKey = Array.isArray(currentUser?.branchIds)
+    ? currentUser.branchIds.slice().sort().join(',')
+    : '';
+  useLayoutEffect(() => {
+    if (
+      isAuthenticated &&
+      !isPatientSession &&
+      !isDemoMode &&
+      currentUser?.status === 'active'
+    ) {
+      setActiveFirestoreBranchScope(currentUser);
+    } else {
+      setActiveFirestoreBranchScope(null);
+    }
+    return () => {
+      setActiveFirestoreBranchScope(null);
+    };
+  }, [
+    isAuthenticated,
+    isPatientSession,
+    isDemoMode,
+    currentUser?.status,
+    currentUser?.role,
+    currentUser?.branchId,
+    staffBranchIdsKey,
   ]);
 
   // Role-gated Salary Payment sync (Live Firebase only)
@@ -14571,61 +14600,60 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const canReadProcurement =
         role === 'Admin' || role === 'Pharmacist' || role === 'Accountant';
       const isStaffAdmin = role === 'Admin';
-      const staffBranchId = currentUser?.branchId;
-      const patientQuery = isStaffAdmin
-        ? query(collection(db, 'patients'), limit(100))
-        : staffBranchId
-          ? query(collection(db, 'patients'), where('branchId', '==', staffBranchId), limit(100))
-          : null;
+      const staffBranchScope = setActiveFirestoreBranchScope(currentUser);
+      void isStaffAdmin;
 
       const [
-        pSnap,
-        mSnap,
-        iSnap,
-        paySnap,
+        remotePatients,
+        remoteMedicines,
+        remoteInvoices,
+        remotePayments,
         refSnap,
-        aSnap,
-        cSnap,
-        rxSnap,
-        expSnap,
+        remoteAppointments,
+        remoteConsultations,
+        remotePrescriptions,
+        remoteExpenses,
         eappSnap,
         supSnap,
-        poSnap,
-        rcptSnap,
-        pinvSnap,
-        spaySnap,
+        remotePurchases,
+        remotePurchaseReceipts,
+        remotePurchaseInvoices,
+        remoteSupplierPayments,
         pretSnap,
         expensePolicySnap,
       ] = await Promise.all([
-        patientQuery ? getDocs(patientQuery) : Promise.resolve(null),
-        getDocs(query(collection(db, 'medicines'), limit(100))),
+        fetchBranchScopedCollection<Patient>('patients', 100, [], { scope: staffBranchScope }),
+        fetchBranchScopedCollection<Medicine>('medicines', 100, [], { scope: staffBranchScope }),
         canReadBilling
-          ? getDocs(query(collection(db, 'invoices'), limit(100)))
-          : Promise.resolve(null),
+          ? fetchBranchScopedCollection<Invoice>('invoices', 100, [], { scope: staffBranchScope })
+          : Promise.resolve([]),
         canReadBilling
-          ? getDocs(query(collection(db, 'payments'), limit(100)))
-          : Promise.resolve(null),
+          ? fetchBranchScopedCollection<PaymentRecord>('payments', 100, [], {
+              scope: staffBranchScope,
+            })
+          : Promise.resolve([]),
         canReadRefunds
           ? getDocs(query(collection(db, 'refunds'), limit(100)))
           : Promise.resolve(null),
         canReadAppointments
-          ? getDocs(query(collection(db, 'appointments'), limit(100)))
-          : Promise.resolve(null),
+          ? fetchBranchScopedCollection<Appointment>('appointments', 100, [], {
+              scope: staffBranchScope,
+            })
+          : Promise.resolve([]),
         canReadClinicalNotes
-          ? getDocs(query(collection(db, 'consultations'), limit(100)))
-          : Promise.resolve(null),
+          ? fetchBranchScopedCollection<Consultation>('consultations', 100, [], {
+              scope: staffBranchScope,
+            })
+          : Promise.resolve([]),
         canReadApprovedRx
-          ? getDocs(
-              canReadClinicalNotes
-                ? query(collection(db, 'prescriptions'), limit(100))
-                : query(
-                    collection(db, 'prescriptions'),
-                    where('prescriptionStatus', '==', 'Approved'),
-                    limit(100)
-                  )
-            ).catch(() => null)
-          : Promise.resolve(null),
-        getDocs(query(collection(db, 'expenses'), limit(100))),
+          ? fetchBranchScopedCollection<PrescriptionRecord>(
+              'prescriptions',
+              100,
+              canReadClinicalNotes ? [] : [where('prescriptionStatus', '==', 'Approved')],
+              { scope: staffBranchScope }
+            ).catch(() => [])
+          : Promise.resolve([]),
+        fetchBranchScopedCollection<Expense>('expenses', 100, [], { scope: staffBranchScope }),
         canReadFinancialApprovals
           ? getDocs(query(collection(db, 'expenseApprovals'), limit(100)))
           : Promise.resolve(null),
@@ -14633,41 +14661,44 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? getDocs(query(collection(db, 'suppliers'), limit(100)))
           : Promise.resolve(null),
         canReadProcurement
-          ? getDocs(query(collection(db, 'purchases'), limit(100)))
-          : Promise.resolve(null),
+          ? fetchBranchScopedCollection<PurchaseOrder>('purchases', 100, [], {
+              scope: staffBranchScope,
+            })
+          : Promise.resolve([]),
         canReadProcurement
-          ? getDocs(query(collection(db, 'purchaseReceipts'), limit(100)))
-          : Promise.resolve(null),
+          ? fetchBranchScopedCollection<PurchaseReceipt>('purchaseReceipts', 100, [], {
+              scope: staffBranchScope,
+            })
+          : Promise.resolve([]),
         canReadProcurement
-          ? getDocs(query(collection(db, 'purchaseInvoices'), limit(100)))
-          : Promise.resolve(null),
+          ? fetchBranchScopedCollection<PurchaseInvoice>('purchaseInvoices', 100, [], {
+              scope: staffBranchScope,
+            })
+          : Promise.resolve([]),
         canReadFinancialApprovals
-          ? getDocs(query(collection(db, 'supplierPayments'), limit(100)))
-          : Promise.resolve(null),
+          ? fetchBranchScopedCollection<SupplierPayment>('supplierPayments', 100, [], {
+              scope: staffBranchScope,
+            })
+          : Promise.resolve([]),
         canReadProcurement
           ? getDocs(query(collection(db, 'purchaseReturns'), limit(100)))
           : Promise.resolve(null),
         getDoc(doc(db, 'clinicSettings', 'expensePolicy')).catch(() => null),
       ]);
 
-      setPatients(pSnap ? pSnap.docs.map((d) => d.data() as Patient) : []);
-      setMedicines(mSnap.docs.map((d) => d.data() as Medicine));
-      setInvoices(iSnap ? iSnap.docs.map((d) => d.data() as Invoice) : []);
-      setPayments(paySnap ? paySnap.docs.map((d) => d.data() as PaymentRecord) : []);
+      setPatients(remotePatients);
+      setMedicines(remoteMedicines);
+      setInvoices(remoteInvoices);
+      setPayments(remotePayments);
       setRefunds(refSnap ? refSnap.docs.map((d) => d.data() as BillingRefund) : []);
-      setAppointments(aSnap ? aSnap.docs.map((d) => d.data() as Appointment) : []);
-      const refreshedConsultations = cSnap
-        ? cSnap.docs.map((d) => {
-            const raw = d.data() as Consultation;
-            return { ...raw, prescriptionStatus: raw.prescriptionStatus || 'Draft' };
-          })
-        : [];
+      setAppointments(remoteAppointments);
+      const refreshedConsultations = remoteConsultations.map((raw) => ({
+        ...raw,
+        prescriptionStatus: raw.prescriptionStatus || 'Draft',
+      }));
       setConsultations(refreshedConsultations);
-      const rxFromStore = rxSnap
-        ? rxSnap.docs.map((d) => d.data() as PrescriptionRecord)
-        : [];
-      if (rxFromStore.length > 0) {
-        setPrescriptions(rxFromStore);
+      if (remotePrescriptions.length > 0) {
+        setPrescriptions(remotePrescriptions);
       } else if (canReadClinicalNotes && refreshedConsultations.length > 0) {
         setPrescriptions(
           refreshedConsultations.map((c) => buildPrescriptionRecordFromConsultation(c))
@@ -14675,17 +14706,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         setPrescriptions([]);
       }
-      setExpenses(expSnap.docs.map((d) => d.data() as Expense));
+      setExpenses(remoteExpenses);
       setExpenseApprovals(
         eappSnap ? eappSnap.docs.map((d) => d.data() as ExpenseApproval) : []
       );
       setSuppliers(supSnap ? supSnap.docs.map((d) => d.data() as Supplier) : []);
-      setPurchases(poSnap ? poSnap.docs.map((d) => d.data() as PurchaseOrder) : []);
-      setPurchaseReceipts(rcptSnap ? rcptSnap.docs.map((d) => d.data() as PurchaseReceipt) : []);
-      setPurchaseInvoices(pinvSnap ? pinvSnap.docs.map((d) => d.data() as PurchaseInvoice) : []);
-      setSupplierPayments(
-        spaySnap ? spaySnap.docs.map((d) => d.data() as SupplierPayment) : []
-      );
+      setPurchases(remotePurchases);
+      setPurchaseReceipts(remotePurchaseReceipts);
+      setPurchaseInvoices(remotePurchaseInvoices);
+      setSupplierPayments(remoteSupplierPayments);
       setPurchaseReturns(pretSnap ? pretSnap.docs.map((d) => d.data() as PurchaseReturn) : []);
       if (expensePolicySnap && expensePolicySnap.exists()) {
         setExpensePolicy((prev) => ({
@@ -14724,18 +14753,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         listPatientAccountsFromFirestore(100).catch(() => []),
         listAllPatientLinkRequestsFromFirestore(100).catch(() => []),
         listAllCorrectionRequestsFromFirestore(100).catch(() => []),
-        getDocs(query(collection(db, 'medicineBatches'), limit(200)))
-          .then((s) => s.docs.map((d) => d.data() as MedicineBatch))
-          .catch(() => []),
+        fetchBranchScopedCollection<MedicineBatch>('medicineBatches', 200, [], {
+          scope: staffBranchScope,
+        }).catch(() => []),
         canReadDispensings
-          ? getDocs(query(collection(db, 'dispensings'), limit(150)))
-              .then((s) => s.docs.map((d) => d.data() as DispensingRecord))
-              .catch(() => [])
+          ? fetchBranchScopedCollection<DispensingRecord>('dispensings', 150, [], {
+              scope: staffBranchScope,
+            }).catch(() => [])
           : Promise.resolve([]),
         canReadStockMovements
-          ? getDocs(query(collection(db, 'stockMovements'), limit(200)))
-              .then((s) => s.docs.map((d) => d.data() as StockMovementRecord))
-              .catch(() => [])
+          ? fetchBranchScopedCollection<StockMovementRecord>('stockMovements', 200, [], {
+              scope: staffBranchScope,
+            }).catch(() => [])
           : Promise.resolve([]),
         getDocs(query(collection(db, 'dutySchedules'), limit(200)))
           .then((s) => s.docs.map((d) => d.data() as StaffDutySchedule))
@@ -14763,14 +14792,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .then((s) => s.docs.map((d) => d.data() as StaffLeaveRequest))
           .catch(() => []),
         canReadFollowUps
-          ? getDocs(query(collection(db, 'followUps'), limit(150)))
-              .then((s) => s.docs.map((d) => d.data() as FollowUpRecommendation))
-              .catch(() => [])
+          ? fetchBranchScopedCollection<FollowUpRecommendation>('followUps', 150, [], {
+              scope: staffBranchScope,
+            }).catch(() => [])
           : Promise.resolve([]),
         canReadFollowUps
-          ? getDocs(query(collection(db, 'followUpRecalls'), limit(150)))
-              .then((s) => s.docs.map((d) => d.data() as FollowUpRecallAttempt))
-              .catch(() => [])
+          ? fetchBranchScopedCollection<FollowUpRecallAttempt>('followUpRecalls', 150, [], {
+              scope: staffBranchScope,
+            }).catch(() => [])
           : Promise.resolve([]),
         canRoleViewConsentStatus(role)
           ? listPatientCommPreferencesForStaffFromFirestore(150).catch(() => [])
@@ -18183,28 +18212,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     // Live Firestore atomic cross-branch stock transfer transaction
-    const batchSnap = await getDocs(
-      query(collection(db, 'medicineBatches'), where('medicineId', '==', params.medicineId))
+    const transferBatches = await fetchBranchScopedCollection<MedicineBatch>(
+      'medicineBatches',
+      200,
+      [where('medicineId', '==', params.medicineId)],
+      { scope: resolveStaffAuthorizedBranchIds(currentUser) }
     );
-    const localSource = batchSnap.docs
-      .map((d) => d.data() as MedicineBatch)
-      .find(
-        (b) =>
-          b.batchNumber === params.batchNumber &&
-          resolveRecordBranchId(b.branchId) === params.sourceBranchId
-      );
+    const localSource = transferBatches.find(
+      (b) =>
+        b.batchNumber === params.batchNumber &&
+        resolveRecordBranchId(b.branchId) === params.sourceBranchId
+    );
     if (!localSource) {
       throw new Error(
         `Batch ${params.batchNumber} was not found at source branch (${srcBranch.name}).`
       );
     }
-    const localDest = batchSnap.docs
-      .map((d) => d.data() as MedicineBatch)
-      .find(
-        (b) =>
-          b.batchNumber === params.batchNumber &&
-          resolveRecordBranchId(b.branchId) === params.destinationBranchId
-      );
+    const localDest = transferBatches.find(
+      (b) =>
+        b.batchNumber === params.batchNumber &&
+        resolveRecordBranchId(b.branchId) === params.destinationBranchId
+    );
     const destBatchDocId =
       localDest?.id ||
       `bat-${params.medicineId}-${params.destinationBranchId}-${params.batchNumber}`
@@ -19890,11 +19918,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     // Live Firestore atomic FEFO stock transaction
-    const batchQuerySnap = await getDocs(
-      query(collection(db, 'medicineBatches'), where('medicineId', '==', id))
+    const batchQueryDocs = await fetchBranchScopedCollection<MedicineBatch>(
+      'medicineBatches',
+      200,
+      [where('medicineId', '==', id)],
+      { scope: resolveStaffAuthorizedBranchIds(currentUser) }
     );
     const candidateBatchIds = Array.from(
-      new Set([...batchQuerySnap.docs.map((d) => d.id), `bat-${id}-primary`])
+      new Set([...batchQueryDocs.map((b) => b.id).filter(Boolean), `bat-${id}-primary`])
     );
 
     let committedMed: Medicine | null = null;
@@ -20539,14 +20570,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Live Firestore atomic transaction
     const batchCandidatesByMed = new Map<string, string[]>();
+    const txBranchScope = resolveStaffAuthorizedBranchIds(currentUser);
     await Promise.all(
       uniqueMedIds.map(async (medId) => {
-        const snap = await getDocs(
-          query(collection(db, 'medicineBatches'), where('medicineId', '==', medId))
+        const medBatches = await fetchBranchScopedCollection<MedicineBatch>(
+          'medicineBatches',
+          200,
+          [where('medicineId', '==', medId)],
+          { scope: txBranchScope }
         );
         batchCandidatesByMed.set(
           medId,
-          Array.from(new Set([...snap.docs.map((d) => d.id), `bat-${medId}-primary`]))
+          Array.from(new Set([...medBatches.map((b) => b.id).filter(Boolean), `bat-${medId}-primary`]))
         );
       })
     );
@@ -21411,14 +21446,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
     const batchCandidatesByMed = new Map<string, string[]>();
     if (!rawInvoiceData.dispensingId && uniqueMedIds.length > 0) {
+      const txBranchScope = resolveStaffAuthorizedBranchIds(currentUser);
       await Promise.all(
         uniqueMedIds.map(async (medId) => {
-          const snap = await getDocs(
-            query(collection(db, 'medicineBatches'), where('medicineId', '==', medId))
+          const medBatches = await fetchBranchScopedCollection<MedicineBatch>(
+            'medicineBatches',
+            200,
+            [where('medicineId', '==', medId)],
+            { scope: txBranchScope }
           );
           batchCandidatesByMed.set(
             medId,
-            Array.from(new Set([...snap.docs.map((d) => d.id), `bat-${medId}-primary`]))
+            Array.from(new Set([...medBatches.map((b) => b.id).filter(Boolean), `bat-${medId}-primary`]))
           );
         })
       );

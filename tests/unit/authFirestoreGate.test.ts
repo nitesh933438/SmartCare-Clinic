@@ -39,6 +39,7 @@ import {
   fetchMedicalElectricalInspectionsFromFirestore,
   fetchMedicalGasCylindersFromFirestore,
   fetchWaterSourcesFromFirestore,
+  setActiveFirestoreBranchScope,
 } from '../../src/lib/firestore';
 
 describe('Auth & Branch Firestore Query Gates', () => {
@@ -67,20 +68,43 @@ describe('Auth & Branch Firestore Query Gates', () => {
     );
   });
 
-  it('2. Passes branchId where-clause via makeListReader for non-Admin branch-scoped queries', async () => {
+  it('2. Fails closed when branch scope is unset and enforces authorized branchId/branchIds for non-Admin queries', async () => {
     capturedWhereArgs.length = 0;
     capturedLimits.length = 0;
 
+    // Unset branch scope MUST fail closed without issuing any Firestore query
+    setActiveFirestoreBranchScope(null);
+    expect(await fetchEmergencyResponseEventsFromFirestore({ branchId: 'branch-main' })).toEqual([]);
+    expect(capturedLimits.length).toBe(0);
+
+    // Multi-branch non-Admin staff: authorized branches succeed; 'all' is constrained to authorized branchIds; unauthorized branch fails closed
+    setActiveFirestoreBranchScope({
+      role: 'Doctor',
+      branchId: 'branch-main',
+      branchIds: ['branch-main', 'branch-north'],
+    });
     await fetchEmergencyResponseEventsFromFirestore({ branchId: 'branch-main' });
     await fetchMedicalGasCylindersFromFirestore({ branchId: 'branch-north' });
     await fetchMedicalElectricalInspectionsFromFirestore({ branchId: 'branch-main' });
     await fetchWaterSourcesFromFirestore({ branchId: 'all' });
+    expect(await fetchMedicalGasCylindersFromFirestore({ branchId: 'branch-west' })).toEqual([]);
 
     expect(capturedWhereArgs).toEqual([
       ['branchId', '==', 'branch-main'],
       ['branchId', '==', 'branch-north'],
       ['branchId', '==', 'branch-main'],
+      ['branchId', 'in', ['branch-main', 'branch-north']],
     ]);
     expect(capturedLimits.length).toBe(4);
+
+    // Admin global access: 'all' proceeds without branchId where-clause
+    capturedWhereArgs.length = 0;
+    capturedLimits.length = 0;
+    setActiveFirestoreBranchScope({ role: 'Admin' });
+    await fetchWaterSourcesFromFirestore({ branchId: 'all' });
+    expect(capturedWhereArgs).toEqual([]);
+    expect(capturedLimits.length).toBe(1);
+
+    setActiveFirestoreBranchScope(null);
   });
 });

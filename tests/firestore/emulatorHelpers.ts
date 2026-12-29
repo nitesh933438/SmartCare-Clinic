@@ -1,11 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { deleteApp, FirebaseApp, initializeApp } from 'firebase/app';
 import {
-  initializeTestEnvironment,
-  RulesTestContext,
-  RulesTestEnvironment,
-} from '@firebase/rules-unit-testing';
-import { doc, Firestore, setDoc } from 'firebase/firestore';
+  connectFirestoreEmulator,
+  doc,
+  EmulatorMockTokenOptions,
+  Firestore,
+  getFirestore,
+  setDoc,
+  terminate,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const TEST_PROJECT_ID = 'demo-smartcare-clinic';
@@ -18,6 +22,36 @@ export interface EmulatorHostPort {
   port: number;
 }
 
+/**
+ * Minimal named-database context replacing @firebase/rules-unit-testing's
+ * ctx.firestore(), which hardcodes the (default) Firestore database in v6.
+ */
+export interface NamedDatabaseTestContext {
+  readonly databaseId: string;
+  firestore(): Firestore;
+}
+
+/**
+ * Isolated Firestore emulator test environment backed directly by the modular
+ * Firebase SDK connected to TEST_DATABASE_ID on demo-smartcare-clinic.
+ */
+export interface ClinicTestEnvironment {
+  readonly projectId: string;
+  readonly databaseId: string;
+  readonly host: string;
+  readonly port: number;
+  authenticatedContext(
+    uid: string,
+    tokenOptions?: Omit<EmulatorMockTokenOptions, 'sub' | 'user_id'>
+  ): NamedDatabaseTestContext;
+  unauthenticatedContext(): NamedDatabaseTestContext;
+  withSecurityRulesDisabled<T>(
+    callback: (ctx: NamedDatabaseTestContext) => Promise<T>
+  ): Promise<T>;
+  clearFirestore(): Promise<void>;
+  cleanup(): Promise<void>;
+}
+
 export function getEmulatorHostPort(): EmulatorHostPort {
   const envHost = process.env.FIRESTORE_EMULATOR_HOST;
   if (envHost && envHost.includes(':')) {
@@ -28,6 +62,35 @@ export function getEmulatorHostPort(): EmulatorHostPort {
     }
   }
   return { host: '127.0.0.1', port: 8080 };
+}
+
+export function getFirestoreDatabaseId(db: Firestore): string {
+  const internal = db as unknown as {
+    _databaseId?: { database?: string };
+    toJSON?: () => { databaseId?: string };
+  };
+  if (internal._databaseId?.database) {
+    return internal._databaseId.database;
+  }
+  if (typeof internal.toJSON === 'function') {
+    const serialized = internal.toJSON();
+    if (serialized?.databaseId) {
+      return serialized.databaseId;
+    }
+  }
+  return '(unknown)';
+}
+
+export function assertDatabaseTargetsNamedId(
+  db: Firestore,
+  expectedDatabaseId: string = TEST_DATABASE_ID
+): void {
+  const actual = getFirestoreDatabaseId(db);
+  if (actual !== expectedDatabaseId) {
+    throw new Error(
+      `Expected Firestore test client to target named database "${expectedDatabaseId}", but got "${actual}".`
+    );
+  }
 }
 
 export async function isFirestoreEmulatorReachable(
@@ -50,7 +113,79 @@ export async function isFirestoreEmulatorReachable(
   }
 }
 
-export async function createClinicTestEnvironment(): Promise<RulesTestEnvironment> {
+async function installRulesOnNamedEmulatorDatabase(params: {
+  host: string;
+  port: number;
+  projectId: string;
+  databaseId: string;
+  rules: string;
+}): Promise<void> {
+  const { host, port, projectId, databaseId, rules } = params;
+  const endpoint = `http://${host}:${port}/emulator/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}:securityRules`;
+  const resp = await fetch(endpoint, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      rules: {
+        files: [{ name: 'firestore.rules', content: rules }],
+      },
+    }),
+  });
+
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => '');
+    throw new Error(
+      `Failed to install firestore.rules on named emulator database "${databaseId}" (project "${projectId}") at ${endpoint}: HTTP ${resp.status} ${resp.statusText}${body ? ` — ${body}` : ''}`
+    );
+  }
+}
+
+async function clearNamedEmulatorDatabase(params: {
+  host: string;
+  port: number;
+  projectId: string;
+  databaseId: string;
+}): Promise<void> {
+  const { host, port, projectId, databaseId } = params;
+  const endpoint = `http://${host}:${port}/emulator/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents`;
+  const resp = await fetch(endpoint, {
+    method: 'DELETE',
+  });
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => '');
+    throw new Error(
+      `Failed to clear named emulator database "${databaseId}" (project "${projectId}") at ${endpoint}: HTTP ${resp.status} ${resp.statusText}${body ? ` — ${body}` : ''}`
+    );
+  }
+}
+
+function buildNamedFirestoreClient(params: {
+  appName: string;
+  host: string;
+  port: number;
+  projectId: string;
+  databaseId: string;
+  mockUserToken?: EmulatorMockTokenOptions | string;
+}): { app: FirebaseApp; db: Firestore } {
+  const app = initializeApp(
+    {
+      projectId: params.projectId,
+      apiKey: 'demo-smartcare-emulator-key',
+    },
+    params.appName
+  );
+  const db = getFirestore(app, params.databaseId);
+  connectFirestoreEmulator(
+    db,
+    params.host,
+    params.port,
+    params.mockUserToken ? { mockUserToken: params.mockUserToken } : undefined
+  );
+  assertDatabaseTargetsNamedId(db, params.databaseId);
+  return { app, db };
+}
+
+export async function createClinicTestEnvironment(): Promise<ClinicTestEnvironment> {
   const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
   const rules = fs.readFileSync(rulesPath, 'utf8');
   const { host, port } = getEmulatorHostPort();
@@ -62,45 +197,117 @@ export async function createClinicTestEnvironment(): Promise<RulesTestEnvironmen
     );
   }
 
-  try {
-    const testEnv = await initializeTestEnvironment({
+  // Install firestore.rules directly on TEST_DATABASE_ID and fail loudly on any non-2xx HTTP status.
+  await installRulesOnNamedEmulatorDatabase({
+    host,
+    port,
+    projectId: TEST_PROJECT_ID,
+    databaseId: TEST_DATABASE_ID,
+    rules,
+  });
+
+  const cachedClients = new Map<string, { app: FirebaseApp; db: Firestore }>();
+  let appCounter = 0;
+
+  const getOrCreateClient = (
+    cacheKey: string,
+    mockUserToken?: EmulatorMockTokenOptions | string
+  ): Firestore => {
+    const existing = cachedClients.get(cacheKey);
+    if (existing) return existing.db;
+    appCounter += 1;
+    const client = buildNamedFirestoreClient({
+      appName: `smartcare-emu-${TEST_DATABASE_ID.slice(0, 16)}-${appCounter}`,
+      host,
+      port,
       projectId: TEST_PROJECT_ID,
-      firestore: {
-        rules,
+      databaseId: TEST_DATABASE_ID,
+      mockUserToken,
+    });
+    cachedClients.set(cacheKey, client);
+    return client.db;
+  };
+
+  const disposeCachedClients = async (): Promise<void> => {
+    const clients = Array.from(cachedClients.values());
+    cachedClients.clear();
+    await Promise.all(
+      clients.map(async ({ app, db }) => {
+        try {
+          await terminate(db);
+        } catch {
+          // Ignore already-terminated instances during teardown
+        }
+        try {
+          await deleteApp(app);
+        } catch {
+          // Ignore already-deleted apps during teardown
+        }
+      })
+    );
+  };
+
+  return {
+    projectId: TEST_PROJECT_ID,
+    databaseId: TEST_DATABASE_ID,
+    host,
+    port,
+    authenticatedContext(uid, tokenOptions = {}) {
+      const normalizedClaims: EmulatorMockTokenOptions = {
+        ...tokenOptions,
+        sub: uid,
+        user_id: uid,
+      };
+      const sortedKey = JSON.stringify(
+        Object.keys(normalizedClaims)
+          .sort()
+          .reduce<Record<string, unknown>>((acc, k) => {
+            acc[k] = normalizedClaims[k as keyof EmulatorMockTokenOptions];
+            return acc;
+          }, {})
+      );
+      const db = getOrCreateClient(`auth:${sortedKey}`, normalizedClaims);
+      return {
+        databaseId: TEST_DATABASE_ID,
+        firestore: () => db,
+      };
+    },
+    unauthenticatedContext() {
+      const db = getOrCreateClient('unauth', undefined);
+      return {
+        databaseId: TEST_DATABASE_ID,
+        firestore: () => db,
+      };
+    },
+    async withSecurityRulesDisabled(callback) {
+      // Dedicated modular client using the emulator's special "owner" bearer token,
+      // matching @firebase/rules-unit-testing's withSecurityRulesDisabled while targeting TEST_DATABASE_ID.
+      const db = getOrCreateClient('owner-rules-disabled', 'owner');
+      const ctx: NamedDatabaseTestContext = {
+        databaseId: TEST_DATABASE_ID,
+        firestore: () => db,
+      };
+      return callback(ctx);
+    },
+    async clearFirestore() {
+      await disposeCachedClients();
+      await clearNamedEmulatorDatabase({
         host,
         port,
-      },
-    });
-
-    // Best-effort named database rules sync on local emulator when multi-database endpoint is active
-    try {
-      await fetch(
-        `http://${host}:${port}/emulator/v1/projects/${TEST_PROJECT_ID}/databases/${TEST_DATABASE_ID}:securityRules`,
-        {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            rules: {
-              files: [{ content: rules }],
-            },
-          }),
-        }
-      );
-    } catch {
-      // Single-project mode: project-level rules apply to all databases via match /databases/{database}/documents
-    }
-
-    return testEnv;
-  } catch (err) {
-    const detail = err instanceof Error && err.message ? err.message : 'Unable to load firestore.rules into emulator';
-    throw new Error(
-      `Failed to initialize Firestore Emulator at ${host}:${port}: ${detail}. Ensure Firebase Firestore Emulator is running with Java JDK 17+ or 21+.`
-    );
-  }
+        projectId: TEST_PROJECT_ID,
+        databaseId: TEST_DATABASE_ID,
+      });
+    },
+    async cleanup() {
+      await disposeCachedClients();
+    },
+  };
 }
 
-export function asModularFirestore(ctx: RulesTestContext): Firestore {
-  return ctx.firestore() as unknown as Firestore;
+export function asModularFirestore(ctx: NamedDatabaseTestContext): Firestore {
+  const db = ctx.firestore();
+  assertDatabaseTargetsNamedId(db, TEST_DATABASE_ID);
+  return db;
 }
 
 export const TEST_DOCTORS = {
@@ -123,6 +330,13 @@ export const TEST_DOCTORS = {
 export const TEST_USERS = {
   admin: { uid: 'staff-admin-1', email: 'admin@smartcare.test' },
   doctor: { uid: 'staff-doctor-1', email: 'doctor@smartcare.test', name: 'Dr. Rajesh Sharma' },
+  multiBranchDoctor: {
+    uid: 'staff-doctor-multi',
+    email: 'doctor.multi@smartcare.test',
+    name: 'Dr. Kavita Multi',
+    branchId: 'branch-main',
+    branchIds: ['branch-main', 'branch-east'],
+  },
   receptionist: { uid: 'staff-recep-1', email: 'reception@smartcare.test' },
   pharmacist: { uid: 'staff-pharm-1', email: 'pharmacist@smartcare.test' },
   accountant: { uid: 'staff-acct-1', email: 'accountant@smartcare.test' },
@@ -144,7 +358,7 @@ export const TEST_USERS = {
   },
 } as const;
 
-export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promise<void> {
+export async function seedClinicIdentities(testEnv: ClinicTestEnvironment): Promise<void> {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = asModularFirestore(ctx);
 
@@ -171,6 +385,19 @@ export async function seedClinicIdentities(testEnv: RulesTestEnvironment): Promi
       clinicId: 'smartcare-main',
       branchId: 'branch-main',
       branchIds: ['branch-main'],
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+
+    await setDoc(doc(db, 'users', TEST_USERS.multiBranchDoctor.uid), {
+      uid: TEST_USERS.multiBranchDoctor.uid,
+      name: TEST_USERS.multiBranchDoctor.name,
+      email: TEST_USERS.multiBranchDoctor.email,
+      role: 'Doctor',
+      status: 'active',
+      department: 'General Internal Medicine',
+      clinicId: 'smartcare-main',
+      branchId: TEST_USERS.multiBranchDoctor.branchId,
+      branchIds: [...TEST_USERS.multiBranchDoctor.branchIds],
       createdAt: '2026-01-01T00:00:00Z',
     });
 

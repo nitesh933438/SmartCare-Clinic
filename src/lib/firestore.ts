@@ -35,6 +35,13 @@ import {
   buildQueueCounterId,
   parseTimeToMinutes,
 } from './patientPortal';
+import {
+  isBranchScopedCollection,
+  isValidFirestoreBranchId,
+  planBranchScopedFirestoreBatches,
+  resolveStaffAuthorizedBranchIds,
+  StaffBranchQueryScope,
+} from './branchIsolation';
 import type {
   Appointment,
   AppPreferences,
@@ -173,11 +180,124 @@ function resolveDocId(record: any, fallbackPrefix = 'rec'): string {
   return `${fallbackPrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+let activeFirestoreBranchScope: StaffBranchQueryScope | null = null;
+
+/**
+ * Sets the active staff branch authorization scope used by branch-scoped
+ * Firestore collection readers (fetchBoundedCollection / makeListReader).
+ * Pass null/undefined on sign-out or non-staff sessions to fail closed.
+ */
+export function setActiveFirestoreBranchScope(
+  actor:
+    | { role?: StaffRole | string; branchId?: string | null; branchIds?: string[] | null }
+    | null
+    | undefined
+): StaffBranchQueryScope {
+  if (!actor) {
+    activeFirestoreBranchScope = null;
+    return { mode: 'none', branchIds: [] };
+  }
+  activeFirestoreBranchScope = resolveStaffAuthorizedBranchIds(actor);
+  return activeFirestoreBranchScope;
+}
+
+export function getActiveFirestoreBranchScope(): StaffBranchQueryScope | null {
+  return activeFirestoreBranchScope;
+}
+
+/**
+ * Executes a branch-scoped Firestore collection query respecting Admin global access,
+ * single-branch `==`, multi-branch `in` (chunked at 30), and fail-closed `none`.
+ */
+export async function fetchBranchScopedCollection<T = any>(
+  collectionName: string,
+  maxResults: number = 250,
+  constraints: QueryConstraint[] = [],
+  options?: {
+    scope?: StaffBranchQueryScope | null;
+    requestedBranchId?: string | null;
+  }
+): Promise<T[]> {
+  assertDbReady(collectionName, OperationType.LIST);
+  const boundedLimit = Math.max(1, Math.min(Number(maxResults) || 250, 1000));
+  const scope = options?.scope !== undefined ? options.scope : activeFirestoreBranchScope;
+  const batches = planBranchScopedFirestoreBatches(
+    collectionName,
+    scope,
+    options?.requestedBranchId
+  );
+
+  // Fail closed: never issue an unrestricted query on a branch-scoped collection without authorization.
+  if (!batches) {
+    return [];
+  }
+
+  try {
+    if (batches.length === 1) {
+      const batch = batches[0];
+      const branchConstraint =
+        batch.kind === 'eq'
+          ? [where(batch.field, '==', batch.value)]
+          : batch.kind === 'in'
+            ? [where(batch.field, 'in', batch.values)]
+            : [];
+      const q = query(
+        collection(db, collectionName),
+        ...branchConstraint,
+        ...constraints,
+        limit(boundedLimit)
+      );
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => d.data() as T);
+    }
+
+    const snaps = await Promise.all(
+      batches.map((batch) => {
+        const branchConstraint =
+          batch.kind === 'eq'
+            ? [where(batch.field, '==', batch.value)]
+            : batch.kind === 'in'
+              ? [where(batch.field, 'in', batch.values)]
+              : [];
+        return getDocs(
+          query(
+            collection(db, collectionName),
+            ...branchConstraint,
+            ...constraints,
+            limit(boundedLimit)
+          )
+        );
+      })
+    );
+
+    const dedup = new Map<string, T>();
+    for (const snap of snaps) {
+      for (const d of snap.docs) {
+        if (!dedup.has(d.id)) {
+          dedup.set(d.id, d.data() as T);
+          if (dedup.size >= boundedLimit) {
+            return Array.from(dedup.values());
+          }
+        }
+      }
+    }
+    return Array.from(dedup.values());
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, collectionName);
+  }
+}
+
 async function fetchBoundedCollection<T = any>(
   collectionName: string,
   maxResults: number = 250,
-  constraints: QueryConstraint[] = []
+  constraints: QueryConstraint[] = [],
+  requestedBranchId?: string | null
 ): Promise<T[]> {
+  if (isBranchScopedCollection(collectionName)) {
+    return fetchBranchScopedCollection<T>(collectionName, maxResults, constraints, {
+      requestedBranchId,
+    });
+  }
   assertDbReady(collectionName, OperationType.LIST);
   const boundedLimit = Math.max(1, Math.min(Number(maxResults) || 250, 1000));
   try {
@@ -285,22 +405,21 @@ async function executeAtomicTransaction(
 function makeListReader<T = any>(collectionName: string, defaultLimit = 250) {
   return async (arg1?: any, arg2?: any, arg3?: any, ..._extra: unknown[]): Promise<T[]> => {
     let lim = defaultLimit;
+    let requestedBranchId: string | null = null;
     const constraints: QueryConstraint[] = [];
     if (typeof arg1 === 'number') lim = arg1;
     else if (typeof arg2 === 'number') lim = arg2;
     else if (typeof arg3 === 'number') lim = arg3;
     if (arg1 && typeof arg1 === 'object') {
       lim = Number(arg1.maxResults || arg1.maxRecords || arg1.limit || defaultLimit);
-      if (
-        typeof arg1.branchId === 'string' &&
-        arg1.branchId &&
-        arg1.branchId !== 'all' &&
-        arg1.branchId !== 'ALL'
-      ) {
-        constraints.push(where('branchId', '==', arg1.branchId));
+      if (isValidFirestoreBranchId(arg1.branchId)) {
+        requestedBranchId = arg1.branchId.trim();
+        if (!isBranchScopedCollection(collectionName)) {
+          constraints.push(where('branchId', '==', requestedBranchId));
+        }
       }
     }
-    return fetchBoundedCollection<T>(collectionName, lim, constraints);
+    return fetchBoundedCollection<T>(collectionName, lim, constraints, requestedBranchId);
   };
 }
 

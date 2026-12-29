@@ -3,7 +3,7 @@
 **Document ID:** SC-EMULATOR-VERIF-001  
 **Date:** December 13, 2026  
 **Status:** EXTERNAL VERIFICATION REQUIRED (ENVIRONMENTAL CONSTRAINT)  
-**Target:** 52 Firestore Security & Concurrency Emulator Tests across 4 Test Files
+**Target:** 65 Firestore Security & Concurrency Emulator Tests across 4 Test Files (Named DB: `ai-studio-smartcareclinic-37bbef72-970c-4e26-a5be-fbc4eb582a4f`)
 
 ---
 
@@ -28,11 +28,11 @@ The four designated Firestore emulator test suites located in `tests/firestore/`
 
 ## 3. Execution Results & Metrics
 
-- **Unit & Integration Tests (`npm run test:unit`):** **93 test files / 750 tests passed** (0 failures). These tests run via Vitest in Node.js without requiring Java or the emulator.
+- **Unit & Integration Tests (`npm run test:unit`):** **94 test files / 755 tests passed** (0 failures). Prior `757` raw regex matches of `\btest\s*\(` vs `750` Vitest `it()` tests (before adding the 5 Round 2 tests in `tests/unit/branchQueryScoping.test.ts`) were reconciled: the 7 non-test matches were 6 `RegExp.prototype.test(...)` calls and 1 prose string (`treadmill test (TMT...)`).
 - **TypeScript Type Check (`tsc --noEmit`):** **Passed** (0 errors).
 - **Firestore Test Suite Typecheck (`npm run typecheck:firestore`):** **Passed** (0 errors across all 4 suites).
 - **Production Vite Build (`npm run build`):** **Passed** (successful production bundle generation).
-- **Firestore Emulator Tests (`tests/firestore/`):** **Prepared (4 suites / 63 tests)** targeting named database `ai-studio-smartcareclinic-37bbef72-970c-4e26-a5be-fbc4eb582a4f` on demo project `demo-smartcare-clinic`. Unexecuted in container due to missing Java runtime; automated execution configured via Java 21 GitHub Actions (`.github/workflows/firestore-emulator.yml`) and local Windows script (`SMARTCARE_WINDOWS_FINAL_VERIFICATION.ps1`). Unexecuted tests are not marked as passed.
+- **Firestore Emulator Tests (`tests/firestore/`):** **Prepared (4 suites / 65 tests: `securityRules.test.ts` [54], `concurrency.test.ts` [6], `medicalRecordsSecurity.test.ts` [3], `persistenceIntegration.test.ts` [2])** targeting named database `ai-studio-smartcareclinic-37bbef72-970c-4e26-a5be-fbc4eb582a4f` on demo project `demo-smartcare-clinic`. Because `@firebase/rules-unit-testing` v6 hardcodes `(default)` in `ctx.firestore()` and `clearFirestore()`, `tests/firestore/emulatorHelpers.ts` uses the modular Firebase SDK (`getFirestore(app, TEST_DATABASE_ID)`) with strict HTTP status verification on named-database `:securityRules` installation and `/documents` clearing. Unexecuted in container due to missing Java runtime; automated execution configured via Java 21 GitHub Actions (`.github/workflows/firestore-emulator.yml`) and local Windows script (`SMARTCARE_WINDOWS_FINAL_VERIFICATION.ps1`). Unexecuted tests are not marked as passed.
 
 ---
 
@@ -55,4 +55,4 @@ The four designated Firestore emulator test suites located in `tests/firestore/`
 ## 6. Final Conclusion & Status
 
 **FINAL LAUNCH REVIEW PREPARED — EXTERNAL VERIFICATION REQUIRED.**  
-All automated Node.js unit tests (93 test files / 750 tests) and TypeScript type checks pass cleanly. The Firestore emulator test suite (4 suites / 63 tests) is fully prepared and structured for execution on a Java 21-equipped runner or local workstation.
+All automated Node.js unit tests (94 test files / 755 tests) and TypeScript type checks pass cleanly. The Firestore emulator test suite (4 suites / 65 tests) is fully prepared and structured for execution on a Java 21-equipped runner or local workstation.

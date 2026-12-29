@@ -2,11 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import {
   assertFails,
   assertSucceeds,
-  RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import { deleteDoc, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import {
   asModularFirestore,
+  ClinicTestEnvironment,
   createClinicTestEnvironment,
   seedClinicIdentities,
   TEST_DOCTORS,
@@ -14,7 +14,7 @@ import {
 } from './emulatorHelpers';
 
 describe('Phase 21 Medical Records & Clinical Privacy Firestore Rules (Emulator)', () => {
-  let testEnv: RulesTestEnvironment;
+  let testEnv: ClinicTestEnvironment;
 
   beforeAll(async () => {
     testEnv = await createClinicTestEnvironment();

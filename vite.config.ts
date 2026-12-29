@@ -161,6 +161,7 @@ export default defineConfig(() => {
               { name: 'firebase-vendor', test: /node_modules[\\/](firebase|@firebase)[\\/]/ },
               { name: 'icons-vendor', test: /node_modules[\\/]lucide-react[\\/]/ },
               { name: 'motion-vendor', test: /node_modules[\\/]motion[\\/]/ },
+              { name: 'domain-engines', test: /[\\/]src[\\/]lib[\\/]/ },
             ],
           },
         },

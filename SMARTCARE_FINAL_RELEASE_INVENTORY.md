@@ -21,4 +21,4 @@
 ---
 
 ## 3. Test Inventory
-- **93 Unit Test Suites / 750 Unit Tests** covering authentication, RBAC permissions, patient registration, consultations, digital prescriptions, pharmacy inventory, billing, finance, audits, safety SOPs, and UI/UX accessibility.
+- **94 Unit Test Suites / 755 Unit Tests** covering authentication, RBAC permissions, patient registration, consultations, digital prescriptions, pharmacy inventory, billing, finance, audits, safety SOPs, and UI/UX accessibility.

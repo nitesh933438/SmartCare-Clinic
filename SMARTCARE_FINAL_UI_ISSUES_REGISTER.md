@@ -2,7 +2,7 @@
 
 ## 1. Summary
 
-All blocking UI/UX, responsive overflow, print clipping, localization parity, and core keyboard accessibility defects detected during the Phase G inspection were fixed and verified via automated unit tests (`93 files / 750 tests passed`), TypeScript checks, and production build checks. Non-blocking secondary polish items and manual hardware/screen-reader sign-off items are documented transparently below.
+All blocking UI/UX, responsive overflow, print clipping, localization parity, and core keyboard accessibility defects detected during the Phase G inspection were fixed and verified via automated unit tests (`94 files / 755 tests passed`), TypeScript checks, and production build checks. Non-blocking secondary polish items and manual hardware/screen-reader sign-off items are documented transparently below.
 
 ---
 

@@ -65,6 +65,202 @@ export function canStaffAccessBranch(
 }
 
 /**
+ * Maximum values allowed in a single Firestore `in` query clause.
+ */
+export const FIRESTORE_BRANCH_IN_QUERY_LIMIT = 30;
+
+/**
+ * Canonical map of all 61 Firestore collections whose staff read/list rules
+ * require canStaffAccessBranch(...), mapped to the exact field checked in
+ * firestore.rules. Kept in sync with firestore.rules and tested by unit tests.
+ */
+export const BRANCH_SCOPED_COLLECTION_FIELD_MAP: Readonly<Record<string, string>> = Object.freeze({
+  adverseDrugReactions: 'branchId',
+  appointments: 'branchId',
+  cashRegisterSessions: 'branchId',
+  clinicalHandovers: 'branchId',
+  clinicalQaCases: 'branchId',
+  clinicalReferrals: 'referringBranchId',
+  clinicalSafetyObservations: 'branchId',
+  consultations: 'branchId',
+  crmEngagementTasks: 'branchId',
+  diagnosticOrders: 'orderingBranchId',
+  diagnosticSamples: 'branchId',
+  dischargeSummaries: 'branchId',
+  dispensings: 'branchId',
+  emergencyCartInspections: 'branchId',
+  emergencyCarts: 'branchId',
+  emergencyEvents: 'branchId',
+  emergencyReplenishments: 'branchId',
+  expenses: 'branchId',
+  externalMedicalRecords: 'branchId',
+  financialAdjustments: 'branchId',
+  financialAssistanceApplications: 'branchId',
+  followUpRecalls: 'branchId',
+  followUps: 'branchId',
+  invoices: 'branchId',
+  legalDocuments: 'branchId',
+  legalRenewalTasks: 'branchId',
+  medicalCertificates: 'branchId',
+  medicalElectricalAssets: 'branchId',
+  medicalElectricalInspections: 'branchId',
+  medicalGasCylinders: 'branchId',
+  medicalGasInspections: 'branchId',
+  medicalGasRefills: 'branchId',
+  medicineBatches: 'branchId',
+  medicines: 'branchId',
+  patientAllergies: 'branchId',
+  patientDocuments: 'branchId',
+  patientInsuranceProfiles: 'branchId',
+  patientSafetyAlerts: 'branchId',
+  patientSafetyIncidents: 'branchId',
+  patients: 'branchId',
+  paymentReconciliations: 'branchId',
+  payments: 'branchId',
+  payrollRuns: 'branchId',
+  prescriptions: 'branchId',
+  procurementRequests: 'branchId',
+  purchaseInvoices: 'branchId',
+  purchaseReceipts: 'branchId',
+  purchases: 'branchId',
+  staff: 'branchId',
+  stockMovements: 'branchId',
+  supplierPayments: 'branchId',
+  telemedicineConsents: 'branchId',
+  telemedicineSessions: 'branchId',
+  vaccinationRecords: 'branchId',
+  visitClosures: 'branchId',
+  visits: 'branchId',
+  waterQualityTests: 'branchId',
+  waterSanitationInspections: 'branchId',
+  waterSources: 'branchId',
+  workflowTasks: 'branchId',
+  workplaceSafetyInspections: 'branchId',
+});
+
+export type StaffBranchQueryScope =
+  | { mode: 'all'; branchIds: string[] }
+  | { mode: 'scoped'; branchIds: string[] }
+  | { mode: 'none'; branchIds: string[] };
+
+export function isValidFirestoreBranchId(branchId: unknown): branchId is string {
+  if (typeof branchId !== 'string') return false;
+  const trimmed = branchId.trim();
+  if (!trimmed || trimmed.length > 64) return false;
+  return trimmed.toLowerCase() !== 'all';
+}
+
+export function isBranchScopedCollection(collectionName: string): boolean {
+  return Object.prototype.hasOwnProperty.call(BRANCH_SCOPED_COLLECTION_FIELD_MAP, collectionName);
+}
+
+export function getBranchFieldForCollection(collectionName: string): string | null {
+  return isBranchScopedCollection(collectionName)
+    ? BRANCH_SCOPED_COLLECTION_FIELD_MAP[collectionName]
+    : null;
+}
+
+/**
+ * Resolves the exact Firestore query scope for an authenticated staff user.
+ * - Admin: global access (`mode: 'all'`).
+ * - Non-admin: union of valid non-'all' `branchId` + `branchIds`.
+ * - Non-admin with zero valid branches: fail closed (`mode: 'none'`).
+ */
+export function resolveStaffAuthorizedBranchIds(
+  staff:
+    | Pick<StaffMember, 'role' | 'branchId' | 'branchIds'>
+    | Pick<UserProfile, 'role' | 'branchId' | 'branchIds'>
+    | { role?: StaffRole | string; branchId?: string | null; branchIds?: string[] | null }
+    | undefined
+    | null
+): StaffBranchQueryScope {
+  if (!staff) {
+    return { mode: 'none', branchIds: [] };
+  }
+  if (staff.role === 'Admin') {
+    return { mode: 'all', branchIds: [] };
+  }
+
+  const authorized = new Set<string>();
+  if (isValidFirestoreBranchId(staff.branchId)) {
+    authorized.add(staff.branchId.trim());
+  }
+  if (Array.isArray(staff.branchIds)) {
+    for (const rawId of staff.branchIds) {
+      if (isValidFirestoreBranchId(rawId)) {
+        authorized.add(rawId.trim());
+      }
+    }
+  }
+
+  const branchIds = Array.from(authorized);
+  if (branchIds.length === 0) {
+    return { mode: 'none', branchIds: [] };
+  }
+  return { mode: 'scoped', branchIds };
+}
+
+export type BranchQueryBatch =
+  | { kind: 'unrestricted' }
+  | { kind: 'eq'; field: string; value: string }
+  | { kind: 'in'; field: string; values: string[] };
+
+/**
+ * Plans Firestore query batches for a branch-scoped collection.
+ * Returns `null` when the caller must fail closed without issuing any query.
+ * Optional `requestedBranchId` narrows the query ONLY if authorized by `scope`.
+ */
+export function planBranchScopedFirestoreBatches(
+  collectionName: string,
+  scope: StaffBranchQueryScope | null | undefined,
+  requestedBranchId?: string | null
+): BranchQueryBatch[] | null {
+  const field = getBranchFieldForCollection(collectionName);
+  if (!field) {
+    return [{ kind: 'unrestricted' }];
+  }
+  if (!scope || scope.mode === 'none') {
+    return null;
+  }
+
+  const hasValidRequested = isValidFirestoreBranchId(requestedBranchId);
+  const requested = hasValidRequested ? requestedBranchId.trim() : null;
+
+  if (scope.mode === 'all') {
+    if (requested) {
+      return [{ kind: 'eq', field, value: requested }];
+    }
+    return [{ kind: 'unrestricted' }];
+  }
+
+  // Non-admin scoped staff
+  if (requested) {
+    if (!scope.branchIds.includes(requested)) {
+      return null;
+    }
+    return [{ kind: 'eq', field, value: requested }];
+  }
+
+  if (scope.branchIds.length === 0) {
+    return null;
+  }
+  if (scope.branchIds.length === 1) {
+    return [{ kind: 'eq', field, value: scope.branchIds[0] }];
+  }
+
+  const batches: BranchQueryBatch[] = [];
+  for (let i = 0; i < scope.branchIds.length; i += FIRESTORE_BRANCH_IN_QUERY_LIMIT) {
+    const chunk = scope.branchIds.slice(i, i + FIRESTORE_BRANCH_IN_QUERY_LIMIT);
+    if (chunk.length === 1) {
+      batches.push({ kind: 'eq', field, value: chunk[0] });
+    } else if (chunk.length > 1) {
+      batches.push({ kind: 'in', field, values: chunk });
+    }
+  }
+  return batches.length > 0 ? batches : null;
+}
+
+/**
  * Cross-branch clinical access rule for Doctors
  */
 export function canDoctorAccessPatientCrossBranch(

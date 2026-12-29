@@ -14,11 +14,11 @@ function extractSeedCalls(source: string, collectionName: string): string[] {
 }
 
 describe('Firestore Test Fixture Contracts (No-Java Regression Suite)', () => {
-  it('seeds all 5 staff profiles with clinicId, branchId, and branchIds matching canStaffAccessBranch()', () => {
+  it('seeds all 5 single-branch staff profiles plus multiBranchDoctor with clinicId, branchId, and branchIds matching canStaffAccessBranch()', () => {
     const helpers = readWorkspaceFile('tests/firestore/emulatorHelpers.ts');
     const staffCalls = extractSeedCalls(helpers, 'users');
 
-    expect(staffCalls).toHaveLength(5);
+    expect(staffCalls).toHaveLength(6);
 
     const expectedRoles = ['Admin', 'Doctor', 'Receptionist', 'Pharmacist', 'Accountant'];
     for (const role of expectedRoles) {
@@ -29,6 +29,13 @@ describe('Firestore Test Fixture Contracts (No-Java Regression Suite)', () => {
       expect(match).toContain(`branchIds: ['branch-main']`);
       expect(match).toContain(`status: 'active'`);
     }
+
+    const multiBranchMatch = staffCalls.find((block) =>
+      block.includes('TEST_USERS.multiBranchDoctor.uid')
+    );
+    expect(multiBranchMatch).toBeDefined();
+    expect(multiBranchMatch).toContain('branchIds: [...TEST_USERS.multiBranchDoctor.branchIds]');
+    expect(multiBranchMatch).toContain(`status: 'active'`);
   });
 
   it('seeds linked patient records with branchId and portalUid matching patient accounts', () => {

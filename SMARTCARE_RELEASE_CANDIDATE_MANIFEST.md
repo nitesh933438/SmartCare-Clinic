@@ -23,5 +23,5 @@
 
 ## 4. Release File Inventory Summary
 - **Source Modules (`src/`):** 237 files including core contexts, layout shells, 66 module pages, and specialized clinical/financial/operational components.
-- **Unit Test Suites (`tests/unit/`):** 93 test files (750 tests).
+- **Unit Test Suites (`tests/unit/`):** 94 test files (755 tests).
 - **Security Rules (`firestore.rules`):** Default-deny RBAC and branch isolation rules.

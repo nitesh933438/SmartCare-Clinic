@@ -9,6 +9,7 @@ on:
       - 'firebase.json'
       - 'tests/firestore/**'
       - 'src/lib/patientPortal.ts'
+      - 'src/lib/branchIsolation.ts'
       - 'src/lib/firestore.ts'
       - 'src/context/DataContext.tsx'
       - 'src/context/AuthContext.tsx'
@@ -26,6 +27,7 @@ on:
       - 'firebase.json'
       - 'tests/firestore/**'
       - 'src/lib/patientPortal.ts'
+      - 'src/lib/branchIsolation.ts'
       - 'src/lib/firestore.ts'
       - 'src/context/DataContext.tsx'
       - 'src/context/AuthContext.tsx'
@@ -167,6 +169,14 @@ jobs:
           }
           grep -Fq "Priority 1 Remediation: Patient Data Security & Strict Branch Isolation" tests/firestore/securityRules.test.ts || {
             echo "::error::Missing Priority 1 Patient Data Security & Strict Branch Isolation tests in tests/firestore/securityRules.test.ts"
+            exit 1
+          }
+          grep -Fq "7. Multi-branch staff access" tests/firestore/securityRules.test.ts || {
+            echo "::error::Missing Round 2 multi-branch staff access regression test in tests/firestore/securityRules.test.ts"
+            exit 1
+          }
+          grep -Fq "8. Named emulator database isolation" tests/firestore/securityRules.test.ts || {
+            echo "::error::Missing Round 2 named emulator database isolation test in tests/firestore/securityRules.test.ts"
             exit 1
           }
 

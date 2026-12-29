@@ -1179,14 +1179,17 @@ service cloud.firestore {
     }
 
     match /clinicalReferrals/{referralId} {
-      allow read: if (isActiveStaff() && staffRole() != 'Accountant' &&
-          canStaffAccessBranch(resource.data.get('branchId', resource.data.get('referringBranchId', null)))) ||
+      allow get: if (isActiveStaff() && staffRole() != 'Accountant' &&
+          canStaffAccessBranch(resource.data.get('referringBranchId', resource.data.get('branchId', null)))) ||
+        (isOwnLinkedPatient(resource.data.patientId) && resource.data.get('releasedToPatient', false) == true);
+      allow list: if (isActiveStaff() && staffRole() != 'Accountant' &&
+          canStaffAccessBranch(resource.data.get('referringBranchId', null))) ||
         (isOwnLinkedPatient(resource.data.patientId) && resource.data.get('releasedToPatient', false) == true);
       allow create: if isDoctorRoleOnly() && isValidId(referralId) &&
-        canStaffAccessBranch(incoming().get('branchId', incoming().get('referringBranchId', null)));
+        canStaffAccessBranch(incoming().get('referringBranchId', incoming().get('branchId', null)));
       allow update: if isDoctorRoleOnly() && isValidId(referralId) &&
-        canStaffAccessBranch(existing().get('branchId', existing().get('referringBranchId', null))) &&
-        canStaffAccessBranch(incoming().get('branchId', incoming().get('referringBranchId', null)));
+        canStaffAccessBranch(existing().get('referringBranchId', existing().get('branchId', null))) &&
+        canStaffAccessBranch(incoming().get('referringBranchId', incoming().get('branchId', null)));
       allow delete: if false;
     }
 

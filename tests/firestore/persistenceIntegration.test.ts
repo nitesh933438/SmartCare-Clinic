@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
-import { assertFails, assertSucceeds, RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import {
   collection,
   deleteDoc,
@@ -14,13 +14,14 @@ import {
 } from 'firebase/firestore';
 import {
   asModularFirestore,
+  ClinicTestEnvironment,
   createClinicTestEnvironment,
   seedClinicIdentities,
   TEST_USERS,
 } from './emulatorHelpers';
 
 describe('Stage 7.1 Persistence & Security Rules Integration Suite (Emulator)', () => {
-  let testEnv: RulesTestEnvironment;
+  let testEnv: ClinicTestEnvironment;
 
   beforeAll(async () => {
     testEnv = await createClinicTestEnvironment();

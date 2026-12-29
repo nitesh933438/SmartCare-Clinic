@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   assertFails,
   assertSucceeds,
-  RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import { collection, deleteDoc, doc, getDoc, getDocs, limit, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import {
@@ -12,8 +11,12 @@ import {
 } from '../../src/lib/patientPortal';
 import {
   asModularFirestore,
+  assertDatabaseTargetsNamedId,
+  ClinicTestEnvironment,
   createClinicTestEnvironment,
+  getFirestoreDatabaseId,
   seedClinicIdentities,
+  TEST_DATABASE_ID,
   TEST_DOCTORS,
   TEST_USERS,
 } from './emulatorHelpers';
@@ -24,7 +27,7 @@ const TIME_1015 = '10:15 AM';
 const TIME_1100 = '11:00 AM';
 
 describe('Firestore Security Rules Suite (Emulator)', () => {
-  let testEnv: RulesTestEnvironment;
+  let testEnv: ClinicTestEnvironment;
 
   beforeAll(async () => {
     testEnv = await createClinicTestEnvironment();
@@ -6199,6 +6202,103 @@ describe('Firestore Security Rules Suite (Emulator)', () => {
 
       // Patients cannot list the patients collection
       await assertFails(getDocs(query(collection(pat1, 'patients'), limit(10))));
+    });
+
+    it('7. Multi-branch staff access: authorized branchIds succeed while unauthorized branch and unrestricted list fail', async () => {
+      const PAT_EAST_ID = 'pat-east-004';
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'patients', PAT_EAST_ID), {
+          id: PAT_EAST_ID,
+          patientId: 'SC-2026-EAST-1',
+          name: 'Arjun Patel (East)',
+          phone: '9876543215',
+          age: 31,
+          gender: 'Male',
+          branchId: 'branch-east',
+        });
+      });
+
+      const multiDoctor = asModularFirestore(
+        testEnv.authenticatedContext(TEST_USERS.multiBranchDoctor.uid, {
+          email: TEST_USERS.multiBranchDoctor.email,
+          email_verified: true,
+        })
+      );
+
+      // Authorized branches ('branch-main' and 'branch-east') succeed individually and via `in` query
+      const eastSnap = await assertSucceeds(getDoc(doc(multiDoctor, 'patients', PAT_EAST_ID)));
+      expect(eastSnap.exists()).toBe(true);
+      const multiListSnap = await assertSucceeds(
+        getDocs(
+          query(
+            collection(multiDoctor, 'patients'),
+            where('branchId', 'in', ['branch-main', 'branch-east']),
+            limit(20)
+          )
+        )
+      );
+      const returnedBranches = new Set(multiListSnap.docs.map((d) => d.data().branchId));
+      expect(returnedBranches.has('branch-main')).toBe(true);
+      expect(returnedBranches.has('branch-east')).toBe(true);
+      expect(returnedBranches.has('branch-west')).toBe(false);
+
+      // Unauthorized branch ('branch-west'), branch-less, and unrestricted list MUST fail
+      await assertFails(getDoc(doc(multiDoctor, 'patients', PAT_WEST_ID)));
+      await assertFails(
+        getDocs(query(collection(multiDoctor, 'patients'), where('branchId', '==', 'branch-west')))
+      );
+      await assertFails(
+        getDocs(
+          query(
+            collection(multiDoctor, 'patients'),
+            where('branchId', 'in', ['branch-main', 'branch-west'])
+          )
+        )
+      );
+      await assertFails(getDoc(doc(multiDoctor, 'patients', PAT_NOBRANCH_ID)));
+      await assertFails(getDoc(doc(multiDoctor, 'patients', PAT_ALLBRANCH_ID)));
+      await assertFails(getDocs(query(collection(multiDoctor, 'patients'), limit(10))));
+    });
+
+    it('8. Named emulator database isolation: client targets TEST_DATABASE_ID and denies unauthorized access', async () => {
+      const unauth = unauthCtx();
+      assertDatabaseTargetsNamedId(unauth, TEST_DATABASE_ID);
+      expect(getFirestoreDatabaseId(unauth)).toBe(TEST_DATABASE_ID);
+      expect(getFirestoreDatabaseId(unauth)).not.toBe('(default)');
+
+      // Unauthenticated reads and writes against the named emulator database MUST be denied by firestore.rules
+      await assertFails(getDoc(doc(unauth, 'patients', TEST_USERS.patient1.patientDocId)));
+      await assertFails(getDocs(query(collection(unauth, 'patients'), limit(10))));
+      await assertFails(
+        setDoc(doc(unauth, 'patients', 'pat-unauth-named-db'), {
+          id: 'pat-unauth-named-db',
+          patientId: 'SC-2026-UNAUTH',
+          name: 'Unauthorized Write',
+          branchId: 'branch-main',
+        })
+      );
+
+      // Cross-branch staff read on clinicalReferrals using referringBranchId on the named database
+      const doctorMain = doctorMainCtx();
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        const db = asModularFirestore(ctx);
+        await setDoc(doc(db, 'clinicalReferrals', 'ref-west-001'), {
+          id: 'ref-west-001',
+          patientId: PAT_WEST_ID,
+          referringBranchId: 'branch-west',
+          status: 'Draft',
+        });
+      });
+      await assertFails(getDoc(doc(doctorMain, 'clinicalReferrals', 'ref-west-001')));
+      await assertFails(
+        getDocs(
+          query(
+            collection(doctorMain, 'clinicalReferrals'),
+            where('referringBranchId', '==', 'branch-west')
+          )
+        )
+      );
     });
   });
 });

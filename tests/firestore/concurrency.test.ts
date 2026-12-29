@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc } from 'firebase/firestore';
 import {
   buildAppointmentSlotId,
@@ -14,6 +13,7 @@ import type {
 } from '../../src/types/clinic';
 import {
   asModularFirestore,
+  ClinicTestEnvironment,
   createClinicTestEnvironment,
   seedClinicIdentities,
   TEST_DOCTORS,
@@ -28,7 +28,7 @@ import {
 const TEST_DATE = '2026-12-20';
 
 describe('Firestore Transaction & Concurrency Suite (Emulator)', () => {
-  let testEnv: RulesTestEnvironment;
+  let testEnv: ClinicTestEnvironment;
 
   beforeAll(async () => {
     testEnv = await createClinicTestEnvironment();
